@@ -50,4 +50,6 @@ executable: /usr/bin/xcodebuild
 exclude: []
 excludeCalls: []
 YML
-muter run --skip-coverage --skip-update-check --files-to-mutate "${files[@]}" --format json --output "$report"
+# One --files-to-mutate per file: Muter takes the next word after it only.
+args=(); for f in "${files[@]}"; do args+=(--files-to-mutate "$f"); done
+muter run --skip-coverage --skip-update-check "${args[@]}" --format json --output "$report"

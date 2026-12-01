@@ -53,6 +53,30 @@ final class SessionFileTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: store.asideURL), broken)
     }
 
+    /// A save on the way waits a moment and writes what is current then:
+    /// the latest one asked for, once, and not the ones it replaced.
+    func testAScheduledSaveWritesTheLatestOnce() throws {
+        try JSONEncoder().encode([session("old")]).write(to: url)
+        let store = SessionStore(url: url)
+        _ = store.load()
+        var asked: [String] = []
+        store.scheduleSave { asked.append("first"); return [self.session("first")] }
+        store.scheduleSave { asked.append("second"); return [self.session("second")] }
+        let written = expectation(description: "written")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { written.fulfill() }
+        wait(for: [written], timeout: 5)
+        XCTAssertEqual(asked, ["second"])
+        let saved = try JSONDecoder().decode([PersistedSession].self, from: Data(contentsOf: url))
+        XCTAssertEqual(saved.map(\.name), ["second"])
+    }
+
+    /// Why a file couldn't be read is kept for the log; a missing one has no why.
+    func testOnlyAnUnreadableFileHasAnError() throws {
+        XCTAssertNil(SessionStore.read(url).1)
+        try Data("not json".utf8).write(to: url)
+        XCTAssertNotNil(SessionStore.read(url).1)
+    }
+
     // MARK: Properties
 
     /// Every field a session has goes out and comes back as it was, but for

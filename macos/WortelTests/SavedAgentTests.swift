@@ -114,6 +114,18 @@ final class SavedAgentTests: XCTestCase {
         XCTAssertNil(alive.marker)
     }
 
+    /// Without a table and without being told, the shell is asked of the
+    /// kernel: this test process is a shell that is alive, a pid that was
+    /// never given out is one that is gone.
+    func testByDefaultTheKernelSaysWhetherTheShellIsGone() {
+        let alive = AgentConversation.EndedAgent(marker: marker(shellPID: getpid()), conversationID: "c-alive",
+                                                 at: now.addingTimeInterval(-3))
+        let gone = AgentConversation.EndedAgent(marker: marker(shellPID: 99_999_999), conversationID: "c-gone",
+                                                at: now.addingTimeInterval(-3))
+        XCTAssertNil(SavedAgent.toSave(SavedAgent.Now(ended: alive), at: now, table: nil).marker)
+        XCTAssertEqual(SavedAgent.toSave(SavedAgent.Now(ended: gone), at: now, table: nil).conversationID, "c-gone")
+    }
+
     /// Asleep, or on its way: its conversation is saved even while its marker
     /// still says it runs, and no table talks it out of it.
     func testAnAgentAsleepIsSavedWithTheConversationItWasEndedIn() {

@@ -243,6 +243,11 @@ struct MarkDetails: Codable, Equatable {
     /// For an area in a page: what lies inside it.
     var elements: [Inside]?
 
+    // On the screen: the app of the window the mark is on, and that
+    // window's title when the mark is the window.
+    var app: String?
+    var title: String?
+
     struct Inside: Codable, Equatable {
         var name: String
         var selector: String?
@@ -383,6 +388,8 @@ enum MarkupSubject: Equatable {
     case page(String)
     /// A file and the view of it: "Source", "Diff", "Rendered".
     case file(path: String, view: String?)
+    /// A still of the screen, and the apps whose windows the marks are on.
+    case screen(apps: [String])
 
     var line: String {
         switch self {
@@ -391,6 +398,8 @@ enum MarkupSubject: Equatable {
         case .file(let path, let view):
             let path = MarkText.clean(path)
             return view.map { "File: \(path) (\($0))" } ?? "File: \(path)"
+        case .screen(let apps):
+            return apps.isEmpty ? "Screen" : "Screen: \(apps.map { MarkText.clean($0) }.joined(separator: ", "))"
         }
     }
 }
@@ -400,6 +409,8 @@ struct MarkupDetailsFile: Codable, Equatable {
     var page: String?
     var file: String?
     var view: String?
+    /// The apps on a still of the screen that has marks.
+    var screen: [String]?
     /// The picture of the whole, when there is one.
     var whole: String?
     var marks: [MarkDetails]
@@ -410,6 +421,7 @@ struct MarkupDetailsFile: Codable, Equatable {
         case .file(let path, let view):
             file = path
             self.view = view
+        case .screen(let apps): screen = apps
         }
         self.whole = whole
         self.marks = marks

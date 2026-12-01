@@ -1278,6 +1278,53 @@ line called "the part with the marks" and which showed only the second;
 and place the second mark from its own picture, which was a loop at a
 paragraph's edge and showed half of two words.
 
+## The screen (a prototype)
+
+On the branch `screen-markup`, not on `main`. ⇧⌘M is taken system-wide
+(`GlobalHotkey.startMarkUp`, a Carbon hot key like ⌃⌥⌘., so no
+Accessibility). While Wortel is in front and View ▸ Mark Up can act, it
+does what the menu does, through the menu item so a preview window's own
+answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
+
+- **A still, not a live overlay.** The display under the pointer is
+  taken with `SCScreenshotManager` at its own pixels and colour space,
+  without the pointer, and shown at its own size in a borderless window
+  of Wortel's at `.screenSaver` level on every Space (`ScreenMarkupWindow`).
+  So the screen looks frozen. Another app's window cannot be followed
+  through a scroll or a move without Accessibility, and by the time the
+  agent has rebuilt the app the live window is gone anyway; a still also
+  keeps a hover state or an open menu that a click would close.
+- **The same layer, note and copy.** `MarkupOverlayView` over the still,
+  with `ScreenMarkupSurface` as its adapter. A point of the layer is a
+  point of the still and nothing moves. A click picks the window under it
+  (`ScreenWindow.list`, the window server's list taken at the press, front
+  to back, below the menu bar), as ⇧⌘4 then Space does: `Ikoon window
+  "Untitled"`. A drawn area names the app of the window under its middle
+  (`details.app`). A mark's picture is cut from the still's pixels. The
+  picture of the whole is the windows the marks are on and 16 points
+  round them, not the desk. The line under the sentence is `Screen: Ikoon,
+  Safari`, and the details file has `screen` with the same apps.
+- **Back where you were.** Return copies and Esc leaves (the note is not
+  kept: the next press is another still), and either gives the front back
+  to the app that had it (`previous`). ⌘Return types the note into the
+  agent of the session in front of Wortel's own window (`noteWindow` in
+  the app delegate maps the still's window to it) and leaves Wortel in
+  front. Another app taken to the front ends it.
+- **Screen Recording.** Needed for the still and a window's title. Asked
+  for at the first press; a second press that launch opens the pane in
+  System Settings. A terminal's grant is shared by every program run in
+  it (macOS charges a child to its responsible app), which is the real
+  cost of this.
+- **Not counted.** `MarkupSession.counts` is false: a "screen" place would
+  be a change to what wortel.sh/privacy lists.
+
+Tested in `ScreenMarkupTests` with a still made in the test (a pick, a
+pick of the same window again, the desk, a drawing's app, a picture's
+pixels, the whole cut to the window, the copied line). Not tried by a
+hand as of 2026-12-01: the feel, the return to the previous app, a
+full-screen app's Space, a second display, and whether the still's
+colours match the live screen.
+
 ## What it costs
 
 Off: a `MarkupSession` per page whose header has been drawn (a flag and

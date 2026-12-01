@@ -59,6 +59,13 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
     /// own, unless something trying this out says otherwise.
     @ObservationIgnored var store = MarkupStore.shared
     @ObservationIgnored var pasteboard = NSPasteboard.general
+    /// Whether this note is counted (`Telemetry`). Not on a still of the
+    /// screen while it is a prototype: a new kind of place is a change to
+    /// what wortel.sh/privacy lists.
+    @ObservationIgnored var counts = true
+    /// A copy landed, in the agent's prompt (true) or on the clipboard.
+    /// Told before mark-up turns off, so whoever hears that knows which.
+    @ObservationIgnored var onCopied: (_ intoPrompt: Bool) -> Void = { _ in }
     /// ⌘Return: which session the note is for, asked of the window the note
     /// is in at the key. Nil when there is no agent there to type into.
     static var agentSession: (NSWindow?) -> UUID? = { _ in nil }
@@ -162,7 +169,7 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
         }
         isOn = true
         justCopied = false
-        Telemetry.capture(.markupStarted(where: place))
+        if counts { Telemetry.capture(.markupStarted(where: place)) }
         onChange()
     }
 
@@ -438,8 +445,11 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
             pasteboard.clearContents()
             pasteboard.setString(copied, forType: .string)
         }
-        Telemetry.capture(.markupCopied(where: place, marks: CountBucket(marks.count),
-                                        picked: marks.contains { $0.shape == .thing }))
+        if counts {
+            Telemetry.capture(.markupCopied(where: place, marks: CountBucket(marks.count),
+                                            picked: marks.contains { $0.shape == .thing }))
+        }
+        onCopied(prompt != nil)
         turnOff()
         // After mark-up is off, so the keyboard it hands to the terminal
         // stays there.

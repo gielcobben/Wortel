@@ -271,26 +271,31 @@ struct PersistedSession: Codable {
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Only the id is required. Every other field this build can't read as
+        // what it expects (a newer or older build wrote it otherwise) reads
+        // as absent: it costs that field, not the list. Strict, one such
+        // field made the whole file unreadable, which starts the app with no
+        // sessions (`SessionFileTests.testOneOddSessionDoesNotCostTheOthers`).
         id = try c.decode(UUID.self, forKey: .id)
-        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "shell"
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Session"
-        cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
+        title = c.lenient(String.self, .title) ?? "shell"
+        name = c.lenient(String.self, .name) ?? "Session"
+        cwd = c.lenient(String.self, .cwd)
         // Left nil for older files, like the two below: what a session with no
         // recorded origin should fall back to is `restore`'s decision, not this
         // type's. (It falls back to `cwd`, the only evidence there is.)
-        originCwd = try c.decodeIfPresent(String.self, forKey: .originCwd)
-        selected = try c.decodeIfPresent(Bool.self, forKey: .selected) ?? false
+        originCwd = c.lenient(String.self, .originCwd)
+        selected = c.lenient(Bool.self, .selected) ?? false
         // Files written before sources existed said only whether the user had
         // named the session. A `true` is exactly `user`; a `false` was a default
         // or a model guess, and both are things anything may now replace, so
         // `placeholder`. Older still (no flag at all) is treated as user-set, so
         // the feature never surprises anyone by relabelling a session they had
         // long since settled on.
-        if let source = try c.decodeIfPresent(String.self, forKey: .nameSource) {
+        if let source = c.lenient(String.self, .nameSource) {
             nameSource = source
         } else {
             let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-            let userSet = try legacy.decodeIfPresent(Bool.self, forKey: .nameIsUserSet) ?? true
+            let userSet = legacy.lenient(Bool.self, .nameIsUserSet) ?? true
             nameSource = userSet ? "user" : "placeholder"
         }
         // Absent for every session written before worktree sessions carried
@@ -298,33 +303,33 @@ struct PersistedSession: Codable {
         // branch to show", and `restore` asks git for the ones that are in one.
         // So is the reftable stub, which earlier builds saved as the branch
         // (`GitWorktree.reftableStubBranch`).
-        worktreeBranch = try c.decodeIfPresent(String.self, forKey: .worktreeBranch)
+        worktreeBranch = c.lenient(String.self, .worktreeBranch)
             .flatMap { $0 == GitWorktree.reftableStubBranch ? nil : $0 }
         // Absent for every session never given a colour, and in every file
         // written before there were any: both mean none.
-        colour = try c.decodeIfPresent(String.self, forKey: .colour)
-        windowID = try c.decodeIfPresent(UUID.self, forKey: .windowID)
+        colour = c.lenient(String.self, .colour)
+        windowID = c.lenient(UUID.self, .windowID)
         // Left nil for older files rather than defaulted here: what an absent
         // field should fall back to is a migration decision, and this type stays
         // a plain reading of the file. `SessionManager.restore` resolves it.
-        gitPanelVisible = try c.decodeIfPresent(Bool.self, forKey: .gitPanelVisible)
+        gitPanelVisible = c.lenient(Bool.self, .gitPanelVisible)
         // Same reasoning, and the same deliberate nil: an absent pane is a
         // session with no preference, and which pane that should mean is
         // `restore`'s call, not this type's.
-        inspectorPane = try c.decodeIfPresent(String.self, forKey: .inspectorPane)
-        sideTabs = try c.decodeIfPresent([String].self, forKey: .sideTabs)
-        activeSideTab = try c.decodeIfPresent(String.self, forKey: .activeSideTab)
-        sideColumnWidth = try c.decodeIfPresent(Double.self, forKey: .sideColumnWidth)
-        bottomTabs = try c.decodeIfPresent([String].self, forKey: .bottomTabs)
-        activeBottomTab = try c.decodeIfPresent(String.self, forKey: .activeBottomTab)
-        bottomVisible = try c.decodeIfPresent(Bool.self, forKey: .bottomVisible)
-        closedTabs = try c.decodeIfPresent([String].self, forKey: .closedTabs)
-        mainTabs = try c.decodeIfPresent([String].self, forKey: .mainTabs)
-        activeMainTab = try c.decodeIfPresent(String.self, forKey: .activeMainTab)
-        sideColumnLeading = try c.decodeIfPresent(Bool.self, forKey: .sideColumnLeading)
-        browserAddresses = try c.decodeIfPresent([String: String].self, forKey: .browserAddresses)
-        gitCheckout = try c.decodeIfPresent(String.self, forKey: .gitCheckout)
-        tabHabits = try c.decodeIfPresent([String: String].self, forKey: .tabHabits)
+        inspectorPane = c.lenient(String.self, .inspectorPane)
+        sideTabs = c.lenient([String].self, .sideTabs)
+        activeSideTab = c.lenient(String.self, .activeSideTab)
+        sideColumnWidth = c.lenient(Double.self, .sideColumnWidth)
+        bottomTabs = c.lenient([String].self, .bottomTabs)
+        activeBottomTab = c.lenient(String.self, .activeBottomTab)
+        bottomVisible = c.lenient(Bool.self, .bottomVisible)
+        closedTabs = c.lenient([String].self, .closedTabs)
+        mainTabs = c.lenient([String].self, .mainTabs)
+        activeMainTab = c.lenient(String.self, .activeMainTab)
+        sideColumnLeading = c.lenient(Bool.self, .sideColumnLeading)
+        browserAddresses = c.lenient([String: String].self, .browserAddresses)
+        gitCheckout = c.lenient(String.self, .gitCheckout)
+        tabHabits = c.lenient([String: String].self, .tabHabits)
         // Not `try`: a damaged tree, or one from a build that splits in a
         // way this one doesn't know, must not cost the whole session list.
         splitLayout = try? c.decodeIfPresent(SplitLayout.self, forKey: .splitLayout)
@@ -338,23 +343,23 @@ struct PersistedSession: Codable {
         // Absent in files written before agent resume moved off the marker file,
         // and absent for any session with no agent running at quit — both mean
         // "nothing to resume", so a plain nil is the whole migration.
-        runningAgent = try c.decodeIfPresent(String.self, forKey: .runningAgent)
-        runningModel = try c.decodeIfPresent(String.self, forKey: .runningModel)
-        runningArgv = try c.decodeIfPresent(String.self, forKey: .runningArgv)
-        runningConversationID = try c.decodeIfPresent(String.self, forKey: .runningConversationID)
-        runningStartedAt = try c.decodeIfPresent(Date.self, forKey: .runningStartedAt)
+        runningAgent = c.lenient(String.self, .runningAgent)
+        runningModel = c.lenient(String.self, .runningModel)
+        runningArgv = c.lenient(String.self, .runningArgv)
+        runningConversationID = c.lenient(String.self, .runningConversationID)
+        runningStartedAt = c.lenient(Date.self, .runningStartedAt)
         // Older files never recorded it; the running id, when there is one, is
         // the same fact for a session whose agent was alive at quit.
-        lastConversationID = try c.decodeIfPresent(String.self, forKey: .lastConversationID)
+        lastConversationID = c.lenient(String.self, .lastConversationID)
             ?? runningConversationID
-        portBase = try c.decodeIfPresent(Int.self, forKey: .portBase)
-        agentAsleep = try c.decodeIfPresent(String.self, forKey: .agentAsleep)
-        lastTypedAt = try c.decodeIfPresent(Date.self, forKey: .lastTypedAt)
-        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
-        lastSentAt = try c.decodeIfPresent(Date.self, forKey: .lastSentAt)
-        remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
-        reportedState = try c.decodeIfPresent(String.self, forKey: .reportedState)
-        agentPaintedDark = try c.decodeIfPresent(Bool.self, forKey: .agentPaintedDark)
+        portBase = c.lenient(Int.self, .portBase)
+        agentAsleep = c.lenient(String.self, .agentAsleep)
+        lastTypedAt = c.lenient(Date.self, .lastTypedAt)
+        createdAt = c.lenient(Date.self, .createdAt)
+        lastSentAt = c.lenient(Date.self, .lastSentAt)
+        remindAt = c.lenient(Date.self, .remindAt)
+        reportedState = c.lenient(String.self, .reportedState)
+        agentPaintedDark = c.lenient(Bool.self, .agentPaintedDark)
     }
 }
 
@@ -482,11 +487,23 @@ final class SessionStore {
         UserDefaults.standard.bool(forKey: "git.panelVisible")
     }
 
-    private static var fileURL: URL {
-        DataDirectory.file("sessions.json")
+    /// `sessions.json` in the data folder, unless a test gives another.
+    let fileURL: URL
+
+    init(url: URL? = nil) {
+        fileURL = url ?? DataDirectory.file("sessions.json")
     }
 
     private var pendingSave: DispatchWorkItem?
+
+    /// Whether `load` has run. **Nothing is saved before it has**
+    /// (2026-09-29): a launch that failed before reading the file (an
+    /// exception thrown while building the window) had no sessions, and saved
+    /// that on its way out over every session there was. The shells lived on
+    /// in the keeper; the list of what they were did not. `SessionManager`
+    /// keeps the same rule as `hasRestored`; this is the one that holds for
+    /// any caller.
+    private(set) var hasLoaded = false
 
     /// Whether the last `load` read the file, or found none. False when there
     /// was one and it couldn't be read: nothing may then be inferred from what
@@ -522,7 +539,8 @@ final class SessionStore {
     }
 
     func load() -> [PersistedSession] {
-        let (loaded, error) = Self.read(Self.fileURL)
+        hasLoaded = true
+        let (loaded, error) = Self.read(fileURL)
         switch loaded {
         case .sessions(let sessions):
             loadedCleanly = true
@@ -541,11 +559,15 @@ final class SessionStore {
             // doesn't decode.
             loadedCleanly = false
             NSLog("sessions.json unreadable, set aside: %@", String(describing: error))
-            let aside = DataDirectory.file("sessions.unreadable.json")
-            try? FileManager.default.removeItem(at: aside)
-            try? FileManager.default.copyItem(at: Self.fileURL, to: aside)
+            try? FileManager.default.removeItem(at: asideURL)
+            try? FileManager.default.copyItem(at: fileURL, to: asideURL)
             return []
         }
+    }
+
+    /// Where an unreadable file is set aside: beside it, one copy.
+    var asideURL: URL {
+        fileURL.deletingLastPathComponent().appendingPathComponent("sessions.unreadable.json")
     }
 
     func scheduleSave(_ provider: @escaping () -> [PersistedSession]) {
@@ -560,8 +582,12 @@ final class SessionStore {
     func saveNow(_ sessions: [PersistedSession]) {
         pendingSave?.cancel()
         pendingSave = nil
+        guard hasLoaded else {
+            NSLog("session store: not saved, the file was never read")
+            return
+        }
         do {
-            let url = Self.fileURL
+            let url = fileURL
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(sessions)
@@ -672,5 +698,12 @@ extension PersistedSession {
             return abs(savedStart.timeIntervalSince(started)) < 2 ? saved : nil
         }
         return runningAgent == marker.agent && runningArgv == marker.argv ? saved : nil
+    }
+}
+
+private extension KeyedDecodingContainer {
+    /// `key` as a `T`, or nil when it is absent, null, or not a `T`.
+    func lenient<T: Decodable>(_ type: T.Type, _ key: Key) -> T? {
+        (try? decodeIfPresent(type, forKey: key)) ?? nil
     }
 }

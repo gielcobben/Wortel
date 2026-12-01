@@ -1,0 +1,233 @@
+import XCTest
+
+/// An agent across a quit (`SavedAgent`): what a save keeps of it, and what
+/// the next launch makes of that. One test per incident in
+/// `docs/incidents.md` that the rules answer, each named for it; each fails
+/// with its rule taken out (`docs/quality.md` says how that was shown).
+final class SavedAgentTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let shell: pid_t = 4100
+    private let agentPID: pid_t = 4200
+
+    private func marker(_ agent: String = "claude", shellPID: pid_t? = 4100, startedAt: Date? = nil,
+                        argv: String? = "claude") -> AgentMarker {
+        AgentMarker(agent: agent, model: nil, cwd: "/work/repo", argv: argv, shellPID: shellPID, startedAt: startedAt)
+    }
+
+    private func entry(_ pid: pid_t, parent: pid_t, name: String) -> ProcessEntry {
+        ProcessEntry(pid: pid, ppid: parent, pgid: pid, uid: 501, name: name,
+                     startedAt: now.addingTimeInterval(-60))
+    }
+
+    /// The table with the shell, and the agent under it when `agentRunning`.
+    private func table(agentRunning: Bool, shellRunning: Bool = true) -> [ProcessEntry] {
+        var rows = [entry(1, parent: 0, name: "launchd")]
+        if shellRunning { rows.append(entry(shell, parent: 1, name: "zsh")) }
+        if shellRunning, agentRunning { rows.append(entry(agentPID, parent: shell, name: "claude")) }
+        return rows
+    }
+
+    private func running(conversation: String? = "c-live") -> SavedAgent.Now {
+        SavedAgent.Now(running: "claude", runningArgv: "claude", runningShellPID: shell,
+                       runningStartedAt: now.addingTimeInterval(-60), liveConversationID: conversation,
+                       cwd: "/work/repo")
+    }
+
+    // MARK: The save
+
+    /// 2026-07-22, resume that never resumed: on ⌘Q the shell's last prompt
+    /// deleted the marker that said an agent was running. The running agent
+    /// is recorded by the save at quit, whatever the marker does after.
+    func testIncident20260722TheAgentRunningAtQuitIsSaved() {
+        let saved = SavedAgent.toSave(running(), at: now, table: table(agentRunning: true))
+        XCTAssertEqual(saved.marker?.agent, "claude")
+        XCTAssertEqual(saved.conversationID, "c-live")
+    }
+
+    /// The marker outlives an agent killed without its shell reaching a
+    /// prompt: the table says it is gone, its shell is still there, so you
+    /// stopped it. Resuming it would reopen a conversation you ended.
+    func testAnAgentYouStoppedIsNotSaved() {
+        let saved = SavedAgent.toSave(running(), at: now, table: table(agentRunning: false))
+        XCTAssertNil(saved.marker)
+    }
+
+    /// Unless its shell went too, which nobody does on purpose.
+    func testAnAgentWhoseShellWentWithItIsSaved() {
+        let saved = SavedAgent.toSave(running(), at: now, table: table(agentRunning: false, shellRunning: false))
+        XCTAssertEqual(saved.marker?.agent, "claude")
+    }
+
+    /// An unreadable table claims nothing: the agent counts as running.
+    func testAnUnreadableTableKeepsTheAgent() {
+        XCTAssertEqual(SavedAgent.toSave(running(), at: now, table: []).marker?.agent, "claude")
+    }
+
+    /// 2026-10-08, the keeper killed while the app was open, and again on
+    /// 2026-10-10: a resume typed into a shell that died before running it
+    /// was dropped by the next save. A resume is owed until the agent is seen
+    /// running, and a save keeps it.
+    func testIncident20261010AnOwedResumeSurvivesTheNextSave() {
+        var owed = OwedResume(agent: marker(), conversationID: "c-owed", input: "claude --resume c-owed\n")
+        owed.typedAt = now.addingTimeInterval(-30)
+        let state = SavedAgent.Now(cwd: "/work/repo", owed: owed)
+        let saved = SavedAgent.toSave(state, at: now, table: table(agentRunning: false))
+        XCTAssertEqual(saved.marker?.agent, "claude")
+        XCTAssertEqual(saved.conversationID, "c-owed")
+    }
+
+    /// One typed longer ago than an agent takes to start failed, and stops
+    /// being owed: it is not typed again at every launch for ever.
+    func testAResumeThatNeverStartedStopsBeingOwed() {
+        var owed = OwedResume(agent: marker(), conversationID: "c-owed", input: "claude --resume c-owed\n")
+        owed.typedAt = now.addingTimeInterval(-(OwedResume.answerWithin + 1))
+        let saved = SavedAgent.toSave(SavedAgent.Now(owed: owed), at: now, table: table(agentRunning: false))
+        XCTAssertNil(saved.marker)
+    }
+
+    /// 2026-10-10, logout: the keeper's shells end and clear their markers,
+    /// then the app quits. An agent that ended moments ago with its shell is
+    /// still saved.
+    func testIncident20261010AnAgentThatEndedWithItsShellIsSaved() {
+        let ended = AgentConversation.EndedAgent(marker: marker(), conversationID: "c-ended",
+                                                 at: now.addingTimeInterval(-3))
+        let saved = SavedAgent.toSave(SavedAgent.Now(ended: ended), at: now,
+                                      table: table(agentRunning: false, shellRunning: false))
+        XCTAssertEqual(saved.conversationID, "c-ended")
+    }
+
+    /// The same, with the shell still there: you quit the agent at its prompt.
+    func testAnAgentYouQuitAtItsPromptIsNotSaved() {
+        let ended = AgentConversation.EndedAgent(marker: marker(), conversationID: "c-ended",
+                                                 at: now.addingTimeInterval(-3))
+        XCTAssertNil(SavedAgent.toSave(SavedAgent.Now(ended: ended), at: now,
+                                       table: table(agentRunning: false)).marker)
+    }
+
+    /// Without a table (a save on the way, not a quit), the shell is asked.
+    func testWithoutATableTheShellIsAskedDirectly() {
+        let ended = AgentConversation.EndedAgent(marker: marker(), conversationID: "c-ended",
+                                                 at: now.addingTimeInterval(-3))
+        let gone = SavedAgent.toSave(SavedAgent.Now(ended: ended), at: now, table: nil, shellIsGone: { _ in true })
+        let alive = SavedAgent.toSave(SavedAgent.Now(ended: ended), at: now, table: nil, shellIsGone: { _ in false })
+        XCTAssertEqual(gone.conversationID, "c-ended")
+        XCTAssertNil(alive.marker)
+    }
+
+    /// Asleep, or on its way: its conversation is saved even while its marker
+    /// still says it runs, and no table talks it out of it.
+    func testAnAgentAsleepIsSavedWithTheConversationItWasEndedIn() {
+        var state = running(conversation: "c-other")
+        state.sleeping = SleepingAgent(marker: marker(), conversationID: "c-slept",
+                                       input: "claude --resume c-slept\n", waiting: false)
+        let saved = SavedAgent.toSave(state, at: now, table: table(agentRunning: false))
+        XCTAssertEqual(saved.conversationID, "c-slept")
+        XCTAssertNil(saved.marker?.shellPID)
+    }
+
+    // MARK: The restore
+
+    private func persisted(agent: String? = "claude", conversation: String? = "c-saved",
+                           startedAt: Date? = nil, asleep: String? = nil) -> PersistedSession {
+        PersistedSession(id: UUID(), name: "s", title: "", cwd: "/work/repo", selected: false,
+                         nameSource: "user", gitPanelVisible: nil,
+                         runningAgent: agent, runningArgv: agent, runningConversationID: conversation,
+                         runningStartedAt: startedAt, agentAsleep: asleep)
+    }
+
+    /// `said`: what a running agent's process says it is in. `guessed`: what
+    /// a guess by start time finds, which can be another session's.
+    private func records(on disk: Set<String>, said: String? = nil, guessed: String? = nil) -> SavedAgent.Records {
+        SavedAgent.Records(observe: { _, livePID, _, _, _, guessing in
+                               livePID != nil ? said : (guessing ? guessed : nil)
+                           },
+                           exists: { _, id, _ in disk.contains(id) })
+    }
+
+    /// A clean quit leaves no marker: the agent saved at quit is owed, in the
+    /// conversation saved with it.
+    func testAfterACleanQuitTheSavedAgentIsOwedItsConversation() {
+        let restored = SavedAgent.restore(persisted(), marker: nil, locate: { _ in .gone },
+                                          records: records(on: ["c-saved"]))
+        XCTAssertFalse(restored.agentIsRunning)
+        XCTAssertEqual(restored.conversationID, "c-saved")
+        guard case .owed(let owed) = restored.resume else { return XCTFail("expected an owed resume") }
+        XCTAssertTrue(owed.input.contains("c-saved"))
+    }
+
+    /// An agent that outlived the app in the keeper is owed nothing, and what
+    /// its own process says it is in wins.
+    func testAnAgentStillRunningIsOwedNothing() {
+        let restored = SavedAgent.restore(persisted(), marker: marker(), locate: { _ in .running(4200) },
+                                          records: records(on: ["c-saved", "c-said"], said: "c-said"))
+        XCTAssertTrue(restored.agentIsRunning)
+        XCTAssertEqual(restored.conversationID, "c-said")
+        XCTAssertEqual(restored.resume, .none)
+    }
+
+    /// 2026-10-07, the wrong conversations: a crash can leave a marker for a
+    /// run that began after the last save, and the saved id is then another
+    /// run's. It is not resumed into.
+    func testIncident20261007ACrashesNewerRunDoesNotTakeTheSavedConversation() {
+        let saved = persisted(startedAt: now.addingTimeInterval(-600))
+        let newer = marker(startedAt: now.addingTimeInterval(-60))
+        let restored = SavedAgent.restore(saved, marker: newer, locate: { _ in .gone },
+                                          records: records(on: ["c-saved"]))
+        XCTAssertNotEqual(restored.conversationID, "c-saved")
+    }
+
+    /// The same run (same start time) does take it.
+    func testTheSameRunTakesTheSavedConversation() {
+        let started = now.addingTimeInterval(-600)
+        let restored = SavedAgent.restore(persisted(startedAt: started), marker: marker(startedAt: started),
+                                          locate: { _ in .gone }, records: records(on: ["c-saved"]))
+        XCTAssertEqual(restored.conversationID, "c-saved")
+    }
+
+    /// 2026-11-20, four sessions resumed into one: an agent that said it was
+    /// in a conversation never written to disk had none, and starts afresh
+    /// rather than falling through to a guess.
+    func testAConversationNeverWrittenStartsAfresh() {
+        let restored = SavedAgent.restore(persisted(conversation: "c-never-written"), marker: nil,
+                                          locate: { _ in .gone },
+                                          records: records(on: ["c-someone-else"], guessed: "c-someone-else"))
+        XCTAssertNil(restored.conversationID)
+        guard case .owed(let owed) = restored.resume else { return XCTFail("expected an owed resume") }
+        XCTAssertFalse(owed.input.contains("c-someone-else"))
+    }
+
+    /// Saved asleep, no marker, its conversation on disk: asleep again, woken
+    /// when the session is selected, not typed at launch with the rest.
+    func testAnAgentSavedAsleepComesBackAsleep() {
+        let restored = SavedAgent.restore(persisted(asleep: "waiting"), marker: nil, locate: { _ in .gone },
+                                          records: records(on: ["c-saved"]), sleepAgents: ["claude"])
+        guard case .asleep(let sleeper) = restored.resume else { return XCTFail("expected asleep") }
+        XCTAssertEqual(sleeper.conversationID, "c-saved")
+        XCTAssertTrue(sleeper.waiting)
+    }
+
+    /// With a marker left (a crash while it slept) it is an ordinary owed
+    /// resume: what an older build makes of it too.
+    func testAnAgentSavedAsleepWithAMarkerIsOwed() {
+        let restored = SavedAgent.restore(persisted(asleep: "finished"), marker: marker(), locate: { _ in .gone },
+                                          records: records(on: ["c-saved"]), sleepAgents: ["claude"])
+        guard case .owed = restored.resume else { return XCTFail("expected an owed resume") }
+    }
+
+    /// An agent nobody can resume exactly (not Claude, Pi or Codex) running
+    /// still reports its state, and is owed its command line.
+    func testAnyRunningAgentReportsItsState() {
+        let restored = SavedAgent.restore(persisted(agent: "opencode", conversation: nil),
+                                          marker: marker("opencode", argv: "opencode"),
+                                          locate: { _ in .running(4200) }, records: records(on: []))
+        XCTAssertTrue(restored.agentIsRunning)
+        XCTAssertNil(restored.conversationID)
+    }
+
+    /// No agent saved and no marker: nothing.
+    func testNoAgentIsNothing() {
+        let restored = SavedAgent.restore(persisted(agent: nil, conversation: nil), marker: nil,
+                                          locate: { _ in .gone }, records: records(on: []))
+        XCTAssertEqual(restored, SavedAgent.Restored(agentIsRunning: false, conversationID: nil, resume: .none))
+    }
+}

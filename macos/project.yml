@@ -708,6 +708,11 @@ targets:
       # own files. Three layouts nobody documents; a drift resumes the wrong
       # conversation without a sound. Foundation only.
       - path: Wortel/Sessions/AgentConversation.swift
+      # What a save records about a session's agent and what a launch makes
+      # of it, out of SessionManager so the rules behind four incidents can
+      # be tested (docs/quality.md). Pure: the process table, the clock and
+      # the agents' records come in as arguments.
+      - path: Wortel/Sessions/SavedAgent.swift
       # How a quiet Claude turn ended, read from the end of its transcript: an
       # API error or a pending question looks like any finished turn from the
       # terminal, and a misread is a wrong dot. Foundation only.

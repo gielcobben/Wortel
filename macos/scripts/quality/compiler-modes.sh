@@ -28,6 +28,9 @@ for mode in $modes; do
     *) echo "unknown mode: $mode" >&2; rm -f "$spec"; exit 2 ;;
   esac
   xcodegen generate --quiet --spec "$spec"; rm -f "$spec"
+  # Clean each time: an incremental build prints no warnings for files it
+  # did not compile, which would read as the warnings having gone.
+  rm -rf "$OUT/dd-$mode"
   r="$proj.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"; mkdir -p "$r"; cp Package.resolved "$r/"
   for scheme in Wortel WortelTests; do
     act=build; [ $scheme = WortelTests ] && act=build-for-testing

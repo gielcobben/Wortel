@@ -4,6 +4,9 @@
     scripts/quality/ratchet.py app.log tests.log --index-store <DerivedData>/Index.noindex/DataStore
     scripts/quality/ratchet.py --lower …     the same, then write every count that fell
 
+check.sh runs the first; `RATCHET_LOWER=1 ../scripts/check.sh macos` runs
+the second, with the logs and the index store it just made.
+
 Run from macos/, after a build whose xcodebuild output went to the logs.
 Called by ../scripts/check.sh. The baseline is quality-baseline.json, and
 docs/quality.md says where each number came from.
@@ -38,9 +41,10 @@ MACOS = os.path.dirname(os.path.dirname(HERE))
 BASELINE = os.path.join(MACOS, "quality-baseline.json")
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
-from diagnostics import parse  # noqa: E402
+from diagnostics import parse, relative  # noqa: E402
 
-COMPILE_FILES = re.compile(r"(/\S+?/macos/((?:Wortel|WortelCLI|WortelKeeper|WortelTests)/\S+?\.swift))")
+# A SwiftCompile line lists its files with each space escaped as `\ `.
+COMPILE_FILES = re.compile(r"(/(?:\\ |[^ ])+?\.swift)(?= |$)")
 TARGET = re.compile(r"\(in target '([^']+)' from project")
 
 
@@ -55,7 +59,8 @@ def compiled_files(paths):
             if not t:
                 continue
             for m in COMPILE_FILES.finditer(line):
-                out.add((t[1], m[2]))
+                f = relative(m[1].replace("\\ ", " "))
+                if f: out.add((t[1], f))
     return out
 
 
@@ -67,7 +72,7 @@ def warnings(paths):
     return counts
 
 
-RUNTIME = re.compile(r"^/\S+:\d+: warning: -\[WortelTests\.(\w+) (\w+)\] : ")
+RUNTIME = re.compile(r"^/.+?:\d+: warning: -\[WortelTests\.(\w+) (\w+)\] : ")
 
 
 def runtime(paths):
@@ -80,12 +85,22 @@ def runtime(paths):
 
 
 def swiftlint():
+    """Findings per rule, or None when SwiftLint isn't installed. A run that
+    failed is an error, never an empty list: that would read as every
+    finding fixed, and --lower would write it down."""
     try:
-        out = subprocess.run(["swiftlint", "lint", "--quiet", "--reporter", "json"],
-                             cwd=MACOS, capture_output=True, text=True).stdout
+        r = subprocess.run(["swiftlint", "lint", "--quiet", "--reporter", "json"],
+                           cwd=MACOS, capture_output=True, text=True)
     except FileNotFoundError:
         return None
-    return collections.Counter(d["rule_id"] for d in json.loads(out or "[]"))
+    # 2 is SwiftLint's exit for findings of error severity (force_try, force_cast).
+    try:
+        found = json.loads(r.stdout) if r.returncode in (0, 2) else None
+    except json.JSONDecodeError:
+        found = None
+    if not isinstance(found, list):
+        raise SystemExit(f"✗ swiftlint failed (exit {r.returncode}):\n{r.stderr[-2000:]}")
+    return collections.Counter(d["rule_id"] for d in found)
 
 
 PERIPHERY_ARGS = [
@@ -107,7 +122,7 @@ def periphery(index_store):
     if r.returncode != 0:
         raise SystemExit(f"✗ periphery failed:\n{r.stderr[-2000:]}")
     found = json.loads(r.stdout or "[]")
-    return collections.Counter(d["location"].split("/macos/", 1)[-1].split(":")[0] for d in found)
+    return collections.Counter(relative(d["location"].rsplit(":", 2)[0]) or d["location"] for d in found)
 
 
 def main():
@@ -169,7 +184,8 @@ def main():
         print(f"✗ {line}", file=sys.stderr)
     if better:
         print(f"  {len(better)} count(s) fell below the baseline"
-              + ("; written" if a.lower and not worse else "; scripts/quality/ratchet.py --lower <logs> writes them"))
+              + ("; written" if a.lower and not worse
+                 else "; `RATCHET_LOWER=1 ../scripts/check.sh macos` writes them into quality-baseline.json"))
         if a.lower and not worse:
             for kind, key, n in better:
                 if n == 0: base[kind].pop(key, None)

@@ -21,7 +21,7 @@ reformat, and the linter has no style rule.
   are in it are 85% covered. The ones that cause the bugs are 0%.
 - **CI never built the app.** `check.sh` ran the tests, and the tests
   compile 151 of the app's 252 files. It builds the app now, and the first
-  run showed what that had hidden: since 2026-09-30 the app needs the
+  run showed what that had hidden: since 2026-09-29 the app needs the
   macOS 27 SDK, and CI ran Xcode 26.6, which cannot build it. CI is on the
   `xcode-27` image now.
 - **The compiler checks little of the threading.** Swift 5 mode with
@@ -36,8 +36,8 @@ reformat, and the linter has no style rule.
 ## Hotspots
 
 Revisions since 2026-06-01 (non-merge commits that touched the file) times
-its total cyclomatic complexity, the method in Adam Tornhill's *Your Code as
-a Crime Scene*. Complexity is lizard's, summed over the file's functions;
+its total cyclomatic complexity, the hotspot method of *Your Code as a
+Crime Scene*. Complexity is lizard's, summed over the file's functions;
 "worst" is its most complex function.
 
 ```sh
@@ -94,8 +94,8 @@ A fix commit is one whose message has a word of fixing in it (`FIX_WORDS`
 in `scripts/quality/history.py`: fix, bug, crash, hang, leak, regress,
 broke, no longer, deadlock, race, wrong, stale, lost, garbled, blank). The
 lines a fix changed are blamed in the commit before it, and the commit that
-last wrote such a line is counted as one that introduced a bug (SZZ, Śliwerski,
-Zimmermann and Zeller, 2005). Blank and comment-only lines are left out.
+last wrote such a line is counted as one that introduced a bug (the SZZ
+algorithm, 2005). Blank and comment-only lines are left out.
 
 ```sh
 scripts/quality/history.py --complexity /tmp/lizard.csv --json /tmp/history.json
@@ -309,10 +309,14 @@ TEST_RUNNER_DYLD_INSERT_LIBRARIES=$(xcode-select -p)/usr/lib/libMainThreadChecke
   (`Updater.checkCallbacksAreOurs`, which only has to compile), 3 have a
   name that also appears elsewhere, not read further.
 
-A count may fall; `ratchet.py --lower <logs>` writes the lower number, and
-only for a file the build compiled. A count may rise only by editing the
+A count may fall; `RATCHET_LOWER=1 ../scripts/check.sh macos` writes the
+lower numbers, a warning's only for a file the build compiled. A count may rise only by editing the
 baseline by hand, which the reviewer sees. On CI a missing SwiftLint fails
 the run; on a Mac without it the lint counts are skipped with a note.
+
+Homebrew's Periphery formula is deprecated and is disabled on 2027-08-12;
+before then CI needs Periphery from its own release instead
+(`.github/workflows/macos.yml`).
 
 ### The SwiftLint rules
 

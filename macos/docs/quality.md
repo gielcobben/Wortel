@@ -373,3 +373,61 @@ The decisions behind it:
   need fixing (`history.py` again). Crashes, hangs and unclean exits per
   launch stay recorded in "Field data" and are read as a verdict only past a
   few hundred launches a release.
+
+## Slice 1: saved state and resume (2026-12-01)
+
+What a save records about a session's agent and what the next launch makes
+of it left `SessionManager` for `SavedAgent` (`Wortel/Sessions/SavedAgent.swift`),
+pure and compiled into `WortelTests`. `SessionStore` took the 2026-09-29 rule
+(no save before the file is read) from `SessionManager`, so it holds for any
+caller. Behaviour is otherwise unchanged, with one fix below.
+
+**Each incident's test fails without its rule.** The commits before the
+fixes cannot build these tests (the types they call are new), so
+`scripts/quality/incident-rules.py` takes each rule out of today's code,
+runs that incident's test and expects it to fail, then runs them all with
+every rule in place:
+
+| Incident | Rule | Without it |
+| --- | --- | --- |
+| 2026-07-22 | the agent running at quit is saved | fails |
+| 2026-09-29 | nothing is saved before the file is read | fails |
+| 2026-10-07 | a crash's newer run does not take the saved conversation | fails |
+| 2026-10-10 | an owed resume survives the next save | fails |
+| 2026-10-10 | an agent that ended with its shell is saved (logout) | fails |
+| 2026-11-20 | a conversation never written starts afresh | fails |
+
+**Property tests** (`Seeded`, 200 cases each by default, `WORTEL_TEST_SEEDS`
+for more): the session file round trip, damaged files, one odd field in one
+session (`SessionFileTests`); the keeper's channel cut anywhere, any bytes,
+headers, commands and replies round trip, damaged lines
+(`KeeperWirePropertyTests`).
+
+**What they found:** any optional field of a type this build doesn't expect,
+in any one session, made the whole `sessions.json` unreadable, and the app
+started with no sessions. Every field but the id is now read leniently. The
+round trip also showed the one migration the decoder makes on purpose
+(`lastConversationID` taken from the running conversation), which the test
+now names. The keeper's wire held for every case.
+
+**Mutation testing** (Muter 17, `scripts/quality/mutate.sh`, the files'
+own test classes):
+
+| File | Before | After |
+| --- | --- | --- |
+| `SavedAgent.swift` (the rules, in `SessionManager` before) | not compiled into any test: 0 | 7 of 7 killed, 100% |
+| `SessionStore.swift` | 10 of 21 killed, 47% | 13 of 22 killed, 59% |
+
+The first pass after the change left three mutants alive that a test can
+see (the default shell check, the scheduled save's debounce, the error kept
+for the log); each has a test now. The nine still alive are not reachable by
+a test: two remove log lines, and seven change one of the three overlapping
+conditions that recognise a missing file, where for every error Foundation
+gives here another condition answers the same.
+
+**What moved in the baseline's numbers:** `SessionManager` went from 6,631
+to 6,536 lines and from 1,476 to 1,450 total complexity; the 36 that left
+are in `SavedAgent`, every branch of it under test. A small first cut, and
+the one the incidents pointed at. The verdict on it over time is the
+"Where bugs came from" table run again: commits to these files that later
+need a fix.

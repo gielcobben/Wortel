@@ -27,8 +27,33 @@ if run macos; then
     # release.sh pins them: the project is generated, so its copy is put back.
     resolved=Wortel.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
     mkdir -p "$resolved" && cp Package.resolved "$resolved/Package.resolved"
+    # The app and its two tools, then the tests. The tests compile only the
+    # files project.yml lists for them, so without the first build nothing
+    # here proved the app itself compiles. Full output goes to a log, for the
+    # ratchet (it needs the "in target" lines -quiet leaves out); the screen
+    # gets the errors, the warnings and the verdict.
+    logs="$(mktemp -d "${TMPDIR:-/tmp}/wortel-check.XXXXXX")"
+    xcb() {
+      local log="$1"; shift
+      set +e
+      # shellcheck disable=SC2086
+      xcodebuild -project Wortel.xcodeproj ${XCODEBUILD_FLAGS:-} "$@" 2>&1 | tee "$log" \
+        | grep -E '^(/[^ :]+:[0-9]+(:[0-9]+)?: )?(error|warning): |^xcodebuild: error|^Test Case .* failed|^\*\* [A-Z ]+ (SUCCEEDED|FAILED) \*\*'
+      local status=${PIPESTATUS[0]}
+      set -e
+      [ "$status" -eq 0 ] || { echo "✗ xcodebuild failed, full log: $log" >&2; exit "$status"; }
+    }
+    xcb "$logs/app.log" -scheme Wortel -configuration Debug build
+    xcb "$logs/tests.log" -scheme WortelTests test
+    # Compiler warnings, SwiftLint's bug rules and Periphery's unused code,
+    # each no higher than quality-baseline.json. Periphery reads the index
+    # store the two builds above left in DerivedData. docs/quality.md.
     # shellcheck disable=SC2086
-    xcodebuild -project Wortel.xcodeproj -scheme WortelTests ${XCODEBUILD_FLAGS:-} test -quiet
+    products=$(xcodebuild -project Wortel.xcodeproj -scheme Wortel -configuration Debug ${XCODEBUILD_FLAGS:-} \
+      -showBuildSettings 2>/dev/null | awk -F' = ' '/ BUILD_ROOT /{print $2; exit}')
+    python3 scripts/quality/ratchet.py "$logs/app.log" "$logs/tests.log" \
+      --index-store "$(dirname "$(dirname "$products")")/Index.noindex/DataStore"
+    rm -rf "$logs"
     # The release version numbers, held to Sparkle's comparator. After the
     # build, so a fresh machine has the pinned Sparkle to ask; on CI a missing
     # one fails rather than warns.

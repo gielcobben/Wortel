@@ -4096,3 +4096,24 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   plain command's `.finished` and a session marked unread by hand keep
   theirs. Only the drawing changed: the session is still unread for Sort
   Unread First and Mark as Read, and the ring is back when the work stops.
+
+- **2026-12-01. Code quality is measured, and held by a ratchet.** The
+  baseline is `macos/docs/quality.md`: hotspots from git (revisions times
+  complexity), fixes traced to the commits that caused them, the incidents
+  by kind, the field data, the compiler under stricter settings, the tests
+  under the sanitizers. `scripts/check.sh macos` now builds the app before
+  the tests (they compile 151 of its 252 files, so nothing proved the app
+  itself compiled, the hotspots least of all), and
+  `macos/scripts/quality/ratchet.py` holds compiler warnings per file,
+  SwiftLint findings per rule, tests with a runtime issue (Auto Layout
+  conflicts) and Periphery's unused code to `macos/quality-baseline.json`:
+  lower, never higher, except by a hand edit a reviewer sees. Warnings
+  differ between compilers, so they are held only under the Xcode major
+  version the baseline came from, and CI picks the newest Xcode it has. SwiftLint runs bug rules only (a crash, a leak, a lost
+  error, a condition that can't be what it says); no style rule and no
+  reformat, which would bury `git blame` and collide with every agent working
+  in the checkout. The repository is public, so the longer CI run costs time,
+  not money. Not chosen: a crash and hang rate per active user as the
+  verdict on a change. Since crash reporting shipped there were 66 launches
+  from a handful of people and no crash or hang event at all; one person's
+  afternoon moves a release by 30 points.

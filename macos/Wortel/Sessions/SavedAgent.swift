@@ -4,10 +4,13 @@ import Foundation
 /// what the next launch makes of what was saved.
 ///
 /// The two halves of "your agents come back", taken out of `SessionManager`
-/// so they can be tested (`docs/quality.md`, the plan's first item). Nothing
-/// here reads a process, a file or the clock: the process table, the time and
-/// the agents' own records come in as arguments, so a test can be any of the
-/// states an incident was.
+/// so they can be tested (`docs/quality.md`, the plan's first item). The
+/// clock, the process table and the agents' conversation records come in as
+/// arguments, so a test can be any of the states an incident was. Two helpers
+/// it calls still read for Claude: `AgentLiveness.locate` its process file
+/// (`~/.claude/sessions`), to tell the agent from its helpers, and
+/// `AgentResumeStore.resumeInput` its projects, when no conversation is known.
+/// A test about Claude in either case gives it a conversation or another agent.
 ///
 /// The incidents each rule answers are in `docs/incidents.md`, and
 /// `SavedAgentTests` has one test per incident that fails without its rule.

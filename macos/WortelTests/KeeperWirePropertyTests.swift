@@ -71,7 +71,7 @@ final class KeeperWirePropertyTests: XCTestCase {
             var random = Seeded(seed)
             let bytes = random.bytes(max: 2000)
             let cuts = (0..<Int.random(in: 0...10, using: &random))
-                .map { _ in Int.random(in: 0...max(bytes.count, 1), using: &random) }.sorted()
+                .map { _ in Int.random(in: 0...bytes.count, using: &random) }.sorted()
             let seen = read(bytes, cuts: cuts)
             if let bad = seen.firstIndex(of: .invalid) {
                 XCTAssertEqual(bad, seen.count - 1, "seed \(seed): pieces after .invalid")

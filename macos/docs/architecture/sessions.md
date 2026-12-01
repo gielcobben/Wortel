@@ -77,7 +77,8 @@ termination, and writes nothing until `load` has run (the 2026-09-29
 incident), whoever calls it.
 
 **An agent across a quit** is `SavedAgent` (`Wortel/Sessions/SavedAgent.swift`,
-pure, in `WortelTests`): `toSave` is what a save records about a session's
+in `WortelTests`, its process table, clock and conversation records passed
+in): `toSave` is what a save records about a session's
 agent (asleep, running and vouched for by the process table, owed, or ended
 with its shell moments ago), and `restore` is what the next launch makes of
 it (still running, asleep, owed a resume, or nothing, and in which

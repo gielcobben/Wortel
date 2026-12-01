@@ -6,8 +6,12 @@
 Run from macos/. For each incident: take its rule out of today's code (the
 one edit below, which puts back what the code did before the fix), run only
 its test, expect a failure, put the rule back. Then run them all once more
-with every rule in place and expect them to pass. The source is restored
-whatever happens.
+with every rule in place and expect them to pass.
+
+It edits tracked sources while each test runs, so it refuses to start while
+any of them has changes of its own (an agent's, in a shared checkout), and
+puts each back on an error, Ctrl-C, SIGTERM or SIGHUP; only a SIGKILL leaves
+one changed, which `git diff` shows. Best run in a worktree of its own.
 
 Why not the commit before each fix: those commits predate the code the
 tests call (`SavedAgent` was cut out of `SessionManager` on 2026-12-01, and
@@ -15,7 +19,7 @@ tests call (`SavedAgent` was cut out of `SessionManager` on 2026-12-01, and
 the rule out of today's code is the same question asked where the test can
 run: does this test notice the bug coming back?
 """
-import subprocess, sys
+import signal, subprocess, sys
 
 RULES = [
     ("2026-07-22", "the agent running at quit is saved",
@@ -61,6 +65,13 @@ def run(tests):
 def main():
     wanted = set(sys.argv[1:])
     rules = [r for r in RULES if not wanted or r[0] in wanted]
+    paths = sorted({r[2] for r in rules})
+    if subprocess.run(["git", "diff", "--quiet", "HEAD", "--", *paths]).returncode != 0:
+        print("✗ these have changes of their own; commit or move them first: " + ", ".join(paths))
+        return 2
+    # A hang-up or a kill request ends the run through `finally`, not past it.
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda number, _: sys.exit(128 + number))
     ok = True
     for incident, what, path, rule, without, test in rules:
         source = open(path).read()

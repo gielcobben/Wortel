@@ -1244,70 +1244,22 @@ final class SessionManager {
         for (key, address) in entry.browserAddresses ?? [:] {
             if let id = UUID(uuidString: key) { session.browserAddresses[id] = address }
         }
-        // A surviving marker means the app died without cleaning up (a crash),
-        // and is the most direct evidence. A clean quit leaves none — killing
-        // the agent hands control back to the shell, whose last prompt clears
-        // it on the way down — so fall back to what we recorded at termination.
-        let agent = marker ?? entry.runningAgent.map {
-            // No pid: the shell that ran it died with the last launch. Liveness
-            // was already checked when this was recorded at quit.
-            AgentMarker(agent: $0, model: entry.runningModel,
-                        cwd: entry.cwd, argv: entry.runningArgv,
-                        shellPID: nil, startedAt: nil)
-        }
-        // Where to resume, best evidence first (`AgentConversation.resumePoint`).
-        // What the agent said it was in: from its process if it is still
-        // running, else as saved, if the save was of this same run (a crash
-        // can leave a marker for a run that began after the last save).
-        // Then what its command line names; then its start time, which a
-        // fresh `claude` creates its transcript at, but which another
-        // session's conversation can match; then the last one this session
-        // was ever seen in. An id only counts in the directory it belongs to;
-        // Claude can't resume it anywhere else.
-        //
-        // Claude, Pi and Codex alike: see `AgentConversation`.
-        var agentIsRunning = false
-        var point = AgentConversation.ResumePoint.unknown
-        if let agent, AgentConversation.exact.contains(agent.agent), let cwd = agent.cwd ?? entry.cwd {
-            // A surviving marker is an agent still running (the snapshot
-            // drops the rest), so whatever it can tell about itself counts.
-            var said: String?
-            if let marker, case .running(let pid) = AgentLiveness.locate(
-                agent: marker.agent, shellPID: marker.shellPID, table: table()) {
-                agentIsRunning = true
-                said = AgentConversation.observe(agent: marker.agent, livePID: pid, cwd: cwd,
-                                                 argv: nil, startedAt: nil, guessing: false)
-            }
-            point = AgentConversation.resumePoint(
-                said: said ?? entry.savedConversation(forRunOf: marker),
-                named: AgentConversation.observe(agent: agent.agent, livePID: nil, cwd: cwd,
-                                                 argv: agent.argv, startedAt: nil, guessing: false),
-                guessed: AgentConversation.observe(agent: agent.agent, livePID: nil, cwd: cwd,
-                                                   argv: agent.argv, startedAt: agent.startedAt),
-                last: entry.lastConversationID,
-                exists: { AgentConversation.exists(agent: agent.agent, id: $0, cwd: cwd) })
-        }
-        let conversationID = point.conversationID
-        session.lastConversationID = conversationID ?? entry.lastConversationID
+        // The agent: running still, asleep, owed a resume, or none, and the
+        // conversation it is in (`SavedAgent.restore`, where the rules are).
+        let agent = SavedAgent.restore(entry, marker: marker, locate: { marker in
+            AgentLiveness.locate(agent: marker.agent, shellPID: marker.shellPID, table: table())
+        })
+        session.lastConversationID = agent.conversationID ?? entry.lastConversationID
         // One that names its conversation only in its reports says nothing
         // until it next works: until then, the one saved for this same run.
-        if agentIsRunning, let agent, AgentConversation.reported.contains(agent.agent) {
-            session.restoredConversationID = conversationID
-        }
+        session.restoredConversationID = agent.heldUntilItReports
         session.portBase = entry.portBase
         // An agent that reported its state and is still running is still
         // taken at its word. It says nothing new until its state changes, so
         // without this a working agent would show as idle until its turn
         // ended. Whatever it did say while Wortel was closed is in the replay,
         // and overrides this.
-        // Any agent seen running, not only the three whose conversations
-        // are known above: opencode and crush report too.
-        let markerAgentRunning = agentIsRunning || marker.map { marker in
-            if case .running = AgentLiveness.locate(agent: marker.agent, shellPID: marker.shellPID,
-                                                    table: table()) { return true }
-            return false
-        } ?? false
-        if markerAgentRunning, let state = entry.reportedState.flatMap(ProgramStatus.State.init(rawValue:)) {
+        if agent.agentIsRunning, let state = entry.reportedState.flatMap(ProgramStatus.State.init(rawValue:)) {
             programRecords[session.id] = ProgramRecords(root: ProgramStatus(state: state))
             if state == .working { markBusy(session) }
             // Still waiting on an answer it asked for before the quit: the
@@ -1323,26 +1275,10 @@ final class SessionManager {
                 }
             }
         }
-        // An agent still running is owed nothing: the marker mirrors onto
-        // the session below, and its own turns say which conversation it
-        // is in. Anything less certain is owed, and the shell decides
-        // whether to type it (`Attachment.resumeIsOwed`).
-        if let agent, !agentIsRunning,
-           let input = AgentResumeStore.resumeInput(for: agent, at: point) {
-            // It was asleep when this was saved: still asleep, and resumed
-            // when the session is selected, not typed with the rest at
-            // launch. Only with no marker (the agent really is gone) and its
-            // exact conversation still on disk; anything less is an ordinary
-            // owed resume, which is what an older build makes of it too.
-            if entry.agentAsleep != nil, marker == nil, AgentSleep.enabledAgents.contains(agent.agent),
-               let conversationID, input.hasSuffix("\n"), input.contains(conversationID),
-               let cwd = agent.cwd, AgentConversation.exists(agent: agent.agent, id: conversationID, cwd: cwd) {
-                session.sleep = .asleep(SleepingAgent(
-                    marker: agent, conversationID: conversationID, input: input,
-                    waiting: entry.agentAsleep == "waiting"))
-            } else {
-                session.owedResume = OwedResume(agent: agent, conversationID: conversationID, input: input)
-            }
+        switch agent.resume {
+        case .none: break
+        case .owed(let owed): session.owedResume = owed
+        case .asleep(let sleeper): session.sleep = .asleep(sleeper)
         }
         return session
     }
@@ -6203,56 +6139,12 @@ final class SessionManager {
     }
 
     /// The agent the next launch should bring back in `session`, and its
-    /// conversation, resolved as one unit so a model or command can never
-    /// outlive the agent it belongs to. In order:
-    ///
-    /// - the agent running now. With a `table` (a quit), only if the table
-    ///   still vouches for it: a marker outlives an agent killed without its
-    ///   shell reaching a prompt, and resuming that would reopen a conversation
-    ///   you had stopped. Unless the shell went too, which nobody does on
-    ///   purpose: that one is owed.
-    /// - a resume this session still owes (restored, or typed and not yet
-    ///   answered), so it survives another quit instead of being dropped.
-    /// - an agent that ended moments ago with its shell: a logout ends the
-    ///   keeper's shells, which clear their markers, and then quits the app.
+    /// conversation: `SavedAgent.toSave`, which has the rules and the
+    /// incidents behind them.
     private func agentToResume(_ session: Session, now: Date, table: [ProcessEntry]?)
         -> (AgentMarker?, String?) {
-        // Asleep, or on its way: the conversation it was ended in is what
-        // comes back. First, because while it is ending its marker may still
-        // be there, and no table should talk this out of being saved.
-        if let asleep = session.sleep.agent {
-            return (AgentMarker(agent: asleep.marker.agent, model: asleep.marker.model,
-                                cwd: asleep.marker.cwd, argv: asleep.marker.argv,
-                                shellPID: nil, startedAt: nil),
-                    asleep.conversationID)
-        }
-        if let running = session.runningAgent {
-            var counts = true
-            if let table, case .gone = AgentLiveness.locate(
-                agent: running, shellPID: session.runningShellPID, table: table) {
-                counts = session.runningShellPID.map {
-                    AgentLiveness.shellIsGone(shellPID: $0, table: table)
-                } ?? false
-            }
-            if counts {
-                // Only what this run was seen in: `lastConversationID` may
-                // be another agent's, or another folder's.
-                return (AgentMarker(agent: running, model: session.runningModel,
-                                    cwd: session.runningCwd ?? session.cwd, argv: session.runningArgv,
-                                    shellPID: nil, startedAt: session.runningStartedAt),
-                        session.liveConversationID)
-            }
-        }
-        if let owed = session.owedResume, owed.isOwed(at: now) {
-            return (owed.agent, owed.conversationID)
-        }
-        if let ended = session.endedAgent, AgentConversation.endedWithItsShell(
-            ended, now: now, shellIsGone: { pid in
-                table.map { AgentLiveness.shellIsGone(shellPID: pid, table: $0) } ?? (kill(pid, 0) != 0)
-            }) {
-            return (ended.marker, ended.conversationID)
-        }
-        return (nil, nil)
+        let saved = SavedAgent.toSave(session.savedAgentNow, at: now, table: table)
+        return (saved.marker, saved.conversationID)
     }
 
     private func scheduleSave() {
@@ -6672,4 +6564,15 @@ final class SessionManager {
 /// Trimmed-string convenience used by the folder create/rename helpers.
 extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
+}
+
+private extension Session {
+    /// The session's agent, as `SavedAgent.toSave` reads it.
+    var savedAgentNow: SavedAgent.Now {
+        SavedAgent.Now(sleeping: sleep.agent, running: runningAgent, runningModel: runningModel,
+                       runningCwd: runningCwd, runningArgv: runningArgv,
+                       runningShellPID: runningShellPID, runningStartedAt: runningStartedAt,
+                       liveConversationID: liveConversationID, cwd: cwd,
+                       owed: owedResume, ended: endedAgent)
+    }
 }

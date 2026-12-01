@@ -672,7 +672,7 @@ enum AgentConversation {
 /// Forgetting it at the typing lost it whenever the typed command never ran:
 /// a keeper lost twice in a row, a logout that ended the new shells too, an
 /// agent that failed to start.
-struct OwedResume {
+struct OwedResume: Equatable {
     let agent: AgentMarker
     let conversationID: String?
     /// The command, ending in a newline when it should run.

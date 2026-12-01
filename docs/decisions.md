@@ -4117,3 +4117,16 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   verdict on a change. Since crash reporting shipped there were 66 launches
   from a handful of people and no crash or hang event at all; one person's
   afternoon moves a release by 30 points.
+
+- **2026-12-01. One odd field in `sessions.json` costs that field, not the
+  list.** A property test over generated files (`SessionFileTests`) found
+  that any optional field of a type this build doesn't expect, in any one
+  session, made the whole file unreadable: set aside, and the app started
+  with one empty session, every session's id gone. A beta and a regular
+  build on one Mac read each other's files, so a field whose type ever
+  changes would do it. `PersistedSession` now needs only the id, and reads
+  every other field leniently, as it already did the split tree and the
+  panes' tabs. The same day, saved state and resume left `SessionManager`
+  for `SavedAgent`, pure and tested, and `SessionStore.saveNow` writes
+  nothing until `load` has run, whoever calls it (the 2026-09-29 rule, which
+  only `SessionManager` kept before).

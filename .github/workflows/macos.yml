@@ -42,7 +42,7 @@ jobs:
   macos:
     name: macos
     # Xcode 27: the app uses the macOS 27 SDK (menu item images, since
-    # 2026-09-30), so Xcode 26 cannot build it. That went unseen while CI
+    # 2026-09-29), so Xcode 26 cannot build it. That went unseen while CI
     # built only the test target; it builds the app now. Releases are built
     # with Xcode 27 too, and the ratchet's warning counts are Xcode 27's.
     runs-on: xcode-27
@@ -52,12 +52,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The newest Xcode on the image, which is what releases are built with:
+      # The newest released Xcode on the image (never a beta), which is what
+      # releases are built with:
       # the ratchet's warning counts are one Xcode version's and are only
       # held under it (macos/docs/quality.md).
       - name: Xcode
         run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|rc|candidate' | sort -V | tail -1)"
           xcodebuild -version
 
       # SwiftLint and Periphery for the ratchet in check.sh

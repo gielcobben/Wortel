@@ -8,9 +8,18 @@ compiled into two targets (the CLI and the keeper share some) counts in each.
 Package and Ghostty code is left out. "concurrency" is the share that is
 about isolation and Sendable, the class strict checking exists for.
 """
-import collections, re, sys
+import collections, os, re, sys
 
-DIAG = re.compile(r"^(/\S+/macos/((Wortel|WortelCLI|WortelKeeper|WortelTests)/\S+\.swift)):(\d+):\d+: (warning|error): (.+)$")
+MACOS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OWN = ("Wortel/", "WortelCLI/", "WortelKeeper/", "WortelTests/")
+DIAG = re.compile(r"^(/.+?\.swift):(\d+):\d+: (warning|error): (.+)$")
+
+
+def relative(path):
+    """`path` as macos/'s own file (`Wortel/Sessions/Session.swift`), or None
+    for anything else: a package, Ghostty, another checkout."""
+    rel = os.path.relpath(os.path.realpath(path), os.path.realpath(MACOS))
+    return rel if rel.startswith(OWN) else None
 TARGET = re.compile(r"\(in target '([^']+)' from project")
 CONCURRENCY = re.compile(r"Sendable|actor|isolat|concurren|data race|@MainActor|sending|nonisolated|global variable|static property", re.I)
 
@@ -23,8 +32,8 @@ def parse(paths):
             if m:
                 target = m[1]; continue
             m = DIAG.match(line.rstrip("\n"))
-            if m:
-                seen.add((target, m[2], int(m[4]), m[5], m[6]))
+            if m and (f := relative(m[1])):
+                seen.add((target, f, int(m[2]), m[3], m[4]))
     return seen
 
 def main():

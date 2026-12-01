@@ -5,7 +5,7 @@
 
 --complexity takes `lizard -l swift --csv Wortel` and adds each file's total
 and worst cyclomatic complexity; the ranking is then revisions × total
-complexity (Tornhill's hotspot), else revisions × lines.
+complexity (the hotspot method), else revisions × lines.
 
 Run from macos/. Prints the tables quality.md is built from.
 
@@ -94,6 +94,10 @@ def main():
     ap.add_argument("--top", type=int, default=15)
     ap.add_argument("--complexity")
     a = ap.parse_args()
+    # Before moving to the repository root, so relative paths mean where
+    # they were typed.
+    a.complexity = a.complexity and os.path.abspath(a.complexity)
+    a.json = a.json and os.path.abspath(a.json)
     os.chdir(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip())
 
     cs = commits(a.since)
@@ -123,7 +127,9 @@ def main():
         parent = f["parents"][0]
         any_line = False
         for path in f["files"]:
-            if not SRC.match(path) or not exists(parent, path):
+            # A file the fix deleted is not a file it fixed: every line of it
+            # would be blamed.
+            if not SRC.match(path) or not exists(parent, path) or not exists(f["sha"], path):
                 continue
             fix_files[path] += 1
             lines = changed_old_lines(parent, f["sha"], path)

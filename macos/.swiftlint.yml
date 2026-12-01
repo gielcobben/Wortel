@@ -1,6 +1,6 @@
 # Only rules that find bugs: a crash, a leak, a lost error, a condition that
 # can never be what it says. No style rules, and no reformatting: Wortel's
-# style is what the code already is. scripts/quality/ratchet.sh holds the
+# style is what the code already is. scripts/quality/ratchet.py holds the
 # count per rule to the checked-in baseline, so a change may lower it and
 # never raise it. Every rule here is argued in docs/quality.md.
 only_rules:

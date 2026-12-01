@@ -38,10 +38,16 @@ if run macos; then
       set +e
       # shellcheck disable=SC2086
       xcodebuild -project Wortel.xcodeproj ${XCODEBUILD_FLAGS:-} "$@" 2>&1 | tee "$log" \
-        | grep -E '^(/[^ :]+:[0-9]+(:[0-9]+)?: )?(error|warning): |^xcodebuild: error|^Test Case .* failed|^\*\* [A-Z ]+ (SUCCEEDED|FAILED) \*\*'
+        | grep -E '^(/[^:]+:[0-9]+(:[0-9]+)?: )?(error|warning): |^xcodebuild: error|^(ld|clang): |^Undefined symbols|^The following build commands failed:|^Testing failed:|^Test Case .* failed|^\*\* [A-Z ]+ (SUCCEEDED|FAILED) \*\*'
       local status=${PIPESTATUS[0]}
       set -e
-      [ "$status" -eq 0 ] || { echo "✗ xcodebuild failed, full log: $log" >&2; exit "$status"; }
+      if [ "$status" -ne 0 ]; then
+        # The end of the log says what failed when the lines above don't (a
+        # link step), and on CI the log itself is gone with the runner.
+        tail -40 "$log" >&2
+        echo "✗ xcodebuild failed, full log: $log" >&2
+        exit "$status"
+      fi
     }
     xcb "$logs/app.log" -scheme Wortel -configuration Debug build
     xcb "$logs/tests.log" -scheme WortelTests test
@@ -51,7 +57,8 @@ if run macos; then
     # shellcheck disable=SC2086
     products=$(xcodebuild -project Wortel.xcodeproj -scheme Wortel -configuration Debug ${XCODEBUILD_FLAGS:-} \
       -showBuildSettings 2>/dev/null | awk -F' = ' '/ BUILD_ROOT /{print $2; exit}')
-    python3 scripts/quality/ratchet.py "$logs/app.log" "$logs/tests.log" \
+    # RATCHET_LOWER=1 writes every count that fell into the baseline.
+    python3 scripts/quality/ratchet.py "$logs/app.log" "$logs/tests.log" ${RATCHET_LOWER:+--lower} \
       --index-store "$(dirname "$(dirname "$products")")/Index.noindex/DataStore"
     rm -rf "$logs"
     # The release version numbers, held to Sparkle's comparator. After the

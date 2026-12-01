@@ -290,8 +290,14 @@ enum PageShadow {
     /// Its blur, and how far down it falls, on screen.
     static let blur: CGFloat = 5
     static let drop: CGFloat = 1.5
-    /// How far it reaches past the page's edge.
-    static var room: CGFloat { blur * 2 + drop }
+    /// How far it reaches past the page's edge: a whole point, so the
+    /// page's edge falls between two pixels of the picture at any density.
+    /// At 11.5 (blur twice and the drop, as it was) a screen that is not
+    /// Retina cut the page out in the middle of a pixel, and that pixel's
+    /// shadow lay over the page: a line round every page, alpha 33 of 255
+    /// (found on CI's runner, measured 2026-12-01). Retina hid it: 11.5
+    /// points is 23 whole pixels there.
+    static var room: CGFloat { (blur * 2 + drop).rounded(.up) }
     /// The picture's side, in points: the room either side, the corners'
     /// round either side, and one point between to stretch.
     static var side: CGFloat { (room + PageEdge.radius) * 2 + 1 }

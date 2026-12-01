@@ -1,0 +1,20 @@
+# Only rules that find bugs: a crash, a leak, a lost error, a condition that
+# can never be what it says. No style rules, and no reformatting: Wortel's
+# style is what the code already is. scripts/quality/ratchet.sh holds the
+# count per rule to the checked-in baseline, so a change may lower it and
+# never raise it. Every rule here is argued in docs/quality.md.
+only_rules:
+  - force_try
+  - force_cast
+  - unowned_variable_capture
+  - discarded_notification_center_observer
+  - unhandled_throwing_task
+  - identical_operands
+  - duplicate_conditions
+  - duplicated_key_in_dictionary_literal
+  - unused_setter_value
+  - self_in_property_initialization
+included:
+  - Wortel
+  - WortelCLI
+  - WortelKeeper

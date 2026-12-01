@@ -409,3 +409,36 @@ window's path menu had the same loop.
 the system to have a fixed point. End it on something the loop owns: a
 shorter string, a count. And test the app's oldest supported macOS where a
 Foundation call decides when a loop ends.
+
+## 2026-12-01. A pty closed twice took someone else's descriptor
+
+**Seen:** under load, the keeper's tests failed in ways that made no sense
+together: `recv` and even `listen` on a socket made a line earlier said
+"Bad file descriptor", a client was told the keeper wasn't running, a second
+keeper was allowed the first one's socket. Never with `KeeperTests` alone;
+always after other tests had run in the same process. CI's runners had shown
+it too.
+
+**Cause:** `PtyHost`'s read source closed its pty from its cancel handler,
+and with the host already freed it did so unchecked. A hangup cancels the
+reader and queues that handler; the keeper then drops the session, the
+host's `deinit` finds no reader and closes the pty itself; then the handler
+runs and closes the same number again. By then the kernel had given it to
+whatever opened next: in the keeper, another session's pty, an app's
+connection or a channel's socket. Found by loading a small library into the
+test process that kept the stack of the last `close` of every descriptor
+and printed it when a call later failed on it.
+
+**Changed:** the cancel handler holds the host's state, not the host, and
+closes only while the descriptor is still the pty (`PtyHost.startReading`).
+`PtyHostCloseTests` frees a host with its handler held back and puts
+/dev/null on the freed number; the old code closed it.
+
+**Not this:** the attach race (`docs/decisions.md`, 2026-11-23), a second
+attach getting a channel with no snapshot, still fails under load with the
+fix in.
+
+**Rule:** a descriptor has one owner, and whoever closes it marks it closed
+under the same lock. A second close is never harmless: it closes someone
+else's. When failures make no sense together, find who closed the
+descriptor, not who used it.

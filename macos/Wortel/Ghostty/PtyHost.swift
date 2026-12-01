@@ -369,12 +369,17 @@ final class PtyHost: @unchecked Sendable {
                 }
             }
         }
-        source.setCancelHandler { [weak self] in
-            guard let self else {
-                close(fd)
-                return
-            }
-            self.shared.withLock { state in
+        // The state, not `self`, and the check always: whoever closes the
+        // descriptor sets `master` to -1, so of the cancel handler and
+        // `takeReader` (the host freed while a cancelled reader's handler is
+        // still queued: a hangup, then the keeper dropping the session) only
+        // one closes it. With `self` gone this used to close `fd` unchecked, a
+        // second time, and the number by then was someone else's: another
+        // session's pty, an app's connection, a channel's socket (caught with
+        // a close recorder in the tests, 2026-12-01).
+        let shared = self.shared
+        source.setCancelHandler {
+            shared.withLock { state in
                 guard state.master == fd else { return }
                 close(fd)
                 state.master = -1

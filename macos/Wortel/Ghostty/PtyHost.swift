@@ -80,6 +80,12 @@ final class PtyHost: @unchecked Sendable {
         /// system is free to hand to someone else.
         var hasExited = false
         var reader: DispatchSourceRead?
+        /// A read source was made for `master`. From then on its cancel
+        /// handler is the one that closes the descriptor, whoever cancels it:
+        /// closing it first would leave the source on a number the kernel may
+        /// hand to someone else (libdispatch: "monitored resource vanished
+        /// before the source cancel handler was invoked").
+        var sourceMade = false
         /// The terminal reading this pty has not been given a size yet, so
         /// what it reports is libghostty's own placeholder. See
         /// `ignoreSizesUntilTold`.
@@ -369,14 +375,14 @@ final class PtyHost: @unchecked Sendable {
                 }
             }
         }
-        // The state, not `self`, and the check always: whoever closes the
-        // descriptor sets `master` to -1, so of the cancel handler and
-        // `takeReader` (the host freed while a cancelled reader's handler is
-        // still queued: a hangup, then the keeper dropping the session) only
-        // one closes it. With `self` gone this used to close `fd` unchecked, a
-        // second time, and the number by then was someone else's: another
-        // session's pty, an app's connection, a channel's socket (caught with
-        // a close recorder in the tests, 2026-12-01).
+        // The one closer of the descriptor once there is a source
+        // (`Shared.sourceMade`), so it holds the state rather than the host:
+        // the host may be freed before it runs (a hangup cancels the reader,
+        // then the keeper drops the session). It used to close `fd` unchecked
+        // then, after `deinit` had already closed it, and the number by then
+        // was someone else's: another session's pty, an app's connection, a
+        // channel's socket (caught with a close recorder in the tests,
+        // 2026-12-01, docs/incidents.md).
         let shared = self.shared
         source.setCancelHandler {
             shared.withLock { state in
@@ -387,6 +393,7 @@ final class PtyHost: @unchecked Sendable {
         }
         shared.withLock {
             $0.reader = source
+            $0.sourceMade = true
             $0.isReading = true
         }
         source.resume()
@@ -696,7 +703,9 @@ final class PtyHost: @unchecked Sendable {
         shared.withLock { state -> DispatchSourceRead? in
             state.isReading = false
             guard let reader = state.reader else {
-                if state.master >= 0 {
+                // Never read, so no handler will close it. Once there was a
+                // source, its handler does, even with the host gone.
+                if state.master >= 0, !state.sourceMade {
                     close(state.master)
                     state.master = -1
                 }

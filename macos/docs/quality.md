@@ -327,3 +327,39 @@ reformatted.
 | `duplicated_key_in_dictionary_literal` | the first value silently lost | 0 |
 | `unused_setter_value` | a setter that ignores what it was given | 0 |
 | `self_in_property_initialization` | `self` there is not the instance | 0 |
+
+## The plan
+
+Ranked by bugs prevented times change cost saved, over effort, each scored 1
+to 5 from the numbers above. The scores are judgement; the inputs are not.
+Decided with the owner on 2026-12-01.
+
+| # | Work | Bugs | Cost saved | Effort | Score |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Saved state and resume out of `SessionManager` into tested value types, with a test per incident and property tests on the session file and the keeper's wire | 5 | 4 | 3 | 6.7 |
+| 2 | `SWIFT_STRICT_CONCURRENCY=complete` everywhere (one error to fix), the ratchet holding its warnings; `WortelCLI` to Swift 6 now, `WortelKeeper` after its two errors, the app file by file | 3 | 1 | 1 | 3.0 |
+| 3 | The terminal boundary: what `GhosttyRuntime` and `SurfaceView` decide (size, appearance, a freed surface) into tested types | 4 | 3 | 4 | 3.0 |
+| 4 | Agent signals out of `SessionManager` (activity, busy, OSC 7501, attention) | 3 | 3 | 3 | 3.0 |
+| 5 | The two races: `FileMatch.rank`'s shared arrays, `ProcessExitWatch` made safe on any queue; Thread Sanitizer on CI weekly | 2 | 1 | 1 | 2.0 |
+| 6 | The keeper attach race under load (open, skipped on CI) | 4 | 2 | 4 | 2.0 |
+| 7 | Menu actions out of `AppDelegate` (63 commits shared with `MainMenu`) | 2 | 3 | 3 | 2.0 |
+| 8 | The 40 tests with Auto Layout conflicts | 1 | 1 | 2 | 0.5 |
+| 9 | Periphery's 54 unused declarations | 1 | 1 | 2 | 0.5 |
+
+The decisions behind it:
+
+- **Code gets under test by taking its pure parts out**, into small types
+  `WortelTests` already compiles, not by hosting the tests in the app (every
+  test would launch libghostty, Metal and a shell) and not by a framework
+  split (a move across every hotspot at once). The big files shrink as each
+  slice leaves.
+- **The compiler goes to complete checking now**, with the ratchet holding
+  what it finds; Swift 6 comes per target, the smallest first.
+- **`SessionManager` is cut at saved state and resume first**: the largest
+  kind of incident, and where the session file is read.
+- **The verdict on a slice is what needs no users**: each incident's test
+  failing on the code before its fix, the mutation score of the module, the
+  ratchet's counts, and over months the rate at which commits to a hotspot
+  need fixing (`history.py` again). Crashes, hangs and unclean exits per
+  launch stay recorded in "Field data" and are read as a verdict only past a
+  few hundred launches a release.

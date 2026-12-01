@@ -144,14 +144,18 @@ final class SavedAgentTests: XCTestCase {
         PersistedSession(id: UUID(), name: "s", title: "", cwd: "/work/repo", selected: false,
                          nameSource: "user", gitPanelVisible: nil,
                          runningAgent: agent, runningArgv: agent, runningConversationID: conversation,
-                         runningStartedAt: startedAt, agentAsleep: asleep)
+                         runningStartedAt: startedAt,
+                         // As the decoder fills it, so the entry is one the app could read.
+                         lastConversationID: conversation, agentAsleep: asleep)
     }
 
-    /// `said`: what a running agent's process says it is in. `guessed`: what
-    /// a guess by start time finds, which can be another session's.
-    private func records(on disk: Set<String>, said: String? = nil, guessed: String? = nil) -> SavedAgent.Records {
+    /// `said`: what a running agent's process says it is in. `named`: what
+    /// its command line names. `guessed`: what a guess by start time finds,
+    /// which can be another session's.
+    private func records(on disk: Set<String>, said: String? = nil, named: String? = nil,
+                         guessed: String? = nil) -> SavedAgent.Records {
         SavedAgent.Records(observe: { _, livePID, _, _, _, guessing in
-                               livePID != nil ? said : (guessing ? guessed : nil)
+                               livePID != nil ? said : (guessing ? guessed : named)
                            },
                            exists: { _, id, _ in disk.contains(id) })
     }
@@ -179,13 +183,15 @@ final class SavedAgentTests: XCTestCase {
 
     /// 2026-10-07, the wrong conversations: a crash can leave a marker for a
     /// run that began after the last save, and the saved id is then another
-    /// run's. It is not resumed into.
+    /// run's. It is not taken as what the newer run said it was in, which
+    /// would put it before everything else: the conversation the newer run's
+    /// command line names comes first.
     func testIncident20261007ACrashesNewerRunDoesNotTakeTheSavedConversation() {
         let saved = persisted(startedAt: now.addingTimeInterval(-600))
-        let newer = marker(startedAt: now.addingTimeInterval(-60))
+        let newer = marker(startedAt: now.addingTimeInterval(-60), argv: "claude --resume c-named")
         let restored = SavedAgent.restore(saved, marker: newer, locate: { _ in .gone },
-                                          records: records(on: ["c-saved"]))
-        XCTAssertNotEqual(restored.conversationID, "c-saved")
+                                          records: records(on: ["c-saved", "c-named"], named: "c-named"))
+        XCTAssertEqual(restored.conversationID, "c-named")
     }
 
     /// The same run (same start time) does take it.

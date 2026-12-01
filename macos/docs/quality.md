@@ -378,7 +378,8 @@ The decisions behind it:
 
 What a save records about a session's agent and what the next launch makes
 of it left `SessionManager` for `SavedAgent` (`Wortel/Sessions/SavedAgent.swift`),
-pure and compiled into `WortelTests`. `SessionStore` took the 2026-09-29 rule
+compiled into `WortelTests`, with the process table, the clock and the
+agents' conversation records passed in. `SessionStore` took the 2026-09-29 rule
 (no save before the file is read) from `SessionManager`, so it holds for any
 caller. Behaviour is otherwise unchanged, with one fix below.
 
@@ -397,8 +398,8 @@ every rule in place:
 | 2026-10-10 | an agent that ended with its shell is saved (logout) | fails |
 | 2026-11-20 | a conversation never written starts afresh | fails |
 
-**Property tests** (`Seeded`, 200 cases each by default, `WORTEL_TEST_SEEDS`
-for more): the session file round trip, damaged files, one odd field in one
+**Property tests** (`Seeded`, 200 cases each by default;
+`TEST_RUNNER_WORTEL_TEST_SEEDS=100000 xcodebuild … test` for more): the session file round trip, damaged files, one odd field in one
 session (`SessionFileTests`); the keeper's channel cut anywhere, any bytes,
 headers, commands and replies round trip, damaged lines
 (`KeeperWirePropertyTests`).
@@ -426,8 +427,21 @@ conditions that recognise a missing file, where for every error Foundation
 gives here another condition answers the same.
 
 **What moved in the baseline's numbers:** `SessionManager` went from 6,631
-to 6,536 lines and from 1,476 to 1,450 total complexity; the 36 that left
-are in `SavedAgent`, every branch of it under test. A small first cut, and
+to 6,536 lines and from 1,476 to 1,450 total complexity (26 fewer: 27 left,
+1 is the adapter that hands a session's fields over). `SavedAgent` holds them
+at 36, every branch under test. A small first cut, and
 the one the incidents pointed at. The verdict on it over time is the
 "Where bugs came from" table run again: commits to these files that later
 need a fix.
+
+**Found and left for its own change:** the `/code-review max` of this slice
+found that an agent's launch folder is not saved. `toSave` knows it (the
+marker's `cwd`), `PersistedSession` has no field for it, and `restore` uses
+the session's folder. In bash, which reports the folder only at a prompt,
+`cd ~/proj && codex` in a session at `~/a`, then a quit and a launch (or an
+archived session restored), looks for the conversation in `~/a`, finds none,
+and starts Codex afresh. Pi the same; Claude looks in every project folder,
+and zsh and fish report the folder on every change. It was so before this
+slice (the logic moved unchanged). The fix is a `runningCwd` in the session
+file, used by `restore` and for where the shell starts, and it wants a test
+with real agents, so it is the next item on the plan, as a beta.

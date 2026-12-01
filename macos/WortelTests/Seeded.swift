@@ -17,7 +17,9 @@ struct Seeded: RandomNumberGenerator {
     }
 
     /// The seeds a property test runs: a fixed set, so a run is repeatable,
-    /// and `WORTEL_TEST_SEEDS` (a count) for a longer search by hand.
+    /// and `WORTEL_TEST_SEEDS` (a count) for a longer search by hand. Given
+    /// to `xcodebuild` as `TEST_RUNNER_WORTEL_TEST_SEEDS=100000`: it passes on
+    /// only what carries that prefix, without it.
     static var seeds: Range<UInt64> {
         let count = ProcessInfo.processInfo.environment["WORTEL_TEST_SEEDS"].flatMap(UInt64.init) ?? 200
         return 0..<count

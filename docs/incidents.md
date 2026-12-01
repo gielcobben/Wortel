@@ -429,10 +429,18 @@ connection or a channel's socket. Found by loading a small library into the
 test process that kept the stack of the last `close` of every descriptor
 and printed it when a call later failed on it.
 
-**Changed:** the cancel handler holds the host's state, not the host, and
-closes only while the descriptor is still the pty (`PtyHost.startReading`).
-`PtyHostCloseTests` frees a host with its handler held back and puts
-/dev/null on the freed number; the old code closed it.
+**Changed:** once a pty has a read source, its cancel handler is the only
+thing that closes it (`Shared.sourceMade`), and it holds the host's state,
+not the host, so it still does with the host gone. Closing first was also
+what libdispatch logs as a client bug ("monitored resource vanished before
+the source cancel handler was invoked"). `PtyHostCloseTests` frees a host
+with the handler held back: the pty is open until the handler runs and
+closed once when it does; the old code had closed it already.
+
+**Still open, the same kind:** `PtyHost.type` reads the descriptor's number
+under the lock and writes to it after letting go, so a close in between,
+and the number given to the next thing opened, would put the bytes there.
+A few instructions wide; under load is when this incident showed.
 
 **Not this:** the attach race (`docs/decisions.md`, 2026-11-23), a second
 attach getting a channel with no snapshot, still fails under load with the

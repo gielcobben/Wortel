@@ -20,7 +20,10 @@ reformat, and the linter has no style rule.
   (`project.yml`), and the list holds the pure parts. The app files that
   are in it are 85% covered. The ones that cause the bugs are 0%.
 - **CI never built the app.** `check.sh` ran the tests, and the tests
-  compile 151 of the app's 252 files. It builds the app now.
+  compile 151 of the app's 252 files. It builds the app now, and the first
+  run showed what that had hidden: since 2026-09-30 the app needs the
+  macOS 27 SDK, and CI ran Xcode 26.6, which cannot build it. CI is on the
+  `xcode-27` image now.
 - **The compiler checks little of the threading.** Swift 5 mode with
   `targeted` concurrency checking gives 55 warnings. `complete` gives 317,
   and Swift 6 mode 74 errors. Nearly all are about isolation and Sendable,

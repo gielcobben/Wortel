@@ -145,7 +145,11 @@ final class ScreenMarkup {
         else { return }
         PermissionDragHelp.shared.show(
             pane: pane,
-            permission: "Screen Recording",
+            // The list's heading, as System Settings words it: macOS 15
+            // put system audio in with the screen.
+            list: ProcessInfo.processInfo.isOperatingSystemAtLeast(
+                OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0))
+                ? "Screen & System Audio Recording" : "Screen Recording",
             cost: "Programs run in Wortel's terminals can then record the screen too.",
             granted: { CGPreflightScreenCaptureAccess() })
     }

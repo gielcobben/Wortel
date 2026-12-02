@@ -2,8 +2,10 @@ import AppKit
 
 /// A grant that only happens in a list in System Settings, made a drag:
 /// System Settings is opened at the list, and a small card of Wortel's sits
-/// at the foot of its window, the app's icon and "Drag Wortel into the list
-/// above", as the ChatGPT app does for its own. The whole card is the
+/// at the foot of its window, the app's icon and "Drag Wortel into the top
+/// list" over the heading of that list, as the ChatGPT app does for its
+/// own. The heading, because the pane can have more than one list (Screen
+/// Recording's has a second, for audio only). The whole card is the
 /// handle. Without it, the way in is finding Wortel through the list's +
 /// button. Used for Screen Recording (`ScreenMarkup`), which macOS asks
 /// about once and never again.
@@ -12,8 +14,9 @@ import AppKit
 /// to take seconds) and appears with it, under the list's column, then
 /// follows the window. A card up before the window was a card about a list
 /// that was not there (the owner, 2026-12-02). It goes when the grant is
-/// on, on its ×, or when System Settings quits; while the window is away
-/// (minimised, swapping panes) it is hidden, not gone. Finding the window
+/// on, on its ×, or when System Settings' window closes or the app quits:
+/// closing the window does not quit System Settings, and a card left over
+/// the desk was about nothing. Finding the window
 /// takes no permission: the window server gives every window's frame and
 /// owner to anyone, and only a title needs Screen Recording.
 ///
@@ -31,27 +34,32 @@ final class PermissionDragHelp {
     private var granted: () -> Bool = { false }
     /// When System Settings was asked to open.
     private var opened = Date.distantPast
-    /// Its window was found: from then on, System Settings quitting ends it.
+    /// Its window was found: from then on, the window going ends it.
     private var seen = false
+    /// When the window was last missing since it was seen, which a moment
+    /// of is not its closing.
+    private var missing: Date?
 
     private init() {}
 
     /// Opens `pane` and shows the card with its window until `granted` says
-    /// yes. `cost` is the card's tooltip: what else the grant gives. Shown
-    /// again while up, it opens the pane again.
-    func show(pane: URL, permission: String, cost: String, granted: @escaping () -> Bool) {
+    /// yes. `list` is the heading over the list to drag into, as System
+    /// Settings words it; `cost` is the card's tooltip: what else the grant
+    /// gives. Shown again while up, it opens the pane again.
+    func show(pane: URL, list: String, cost: String, granted: @escaping () -> Bool) {
         self.granted = granted
         opened = Date()
         NSWorkspace.shared.open(pane)
         guard panel == nil else { return }
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Wortel"
-        let card = PermissionDragCard(app: Bundle.main.bundleURL, name: name, permission: permission,
+        let card = PermissionDragCard(app: Bundle.main.bundleURL, name: name, list: list,
                                       close: { [weak self] in self?.close() })
         card.toolTip = cost
         let panel = PermissionDragPanel(card: card)
         card.onDrag = { [weak panel] dragging in panel?.ignoresMouseEvents = dragging }
         self.panel = panel
         seen = false
+        missing = nil
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -80,9 +88,13 @@ final class PermissionDragHelp {
         // Mid-drag the card stays put: moving it would move the drag's start.
         guard !panel.ignoresMouseEvents else { return }
         guard let window = Self.window(of: app.processIdentifier) else {
-            if panel.isVisible { panel.orderOut(nil) }
+            guard seen else { return }
+            let since = missing ?? Date()
+            missing = since
+            if Date().timeIntervalSince(since) > 0.5 { close() }
             return
         }
+        missing = nil
         let size = panel.frame.size
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(window) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? window
@@ -147,8 +159,8 @@ private final class PermissionDragPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// One row: the app's icon, "Drag Wortel into the list above" over "to allow
-/// Screen Recording", and ×. On the command palette's material, with the
+/// One row: the app's icon, "Drag Wortel into the top list" over "under
+/// Screen & System Audio Recording", and ×. On the command palette's material, with the
 /// corners of System Settings' own list boxes. The whole card but the × is
 /// the handle, and the drag carries the app itself.
 private final class PermissionDragCard: NSView, NSDraggingSource {
@@ -159,7 +171,7 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
     private let shut = HoverFillButton.glyph("xmark", "Close")
     private var down: CGPoint?
 
-    init(app: URL, name: String, permission: String, close: @escaping () -> Void) {
+    init(app: URL, name: String, list: String, close: @escaping () -> Void) {
         self.app = app
         self.close = close
         super.init(frame: .zero)
@@ -174,10 +186,10 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
         material.state = .active
         let icon = NSImageView(image: NSWorkspace.shared.icon(forFile: app.path))
         icon.imageScaling = .scaleProportionallyUpOrDown
-        let heading = NSTextField(labelWithString: "Drag \(name) into the list above")
+        let heading = NSTextField(labelWithString: "Drag \(name) into the top list")
         heading.font = .systemFont(ofSize: 13)
         heading.textColor = .labelColor
-        let line = NSTextField(labelWithString: "to allow \(permission)")
+        let line = NSTextField(labelWithString: "under \(list)")
         line.font = .systemFont(ofSize: 12)
         line.textColor = .secondaryLabelColor
         shut.target = self

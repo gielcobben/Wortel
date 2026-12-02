@@ -1334,9 +1334,11 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
 - **Screen Recording.** Needed for the pictures and a window's title. A
   press without it opens System Settings at the Screen Recording list and
   puts one small card at the foot of its window (`PermissionDragHelp`),
-  as the ChatGPT app does: Wortel's icon, "Drag Wortel into the list
-  above" over "to allow Screen Recording", and ×; the whole card is the
-  handle, and its tooltip says what else the grant gives. macOS's own
+  as the ChatGPT app does: Wortel's icon, "Drag Wortel into the top list"
+  over "under Screen & System Audio Recording" (the list's heading, which
+  is "Screen Recording" before macOS 15; the pane has a second list, for
+  audio only, so "the list above" did not say which), and ×; the whole
+  card is the handle, and its tooltip says what else the grant gives. macOS's own
   prompt is not used: it is shown once ever, and leaves you at the list
   to find Wortel with its + button. The card appears with System
   Settings' window, under the list's column (or inside the window's foot
@@ -1345,7 +1347,8 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
   up after 5 s, so a slow start showed nothing; the second was up before
   System Settings and was a big card of three parts. Now it waits as long
   as System Settings is starting (20 s at most) and goes when the grant
-  is on, on its ×, or when System Settings quits. After PermissionFlow
+  is on, on its ×, or when System Settings' window closes (closing it
+  does not quit System Settings, and the card stayed over the desk). After PermissionFlow
   (MIT): the drag carries the app as Finder's would, and the card lets
   the pointer through while a drag is on, so it never covers the drop.
   A terminal's grant is shared by every program run in it (macOS charges

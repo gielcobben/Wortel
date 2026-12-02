@@ -3,6 +3,48 @@
     <channel>
         <title>Wortel</title>
         <item>
+            <title>2026.49.1 beta 1</title>
+            <pubDate>Wed, 02 Dec 2026 11:46:18 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2026.49.1b1</sparkle:version>
+            <sparkle:shortVersionString>2026.49.1 beta 1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    margin: 0; padding: 12px 14px;
+    color: #16171b; background: transparent;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0 0 10px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  strong { font-weight: 600; }
+  code {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  a { color: #0070f5; }
+</style>
+<h1>Mark up anything on your screen, and OpenCode works like the other agents</h1>
+<p class="date">Wortel 2026.49.1 beta 1 &middot; 2026-12-02</p>
+<p><strong>Mark up your screen.</strong> Press ⇧⌘M in any app and a clear layer goes over the display under the pointer. Click a window or draw around anything, write your sentence, and press Return to copy it, or ⌘Return to type it into the agent Wortel is showing. Use Apps lets you click through to what’s underneath. A mark follows its window when you move it, but not a scroll inside it. Esc leaves, and the note isn’t kept.</p>
+<p><strong>What it asks of your Mac.</strong> It needs Screen Recording: the first press opens System Settings, where you drag Wortel’s icon into the list. Programs you run in Wortel get that permission too. While Wortel is running, ⇧⌘M is Wortel’s in every app, so another app that uses it won’t get it.</p>
+<p><strong>PDFs.</strong> A PDF now opens in Wortel’s own view. You can mark it up, search it with ⌘F and zoom it, and one an agent rebuilds keeps your place. A PDF from another website stays in the browser’s viewer until you press Mark Up.</p>
+<p><strong>Notes and zoom.</strong> ⌘Return also works over a preview, for an agent that says what it’s doing, such as Claude Code. A copied note is now done with, so the next one starts empty. Hold Space while drawing to move the mark. A pinch and ⌘+ ⌘− ⌘0 zoom every preview.</p>
+<p><strong>OpenCode.</strong> Each session now reopens its own OpenCode 2 conversation, even with two in one folder. Notifications quote the answer, and your prompts are in ⌘Y. New sessions start it with its own tabs off, because they made it report finished too early. If you’ve set its tabs yourself, yours stand.</p>
+<p><strong>Open Recent.</strong> Closing a folder’s last session took the folder off the sidebar. Session ▸ Open Recent now lists the folders you opened lately.</p>
+<p><strong>Settings.</strong> Appearance picks System, Light or Dark.</p>
+<p><strong>Splits.</strong> Double-click a tab to zoom its split, and again to show the others.</p>
+<p><strong>Agents.</strong> <code>wortel new</code> and <code>wortel rename</code> now keep a session in its project’s folder. An agent asked to run a dev server runs it itself, where it can read the errors.</p>
+<p><strong>Smaller things.</strong> A new terminal beside an agent working in its own folder under <code>~/Wortel</code> now opens in your home folder. A finished turn’s ring no longer sits beside the working dots. Paste works in the mark-up note. A <code>~/.claude/settings.json</code> that is a link is now read. Usage data now says when mark-up is used on a PDF, as for other previews, and never what you marked or wrote. Screen mark-up isn’t counted.</p>]]></description>
+            <enclosure url="https://updates.wortel.sh/Wortel-2026.49.1b1.zip" length="30587495" type="application/octet-stream" sparkle:edSignature="O/UuhMx2LlswG+oNJcII1wdfGKgvXf7Uv7l8jeumgOT02KZZOF+6Pfhyii044rfBrN6TP+2AW4Fm45KZX89vBg=="/>
+        </item>
+        <item>
             <title>2026.48.4 beta 1</title>
             <pubDate>Fri, 27 Nov 2026 15:15:02 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -76,44 +118,6 @@
 <p><strong>Smaller things.</strong> <code>wortel split</code> opens a terminal in a split beside a session, and <code>wortel split down -- &#x3C;command></code> runs a dev server or a log there. A session made with <code>wortel new</code> is now filed right after the session that ran it. A slow start shows a spinner on its empty page. A beta now says “Wortel Beta” in the menu bar, the Dock and Finder, so you can tell it from the regular app. Settings ▸ Beta updates takes this Mac off the beta channel.</p>
 <p><strong>Usage data.</strong> Wortel now counts when mark-up is turned on and when a note is copied: over which kind of preview, roughly how many marks, and whether one was a picked element. It also counts <code>wortel split</code>, and a tab opened in a split. Never what was marked, a word of the note, or any file, folder or repository name.</p>]]></description>
             <enclosure url="https://updates.wortel.sh/Wortel-2026.48.3.zip" length="29856352" type="application/octet-stream" sparkle:edSignature="9KQZ53rsUR5Y1rDSZvKCRclKjD+DAUwbVJOybr7j1kXI1DQAN5XhF2CAXPffj3yafFByH0FbwFPUJTV0DMyQDA=="/>
-        </item>
-        <item>
-            <title>2026.48.2</title>
-            <pubDate>Fri, 27 Nov 2026 09:56:13 -0500</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>2026.48.2</sparkle:version>
-            <sparkle:shortVersionString>2026.48.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    margin: 0; padding: 12px 14px;
-    color: #16171b; background: transparent;
-  }
-  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
-  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
-  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
-  p { margin: 0 0 10px; }
-  ul { margin: 0 0 10px; padding-left: 18px; }
-  li { margin-bottom: 5px; }
-  strong { font-weight: 600; }
-  code {
-    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
-    padding: 1px 4px; border-radius: 4px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  a { color: #0070f5; }
-</style>
-<h1>Split it anywhere, and mark up what you see</h1>
-<p class="date">Wortel 2026.48.2 &middot; 2026-11-27</p>
-<p><strong>Splits, each with its own tabs.</strong> ⌘D splits the split you are in to the right and ⇧⌘D splits it down, each with a new terminal. A tab let go on the edge of a split makes a new split there, and let go on its middle moves into it. Changes and Files still open beside the terminal with ⌥⌘B, and ⌘J still takes you to a terminal under the main one. ⇧⌘↩ zooms the split you are in to the whole window and back, and View ▸ Reset Layout puts every tab back where a session starts with it, closing nothing.</p>
-<p><strong>A tab that asks what it should be.</strong> The + in a split’s row, or ⌥⌘T, opens an empty tab listing Terminal, Browser, Changes, History and Files. Click one or press its first letter. ⌘] and ⌘[ walk the splits, ⌃⌥⌘ and an arrow goes to the split on that side, and ⌃⌘ and an arrow moves the tab in front there.</p>
-<p><strong>Mark up what you see.</strong> Mark Up (⇧⌘M) works over a page in a browser tab, a file’s source, its diff, rendered Markdown and an image. Click an element of a page, or draw around anything with a box, a pen, an arrow or a highlighter. Your note goes in a bar at the bottom, with each mark in it as a chip. Return copies it as plain text with a picture of each mark, ready to paste to an agent. Nothing is typed or sent for you.</p>
-<p><strong>The browser tab grew up.</strong> ⌘F finds in a page, with Safari’s keys. A download is saved to Downloads, named .download until it is whole. It never replaces a file and is never opened, and a button in the tab’s header lists what was saved. An .html file opens as the page it makes, reloads when the file changes, and ⌥⌘U shows its source.</p>
-<p><strong>Smaller things.</strong> <code>wortel split</code> opens a terminal in a split beside a session, and <code>wortel split down -- &#x3C;command></code> runs a dev server or a log there. A session made with <code>wortel new</code> is now filed right after the session that ran it. A slow start shows a spinner on its empty page. Settings ▸ Beta updates takes this Mac off the beta channel.</p>
-<p><strong>Usage data.</strong> Wortel now counts when mark-up is turned on and when a note is copied: over which kind of preview, roughly how many marks, and whether one was a picked element. It also counts <code>wortel split</code>, and a tab opened in a split. Never what was marked, a word of the note, or any file, folder or repository name.</p>]]></description>
-            <enclosure url="https://updates.wortel.sh/Wortel-2026.48.2.zip" length="29855219" type="application/octet-stream" sparkle:edSignature="JuEOG8a7tqv00zETRMZRvSpsUl57lXJYnoktp618/Xkz2Pt7DxJdhdFbU/Y2yIXtzK/c46USdqmeIPeVcUuMCQ=="/>
         </item>
         <item>
             <title>2026.48.1</title>

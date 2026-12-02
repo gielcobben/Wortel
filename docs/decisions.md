@@ -2051,6 +2051,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   warm, which would be instant and would cost memory, hooks and MCP servers
   for a session nobody may open.
 
+- **2026-12-02. Session ▸ Open Recent.** A folder leaves the sidebar with
+  its last session, and a tester found nothing brought it back but ⌘O's
+  panel. The list is macOS's own recent documents (Wortel declares
+  `public.folder`), so it is as long as System Settings says, it is in the
+  Dock icon's menu too, and Wortel keeps no list of its own. A folder is
+  recorded when a person opens it: ⌘O, Finder or the Dock, a drop on the
+  sidebar, and a pick from the menu. Not a worktree opened from ⌘P, and not
+  a shell's `cd`. The menu is Wortel's, not AppKit's automatic one, which
+  would open the pick as a document; a pick does what ⌘O does
+  (`RecentFoldersMenu`). Not hand-checked: the menu as drawn.
+
 ## Attention and agent detection
 
 - **2026-07-10. Take the agent's own signal; fall back to the screen.** No

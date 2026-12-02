@@ -43,6 +43,7 @@ Sessions take the keys Codex and cmux give their chats and workspaces.
 | New terminal at home (on the same condition as New terminal) | ⌃⌥⌘N | |
 | New worktree session | ⌥⇧⌘N | |
 | Open folder | ⌘O | Codex, cmux, every Mac app |
+| Open a folder opened lately | Session ▸ Open Recent | every Mac app |
 | Close session | ⇧⌘W | iTerm, Ghostty, Warp, VS Code (close window) |
 | Next / previous session | ⌥⌘↓ / ⌥⌘↑ | Arc (its sidebar's tabs) |
 | Back / forward through the sessions you've been on | ⌃⌘[ / ⌃⌘] | Safari, Chrome (⌘[ / ⌘], with ⌃ added because those are the areas here) |

@@ -514,6 +514,9 @@ targets:
       # every call site and crashed the app when it went unmet. A menu item copy
       # needs no window, so it's pinned here.
       - path: Wortel/UI/ClosureMenuItem.swift
+      # Open Recent's titles: a folder by its name, by its path where two
+      # share one.
+      - path: Wortel/UI/RecentFoldersMenu.swift
       - path: Wortel/UI/Chrome.swift
       - path: Wortel/UI/SideTabStrip.swift
       - path: Wortel/UI/TabHoverCard.swift

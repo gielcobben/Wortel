@@ -459,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // on the Dock icon to launch the app).
         pendingFolders.forEach { manager.openFolder($0, starting: .preferred) }
         pendingFolders = []
+        RecentFoldersMenu.shared.open = { [weak self] path in self?.openRecentFolder(path) }
         // Point each window's panel at its restored selection: it's what
         // raises the panel if that session had it up, and it seeds the cwd so
         // the first toggle resolves the right repo (no git work runs while
@@ -1259,6 +1260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         }.map(\.path)
         guard !folders.isEmpty else { return }
+        folders.forEach(RecentFoldersMenu.note)
         // At launch this can come before the sessions are restored.
         guard let manager, manager.hasRestored else { return pendingFolders += folders }
         folders.forEach { manager.openFolder($0, starting: .preferred) }
@@ -1726,6 +1728,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @objc func openFolder(_ sender: Any?) {
         focusMainWindow()
         openFolderSession(manager)
+    }
+
+    /// Session ▸ Open Recent: what ⌘O does with a folder it didn't ask for.
+    /// One that has gone since is not in the menu (`RecentFoldersMenu`).
+    func openRecentFolder(_ path: String) {
+        focusMainWindow()
+        RecentFoldersMenu.note(path)
+        manager.openFolder(path, starting: .preferred)
     }
 
     /// ⌘W closes **what you are looking at**. With a preview window key that is

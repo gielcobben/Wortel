@@ -15,7 +15,8 @@ talks to the app. Commands act on your own session unless given another one.
 ## Move this session to another project
 
 When the work turns to a project in another folder than the one this session
-started in, offer to move. Once the person agrees:
+started in, offer to move. Once the person agrees, stop the background
+commands you started (Wortel doesn't move you while one runs), then:
 
 ```sh
 wortel cd ~/Developer/opmaak
@@ -24,14 +25,14 @@ wortel cd ~/Developer/opmaak
 Then finish your reply and start nothing else. When your turn ends, Wortel
 quits you, `cd`s the shell there and resumes this same conversation, so the
 person sees that project's git and you get its own CLAUDE.md and settings.
-Anything you started that is still running stops. Never suggest `/add-dir` or a
-new session instead of a move.
+Never suggest `/add-dir` or a new session instead of a move.
 
 ## Close this session, and its worktree with it
 
 When the person asks to close this session, or to remove, delete or clean up
 the worktree you are working in, don't run `git worktree remove` or
-`git branch -d`, and don't tell them to. Run:
+`git branch -d`, and don't tell them to. Stop the background commands you
+started (one left running makes Wortel ask before closing), then run:
 
 ```sh
 wortel close
@@ -46,13 +47,15 @@ copied or committed somewhere else.
 
 ## A dev server, a watcher, a log
 
-Run it yourself, as a background command of your own, so you can read what it
-prints, see that it came up, and stop or restart it. Wortel shows it in the
-session's running processes. If your tool gives a background command a time
-limit, start it with the longest `timeout` it allows and tell the person when
-it will stop. Not `wortel split`, unless the person asks for it in a split or
-wants it to outlive that limit or this conversation: a background command
-stops when your session ends or moves, a split keeps running.
+Run it yourself, as a background command of your own (your tool's option for
+that, not `nohup` or `&`), so you can read what it prints, see that it came up,
+and stop or restart it. Wortel shows it in the session's running processes. If
+your tool gives a background command a time limit, start it with the longest
+`timeout` it allows and tell the person when it will stop. It also stops when
+your conversation ends, and when Wortel puts you to sleep after hours out of
+sight. Not `wortel split`, unless the person asks for it in a split or wants it
+to outlive those. A split keeps running through all of them, until it or this
+session is closed.
 
 ## Open a terminal beside this session
 

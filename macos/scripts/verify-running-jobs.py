@@ -76,7 +76,10 @@ SOURCES = ["Wortel/Processes/ProcessTable.swift", "Wortel/Processes/RunningJobs.
            # files through these.
            "Wortel/Sessions/AgentCommandLine.swift", "Wortel/Sessions/AgentFiles.swift",
            "Wortel/Sessions/AgentAnswer.swift", "Wortel/Sessions/ClaudeTranscriptTail.swift",
-           "Wortel/CLI/WortelCommand.swift",
+           # The `wortel` command's grammar, and the reminder times it parses.
+           "Wortel/CLI/WortelCommand.swift", "Wortel/Sessions/ReminderTime.swift",
+           # Which folder an OpenCode conversation is in, for its resume.
+           "Wortel/Sessions/OpenCodeStore.swift",
            # AgentResumeStore finds its folder through it (WORTEL_DATA_DIR).
            "Wortel/DataDirectory.swift"]
 

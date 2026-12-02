@@ -1,7 +1,7 @@
 import Foundation
 
 /// Which conversation an agent is in, for the agents that can resume an exact
-/// one: Claude, Pi and Codex.
+/// one: Claude, Pi, Codex and OpenCode.
 ///
 /// Every other agent resumes "the latest conversation in this folder"
 /// (`AgentResumeStore.resumeCommands`), which is right until two sessions run
@@ -22,6 +22,12 @@ import Foundation
 /// - **Codex**: `~/.codex/sessions/YYYY/MM/DD/rollout-<local start>-<id>.jsonl`,
 ///   whose first line is `session_meta` with the id, the cwd and the start.
 ///   Resume: `codex resume <id>`.
+/// - **OpenCode** (V2): says it, in its status reports. Each record is one of
+///   its conversations, by id (`ses_…`), so the session's is whichever it
+///   last reported working or waiting in (`SessionManager.programStatus`),
+///   and nothing is read for it. Its database (`OpenCodeStore`) is asked
+///   only which folder a conversation belongs to. Resume:
+///   `opencode --session <id>` (2.4.3, 2026-12-02).
 ///
 /// Pi and Codex write nothing until the first message and keep no file open,
 /// so a running one is identified by its command line, else by matching the
@@ -30,7 +36,12 @@ import Foundation
 /// file.
 enum AgentConversation {
     /// The agents this knows how to resume exactly.
-    static let exact: Set<String> = ["claude", "pi", "codex"]
+    static let exact: Set<String> = ["claude", "pi", "codex", "opencode"]
+
+    /// The agents that say which conversation they are in, in their status
+    /// reports, so nothing is looked up while they run: what they last said
+    /// is the answer, and their command line is older news.
+    static let reported: Set<String> = ["opencode"]
 
     /// The conversation a running agent is in, best evidence first. nil when
     /// nothing says, which leaves the caller with what it already knew.
@@ -67,6 +78,10 @@ enum AgentConversation {
             if let startedAt, let id = Codex.started(near: startedAt, cwd: cwd) { return id }
             guard Codex.resumesLatest(argv: argv) else { return nil }
             return Codex.latest(cwd: cwd)
+        case "opencode":
+            // While it runs, its reports say; this is for a relaunch, from
+            // the line that started it.
+            return OpenCodeStore.target(argv: argv)
         default:
             return nil
         }
@@ -81,6 +96,16 @@ enum AgentConversation {
         case "claude": return AgentResumeStore.claudeTranscriptExists(id: id, cwd: cwd)
         case "pi": return Pi.conversations(cwd: cwd).contains { $0.id == id }
         case "codex": return Codex.exists(id: id, cwd: cwd)
+        case "opencode":
+            // A database it can't read says nothing against the id OpenCode
+            // itself reported, and `--session` with an id it no longer has
+            // starts a new conversation rather than failing.
+            guard OpenCodeStore.isConversation(id) else { return false }
+            switch OpenCodeStore.directory(of: id) {
+            case .found(let directory): return samePath(directory, cwd)
+            case .missing: return false
+            case .unknown: return true
+            }
         default: return false
         }
     }
@@ -125,6 +150,7 @@ enum AgentConversation {
         case "claude": return ["--resume", id]
         case "pi": return ["--session", id]
         case "codex": return ["resume", id]
+        case "opencode": return OpenCodeStore.isConversation(id) ? ["--session", id] : nil
         default: return nil
         }
     }
@@ -660,22 +686,5 @@ struct OwedResume {
     /// starting.
     func isOwed(at now: Date) -> Bool {
         typedAt.map { now.timeIntervalSince($0) < Self.answerWithin } ?? true
-    }
-}
-
-extension PersistedSession {
-    /// The conversation saved for this session's running agent, if the save
-    /// was of the run `marker` records: a crash can leave a marker for a run
-    /// that began after the last save, and the saved id is then another
-    /// run's. The same run by its start time; a save from before start times
-    /// were kept (2026.47 and older) by its agent and command line. With no
-    /// marker, the saved run is the only one there is.
-    func savedConversation(forRunOf marker: AgentMarker?) -> String? {
-        guard let saved = runningConversationID else { return nil }
-        guard let marker else { return saved }
-        if let savedStart = runningStartedAt, let started = marker.startedAt {
-            return abs(savedStart.timeIntervalSince(started)) < 2 ? saved : nil
-        }
-        return runningAgent == marker.agent && runningArgv == marker.argv ? saved : nil
     }
 }

@@ -737,6 +737,10 @@ targets:
       # past its bounds is a hitch in the terminal beside it. Foundation only.
       - path: Wortel/Sessions/PromptHistory.swift
       - path: Wortel/Sessions/PromptHistoryStore.swift
+      # OpenCode's conversations, prompts and answers, read from its own
+      # SQLite database: a schema nobody documents, where a drift shows
+      # nothing rather than failing. Foundation and SQLite3 only.
+      - path: Wortel/Sessions/OpenCodeStore.swift
       # Why a session is asking for attention, and the rollup rule a collapsed
       # folder shows on behalf of what it hides. Pure, and the rollup is a
       # max-not-latest rule whose failure mode is silence: a blocked agent

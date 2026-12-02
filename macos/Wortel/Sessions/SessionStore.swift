@@ -657,3 +657,20 @@ enum ArchiveStore {
         }
     }
 }
+
+extension PersistedSession {
+    /// The conversation saved for this session's running agent, if the save
+    /// was of the run `marker` records: a crash can leave a marker for a run
+    /// that began after the last save, and the saved id is then another
+    /// run's. The same run by its start time; a save from before start times
+    /// were kept (2026.47 and older) by its agent and command line. With no
+    /// marker, the saved run is the only one there is.
+    func savedConversation(forRunOf marker: AgentMarker?) -> String? {
+        guard let saved = runningConversationID else { return nil }
+        guard let marker else { return saved }
+        if let savedStart = runningStartedAt, let started = marker.startedAt {
+            return abs(savedStart.timeIntervalSince(started)) < 2 ? saved : nil
+        }
+        return runningAgent == marker.agent && runningArgv == marker.argv ? saved : nil
+    }
+}

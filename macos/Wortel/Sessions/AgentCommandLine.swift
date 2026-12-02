@@ -65,8 +65,24 @@ enum AgentCommandLine {
         let words = words(argv)
         guard let index = words.firstIndex(where: { names(agent, $0) }) else { return nil }
         let front = words[...index].filter { $0 != "exec" }
-        guard front.allSatisfy(isPlain) else { return nil }
+        guard front.allSatisfy({ isPlain($0) || isLiteralAssignment($0) }) else { return nil }
         return Array(front)
+    }
+
+    /// `NAME='value'`: an environment prefix whose value is in single quotes,
+    /// which a shell reads back as exactly those characters. How a JSON
+    /// setting is passed (`OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'
+    /// opencode`), and leaving it out brought the agent back without it. A
+    /// value with a space in it is several words in the marker, and is still
+    /// left out.
+    static func isLiteralAssignment(_ word: String) -> Bool {
+        guard let equals = word.firstIndex(of: "="),
+              let first = word.first, first == "_" || first.isASCII && first.isLetter,
+              word[..<equals].allSatisfy({ $0 == "_" || $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { return false }
+        let value = word[word.index(after: equals)...]
+        guard value.count >= 2, value.first == "'", value.last == "'" else { return false }
+        return !value.dropFirst().dropLast().contains { $0 == "'" || $0.isNewline }
     }
 
     /// Whether `word` is the agent: its name, or a path ending in it.
@@ -155,5 +171,11 @@ enum AgentCommandLine {
             bare: ["--dangerously-bypass-approvals-and-sandbox", "--full-auto", "--search", "--oss"],
             valued: ["--model", "-m", "--ask-for-approval", "-a", "--sandbox", "-s",
                      "--profile", "-p", "-c", "--config", "--cd", "-C", "--add-dir"]),
+        // OpenCode V2's `--help` (2.4.3). `--auto` approves on its own;
+        // `--standalone` and `--server` say which server the conversation is
+        // on, so a resume without them looks for it on another.
+        "opencode": Flags(
+            bare: ["--auto", "--standalone"],
+            valued: ["--server"]),
     ]
 }

@@ -62,7 +62,7 @@ as in the Finder; right-click the selection to pin, mark, colour or close
 them all. Esc goes back to one. View ▸ Sort Unread First puts the sessions
 that want you at the top of each section.
 
-⌘Y searches what you've typed to Claude Code, Codex and Pi, in any session
+⌘Y searches what you've typed to Claude Code, Codex, Pi and OpenCode, in any session
 and any project (this one's first), and puts the one you pick in the
 session's input without sending it. ⌃R stays the shell's own history
 search, and the agent's.

@@ -273,9 +273,14 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
     # none. The program itself or the package a runner fetches it as (`npx
     # @anthropic-ai/claude-code` is claude, `bunx @mariozechner/pi-coding-agent`
     # is pi); quotes, a leading backslash and a version pin are not part of the
-    # name. See the zsh integration.
+    # name. `@opencode/cli` (OpenCode V2) is matched whole, since `cli` names
+    # nothing. See the zsh integration.
     function __ghostty_wortel_agent_name
         set --local name (string replace --all --regex '["\'\\\\]' '' -- $argv[1])
+        if string match --quiet --regex '^@opencode/cli(@.*)?$' -- $name
+            echo opencode
+            return 0
+        end
         set name (string replace --regex '^.*/' '' -- $name)
         if string match --quiet --regex '^.+@' -- $name
             set name (string replace --regex '@.*$' '' -- $name)
@@ -288,7 +293,7 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
                 set name pi
             case gemini-cli
                 set name gemini
-            case opencode-ai
+            case opencode-ai opencode2
                 set name opencode
             case aider-chat
                 set name aider

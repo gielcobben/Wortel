@@ -50,6 +50,8 @@ struct PromptHistoryStore: Sendable {
         var codex: URL
         /// Pi's sessions folder, not its agent folder.
         var piSessions: URL
+        /// OpenCode's database (`OpenCodeStore.database`).
+        var opencode: URL
 
         static func current(environment: [String: String] = ProcessInfo.processInfo.environment,
                             home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Locations {
@@ -62,7 +64,8 @@ struct PromptHistoryStore: Sendable {
             return Locations(claude: folder("CLAUDE_CONFIG_DIR", ".claude"),
                              codex: folder("CODEX_HOME", ".codex"),
                              piSessions: folder("PI_CODING_AGENT_DIR", ".pi/agent")
-                                .appendingPathComponent("sessions", isDirectory: true))
+                                .appendingPathComponent("sessions", isDirectory: true),
+                             opencode: OpenCodeStore.database(environment: environment, home: home))
         }
     }
 
@@ -89,6 +92,7 @@ struct PromptHistoryStore: Sendable {
         })
         lists.append(codexEntries(in: locations.codex))
         lists.append(piEntries(in: locations.piSessions))
+        lists.append(opencodeEntries(in: locations.opencode))
         var merged = PromptHistory.merged(lists, limit: Self.entryLimit)
         for index in merged.indices {
             if let directory = merged[index].directory { merged[index].project = project(of: directory) }
@@ -189,6 +193,29 @@ struct PromptHistoryStore: Sendable {
             return PromptHistory.codexDirectory(fromRolloutHeader: header)
         }
         return nil
+    }
+
+    // MARK: - OpenCode
+
+    /// OpenCode's prompts, from its database, newest `entryLimit`. Read
+    /// again only when the database or its write-ahead log has changed,
+    /// which is where OpenCode's writes land first.
+    private mutating func opencodeEntries(in database: URL) -> [PromptHistory.Entry] {
+        let log = URL(fileURLWithPath: database.path + "-wal")
+        guard let stamp = Self.stamp(of: database) else { return [] }
+        let logStamp = Self.stamp(of: log)
+        let key = database.path
+        if let cached = parsed[key], cached.size == stamp.size &+ (logStamp?.size ?? 0),
+           cached.modified == max(stamp.modified, logStamp?.modified ?? .distantPast) {
+            return cached.entries
+        }
+        let entries = OpenCodeStore.prompts(limit: Self.entryLimit, database: database).map {
+            PromptHistory.Entry(text: $0.text, agent: .opencode, directory: $0.directory, date: $0.date)
+        }
+        parsed[key] = Parsed(size: stamp.size &+ (logStamp?.size ?? 0),
+                             modified: max(stamp.modified, logStamp?.modified ?? .distantPast),
+                             entries: entries)
+        return entries
     }
 
     // MARK: - Pi

@@ -61,7 +61,10 @@ or `ESC _` arrives alone is held until it ends, after a session was named
 answers), and the first line that is a prompt rather
 than a dialog answer or a slash command (`FirstPrompt.accept`) goes to the
 on-device model with a prompt tuned to Claude's style. A prompt on the
-agent's command line (`codex "add a changelog page"`) is taken as is. Without
+agent's command line (`codex "add a changelog page"`) is taken as is; a
+quoted value after `NAME=` or `--flag=` is not one (a tester's
+`OPENCODE_CLI_CONFIG_CONTENT='{"tabs":…}' opencode` was named after the
+JSON, 2026-12-02). Without
 Apple Intelligence the title is the prompt's first sentence, cut at a word,
 which is what Cursor and Codex show.
 
@@ -77,7 +80,7 @@ prompt is accepted, the agent exits, 16 KB has passed, or fifteen minutes
 have, and the manager detaches it the moment any of those happen. Nothing is
 kept but the one line. Prompt history (⌘Y) doesn't change that: it reads the
 history each agent already keeps of what was typed to it (Claude Code's and
-Codex's `history.jsonl`, Pi's conversations), only while the panel is open,
+Codex's `history.jsonl`, Pi's conversations, OpenCode's database), only while the panel is open,
 and writes nothing of its own (`PromptHistory`). Three more rules: a title from the prompt is held for
 eight seconds so an agent that titles itself wins outright rather than the
 row renaming twice; an agent that was already running before this launch (a
@@ -150,7 +153,8 @@ the feature never relabels a session someone settled on long ago.
 ## Not done, on purpose
 
 Codex and opencode generate their own titles and keep them in a database
-(Codex: `~/.codex/state_5.sqlite`, `threads.title`), so a row could match
+(Codex: `~/.codex/state_5.sqlite`, `threads.title`; OpenCode V2 sends its
+title in each status record too, as `title=`), so a row could match
 their resume pickers the way Claude rows match Claude's. That is a reader per
 agent, and it is only worth writing for an agent that is actually in the
 terminal. Pi's `/name` reaches the terminal title as `pi - <name> - <dir>`,

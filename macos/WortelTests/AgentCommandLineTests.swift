@@ -46,6 +46,34 @@ final class AgentCommandLineTests: XCTestCase {
         XCTAssertEqual(resume("claude", "FOO=\"a b\" claude", id: id), "claude --resume \(id)")
     }
 
+    /// A single-quoted environment value is read back as written, so it comes
+    /// back; one with a space in it, or anything a shell would expand, does not.
+    func testASingleQuotedSettingComesBack() {
+        let tabsOff = #"OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'"#
+        XCTAssertEqual(resume("opencode", "\(tabsOff) opencode"), "\(tabsOff) opencode --continue")
+        XCTAssertEqual(resume("opencode", "\(tabsOff) opencode --auto", id: "ses_dc91bcb4effeyduKkGn8US6FFx"),
+                       "\(tabsOff) opencode --session ses_dc91bcb4effeyduKkGn8US6FFx --auto")
+        XCTAssertEqual(resume("opencode", #"X='{"a": 1}' opencode"#), "opencode --continue")
+        XCTAssertEqual(resume("opencode", "X='$(rm)'\"x\" opencode"), "opencode --continue")
+        XCTAssertTrue(AgentCommandLine.isLiteralAssignment("A_1='x y'"))
+        XCTAssertFalse(AgentCommandLine.isLiteralAssignment("1A='x'"))
+        XCTAssertFalse(AgentCommandLine.isLiteralAssignment("A='it's'"))
+        XCTAssertFalse(AgentCommandLine.isLiteralAssignment("A=\"x\""))
+        XCTAssertFalse(AgentCommandLine.isLiteralAssignment("--model='x'"))
+    }
+
+    /// OpenCode's own flags for how it runs and which server holds the
+    /// conversation, never its conversation flags or its prompt.
+    func testOpenCodeFlagsComeBack() {
+        let a = "ses_dc91bcb4effeyduKkGn8US6FFx", b = "ses_dc900479dffeixciTpHXLlxqR0"
+        XCTAssertEqual(resume("opencode", "opencode --auto --server http://127.0.0.1:4096 --prompt hello", id: a),
+                       "opencode --session \(a) --auto --server http://127.0.0.1:4096")
+        XCTAssertEqual(resume("opencode", "opencode -s \(a) --standalone", id: b),
+                       "opencode --session \(b) --standalone")
+        // No conversation it could be told by: the newest in the folder.
+        XCTAssertEqual(resume("opencode", "opencode --auto", id: "ses_a"), "opencode --continue --auto")
+    }
+
     /// The marker records the line from the agent to its end; what follows
     /// a separator belongs to another command.
     func testOnlyTheAgentsOwnCommandCounts() {

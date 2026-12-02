@@ -49,6 +49,11 @@ final class AgentCommandsTests: XCTestCase {
         XCTAssertEqual(AgentCommands.agent(in: "devx claude --model opus"), "claude")
         XCTAssertEqual(AgentCommands.agent(in: "FOO=1 /usr/local/bin/codex"), "codex")
         XCTAssertNil(AgentCommands.agent(in: "npm run dev"))
+        XCTAssertEqual(AgentCommands.agent(in: "npx @opencode/cli@latest"), "opencode")
+        XCTAssertEqual(AgentCommands.agent(in: "opencode2 --auto"), "opencode")
+        XCTAssertEqual(AgentCommands.agent(in: "npx opencode-ai@1.19.6"), "opencode")
+        XCTAssertEqual(AgentCommands.agent(in: "bunx @anthropic-ai/claude-code"), "claude")
+        XCTAssertNil(AgentCommands.agent(in: "npx @other/cli"))
         XCTAssertNil(AgentCommands.agent(in: ""))
     }
 }

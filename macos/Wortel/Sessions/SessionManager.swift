@@ -1289,6 +1289,11 @@ final class SessionManager {
         }
         let conversationID = point.conversationID
         session.lastConversationID = conversationID ?? entry.lastConversationID
+        // One that names its conversation only in its reports says nothing
+        // until it next works: until then, the one saved for this same run.
+        if agentIsRunning, let agent, AgentConversation.reported.contains(agent.agent) {
+            session.liveConversationID = conversationID
+        }
         session.portBase = entry.portBase
         // An agent that reported its state and is still running is still
         // taken at its word. It says nothing new until its state changes, so
@@ -4648,6 +4653,7 @@ final class SessionManager {
     /// with it and the next launch has only the last save.
     private func noteConversation(_ session: Session, table: [ProcessEntry]? = nil) {
         guard let agent = session.runningAgent, AgentConversation.exact.contains(agent),
+              !AgentConversation.reported.contains(agent),
               let cwd = session.runningCwd ?? session.cwd else { return }
         var livePID: pid_t?
         if case .running(let pid) = AgentLiveness.locate(
@@ -4662,6 +4668,23 @@ final class SessionManager {
         else { return }
         session.liveConversationID = id
         session.lastConversationID = id
+        scheduleSave()
+    }
+
+    /// The conversation an agent that names its own (`AgentConversation.reported`)
+    /// is in: the one it last reported working or waiting in. OpenCode sends
+    /// a record per conversation it has going (`ses_…`); with its tabs on,
+    /// several, and the one that last changed is the one you were last at.
+    /// Saved, like any conversation learned, for a Force Quit.
+    private func noteReportedConversation(_ session: Session, _ report: ProgramStatusReport) {
+        guard case .status(let status) = report, let record = status.id,
+              status.state == .working || status.state == .blocked,
+              let agent = session.runningAgent, AgentConversation.reported.contains(agent),
+              status.app == agent, OpenCodeStore.isConversation(record),
+              record != session.liveConversationID
+        else { return }
+        session.liveConversationID = record
+        session.lastConversationID = record
         scheduleSave()
     }
 
@@ -4723,6 +4746,9 @@ final class SessionManager {
                 answer = AgentConversation.Pi.file(id: id, cwd: cwd)
                     .flatMap(ClaudeTranscriptTail.readTail(of:))
                     .flatMap { AgentAnswer.pi($0, since: since) }
+            case ("opencode", let id?):
+                answer = OpenCodeStore.lastAnswer(conversation: id, since: since)
+                    .flatMap { AgentAnswer.summary(ofMarkdown: $0) }
             default:
                 break
             }
@@ -4822,6 +4848,7 @@ final class SessionManager {
             after?.apply(report)
         }
         programRecords[id] = after
+        noteReportedConversation(session, report)
         // Since when it has been at rest, and when it last set to work: what
         // ending it to repaint it goes by (`sleepCandidate`). A replay's
         // `working` is not counted as work begun: it was written while

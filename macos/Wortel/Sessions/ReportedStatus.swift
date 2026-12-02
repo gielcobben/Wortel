@@ -141,6 +141,10 @@ enum ReportedStatus {
         let since: String
         /// Where its releases are described.
         let notes: URL
+        /// How to get that version, when updating the one you have won't:
+        /// OpenCode V2 is a package of its own, and `opencode upgrade` on 1.x
+        /// stays on 1.x.
+        var install: String? = nil
     }
 
     /// Agents known to report their state, by the name their marker carries.
@@ -162,7 +166,8 @@ enum ReportedStatus {
         "pi": Reporter(name: "Pi", since: "1.1.0",
                        notes: URL(string: "https://github.com/earendil-works/pi/releases")!),
         "opencode": Reporter(name: "opencode", since: "2.0.29",
-                             notes: URL(string: "https://github.com/anomalyco/opencode/releases")!),
+                             notes: URL(string: "https://github.com/anomalyco/opencode/releases")!,
+                             install: "npm i -g @opencode/cli"),
         "crush": Reporter(name: "Crush", since: "0.98.0",
                           notes: URL(string: "https://github.com/charmbracelet/crush/releases")!),
     ]

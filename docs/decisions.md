@@ -2151,6 +2151,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   checked: the Dock badge before the question has been put, which needs a
   signed build on a Mac that was never asked.
 
+- **2026-12-02. OpenCode's own tabs are left on, and a tab you leave
+  working can end a turn early.** OpenCode V2 has tabs of its own, a
+  conversation each, inside one Wortel session. It means to report every
+  open tab (its `program_status.rs`), but in 2.4.3 opening another tab
+  while the first works sends `idle`: Wortel announces a finished turn at
+  once, and nothing when the first one really finishes (measured
+  2026-12-02). Wortel does not switch the tabs off for you: the switch
+  (`OPENCODE_CLI_CONFIG_CONTENT`) replaces the person's whole OpenCode
+  config, and nothing is written into an agent. Someone who wants one
+  conversation per row sets `"tabs": {"mode": "off"}` in OpenCode's own
+  `cli.json`. The fix is OpenCode's to make.
+
 ## Agent resume
 
 - **2026-07-22. The running agent is recorded at quit**, because the shell's
@@ -2328,6 +2340,34 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   `wortel cd .` from the agent left it in `a` ("Move cancelled"); a move of
   the idle agent from outside landed in `b`; a second ask said "Already
   in".
+
+- **2026-12-02. OpenCode resumes its exact conversation, by what it
+  reports.** Each of OpenCode V2's status records is one of its
+  conversations, by id (`ses_…`), so the session's conversation is the one
+  it last reported working or waiting in: nothing is read or guessed while
+  it runs, and two sessions in one folder come back each in its own
+  (`opencode --session <id>`), where `--continue` brought both back in the
+  newest. Its database (`~/.local/share/opencode/opencode.db`) is opened
+  read-only and asked three things: which folder a conversation is in (for
+  a resume), the start of its last answer (for the banner) and the prompts
+  typed to it (for ⌘Y). Tested in a copy of the app with OpenCode 2.4.3 on
+  2026-12-02: two sessions in one folder, the keeper killed, each back in
+  its own conversation.
+- **2026-12-02. A literal environment prefix comes back with the resume.**
+  `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}' opencode` came back
+  as `opencode --continue`, tabs on again, because only plain words were
+  carried. A `NAME='value'` in single quotes is read back by a shell exactly
+  as written, so it is carried too (`AgentCommandLine.isLiteralAssignment`).
+  A value with a space or anything to expand is still left out. And quoted
+  text after `NAME=` or `--flag=` is no longer taken for a prompt to name
+  the session by (`FirstPrompt.fromCommandLine`): the tester's row was named
+  after the JSON.
+- **2026-12-02. OpenCode V2 is known by all its names.** `opencode2` (its
+  second command) and `npx @opencode/cli` (whose last part, `cli`, names
+  nothing) are opencode, in all three shells. An opencode 1.x that says
+  nothing is told the new version is a new install (`npm i -g
+  @opencode/cli`): its own `opencode upgrade` stays on 1.x, and
+  `npm i -g opencode-ai` still installs 1.19.6.
 
 ## Keeper
 
@@ -3244,6 +3284,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
 - **2026-09-17. A detached server is tied to its session only when its group
   holds a listening port.** Excluding `.app` bundles instead hid Electron dev
   builds (`fb118d7`).
+
+- **2026-12-02. A job goes to the session it was started for, even under
+  another session's tree.** OpenCode V2 runs one background server for every
+  OpenCode session, a child of whichever session started OpenCode first,
+  and every session's commands run under it, each with its own session's
+  `WORTEL_SESSION_ID`. By the tree, session 2's dev server was session 1's,
+  in its pill, and stopped when session 1 closed (measured 2026-12-02). Now
+  a group whose environment names another open session is that session's;
+  one whose environment can't be read (an Apple binary) stays where it
+  hangs. OpenCode's server and its `opencode-pty` daemon are the agent:
+  never a row with Quit, and never an orphan or a detached server once the
+  session that started them has gone, though they hold a port.
 
 ## The command
 

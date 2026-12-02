@@ -27,18 +27,22 @@ import Foundation
 ///   `sessions/--<cwd>--/<start>_<id>.jsonl`, a `session` header with `cwd`,
 ///   then entries, the user's being `type: message` with `message.role: user`
 ///   and `message.content` a string or a list of parts (`type: text`, `text`).
+/// - **OpenCode** (V2, 2026-12-02): no file of its own to read; its database
+///   holds each prompt with its time and its conversation's folder
+///   (`OpenCodeStore.prompts`).
 ///
 /// Anything else on a line (a field renamed, a record of a kind not listed) is
 /// skipped, never guessed at.
 enum PromptHistory {
     enum Agent: String, CaseIterable, Sendable {
-        case claude, codex, pi
+        case claude, codex, pi, opencode
 
         var title: String {
             switch self {
             case .claude: return "Claude"
             case .codex: return "Codex"
             case .pi: return "Pi"
+            case .opencode: return "opencode"
             }
         }
     }

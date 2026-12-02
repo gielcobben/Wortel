@@ -330,19 +330,34 @@ enum FirstPrompt {
     /// A prompt given on the agent's own command line (`claude "fix the login
     /// bug"`), so there is nothing to wait for. The longest quoted argument
     /// long enough to be a prompt; unquoted words are flags and paths.
+    ///
+    /// Read the way a shell reads quotes, left to right, so a `"` inside
+    /// single quotes is just a character. And a prompt is a word of its own:
+    /// quoted text after `NAME=` or `--flag=` is a value. A tester's
+    /// `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}' opencode` named
+    /// its session after the JSON (2026-12-02). `--prompt="…"` is the one
+    /// `=` that does carry a prompt.
     static func fromCommandLine(_ argv: String) -> String? {
         var best: String?
-        for quote in ["\"", "'"] {
-            var rest = argv[...]
-            while let open = rest.firstIndex(of: Character(quote)) {
-                let afterOpen = rest.index(after: open)
-                guard let close = rest[afterOpen...].firstIndex(of: Character(quote)) else { break }
-                if let candidate = accept(String(rest[afterOpen..<close])),
-                   candidate.count > (best?.count ?? 0) {
+        // The current word up to here, quotes taken off.
+        var word = ""
+        var index = argv.startIndex
+        while index < argv.endIndex {
+            let character = argv[index]
+            if character == "\"" || character == "'" {
+                let open = argv.index(after: index)
+                guard let close = argv[open...].firstIndex(of: character) else { break }
+                let text = String(argv[open..<close])
+                if !word.contains("=") || word == "--prompt=",
+                   let candidate = accept(text), candidate.count > (best?.count ?? 0) {
                     best = candidate
                 }
-                rest = rest[rest.index(after: close)...]
+                word += text
+                index = argv.index(after: close)
+                continue
             }
+            if character.isWhitespace { word = "" } else { word.append(character) }
+            index = argv.index(after: index)
         }
         return best
     }
@@ -351,7 +366,7 @@ enum FirstPrompt {
     /// a follow-up, so it may only name a session that has no name yet.
     static func isResume(_ argv: String) -> Bool {
         let flags: Set<String> = ["--continue", "-c", "--resume", "-r", "resume", "--last",
-                                  "--restore-chat-history", "continue"]
+                                  "--restore-chat-history", "continue", "--session"]
         return argv.split(whereSeparator: \.isWhitespace).contains { flags.contains(String($0)) }
     }
 

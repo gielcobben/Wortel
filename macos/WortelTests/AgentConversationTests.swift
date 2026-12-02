@@ -261,8 +261,12 @@ final class AgentConversationTests: XCTestCase {
         // Without a known conversation: the old "continue the latest".
         XCTAssertEqual(command("pi", nil), "pi -c")
         XCTAssertEqual(command("codex", nil), "codex resume --last")
-        // An agent without exact resume ignores an id.
+        XCTAssertEqual(command("opencode", "ses_dc91bcb4effeyduKkGn8US6FFx"),
+                       "opencode --session ses_dc91bcb4effeyduKkGn8US6FFx")
+        // An id that is not one of its conversations is not used.
         XCTAssertEqual(command("opencode", a), "opencode --continue")
+        // An agent without exact resume ignores an id.
+        XCTAssertEqual(command("crush", a), "crush -C")
     }
 
     // MARK: - A lost keeper

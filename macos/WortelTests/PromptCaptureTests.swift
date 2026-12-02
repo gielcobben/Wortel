@@ -209,6 +209,21 @@ final class PromptCaptureTests: XCTestCase {
         XCTAssertNil(FirstPrompt.fromCommandLine(#"claude -p "hi""#), "too short to be a prompt")
     }
 
+    /// A value is not a prompt: an environment prefix's or a flag's, however
+    /// long, and a `"` inside single quotes does not start a quote.
+    func testValuesOnTheCommandLineAreNotPrompts() {
+        XCTAssertNil(FirstPrompt.fromCommandLine(
+            #"OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}' opencode"#))
+        XCTAssertNil(FirstPrompt.fromCommandLine(#"claude --settings='{"model": "opus", "effort": "high"}'"#))
+        XCTAssertEqual(FirstPrompt.fromCommandLine(
+            #"OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}' opencode --prompt "fix the login redirect loop""#),
+                       "fix the login redirect loop")
+        XCTAssertEqual(FirstPrompt.fromCommandLine(#"opencode --prompt="fix the login redirect loop""#),
+                       "fix the login redirect loop")
+        XCTAssertEqual(FirstPrompt.fromCommandLine(#"codex 'say "hello world" to the new users'"#),
+                       #"say "hello world" to the new users"#)
+    }
+
     func testResumeLaunchesAreRecognised() {
         XCTAssertTrue(FirstPrompt.isResume("claude --continue"))
         XCTAssertTrue(FirstPrompt.isResume("claude -c"))

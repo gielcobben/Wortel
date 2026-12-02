@@ -200,6 +200,19 @@ private struct AgentUpdateView: View {
                     Button("Release Notes") { open(reporter.notes) }
                         .controlSize(.small)
                 }
+                if let install = reporter.install {
+                    // A new install, not an update: said, with the command
+                    // to copy, since the agent's own update keeps the old line.
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("It is a new install, not an update:")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Text(install)
+                            .font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Divider()
             Text("After updating, quit the agent and start it again.")

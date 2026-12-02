@@ -263,17 +263,21 @@ _ghostty_deferred_init() {
     # without installing it, and the app still has to know it is `claude` to
     # resume it (likewise `bunx @mariozechner/pi-coding-agent` is pi). Quotes
     # and a leading backslash (`\claude`, to skip an alias) are not part of the
-    # name, and neither is a version pin (`opencode-ai@latest`).
+    # name, and neither is a version pin (`opencode-ai@latest`). OpenCode V2
+    # is the package `@opencode/cli`, whose last part (`cli`) names nothing,
+    # so it is matched whole, and its second command `opencode2` is opencode.
     _ghostty_wortel_agent_name() {
         builtin emulate -L zsh -o no_warn_create_global -o no_aliases
-        REPLY=${${(Q)1}:t}
+        REPLY=${(Q)1}
+        [[ $REPLY == @opencode/cli(@*|) ]] && { REPLY=opencode; return 0 }
+        REPLY=${REPLY:t}
         [[ $REPLY == ?*@* ]] && REPLY=${REPLY%%@*}
         case $REPLY in
             claude|pi|aider|codex|cursor-agent|gemini|opencode|goose|cline|ollama|llm|crush|amp) ;;
             claude-code)        REPLY=claude ;;
             pi-coding-agent)    REPLY=pi ;;
             gemini-cli)         REPLY=gemini ;;
-            opencode-ai)        REPLY=opencode ;;
+            opencode-ai|opencode2) REPLY=opencode ;;
             aider-chat)         REPLY=aider ;;
             *)                  REPLY=; return 1 ;;
         esac

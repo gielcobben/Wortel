@@ -1338,7 +1338,11 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
   over "under Screen & System Audio Recording" (the list's heading, which
   is "Screen Recording" before macOS 15; the pane has a second list, for
   audio only, so "the list above" did not say which), and ×; the whole
-  card is the handle, and its tooltip says what else the grant gives. macOS's own
+  card is the handle, and its tooltip says what else the grant gives.
+  A click on it, not a drag, brings System Settings back to the front at
+  the pane (through the pane's URL: an app that is not active may not
+  hand the front to another since macOS 14), since the card floats over
+  windows that have come over System Settings. macOS's own
   prompt is not used: it is shown once ever, and leaves you at the list
   to find Wortel with its + button. The card appears with System
   Settings' window, under the list's column (or inside the window's foot

@@ -74,6 +74,7 @@ final class PermissionDragHelp {
         card.toolTip = cost
         let panel = PermissionDragPanel(card: card)
         card.onDrag = { [weak panel] dragging in panel?.ignoresMouseEvents = dragging }
+        card.onClick = { [weak self] in self?.bringSettingsForward() }
         self.panel = panel
         seen = false
         missing = nil
@@ -83,6 +84,17 @@ final class PermissionDragHelp {
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         tick()
+    }
+
+    /// A click on the card, not a drag: System Settings to the front, at
+    /// the pane, when other windows have come over it (the card floats over
+    /// them all). Through the pane's URL and not `activate`: Wortel is not
+    /// the active app, and since macOS 14 an app that is not may not hand
+    /// the front to another.
+    private func bringSettingsForward() {
+        guard let pane else { return }
+        Self.log.notice("card clicked, System Settings brought forward")
+        NSWorkspace.shared.open(pane)
     }
 
     func close() { close(because: "closed") }
@@ -200,6 +212,8 @@ private final class PermissionDragPanel: NSPanel {
 private final class PermissionDragCard: NSView, NSDraggingSource {
     /// A drag began (true) or ended.
     var onDrag: (Bool) -> Void = { _ in }
+    /// Pressed and let go without a drag.
+    var onClick: () -> Void = {}
     private let app: URL
     private let close: () -> Void
     private let shut = HoverFillButton.glyph("xmark", "Close")
@@ -285,7 +299,11 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
         session.draggingFormation = .none
     }
 
-    override func mouseUp(with event: NSEvent) { down = nil }
+    override func mouseUp(with event: NSEvent) {
+        // `down` is cleared when a drag begins: still set, it was a click.
+        if down != nil { onClick() }
+        down = nil
+    }
 
     func draggingSession(_ session: NSDraggingSession,
                          sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {

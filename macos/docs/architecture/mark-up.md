@@ -1348,7 +1348,13 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
   System Settings and was a big card of three parts. Now it waits as long
   as System Settings is starting (20 s at most) and goes when the grant
   is on, on its ×, or when System Settings' window closes (closing it
-  does not quit System Settings, and the card stayed over the desk). After PermissionFlow
+  does not quit System Settings, and the card stayed over the desk).
+  One press in several showed no card, with nothing kept to say why;
+  the likely case is a System Settings still running with no window,
+  which the request for the pane does not always bring back, so a pane
+  with no window 1.5 s on is asked for again, once. Each step is logged
+  at notice level (`log show --last 1h --predicate 'category ==
+  "permission-card"'`, and `"screen-markup"` for the press itself). After PermissionFlow
   (MIT): the drag carries the app as Finder's would, and the card lets
   the pointer through while a drag is on, so it never covers the drop.
   A terminal's grant is shared by every program run in it (macOS charges

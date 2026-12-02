@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 
 /// A grant that only happens in a list in System Settings, made a drag:
 /// System Settings is opened at the list, and a small card of Wortel's sits
@@ -20,6 +21,13 @@ import AppKit
 /// takes no permission: the window server gives every window's frame and
 /// owner to anyone, and only a title needs Screen Recording.
 ///
+/// One press once showed no card (2026-12-02), with nothing kept to say
+/// why. The likely case: System Settings still running with its window
+/// closed, which a request for the pane does not always bring back. So a
+/// pane with no window a moment after the request is asked for again, and
+/// every step is logged at a level macOS keeps:
+/// `log show --predicate 'category == "permission-card"'`.
+///
 /// Built after PermissionFlow (MIT, github.com/jaywcjlove/PermissionFlow),
 /// which found the two things that make the drop take: the drag carries
 /// the app as Finder's would (a file URL, a filename list and the path),
@@ -28,6 +36,7 @@ import AppKit
 @MainActor
 final class PermissionDragHelp {
     static let shared = PermissionDragHelp()
+    private static let log = Logger(subsystem: "com.gielcobben.Wortel", category: "permission-card")
 
     private var panel: PermissionDragPanel?
     private var timer: Timer?
@@ -39,6 +48,9 @@ final class PermissionDragHelp {
     /// When the window was last missing since it was seen, which a moment
     /// of is not its closing.
     private var missing: Date?
+    private var pane: URL?
+    /// The pane was asked for again, once, for want of a window.
+    private var askedAgain = false
 
     private init() {}
 
@@ -48,12 +60,17 @@ final class PermissionDragHelp {
     /// gives. Shown again while up, it opens the pane again.
     func show(pane: URL, list: String, cost: String, granted: @escaping () -> Bool) {
         self.granted = granted
+        self.pane = pane
         opened = Date()
+        askedAgain = false
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences")
+            .contains { !$0.isTerminated }
+        Self.log.notice("asked for the pane, System Settings \(running ? "running" : "not running", privacy: .public), card \(self.panel == nil ? "new" : "already up", privacy: .public)")
         NSWorkspace.shared.open(pane)
         guard panel == nil else { return }
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Wortel"
         let card = PermissionDragCard(app: Bundle.main.bundleURL, name: name, list: list,
-                                      close: { [weak self] in self?.close() })
+                                      close: { [weak self] in self?.close(because: "×") })
         card.toolTip = cost
         let panel = PermissionDragPanel(card: card)
         card.onDrag = { [weak panel] dragging in panel?.ignoresMouseEvents = dragging }
@@ -68,7 +85,10 @@ final class PermissionDragHelp {
         tick()
     }
 
-    func close() {
+    func close() { close(because: "closed") }
+
+    private func close(because reason: String) {
+        if panel != nil { Self.log.notice("card gone: \(reason, privacy: .public)") }
         timer?.invalidate()
         timer = nil
         guard let panel else { return }
@@ -78,20 +98,31 @@ final class PermissionDragHelp {
 
     private func tick() {
         guard let panel else { return }
-        if granted() { return close() }
+        if granted() { return close(because: "granted") }
         guard let app = NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.apple.systempreferences").first, !app.isTerminated else {
             // Quit, or still starting.
-            if seen || Date().timeIntervalSince(opened) > 20 { close() }
+            if seen { close(because: "System Settings quit") }
+            else if Date().timeIntervalSince(opened) > 20 { close(because: "System Settings never started") }
             return
         }
         // Mid-drag the card stays put: moving it would move the drag's start.
         guard !panel.ignoresMouseEvents else { return }
         guard let window = Self.window(of: app.processIdentifier) else {
-            guard seen else { return }
+            guard seen else {
+                let waited = Date().timeIntervalSince(opened)
+                if waited > 20 { return close(because: "no window came") }
+                // Running and windowless: asked again, once.
+                if waited > 1.5, !askedAgain, let pane {
+                    askedAgain = true
+                    Self.log.notice("no window yet, asking for the pane again")
+                    NSWorkspace.shared.open(pane)
+                }
+                return
+            }
             let since = missing ?? Date()
             missing = since
-            if Date().timeIntervalSince(since) > 0.5 { close() }
+            if Date().timeIntervalSince(since) > 0.5 { close(because: "window closed") }
             return
         }
         missing = nil
@@ -109,6 +140,9 @@ final class PermissionDragHelp {
         guard !panel.isVisible else { return }
         let first = !seen
         seen = true
+        if first {
+            Self.log.notice("card shown after \(Date().timeIntervalSince(self.opened), format: .fixed(precision: 1), privacy: .public)s")
+        }
         panel.alphaValue = first ? 0 : 1
         panel.orderFrontRegardless()
         guard first else { return }

@@ -69,7 +69,7 @@ final class ScreenMarkup {
     private func start() {
         guard panel == nil else { return }
         let allowed = CGPreflightScreenCaptureAccess()
-        Self.log.debug("start: screen recording \(allowed ? "allowed" : "not allowed", privacy: .public)")
+        Self.log.notice("start: screen recording \(allowed ? "allowed" : "not allowed", privacy: .public)")
         guard allowed else { return Self.askForScreenRecording() }
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main,

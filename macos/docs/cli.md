@@ -392,8 +392,10 @@ doesn't outlive the shell that asked.
 ## `split`: a terminal beside the agent, and nothing moves
 
 `wortel split [right|down|left|up] [--session <s>] [-- <command>]` is ⌘D for
-something that isn't at the keyboard: an agent putting its dev server or a log
-beside itself. The decisions:
+something that isn't at the keyboard: an agent putting a dev server or a log
+beside itself when the person asks for it there. The Wortel skill tells an
+agent to run those as its own background commands otherwise, because it can't
+read a split (`docs/decisions.md`, 2026-12-02). The decisions:
 
 - **It takes nothing from the person.** ⌘D ends in the new split having the
   keyboard, which is right for a key and wrong for a command: the agent runs

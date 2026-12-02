@@ -307,8 +307,10 @@ wortel split down -- npm run dev          # a dev server under the terminal
 wortel split --session "Site build" -- tail -f build.log
 ```
 
-Meant for an agent as much as for you: it can put a dev server, a test watcher
-or a log beside itself while you are typing to it. So **nothing moves**. The
+Meant for an agent as much as for you: when you ask it to, it can put a dev
+server, a test watcher or a log beside itself while you are typing to it. (Not
+unasked: an agent runs those as background commands of its own, which it can
+read. See `docs/decisions.md`, 2026-12-02.) So **nothing moves**. The
 keyboard stays where it is, the selected session stays selected, and no window
 comes forward. In the session on screen the split appears beside what you are
 doing. In a session that isn't on screen it is there when you next select it,

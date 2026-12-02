@@ -2282,6 +2282,35 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   file of Wortel's own in a folder made for them, not a change to the
   person's instructions or settings. Claude Code only; other agents that
   read the same format are not checked yet.
+- **2026-12-02. An agent runs a dev server itself, in the background; a
+  split is for when the person asks.** The skill said a dev server, a watcher
+  or a log goes in a split (`wortel split`), and its description named "a dev
+  server", so "run the server" loaded the skill and put the server where the
+  agent couldn't read it: not whether it came up, not its errors, and it
+  couldn't stop or restart it. Now the skill tells the agent to start those
+  as a background command of its own, which Wortel already shows in the
+  running processes and doesn't count as a busy turn (2026-11-21 above), and
+  to use `wortel split` only when the person asks for a split or wants the
+  thing to outlive the agent: a background command stops when the
+  conversation ends, at the time limit and when the agent is put to sleep.
+  A split goes on through those, until it or the session is closed. A
+  background command also holds up `wortel cd` (Claude Code says `shell`,
+  which reads as waiting, and a move needs a finished agent) and makes
+  `wortel close` ask, so the skill says to stop it first. The description
+  no longer names a dev server. The user's call.
+  Claude Code 2.1.334 can also put a time limit on a background command,
+  behind a flag: its Bash tool then says "default 10 minutes, max 2 hours",
+  and a server started without a `timeout` was stopped at 10 minutes and
+  came back on another port. So the skill says to ask for the longest
+  `timeout` and tell the person when it stops, without naming numbers that
+  differ per session. Measured with `claude -p` on Opus, the test project's
+  skill the only one loaded (`--setting-sources project`) and a `wortel`
+  that only logs: "run the dev server" and three other wordings went to a
+  split 5 of 5 times with the old skill and 0 of 4 with the new; asked for
+  a split, both opened one. With the time limit line, 3 of 4 asked for two
+  hours, but 2 of those 3 never loaded the skill, so that is Claude Code's
+  own tool text and not the line: most "run the server" requests no longer
+  load it at all. The fourth, without the skill, used `nohup`.
 - **2026-11-19. From the review of the four above.** `~/Wortel` is used
   only when Wortel made it (a `.made-by-wortel` file): someone's own
   `~/Wortel`, or `~/wortel` on a case-insensitive disk, was about to get a

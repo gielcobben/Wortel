@@ -74,6 +74,10 @@ final class PermissionDragHelp {
         card.toolTip = cost
         let panel = PermissionDragPanel(card: card)
         card.onDrag = { [weak panel] dragging in panel?.ignoresMouseEvents = dragging }
+        // A drop the list took is the grant given: System Settings then asks
+        // to quit and reopen Wortel, and until it is, Wortel cannot see the
+        // grant, so the card would wait over that question for nothing.
+        card.onDropped = { [weak self] in self?.close(because: "dropped in the list") }
         card.onClick = { [weak self] in self?.bringSettingsForward() }
         self.panel = panel
         seen = false
@@ -165,21 +169,26 @@ final class PermissionDragHelp {
         }
     }
 
-    /// System Settings' front window, in AppKit's coordinates.
+    /// System Settings' main window, in AppKit's coordinates: its largest.
+    /// Not its front one: the "Quit & Reopen" alert after a grant is a
+    /// window of its own over the main one, and the card sat on it.
     private static func window(of pid: pid_t) -> CGRect? {
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                              kCGNullWindowID) as? [[String: Any]] ?? []
+        var largest: CGRect?
         for info in all {
             guard (info[kCGWindowOwnerPID as String] as? Int) == Int(pid),
                   (info[kCGWindowLayer as String] as? Int) == 0,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds),
                   rect.width > 200, rect.height > 200 else { continue }
-            // The window server's y runs down from the top of the first screen.
-            let top = NSScreen.screens.first?.frame.maxY ?? 0
-            return CGRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
+            if let largest, largest.width * largest.height >= rect.width * rect.height { continue }
+            largest = rect
         }
-        return nil
+        guard let rect = largest else { return nil }
+        // The window server's y runs down from the top of the first screen.
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        return CGRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
     }
 }
 
@@ -214,6 +223,8 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
     var onDrag: (Bool) -> Void = { _ in }
     /// Pressed and let go without a drag.
     var onClick: () -> Void = {}
+    /// A drag ended on something that took it.
+    var onDropped: () -> Void = {}
     private let app: URL
     private let close: () -> Void
     private let shut = HoverFillButton.glyph("xmark", "Close")
@@ -313,6 +324,7 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) { onDrag(true) }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         onDrag(false)
+        if !operation.isEmpty { onDropped() }
     }
 }
 

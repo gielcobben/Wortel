@@ -222,6 +222,9 @@ final class PromptCaptureTests: XCTestCase {
                        "fix the login redirect loop")
         XCTAssertEqual(FirstPrompt.fromCommandLine(#"codex 'say "hello world" to the new users'"#),
                        #"say "hello world" to the new users"#)
+        // An apostrophe is not a quote that swallows the rest.
+        XCTAssertEqual(FirstPrompt.fromCommandLine(#"claude don't "refactor the whole auth module""#),
+                       "refactor the whole auth module")
     }
 
     func testResumeLaunchesAreRecognised() {

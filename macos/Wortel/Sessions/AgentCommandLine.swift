@@ -46,8 +46,28 @@ enum AgentCommandLine {
     /// Whether a command line is one simple command, safe to run again as
     /// typed. `ollama run x; rm -rf build` is not: re-running it re-runs the
     /// `rm`. Nor is a heredoc, which the marker flattened onto one line.
+    /// A `NAME='value'` in front is read by a shell exactly as written
+    /// (`isLiteralAssignment`), so what is inside its quotes doesn't count:
+    /// `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":…}' opencode` is one command.
     static func isSimple(_ argv: String) -> Bool {
-        !argv.unicodeScalars.contains { unsafe.contains($0) }
+        !afterLiteralAssignments(argv).unicodeScalars.contains { unsafe.contains($0) }
+    }
+
+    /// `argv` from the first word that is not a leading `NAME='value'`.
+    static func afterLiteralAssignments(_ argv: String) -> Substring {
+        var rest = Substring(argv)
+        while true {
+            rest = rest.drop(while: { $0 == " " || $0 == "\t" })
+            guard let equals = rest.firstIndex(of: "="),
+                  rest[rest.index(after: equals)...].first == "'",
+                  let close = rest[rest.index(equals, offsetBy: 2)...].firstIndex(of: "'")
+            else { return rest }
+            let end = rest.index(after: close)
+            guard isLiteralAssignment(String(rest[..<end])),
+                  end == rest.endIndex || rest[end] == " " || rest[end] == "\t"
+            else { return rest }
+            rest = rest[end...]
+        }
     }
 
     private static let unsafe = CharacterSet(charactersIn: ";&|<>`$(){}\n\\")

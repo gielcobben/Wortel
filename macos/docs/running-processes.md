@@ -157,7 +157,8 @@ server is `opencode` by name once `.exe` is taken off): dimmed rows with no
 Quit, since quitting either would end every OpenCode session's commands at
 once. When the session that started them goes, they carry on for the others,
 reparented to launchd and holding a port, in that session's folder, with its
-tag: never a detached server or an orphan (`sharedAgentServers`). Only
+tag: never a detached server or an orphan (`isSharedAgentServer`, which
+tells the server from a stray OpenCode TUI by its `serve`). Only
 OpenCode's: another agent's server left behind, an `ollama serve`, is still
 an orphan with Quit. Checked in a copy of the app the
 same day: session 2 (the server's) closed by its own agent with `wortel close`,

@@ -60,6 +60,12 @@ final class AgentCommandLineTests: XCTestCase {
         XCTAssertFalse(AgentCommandLine.isLiteralAssignment("A='it's'"))
         XCTAssertFalse(AgentCommandLine.isLiteralAssignment("A=\"x\""))
         XCTAssertFalse(AgentCommandLine.isLiteralAssignment("--model='x'"))
+        // One command, so it may sleep and move; what follows still counts.
+        XCTAssertTrue(AgentCommandLine.isSimple("\(tabsOff) opencode --auto"))
+        XCTAssertTrue(AgentCommandLine.isSimple("A='x y' B='$(z)' opencode"))
+        XCTAssertFalse(AgentCommandLine.isSimple("\(tabsOff) opencode; rm -rf build"))
+        XCTAssertFalse(AgentCommandLine.isSimple("A=\"{x}\" opencode"))
+        XCTAssertFalse(AgentCommandLine.isSimple("opencode '{}'"))
     }
 
     /// OpenCode's own flags for how it runs and which server holds the

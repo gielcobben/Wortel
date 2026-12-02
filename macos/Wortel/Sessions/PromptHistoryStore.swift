@@ -204,17 +204,19 @@ struct PromptHistoryStore: Sendable {
         let log = URL(fileURLWithPath: database.path + "-wal")
         guard let stamp = Self.stamp(of: database) else { return [] }
         let logStamp = Self.stamp(of: log)
-        let key = database.path
-        if let cached = parsed[key], cached.size == stamp.size &+ (logStamp?.size ?? 0),
-           cached.modified == max(stamp.modified, logStamp?.modified ?? .distantPast) {
+        // Each file's own stamp, never a sum: a checkpoint moves bytes from
+        // the log into the database and can leave the sum where it was.
+        if let cached = parsed[database.path], cached.size == stamp.size, cached.modified == stamp.modified,
+           let cachedLog = parsed[log.path],
+           cachedLog.size == logStamp?.size ?? 0, cachedLog.modified == logStamp?.modified ?? .distantPast {
             return cached.entries
         }
         let entries = OpenCodeStore.prompts(limit: Self.entryLimit, database: database).map {
             PromptHistory.Entry(text: $0.text, agent: .opencode, directory: $0.directory, date: $0.date)
         }
-        parsed[key] = Parsed(size: stamp.size &+ (logStamp?.size ?? 0),
-                             modified: max(stamp.modified, logStamp?.modified ?? .distantPast),
-                             entries: entries)
+        parsed[database.path] = Parsed(size: stamp.size, modified: stamp.modified, entries: entries)
+        parsed[log.path] = Parsed(size: logStamp?.size ?? 0, modified: logStamp?.modified ?? .distantPast,
+                                  entries: [])
         return entries
     }
 

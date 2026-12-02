@@ -540,6 +540,21 @@ final class RunningJobsTests: XCTestCase {
         XCTAssertEqual(snapshot.orphans.map(\.pgid), [70000])
     }
 
+    /// OpenCode's TUI is `opencode` by name too: left running with no
+    /// session, it is not taken for the shared server.
+    func testAnOpenCodeLeftRunningIsNotTheSharedServer() {
+        let table = [entry(70100, 1, 70100, "opencode.exe")]
+        let details = ProcessDetails(
+            arguments: { $0 == 70100 ? ["/p/opencode.exe", "opencode", "--session", "ses_x"] : [] },
+            footprint: { _ in 300_000_000 }, listeningPorts: { $0 == 70100 ? [4096] : [] },
+            workingDirectory: { _ in "/Users/me/project" })
+        XCTAssertFalse(RunningJobs.isSharedAgentServer(table[0], details: details))
+        let server = ProcessDetails(arguments: { _ in ["/p/opencode.exe", "serve", "--service"] },
+                                    footprint: { _ in 0 }, listeningPorts: { _ in [] },
+                                    workingDirectory: { _ in nil })
+        XCTAssertTrue(RunningJobs.isSharedAgentServer(table[0], details: server))
+    }
+
     /// The same shape without `setsid`: `exec("pnpm dev &")` from an agent
     /// whose shell tool shares its group leaves the server in the agent's group
     /// with launchd as its parent.

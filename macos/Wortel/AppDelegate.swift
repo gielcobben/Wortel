@@ -1731,8 +1731,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// Session ▸ Open Recent: what ⌘O does with a folder it didn't ask for.
-    /// One that has gone since is not in the menu (`RecentFoldersMenu`).
+    /// One that has gone since opens nothing, rather than a session in `/`.
     func openRecentFolder(_ path: String) {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            NSSound.beep()
+            return
+        }
         focusMainWindow()
         RecentFoldersMenu.note(path)
         manager.openFolder(path, starting: .preferred)

@@ -346,7 +346,12 @@ enum FirstPrompt {
             let character = argv[index]
             if character == "\"" || character == "'" {
                 let open = argv.index(after: index)
-                guard let close = argv[open...].firstIndex(of: character) else { break }
+                // Never closed (`don't`): an apostrophe, not a quote.
+                guard let close = argv[open...].firstIndex(of: character) else {
+                    word.append(character)
+                    index = open
+                    continue
+                }
                 let text = String(argv[open..<close])
                 if !word.contains("=") || word == "--prompt=",
                    let candidate = accept(text), candidate.count > (best?.count ?? 0) {

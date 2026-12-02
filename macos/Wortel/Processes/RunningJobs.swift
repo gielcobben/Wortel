@@ -394,10 +394,15 @@ enum RunningJobs {
     /// daemon. Outliving the session that started them, they are still the
     /// agent, never a detached server or an orphan to stop. Only these: an
     /// `ollama serve` or a `goose web` left behind is work like any other.
-    static let sharedAgentServers: Set<String> = ["opencode", "opencode-pty"]
-
-    static func isSharedAgentServer(_ entry: ProcessEntry) -> Bool {
-        sharedAgentServers.contains(plainName(entry.name))
+    ///
+    /// `opencode` is also the TUI's name, so the server is told by its
+    /// `serve`: a TUI left running with no shell is not hidden by this.
+    static func isSharedAgentServer(_ entry: ProcessEntry, details: ProcessDetails) -> Bool {
+        switch plainName(entry.name) {
+        case "opencode-pty": return true
+        case "opencode": return details.arguments(entry.pid).contains("serve")
+        default: return false
+        }
     }
 
     // MARK: - The scan
@@ -537,7 +542,7 @@ enum RunningJobs {
                 guard let members = membersOf[pgid],
                       members.allSatisfy({ $0.uid == uid }),
                       let owner = members.lazy.compactMap({ owners[ProcessKey($0)] }).first,
-                      !members.contains(where: isSharedAgentServer)
+                      !members.contains(where: { isSharedAgentServer($0, details: details) })
                 else { continue }
                 claimed.insert(pgid)
                 let shaped = RunningJobs.jobs(pgid: pgid, members: members, sessionID: nil,
@@ -611,7 +616,7 @@ enum RunningJobs {
                 // An agent's own server, left behind by the session that
                 // started it (OpenCode's, serving every session's OpenCode,
                 // once the first one has quit): not this session's to stop.
-                guard !servers.isEmpty, !members.contains(where: isSharedAgentServer) else { continue }
+                guard !servers.isEmpty, !members.contains(where: { isSharedAgentServer($0, details: details) }) else { continue }
                 claimed.insert(pgid)
                 jobs.append(contentsOf: servers.map { $0.attributed(to: tag) })
             }
@@ -906,7 +911,7 @@ enum RunningJobs {
                 }) else { continue }
                 // An agent's own server, outliving the session that started
                 // it (OpenCode's, while other sessions still use it).
-                guard !tree.contains(where: isSharedAgentServer) else { continue }
+                guard !tree.contains(where: { isSharedAgentServer($0, details: details) }) else { continue }
 
                 guard let candidate = job(pgid: pgid, tree: tree,
                                           ownsGroup: members.count == tree.count,

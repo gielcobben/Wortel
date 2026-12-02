@@ -29,15 +29,16 @@ final class RecentFoldersMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.autoenablesItems = false
-        let folders = Self.titled(NSDocumentController.shared.recentDocumentURLs.map(\.path).filter {
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: $0, isDirectory: &isDirectory) && isDirectory.boolValue
-        })
+        // Nothing on disk is touched while the menu opens: a folder on a
+        // share that has gone away would hang the app on a `stat`. Each
+        // gets the plain folder icon, and one that has gone is found out
+        // when it is picked (`AppDelegate.openRecentFolder`).
+        let folders = Self.titled(NSDocumentController.shared.recentDocumentURLs.map(\.path))
+        let icon = NSImage(named: NSImage.folderName)?.copy() as? NSImage
+        icon?.size = NSSize(width: 16, height: 16)
         for (path, title) in folders {
             let item = ClosureMenuItem(title: title) { [weak self] in self?.open?(path) }
             item.toolTip = (path as NSString).abbreviatingWithTildeInPath
-            let icon = NSWorkspace.shared.icon(forFile: path)
-            icon.size = NSSize(width: 16, height: 16)
             item.image = icon
             menu.addItem(item)
         }

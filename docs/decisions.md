@@ -3225,6 +3225,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   covering folder and the caller's own folder. The home folder, anything
   above it, `/` and the agents' folders under `~/Wortel` are no project and
   still go to the top level (`ChatFolder.isProject`).
+- **2026-12-02. `wortel new --name` keeps the row's folder.** A folder is
+  part of a session's name, and `--name` replaced the whole of it, so a named
+  session (`--worktree` too) landed in Sessions whatever folder it had been
+  filed in. A name without a `/` is now only the row's name
+  (`SessionName.named`). `wortel rename` is unchanged.
 
 ## Shell integration
 

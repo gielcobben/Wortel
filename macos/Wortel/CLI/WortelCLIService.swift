@@ -298,21 +298,22 @@ final class WortelCLIService {
             // the session the command was run in when the directory is that
             // session's; otherwise, for a project, in a folder made for it as
             // ⌘O makes one, so a session an agent starts in a project sits
-            // under that project rather than loose in Sessions. Home, the
-            // agents' own folders and `/` stay at the top level. Only from
-            // outside Wortel, with no directory, next to the selection. A
+            // under that project rather than loose in Sessions. No folder is
+            // made for home, the agents' own folders or `/`, nor when
+            // `--name` says a folder itself, which would leave the one made
+            // here empty. Only from outside Wortel next to the selection. A
             // script or an agent in one project must not land its session in
             // whichever folder the sidebar happens to be showing.
             var folder = cwd.flatMap(manager.folder(covering:))
             if folder == nil, let beside, cwd.map({ manager.belongs($0, beside: beside) }) ?? true {
                 folder = beside.folderPath
             }
-            if folder == nil, let cwd, ChatFolder.isProject(cwd) {
+            if folder == nil, let cwd, name?.contains("/") != true, ChatFolder.isProject(cwd) {
                 folder = manager.folder(forDirectory: cwd)
             }
             let session = manager.newSession(cwd: cwd, inFolder: folder, beside: beside,
                                              via: .cli, starting: input.map(SessionStart.line) ?? .plain)
-            if let name { manager.rename(session, to: name) }
+            if let name { self.name(session, as: name) }
             orderFront()
             if let refusal = commandDropped(session) { return reply(refusal) }
             return reply(.success("Started \u{201c}\(session.name)\u{201d}.",
@@ -335,13 +336,18 @@ final class WortelCLIService {
         if created == nil { reply(.failure("No branch given.")) }
     }
 
+    /// `new --name`: names the row where it was filed.
+    private func name(_ session: Session, as name: String) {
+        manager.rename(session, to: SessionName.named(name, keeping: session.folderPath))
+    }
+
     /// The answer to a `new` that waited on git: the session's id, and any
     /// notes from the way there after the "Started" line.
     private func replyStarted(_ result: Result<Session, SessionManager.Failure>, warnings: [String],
                               name: String?, reply: @escaping @Sendable (WortelResponse) -> Void) {
         switch result {
         case .success(let session):
-            if let name { manager.rename(session, to: name) }
+            if let name { self.name(session, as: name) }
             orderFront()
             if let refusal = commandDropped(session) { return reply(refusal) }
             let notes = warnings.isEmpty ? "" : "\n" + warnings.joined(separator: "\n")

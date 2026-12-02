@@ -3421,9 +3421,14 @@ final class SessionManager {
         requestClose(selected)
     }
 
-    func rename(_ session: Session, to name: String) {
+    /// `claiming` is for the command: asking for a name makes it yours even
+    /// when the row already says it, so that no agent's title replaces it. A
+    /// rename field closed unchanged claims nothing.
+    func rename(_ session: Session, to name: String, claiming: Bool = false) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != session.name else { return }
+        guard !trimmed.isEmpty,
+              trimmed != session.name || (claiming && session.nameSource != .user) else { return }
+        let folder = session.folderPath
         session.name = trimmed
         // An explicit rename is the user's word — neither an agent's title nor
         // the model may touch this session again.
@@ -3431,9 +3436,10 @@ final class SessionManager {
         nameBranchForWork(session)
         // A rename can re-folder the session ("hello" -> "team/hello"): keep the
         // flat order matching the render order, and make sure the row it moved
-        // to is actually visible.
+        // to is actually visible. A row that stayed put unfolds nothing: an
+        // agent naming itself must not open a folder you closed.
         normalizeOrder()
-        reveal(session)
+        if session.folderPath != folder { reveal(session) }
         scheduleSave()
         refreshAttentionNotification(session)
         // Whether people name sessions themselves, which is the premise of the

@@ -308,7 +308,8 @@ enum WortelCommandParser {
                                    --worktree makes one on a new branch,
                                    and a command after -- runs in its shell
           rename [--session <s>] <name>
-                                   rename this session
+                                   rename this session in its folder;
+                                   folder/name moves it, /name to the top level
           notify [--session <s>] <title> [body]
                                    raise attention on this session
           mark [--session <s>] <colour>

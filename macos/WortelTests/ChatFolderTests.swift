@@ -71,6 +71,32 @@ final class ChatFolderTests: XCTestCase {
         XCTAssertFalse(ChatFolder.isProject(wortel + "/2026-11-19/3", home: home, root: wortel))
     }
 
+    // MARK: - A plain terminal beside one
+
+    /// A terminal opened from an agent in `~/Wortel/<day>/1` starts at home,
+    /// where that agent was started from.
+    func testATerminalBesideAnAgentsFolderStartsAtHome() {
+        let wortel = home + "/Wortel"
+        XCTAssertEqual(ChatFolder.terminalDirectory(wortel + "/2026-11-19/1", home: home, root: wortel), home)
+        XCTAssertEqual(ChatFolder.terminalDirectory(wortel + "/2026-11-19/1/site", home: home, root: wortel), home)
+        XCTAssertEqual(ChatFolder.terminalDirectory(wortel, home: home, root: wortel), home)
+    }
+
+    func testATerminalAnywhereElseStaysWhereItIs() {
+        let wortel = home + "/Wortel"
+        XCTAssertEqual(ChatFolder.terminalDirectory(home + "/Developer/app", home: home, root: wortel),
+                       home + "/Developer/app")
+        XCTAssertEqual(ChatFolder.terminalDirectory(home + "/Wortel-site", home: home, root: wortel),
+                       home + "/Wortel-site")
+        XCTAssertNil(ChatFolder.terminalDirectory(nil, home: home, root: wortel))
+    }
+
+    /// Someone's own `~/Wortel` is a project like any other.
+    func testATerminalInAFolderWortelDidNotMakeStaysThere() throws {
+        try FileManager.default.createDirectory(atPath: root + "/src", withIntermediateDirectories: true)
+        XCTAssertEqual(ChatFolder.terminalDirectory(root + "/src", home: home, root: root), root + "/src")
+    }
+
     // MARK: - Making it
 
     func testFoldersAreNumberedPerDayFromOne() throws {

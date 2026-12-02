@@ -39,6 +39,20 @@ enum ChatFolder {
         return FolderRoot.root(standard(root), contains: path) && isOurs(root)
     }
 
+    /// Where a plain terminal opened from a session standing in `directory`
+    /// starts: the home folder when `directory` is the agents' parent or a
+    /// folder in it, else `directory` itself. An agent's folder here only
+    /// stands in for home (it started from home, and is here for Claude's
+    /// trust question), so a terminal beside it, or ⌃⌘N with it selected,
+    /// opens where the person would have started: at home, not in `1`.
+    static func terminalDirectory(_ directory: String?, home: String = NSHomeDirectory(),
+                                  root: String = root) -> String? {
+        guard let directory,
+              FolderRoot.root(standard(root), contains: standard(directory)), isOurs(root)
+        else { return directory }
+        return home
+    }
+
     /// Whether a session started in `directory` from somewhere else (`wortel
     /// new --cwd`) is in a project, and so gets that project's folder in the
     /// sidebar, made if there's none, as ⌘O would. Not the home folder or

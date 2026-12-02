@@ -1691,7 +1691,8 @@ final class SessionManager {
                                  lostAt: Date, keeper: pid_t) {
         lostKeepers[keeper]?.restarted += 1
         if let tab {
-            view.restartShell(workingDirectory: session.cwd ?? session.originCwd, sessionID: tab,
+            view.restartShell(workingDirectory: ChatFolder.terminalDirectory(session.cwd ?? session.originCwd),
+                              sessionID: tab,
                               initialInput: nil)
             return
         }
@@ -1890,10 +1891,13 @@ final class SessionManager {
         // shell in a directory that isn't there. An explicit `cwd` isn't: the
         // caller named it, the CLI already validates it, and a worktree path is
         // one git just wrote.
+        // Beside an agent in its folder under `~/Wortel`, a plain terminal
+        // starts at home, where that agent was really started from
+        // (`ChatFolder.terminalDirectory`); an agent still gets a new folder.
         let directory = cwd
             ?? existingDirectory(root(ofFolder: folder))
             ?? existingDirectory(root(ofFolder: selected?.folderPath))
-            ?? existingDirectory(selected?.originCwd)
+            ?? ChatFolder.terminalDirectory(existingDirectory(selected?.originCwd))
         // An agent headed for the home folder, or for another agent's own
         // folder, gets one of its own. Not where the caller named the place.
         if cwd == nil, let own = agentFolder(for: directory, starting: start) {

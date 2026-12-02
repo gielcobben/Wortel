@@ -139,7 +139,11 @@ plain terminal.
   `~/Wortel/CLAUDE.md` (written when missing,
   `ChatFolder.guide`) tells the agent to offer `wortel cd` when the work
   turns to a project elsewhere. A test copy keeps its own under its data
-  folder.
+  folder. Such a folder only stands in for home, so a plain terminal opened
+  from a session in it (a terminal tab, or ⌃⌘N with it selected) starts at
+  home, not in `<day>/<n>` (`ChatFolder.terminalDirectory`); a `wortel split
+  -- <command>` still runs in the agent's folder. In a project nothing
+  changes.
 - **New Terminal** (⌃⌘N) is hidden unless the field holds a command, in the
   Session menu (shown and hidden from `AppSettings.onNewSessionCommandChange`,
   as Restart to Update is by the updater), the sidebar's + menu and a

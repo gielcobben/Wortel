@@ -546,7 +546,12 @@ final class Session: Identifiable {
         if let view = sideSurfaces[id] { return view }
         // The session's ports, not a block of its own: a terminal beside an
         // agent is for the thing the agent is working on.
-        let view = SurfaceView(runtime: runtime, workingDirectory: cwd ?? originCwd, sessionID: id,
+        // A plain one beside an agent in its folder under `~/Wortel` starts at
+        // home (`ChatFolder.terminalDirectory`). A command (`wortel split --`)
+        // stays in the folder: it is the agent's, for the files it made there.
+        let here = cwd ?? originCwd
+        let directory = initialInput == nil ? ChatFolder.terminalDirectory(here) : here
+        let view = SurfaceView(runtime: runtime, workingDirectory: directory, sessionID: id,
                                initialInput: initialInput, environment: shellEnvironment)
         sideSurfaces[id] = view
         onSideSurfaceCreated?(id, view)

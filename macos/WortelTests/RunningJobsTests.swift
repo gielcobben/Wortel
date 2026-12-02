@@ -527,6 +527,19 @@ final class RunningJobsTests: XCTestCase {
         XCTAssertEqual(snapshot.jobs.first { $0.pgid == 60040 }?.sessionID, openCodeB)
     }
 
+    /// Only OpenCode's shared server is kept off the list for being an
+    /// agent's: another agent's server left behind is still stoppable.
+    func testAnotherAgentsServerLeftBehindIsStillAnOrphan() throws {
+        let table = [entry(70000, 1, 70000, "ollama")]
+        let details = ProcessDetails(
+            arguments: { $0 == 70000 ? ["/opt/homebrew/bin/ollama", "serve"] : [] },
+            footprint: { _ in 300_000_000 }, listeningPorts: { $0 == 70000 ? [11434] : [] },
+            workingDirectory: { _ in "/Users/me/project" })
+        let snapshot = RunningJobs.scan(table: table, roots: [], projectRoots: ["/Users/me/project"],
+                                        uid: 501, details: details)
+        XCTAssertEqual(snapshot.orphans.map(\.pgid), [70000])
+    }
+
     /// The same shape without `setsid`: `exec("pnpm dev &")` from an agent
     /// whose shell tool shares its group leaves the server in the agent's group
     /// with launchd as its parent.

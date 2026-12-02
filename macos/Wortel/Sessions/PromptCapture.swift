@@ -367,7 +367,9 @@ enum FirstPrompt {
     static func isResume(_ argv: String) -> Bool {
         let flags: Set<String> = ["--continue", "-c", "--resume", "-r", "resume", "--last",
                                   "--restore-chat-history", "continue", "--session"]
-        return argv.split(whereSeparator: \.isWhitespace).contains { flags.contains(String($0)) }
+        return argv.split(whereSeparator: \.isWhitespace).contains {
+            flags.contains(String($0)) || $0.hasPrefix("--session=") || $0.hasPrefix("--resume=")
+        }
     }
 
     /// A title straight from the prompt, for a Mac without the on-device model:

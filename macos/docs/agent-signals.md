@@ -259,8 +259,8 @@ button, and that the agent has to be started again after updating. The row's
 triangle can't be clicked, so the session's menu (its "…", a right-click, the
 titlebar's "…") starts with "Update Pi…", which opens that popover, and so
 does Session ▸ Update Pi… for the selected session, which puts it in ⌘P.
-For opencode the popover also says that the new version is a new install,
-with the command (`npm i -g @opencode/cli`): its 1.x `opencode upgrade`
+For opencode the popover also says that from 1.x the new version is a new
+install, with the command (`npm i -g @opencode/cli`): its 1.x `opencode upgrade`
 stays on 1.x, and `npm i -g opencode-ai` still installs 1.19.6
 (`Reporter.install`). With
 the sidebar hidden there is no icon to hang the popover off, and the item

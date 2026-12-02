@@ -389,6 +389,17 @@ enum RunningJobs {
     /// quitting it would end the shell of every OpenCode session at once.
     static let agentHelpers: Set<String> = ["opencode-pty"]
 
+    /// The processes of a server one agent shares between sessions: OpenCode's
+    /// (`opencode.exe serve --service`, `opencode` by name) and its pty
+    /// daemon. Outliving the session that started them, they are still the
+    /// agent, never a detached server or an orphan to stop. Only these: an
+    /// `ollama serve` or a `goose web` left behind is work like any other.
+    static let sharedAgentServers: Set<String> = ["opencode", "opencode-pty"]
+
+    static func isSharedAgentServer(_ entry: ProcessEntry) -> Bool {
+        sharedAgentServers.contains(plainName(entry.name))
+    }
+
     // MARK: - The scan
 
     /// Every job under every live session, plus the orphans.
@@ -457,8 +468,20 @@ enum RunningJobs {
         func taggedSession(_ members: [ProcessEntry]) -> UUID? {
             members.lazy.compactMap({ details.sessionTag($0) }).compactMap({ sessionOfTag[$0] }).first
         }
-        // An agent's own processes, wherever they are found: never a job.
-        let isAgentProcess = agentMatcher(named: nil, details: details)
+        /// Whether a group runs under a shared agent server's pty daemon,
+        /// where every session's commands run: the only place a group under
+        /// one session's shell can be another's. Asked before any
+        /// environment is read, so a Mac without OpenCode pays nothing.
+        func runsUnderSharedServer(_ members: [ProcessEntry]) -> Bool {
+            guard let first = members.first else { return false }
+            var pid = first.ppid
+            for _ in 0..<64 {
+                guard pid > 1, let parent = byPID[pid] else { return false }
+                if plainName(parent.name) == "opencode-pty" { return true }
+                pid = parent.ppid
+            }
+            return false
+        }
 
         for root in roots {
             guard byPID[root.shellPID] != nil else { continue }  // shell already gone
@@ -495,7 +518,8 @@ enum RunningJobs {
                 // `WORTEL_SESSION_ID`). Where it was started for wins over
                 // where it hangs. An Apple binary's environment can't be
                 // read, and stays where it hangs.
-                let owner = taggedSession(members) ?? root.sessionID
+                let owner = runsUnderSharedServer(members) ? taggedSession(members) ?? root.sessionID
+                                                           : root.sessionID
                 jobs.append(contentsOf: RunningJobs.jobs(pgid: pgid, members: members,
                                                         sessionID: owner,
                                                         isAgent: agentPGIDs.contains(pgid),
@@ -513,7 +537,7 @@ enum RunningJobs {
                 guard let members = membersOf[pgid],
                       members.allSatisfy({ $0.uid == uid }),
                       let owner = members.lazy.compactMap({ owners[ProcessKey($0)] }).first,
-                      !members.contains(where: isAgentProcess)
+                      !members.contains(where: isSharedAgentServer)
                 else { continue }
                 claimed.insert(pgid)
                 let shaped = RunningJobs.jobs(pgid: pgid, members: members, sessionID: nil,
@@ -587,7 +611,7 @@ enum RunningJobs {
                 // An agent's own server, left behind by the session that
                 // started it (OpenCode's, serving every session's OpenCode,
                 // once the first one has quit): not this session's to stop.
-                guard !servers.isEmpty, !members.contains(where: isAgentProcess) else { continue }
+                guard !servers.isEmpty, !members.contains(where: isSharedAgentServer) else { continue }
                 claimed.insert(pgid)
                 jobs.append(contentsOf: servers.map { $0.attributed(to: tag) })
             }
@@ -860,7 +884,6 @@ enum RunningJobs {
 
         var found: [RunningJob] = []
         var seen = claimed
-        let isAgentProcess = agentMatcher(named: nil, details: details)
 
         for pgid in Set(table.map(\.pgid)).sorted() {
             guard !seen.contains(pgid), let members = membersOf[pgid] else { continue }
@@ -883,7 +906,7 @@ enum RunningJobs {
                 }) else { continue }
                 // An agent's own server, outliving the session that started
                 // it (OpenCode's, while other sessions still use it).
-                guard !tree.contains(where: isAgentProcess) else { continue }
+                guard !tree.contains(where: isSharedAgentServer) else { continue }
 
                 guard let candidate = job(pgid: pgid, tree: tree,
                                           ownsGroup: members.count == tree.count,

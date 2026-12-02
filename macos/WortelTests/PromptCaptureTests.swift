@@ -227,6 +227,7 @@ final class PromptCaptureTests: XCTestCase {
     func testResumeLaunchesAreRecognised() {
         XCTAssertTrue(FirstPrompt.isResume("claude --continue"))
         XCTAssertTrue(FirstPrompt.isResume("claude -c"))
+        XCTAssertTrue(FirstPrompt.isResume("opencode --session=ses_dc91bcb4effeyduKkGn8US6FFx"))
         XCTAssertTrue(FirstPrompt.isResume("codex resume --last"))
         XCTAssertTrue(FirstPrompt.isResume("pi -c"))
         XCTAssertFalse(FirstPrompt.isResume("claude --model opus"))

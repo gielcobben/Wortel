@@ -102,7 +102,12 @@ enum AgentConversation {
             // starts a new conversation rather than failing.
             guard OpenCodeStore.isConversation(id) else { return false }
             switch OpenCodeStore.directory(of: id) {
-            case .found(let directory): return samePath(directory, cwd)
+            // Within the same project either way: OpenCode may file a
+            // conversation under the folder it was started in or under its
+            // project's, and the id itself is exact.
+            case .found(let directory):
+                let (a, b) = (resolved(directory), resolved(cwd))
+                return a == b || FolderRoot.root(a, contains: b) || FolderRoot.root(b, contains: a)
             case .missing: return false
             case .unknown: return true
             }

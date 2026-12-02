@@ -145,6 +145,8 @@ enum ReportedStatus {
         /// OpenCode V2 is a package of its own, and `opencode upgrade` on 1.x
         /// stays on 1.x.
         var install: String? = nil
+        /// The old line `install` is for, as the popover names it.
+        var installFrom: String? = nil
     }
 
     /// Agents known to report their state, by the name their marker carries.
@@ -167,7 +169,7 @@ enum ReportedStatus {
                        notes: URL(string: "https://github.com/earendil-works/pi/releases")!),
         "opencode": Reporter(name: "opencode", since: "2.0.29",
                              notes: URL(string: "https://github.com/anomalyco/opencode/releases")!,
-                             install: "npm i -g @opencode/cli"),
+                             install: "npm i -g @opencode/cli", installFrom: "opencode 1.x"),
         "crush": Reporter(name: "Crush", since: "0.98.0",
                           notes: URL(string: "https://github.com/charmbracelet/crush/releases")!),
     ]

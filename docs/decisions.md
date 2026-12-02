@@ -3302,7 +3302,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   and every session's commands run under it, each with its own session's
   `WORTEL_SESSION_ID`. By the tree, session 2's dev server was session 1's,
   in its pill, and stopped when session 1 closed (measured 2026-12-02). Now
-  a group whose environment names another open session is that session's;
+  a group under OpenCode's pty daemon whose environment names another open
+  session is that session's (read nowhere else, so it costs nothing
+  without OpenCode);
   one whose environment can't be read (an Apple binary) stays where it
   hangs. OpenCode's server and its `opencode-pty` daemon are the agent:
   never a row with Quit, and never an orphan or a detached server once the

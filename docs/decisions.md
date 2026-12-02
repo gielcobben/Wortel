@@ -2162,17 +2162,24 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   checked: the Dock badge before the question has been put, which needs a
   signed build on a Mac that was never asked.
 
-- **2026-12-02. OpenCode's own tabs are left on, and a tab you leave
-  working can end a turn early.** OpenCode V2 has tabs of its own, a
-  conversation each, inside one Wortel session. It means to report every
-  open tab (its `program_status.rs`), but in 2.4.3 opening another tab
-  while the first works sends `idle`: Wortel announces a finished turn at
-  once, and nothing when the first one really finishes (measured
-  2026-12-02). Wortel does not switch the tabs off for you: the switch
-  (`OPENCODE_CLI_CONFIG_CONTENT`) replaces the person's whole OpenCode
-  config, and nothing is written into an agent. Someone who wants one
-  conversation per row sets `"tabs": {"mode": "off"}` in OpenCode's own
-  `cli.json`. The fix is OpenCode's to make.
+- **2026-12-02. OpenCode opens without its own tabs, unless you set
+  them.** OpenCode V2 has tabs of its own, a conversation each, inside one
+  Wortel session: tabs in tabs. It means to report every open tab (its
+  `program_status.rs`), but in 2.4.3 opening another tab while the first
+  works sends `idle`: Wortel announced a finished turn at once, and nothing
+  when the first one really finished (measured 2026-12-02). A tester was
+  turning them off by hand with a prefix on their command. Now every shell
+  Wortel starts carries `OPENCODE_CLI_CONFIG_CONTENT={"tabs":{"mode":"off"}}`
+  (`OpenCodeTabs`), as it carries Claude's fullscreen switch. Read from
+  OpenCode's 2.4.3 bundle the same day: the variable is deep-merged over
+  `cli.json`, so the person's other settings stand and nothing is written to
+  the file, but it wins on the same key. So it is left out when their
+  `cli.json` mentions `tabs`, can't be read, or the variable is already set.
+  Earlier the same day this said the switch was the person's to make: the
+  worry was that the variable replaced the whole file, and it doesn't.
+  Checked in a test copy: a new session's shell had the variable, `/new`
+  in OpenCode drew no tab strip, a command line turning tabs on drew one,
+  and no `cli.json` appeared in `~/.config/opencode`.
 
 ## Agent resume
 

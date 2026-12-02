@@ -69,9 +69,10 @@ opening another tab while the first is working clears the first one's
 record and sends `idle`, so Wortel announces a finished turn at once, and
 nothing when the first tab really finishes (measured 2026-12-02, a 45s
 command in tab one and a new tab opened). Read literally, the reports say
-nothing is working, so nothing in Wortel can tell; it is OpenCode's to fix.
-With `"tabs": {"mode": "off"}` in OpenCode's `cli.json` there is one
-conversation per session and the reports are exact. Wortel does not set it:
+nothing is working, so nothing in Wortel can tell; it is OpenCode's to fix. Until it does, Wortel
+starts OpenCode with its tabs off (`OpenCodeTabs`): one conversation per
+session, and the reports are exact. Someone who sets `tabs` in OpenCode's
+`cli.json` keeps their choice, and its cost.
 `docs/decisions.md`, 2026-12-02.
 
 Measured with Claude Code 2.1.328 in a pty that answered the question: `idle`

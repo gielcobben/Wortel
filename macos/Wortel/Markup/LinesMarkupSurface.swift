@@ -103,7 +103,7 @@ final class LinesMarkupSurface: MarkupSurface {
     func probe(at point: CGPoint, reply: @escaping (CGRect?) -> Void) { reply(nil) }
     func pick(_ number: Int, at point: CGPoint, unless picked: [Int], reply: @escaping (MarkPick?) -> Void) { reply(nil) }
 
-    func tie(_ number: Int, to box: CGRect, reply: @escaping (MarkTie?) -> Void) {
+    func tie(_ number: Int, to box: CGRect, at point: CGPoint, reply: @escaping (MarkTie?) -> Void) {
         guard let table, let layer, table.numberOfRows > 0 else { return reply(nil) }
         // The row the ink starts on: `box` is the area, with room around it.
         let inTable = table.convert(MarkStroke.inkCorner(of: box), from: layer)

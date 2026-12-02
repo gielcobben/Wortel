@@ -3203,6 +3203,39 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   writes it again) and short enough that a quit app's copies are gone by
   the next morning. This is the cache exception in `AGENTS.md`.
 
+- **2026-12-01. Tried on a branch: mark-up anywhere on the screen.**
+  The owner marks up apps they build (Wortel, Ikoon) with ⇧⌘4 and a
+  paste today, and wanted that to be mark-up. One key, as deep as Wortel
+  can see: ⇧⌘M over a preview is the live mark-up it was, and anywhere
+  else a still of the screen with the same tools, note and copy. A
+  still, because another app cannot be followed through a scroll without
+  Accessibility, which a terminal does not ask for (2026-09-04), and the
+  agent's rebuild replaces the live window anyway. A long page is for
+  the browser tab. Built as a prototype to find out whether two depths
+  under one key read as one feature (`macos/docs/architecture/mark-up.md`,
+  "The screen"). Open: taking ⇧⌘M from every app (Chrome uses it), and
+  Screen Recording, which every program in the terminal then shares.
+- **2026-12-02. The screen is marked up live, through clear glass.** The
+  owner used the still and wanted the apps to keep working under the
+  marks. A clear panel over the screen instead, with a Use Apps tool that
+  lets the pointer through and marks that move with their windows. The
+  reason for the still was following a window without Accessibility: the
+  window server's list gives each window's frame without it, which is
+  enough for a mark to follow a move, though not a scroll inside a
+  window. A picked window is pictured alone, and the picture of the whole
+  is the marks with room round them, not every window they touch.
+- **2026-12-02. Screen Recording is granted by a drag.** The owner's ask:
+  a press without the grant opens the list in System
+  Settings and a card under it with Wortel's icon to drag in. macOS's own
+  prompt shows once ever and then leaves you to find the app with the
+  list's +. The card also says that programs run in Wortel get the grant
+  too, so it is not given without knowing.
+- **2026-12-02. Screen mark-up went to `main`.** The owner wants it in a
+  beta and to use it for a few days. A review first changed what the
+  glass may do: no shortcut of Wortel's runs from it, and a mark whose
+  window is gone or covered is left out of the picture rather than
+  picturing what is there now. ⇧⌘M stays taken from every app for now.
+
 ## Running processes
 
 - **2026-09-14. A job is a tree of processes inside a process group, usually

@@ -198,11 +198,16 @@ class HoverFillButton: NSButton {
     /// out 32pt tall, its fill four points taller than the tab beside it.
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsetsZero }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateTrackingAreas()
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
         let area = NSTrackingArea(rect: .zero,
-                                  options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  options: [.mouseEnteredAndExited, whenHovers, .inVisibleRect],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
         trackingArea = area
@@ -294,5 +299,14 @@ extension NSView {
         let image = NSImage(size: bounds.size)
         image.addRepresentation(rep)
         return image
+    }
+}
+
+extension NSView {
+    /// When a button hears the pointer: with its app in front, or always on
+    /// a panel that never makes its app the front one (the glass over the
+    /// screen), where nothing lit.
+    var whenHovers: NSTrackingArea.Options {
+        window?.styleMask.contains(.nonactivatingPanel) == true ? .activeAlways : .activeInActiveApp
     }
 }

@@ -56,8 +56,10 @@ protocol MarkupSurface: AnyObject {
     /// already one of `picked`: the marks made by picking whose chips are
     /// in the note. Then the answer is that mark, and `number` is not used.
     func pick(_ number: Int, at point: CGPoint, unless picked: [Int], reply: @escaping (MarkPick?) -> Void)
-    /// Tie mark `number` to what lies under `box`.
-    func tie(_ number: Int, to box: CGRect, reply: @escaping (MarkTie?) -> Void)
+    /// Tie mark `number` to what lies under `box`. `point` is where in it
+    /// the mark is about: its middle, or an arrow's tip. Only the screen
+    /// asks it (which window the mark is on); a preview is one thing.
+    func tie(_ number: Int, to box: CGRect, at point: CGPoint, reply: @escaping (MarkTie?) -> Void)
     /// Where a mark is now, or nil when what it was tied to is gone or has
     /// not been reported yet.
     func placement(of number: Int) -> MarkPlacement?
@@ -95,6 +97,10 @@ struct MarkTie {
     /// What it is called, when it has a name of its own.
     var name: String?
     var details: MarkDetails
+    /// A picked thing's own picture, where the adapter has a better one
+    /// than the part of the view it covers: a window on the screen, whole
+    /// even where another lies over it. Nil takes `capture`'s.
+    var picture: ((@escaping (MarkCapture?) -> Void) -> Void)? = nil
 }
 
 /// What a click on a thing came to.

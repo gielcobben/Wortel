@@ -109,6 +109,8 @@ enum MainMenu {
     static func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // No menu runs from the glass over the screen (`GlassKey`).
+            if ScreenMarkup.shared.owns(event.window) { return event }
             if event.modifierFlags.contains(.command) {
                 syncSelectAll()
                 syncReload()

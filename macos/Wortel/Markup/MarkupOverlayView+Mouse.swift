@@ -10,7 +10,7 @@ extension MarkupOverlayView {
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(rect: .zero,
                                   options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate,
-                                            .activeInKeyWindow, .inVisibleRect],
+                                            overScreen ? .activeAlways : .activeInKeyWindow, .inVisibleRect],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
         tracking = area
@@ -46,6 +46,12 @@ extension MarkupOverlayView {
 
     /// Another tool was taken up in the bar.
     func toolChanged() {
+        // Tab mid-drag: the stroke in hand was the other tool's, and let go
+        // under this one it stayed painted and was no mark.
+        if press != nil {
+            press = nil
+            hideStroke()
+        }
         showHover(nil)
         select(nil)
         window?.invalidateCursorRects(for: self)
@@ -54,15 +60,19 @@ extension MarkupOverlayView {
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard bounds.contains(point), !noteBar.frame.contains(point) else { return showHover(nil) }
-        if session.tool == .move {
-            cursor(at: point).set()
+        // Only a pen picks: Move carries marks, and with Use Apps the
+        // pointer is the apps'. The glass's tracking is always on, so it
+        // hears the pointer under Use Apps too, and lit every window.
+        guard session.tool.pen != nil else {
+            if session.tool == .move { cursor(at: point).set() }
             return showHover(nil)
         }
         guard press == nil, surface.picksThings else { return }
+        if let hoverShape { return showHover(path: hoverShape(point)) }
         surface.probe(at: point) { [weak self] rect in
             // An answer to where the pointer was before a press began, or
             // before the tool changed.
-            guard let self, self.press == nil, self.session.tool != .move else { return }
+            guard let self, self.press == nil, self.session.tool.pen != nil else { return }
             self.showHover(rect)
         }
     }
@@ -72,16 +82,23 @@ extension MarkupOverlayView {
     }
 
     func showHover(_ rect: CGRect?) {
+        guard let rect, rect.width >= 1, rect.height >= 1 else { return showHover(path: nil) }
+        showHover(path: CGPath(roundedRect: rect.insetBy(dx: -0.5, dy: -0.5),
+                               cornerWidth: min(3, rect.width / 2), cornerHeight: min(3, rect.height / 2),
+                               transform: nil))
+    }
+
+    /// The outline of what a click would pick, in any shape: over the
+    /// screen, the part of a window that shows (`hoverShape`).
+    func showHover(path: CGPath?) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if let rect, rect.width >= 1, rect.height >= 1 {
+        if let path, !path.boundingBoxOfPath.isEmpty {
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 hoverLayer.strokeColor = NSColor.controlAccentColor.cgColor
                 hoverLayer.fillColor = NSColor.controlAccentColor.withAlphaComponent(0.08).cgColor
             }
-            hoverLayer.path = CGPath(roundedRect: rect.insetBy(dx: -0.5, dy: -0.5),
-                                     cornerWidth: min(3, rect.width / 2), cornerHeight: min(3, rect.height / 2),
-                                     transform: nil)
+            hoverLayer.path = path
             hoverLayer.isHidden = false
         } else {
             hoverLayer.isHidden = true

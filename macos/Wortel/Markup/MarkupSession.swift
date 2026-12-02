@@ -59,6 +59,13 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
     /// own, unless something trying this out says otherwise.
     @ObservationIgnored var store = MarkupStore.shared
     @ObservationIgnored var pasteboard = NSPasteboard.general
+    /// Whether this note is counted (`Telemetry`). Not over the
+    /// screen while that is a prototype: a new kind of place is a change to
+    /// what wortel.sh/privacy lists.
+    @ObservationIgnored var counts = true
+    /// A copy landed, in the agent's prompt (true) or on the clipboard.
+    /// Told before mark-up turns off, so whoever hears that knows which.
+    @ObservationIgnored var onCopied: (_ intoPrompt: Bool) -> Void = { _ in }
     /// ⌘Return: which session the note is for, asked of the window the note
     /// is in at the key. Nil when there is no agent there to type into.
     static var agentSession: (NSWindow?) -> UUID? = { _ in nil }
@@ -122,6 +129,14 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
     /// been used, and mark-up turned on again starts a new one (`turnOn`).
     @ObservationIgnored private var sent = false
 
+    /// Marks' pictures asked for and not yet landed, and what waits for
+    /// them.
+    @ObservationIgnored private var picturing = 0
+    /// Which note they are for: `end` moves it on.
+    @ObservationIgnored private var noteNumber = 0
+    @ObservationIgnored private var pictured: [() -> Void] = []
+    /// How long a copy waits for a picture that never answers.
+    @ObservationIgnored var patienceForPictures: TimeInterval = 4
     /// The folders of notes that are still open, which the sweep leaves.
     private static var open: Set<String> = []
 
@@ -162,7 +177,7 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
         }
         isOn = true
         justCopied = false
-        Telemetry.capture(.markupStarted(where: place))
+        if counts { Telemetry.capture(.markupStarted(where: place)) }
         onChange()
     }
 
@@ -205,6 +220,9 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
         editsCopied = 0
         sent = false
         marks = []
+        picturing = 0
+        pictured = []
+        noteNumber += 1
         pageChanged = false
         everyLayer { $0.marksChanged() }
         surface?.deactivate(forgetting: true)
@@ -277,11 +295,46 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
     func replace(_ mark: Mark) {
         guard known[mark.number] != nil else { return }
         var moved = mark
-        moved.picture = known[mark.number]?.picture
+        // Not the old picture, which shows where it was: the new one is on
+        // its way, and none is better than that one if it never lands.
+        moved.picture = nil
         known[mark.number] = moved
         edits += 1
         if let index = marks.firstIndex(where: { $0.number == mark.number }) { marks[index] = moved }
         everyLayer { $0.marksChanged() }
+    }
+
+    /// A mark's picture is on its way: a copy waits for it. The answer is
+    /// handed to what this returns, nil when no picture could be taken.
+    func awaitingPicture(of number: Int) -> (CGImage?) -> Void {
+        picturing += 1
+        var landed = false
+        let note = noteNumber
+        return { [weak self] picture in
+            guard let self, !landed, note == self.noteNumber else { return }
+            landed = true
+            if let picture { self.keep(picture, for: number) }
+            self.picturing -= 1
+            guard self.picturing == 0 else { return }
+            let waiting = self.pictured
+            self.pictured = []
+            for then in waiting { then() }
+        }
+    }
+
+    /// `then`, once no picture is on its way, or after `patienceForPictures`.
+    private func whenPictured(_ then: @escaping () -> Void) {
+        guard picturing > 0 else { return then() }
+        var done = false
+        let once = {
+            guard !done else { return }
+            done = true
+            then()
+        }
+        pictured.append(once)
+        DispatchQueue.main.asyncAfter(deadline: .now() + patienceForPictures) {
+            MainActor.assumeIsolated { once() }
+        }
     }
 
     /// A mark's picture, taken when it is made and written at once: what
@@ -358,7 +411,7 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
             $0[$1.number] = MarkDrawing.resolved($1.colour, in: appearance)
         }
 
-        let finish: (MarkupWhole?) -> Void = { [weak self] whole in
+        let write: (MarkupWhole?, [Mark]) -> Void = { [weak self] whole, marks in
             MarkupStore.queue.async {
                 var wholePicture: MarkupNote.Whole?
                 var detailsPath: String?
@@ -408,6 +461,20 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
                 }
             }
         }
+        // The whole is asked for now, of the screen as it is at the key. A
+        // mark made a moment ago may still be waiting for its picture: the
+        // note is written when that has landed, and not without it.
+        let finish: (MarkupWhole?) -> Void = { [weak self] whole in
+            guard let self else { return }
+            self.whenPictured { [weak self] in
+                guard let self, number == self.copyNumber else { return }
+                write(whole, marks.map { mark in
+                    var mark = mark
+                    mark.picture = self.known[mark.number]?.picture
+                    return mark
+                })
+            }
+        }
         if let surface { surface.whole(marks, reply: finish) } else { finish(nil) }
     }
 
@@ -438,8 +505,11 @@ final class MarkupSession: NSObject, NSTextStorageDelegate {
             pasteboard.clearContents()
             pasteboard.setString(copied, forType: .string)
         }
-        Telemetry.capture(.markupCopied(where: place, marks: CountBucket(marks.count),
-                                        picked: marks.contains { $0.shape == .thing }))
+        if counts {
+            Telemetry.capture(.markupCopied(where: place, marks: CountBucket(marks.count),
+                                            picked: marks.contains { $0.shape == .thing }))
+        }
+        onCopied(prompt != nil)
         turnOff()
         // After mark-up is off, so the keyboard it hands to the terminal
         // stays there.

@@ -381,11 +381,16 @@ else, so the keyboard is never stuck in a page.
 | Take back the last mark | ⌘Z | |
 | A straight line, a level highlight, an arrow in steps of 45° | hold ⇧ while drawing | every drawing app |
 | Move the mark being drawn, then go on drawing it | hold Space while drawing | |
+| Next / previous tool | Tab / ⇧Tab | |
 | Remove a mark | ⌫ on its chip | |
 
 ⇧⌘M reaches the page or file in front from anywhere, as ⌘F does: the area
 you're in first. In a preview window it is that window's file. Preview's own key for its Markup toolbar is ⇧⌘A, which is Select All
 in a terminal here.
+
+⇧⌘M is taken system-wide (a prototype, so Chrome and others no longer get
+it): anywhere outside a preview it lays clear glass over the screen to mark up
+(`docs/architecture/mark-up.md`, "The screen").
 
 While marking up, the keyboard is in the note. ⌘R, ⌘L and ⌘+ still reach the
 page, and going anywhere else with them ends mark-up and drops the note. So

@@ -94,3 +94,8 @@ owns ⌃⌥⌘., which is the only case where a fallback is worth anything.
 `AppDelegate.toggleAppVisibility` is the shared action, and it undoes hidden,
 buried and miniaturized on the way up, because someone pressing this key means
 the same thing by all three.
+
+**The second global hot key is ⇧⌘M**, mark-up (`GlobalHotkey.startMarkUp`,
+`mark-up.md`, "The screen"). It is registered on the key that types an m in
+the keyboard layout in use and again when the layout changes, since a hot key
+is a position and a menu's equivalent is a letter.

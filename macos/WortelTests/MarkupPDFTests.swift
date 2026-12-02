@@ -131,7 +131,7 @@ final class MarkupPDFTests: XCTestCase {
 
     private func tie(_ surface: any MarkupSurface, _ number: Int, to box: CGRect) -> MarkTie? {
         var answer: MarkTie?
-        surface.tie(number, to: box) { answer = $0 }
+        surface.tie(number, to: box, at: CGPoint(x: box.midX, y: box.midY)) { answer = $0 }
         return answer
     }
 

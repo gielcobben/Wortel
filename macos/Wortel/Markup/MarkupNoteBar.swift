@@ -94,8 +94,12 @@ final class MarkupNoteBar: NSView, NSTextViewDelegate {
     /// where it will be typed into.
     private var followCaret = false
 
-    init(session: MarkupSession, placeholders: [String]) {
+    /// Over the screen: its bar has Use Apps, and the tools in another order.
+    private let overScreen: Bool
+
+    init(session: MarkupSession, placeholders: [String], overScreen: Bool = false) {
         self.session = session
+        self.overScreen = overScreen
         // An explicit TextKit 1 stack on the session's text, so the note
         // outlives this view and a chip is a plain attachment.
         let container = NSTextContainer(size: NSSize(width: 200, height: CGFloat.greatestFiniteMagnitude))
@@ -164,6 +168,7 @@ final class MarkupNoteBar: NSView, NSTextViewDelegate {
         textView.onReturn = { [weak session] in session?.copyNote() }
         textView.onCommandReturn = { [weak session] in session?.copyNote(intoPrompt: true) }
         textView.onEscape = { [weak session] in session?.escape() }
+        textView.onTab = { [weak self] in self?.stepTool(forward: $0) }
         textView.nameOfMark = { [weak session] in session?.mark($0)?.reference }
         textView.onHoverMark = { [weak self] in self?.onHoverMark($0) }
         textView.onPickMark = { [weak self] in self?.onPickMark($0) }
@@ -193,7 +198,8 @@ final class MarkupNoteBar: NSView, NSTextViewDelegate {
         agentButton.isHidden = true
         content.addSubview(agentButton)
 
-        for tool in MarkupTool.allCases {
+        // Using the apps under the marks is only a thing over the screen.
+        for tool in MarkupTool.bar(overScreen: overScreen) {
             let button = HoverFillButton.glyph(tool.symbol, tool.name)
             button.translatesAutoresizingMaskIntoConstraints = true
             button.target = self
@@ -306,6 +312,16 @@ final class MarkupNoteBar: NSView, NSTextViewDelegate {
         focus()
     }
 
+    /// Tab and ⇧Tab in the note: the next tool along the bar, or the one
+    /// before, round from the end to the start. The keyboard is the note's
+    /// while mark-up is on, so a letter for each tool would type it.
+    func stepTool(forward: Bool) {
+        guard let at = tools.firstIndex(where: { $0.tool == session.tool }) else { return }
+        let next = (at + (forward ? 1 : tools.count - 1)) % tools.count
+        session.tool = tools[next].tool
+        update()
+    }
+
     /// What the buttons say and whether they can be pressed. The agent's is
     /// asked for each time: an agent started or quit while the bar is up
     /// shows at the next keystroke or mark.
@@ -393,13 +409,19 @@ final class MarkupNoteBar: NSView, NSTextViewDelegate {
         let row = NSRect(x: 0, y: bounds.height - 10 - Self.toolRow, width: bounds.width, height: Self.toolRow)
         var x: CGFloat = 10
         for (tool, toolButton) in tools {
-            if tool == .move {
-                // Apart from the pens: it draws nothing.
+            // Apart from the pens: Move, and Use Apps with it, draw nothing.
+            // After them over the screen, where they come first; before
+            // Move in a preview, where it comes last.
+            if tool == .move, !overScreen {
                 divider.frame = NSRect(x: x + 4, y: row.midY - 8, width: 1, height: 16)
                 x += 9
             }
             toolButton.frame = NSRect(x: x, y: row.minY, width: Self.toolRow, height: Self.toolRow)
             x += Self.toolRow + 2
+            if tool == .move, overScreen {
+                divider.frame = NSRect(x: x + 2, y: row.midY - 8, width: 1, height: 16)
+                x += 7
+            }
         }
         // The buttons as full as the row has room for: the keys go first,
         // then the words, leaving each its glyph. In a 260pt column the five
@@ -565,7 +587,7 @@ private final class NoteActionButton: NSButton {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
         let area = NSTrackingArea(rect: .zero,
-                                  options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  options: [.mouseEnteredAndExited, whenHovers, .inVisibleRect],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
         trackingArea = area

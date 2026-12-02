@@ -1,7 +1,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// The one shortcut Wortel owns outside its own window.
+/// The shortcuts Wortel owns outside its own window: ⌃⌥⌘., and ⇧⌘M
+/// (`startMarkUp`).
 ///
 /// Every other key equivalent in this app is a menu item, which means AppKit
 /// only ever sees it while Wortel is frontmost — the moment you are in your
@@ -43,9 +44,18 @@ final class GlobalHotkey {
     private static let signature = OSType(0x574F_5254)
     private static let identifier: UInt32 = 1
 
-    private var hotKey: EventHotKeyRef?
+    /// ⇧⌘M, mark-up (a prototype): over the preview in front while Wortel
+    /// is, over the screen anywhere else (`ScreenMarkup`). Wortel's own
+    /// menu item has the same keys, so taking the chord system-wide only
+    /// adds the places Wortel was not. It is taken from every other app
+    /// too, which is the question this prototype has to answer.
+    private static let markUpModifiers = UInt32(cmdKey | shiftKey)
+    private static let markUpIdentifier: UInt32 = 2
+
+    private var hotKeys: [UInt32: EventHotKeyRef] = [:]
     private var handler: EventHandlerRef?
-    fileprivate var onFire: (() -> Void)?
+    fileprivate var onFire: [UInt32: () -> Void] = [:]
+    private var layoutObserver: NSObjectProtocol?
 
     private init() {}
 
@@ -55,30 +65,85 @@ final class GlobalHotkey {
     /// the fallback (the menu item's own key equivalent) is left to speak for
     /// itself.
     func start(onFire: @escaping () -> Void) {
-        guard hotKey == nil else { return }
-        self.onFire = onFire
+        register(Self.keyCode, Self.modifiers, id: Self.identifier, onFire: onFire)
+    }
 
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
-                                 eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(),
-                            globalHotkeyEventHandler,
-                            1,
-                            &spec,
-                            Unmanaged.passUnretained(self).toOpaque(),
-                            &handler)
+    /// Claim ⇧⌘M, the same way and with the same silence: the key that
+    /// types an m in the keyboard layout in use, and again when that
+    /// changes. A hot key is a place on the keyboard, and the place a US
+    /// keyboard has M types "," on a French one, so ⇧⌘M did nothing there
+    /// and ⇧⌘, was taken from every app.
+    func startMarkUp(onFire: @escaping () -> Void) {
+        register(Self.keyCode(typing: "m") ?? UInt32(kVK_ANSI_M), Self.markUpModifiers,
+                 id: Self.markUpIdentifier, onFire: onFire)
+        guard layoutObserver == nil else { return }
+        layoutObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let old = self.hotKeys.removeValue(forKey: Self.markUpIdentifier) else { return }
+                UnregisterEventHotKey(old)
+                self.startMarkUp(onFire: onFire)
+            }
+        }
+    }
+
+    /// The key that types `character` with ⌘ held, as a menu's key
+    /// equivalent is found, in the layout in use; in the last Latin one
+    /// where that has no such letter (Russian, Greek). Nil: none does.
+    static func keyCode(typing character: String) -> UInt32? {
+        let sources = [TISCopyCurrentKeyboardLayoutInputSource(),
+                       TISCopyCurrentASCIICapableKeyboardLayoutInputSource()]
+        for source in sources.compactMap({ $0?.takeRetainedValue() }) {
+            guard let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { continue }
+            let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+            let found = data.withUnsafeBytes { bytes -> UInt32? in
+                guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+                return (0..<UInt16(128)).first { code in
+                    var dead: UInt32 = 0
+                    var length = 0
+                    var typed = [UniChar](repeating: 0, count: 4)
+                    let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDisplay), UInt32(cmdKey >> 8),
+                                                UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                                                &dead, typed.count, &length, &typed)
+                    return status == noErr && String(utf16CodeUnits: typed, count: length).lowercased() == character
+                }.map(UInt32.init)
+            }
+            if let found { return found }
+        }
+        return nil
+    }
+
+    private func register(_ keyCode: UInt32, _ modifiers: UInt32, id: UInt32, onFire: @escaping () -> Void) {
+        guard hotKeys[id] == nil else { return }
+        self.onFire[id] = onFire
+
+        if handler == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                     eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(),
+                                globalHotkeyEventHandler,
+                                1,
+                                &spec,
+                                Unmanaged.passUnretained(self).toOpaque(),
+                                &handler)
+        }
 
         var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(Self.keyCode,
-                                         Self.modifiers,
-                                         EventHotKeyID(signature: Self.signature, id: Self.identifier),
+        let status = RegisterEventHotKey(keyCode,
+                                         modifiers,
+                                         EventHotKeyID(signature: Self.signature, id: id),
                                          GetApplicationEventTarget(),
                                          0,
                                          &ref)
-        if status == noErr { hotKey = ref }
+        if status == noErr, let ref { hotKeys[id] = ref }
     }
 
-    fileprivate static func matches(_ id: EventHotKeyID) -> Bool {
-        id.signature == signature && id.id == identifier
+    /// The handler for a hot key of ours, or nil for anyone else's.
+    fileprivate func action(for id: EventHotKeyID) -> (() -> Void)? {
+        guard id.signature == Self.signature else { return nil }
+        return onFire[id.id]
     }
 }
 
@@ -103,8 +168,7 @@ private let globalHotkeyEventHandler: EventHandlerUPP = { _, event, userData in
     // compiler the main-actor isolation it needs from a C callback, and it costs
     // one runloop turn on a keystroke that is about to raise a window anyway.
     DispatchQueue.main.async {
-        guard GlobalHotkey.matches(id) else { return }
-        hotkey.onFire?()
+        hotkey.action(for: id)?()
     }
     return OSStatus(noErr)
 }

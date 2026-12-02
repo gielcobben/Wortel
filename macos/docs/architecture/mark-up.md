@@ -1079,7 +1079,8 @@ keep circles: nothing is out of view in a picture.
 
 Five, in a row along the bottom of the note bar with Copy at its other end
 (`MarkupTool`, `MarkupNoteBar`): a box, the pen, an arrow, a highlighter,
-and after a divider the one that moves a drawing. The box is first and is
+and after a divider the one that moves a drawing (over the screen the
+order differs, "The screen"). Tab and ⇧Tab step through them. The box is first and is
 what is in hand to begin with: most marks say "this area", and a box says
 it exactly where a hand's loop is rough. They are the chrome's own
 glyph buttons (`HoverFillButton`: 28pt, 8pt corners, a 14pt glyph), the one
@@ -1277,6 +1278,134 @@ could not do: find the first mark in the picture of the whole, which the
 line called "the part with the marks" and which showed only the second;
 and place the second mark from its own picture, which was a loop at a
 paragraph's edge and showed half of two words.
+
+## The screen (a prototype)
+
+On `main` since 2026-12-02 and in no release yet. ⇧⌘M is taken system-wide
+(`GlobalHotkey.startMarkUp`, a Carbon hot key like ⌃⌥⌘., so no
+Accessibility), on the key that types an m in the layout in use, and again
+when the layout changes: by position, a French keyboard's was ",". While Wortel is in front and View ▸ Mark Up can act, it
+does what the menu does, through the menu item so a preview window's own
+answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
+
+- **Clear glass over the live screen.** The first version froze a still
+  of the screen (`301181ef`); the owner wanted the apps to go on working
+  under the marks. Now the display under the pointer gets a clear
+  borderless panel of Wortel's on every Space (`ScreenMarkupPanel`), at
+  `.statusBar` level: above the Dock and the menu bar, below the tooltip
+  and menu windows, so a native tooltip shows over the note bar instead
+  of half under it. Not `isFloatingPanel`: setting it puts the level back
+  to floating, and the glass was then listed as a window and lit as one.
+  The panel never makes Wortel the front app, so the app being marked up
+  looks active in its pictures and gets its clicks.
+- **The pointer.** A window takes the pointer all over or not at all, so
+  a timer at 60 a second (`tick`) decides: the glass takes it with a pen
+  or Move in hand, lets it through to the apps with **Use Apps**
+  (`MarkupTool.through`), and always takes it over the note bar or for a
+  press that began on the glass. Only a pen outlines the window under the
+  pointer; the layer's own tracking is always on over the screen, and it
+  lit windows under Use Apps until it was told the same (2026-12-02).
+- **The tools over the screen** come in another order
+  (`MarkupTool.bar(overScreen:)`): Use Apps first, then Move, a divider,
+  then the pens. Box is still what is in hand when the glass comes. Tab
+  and ⇧Tab step through the tools in the bar's order, round at the ends,
+  over a preview as well; the note has no use for a tab.
+- **The same layer, note and copy.** `MarkupOverlayView` on the glass,
+  with `ScreenMarkupSurface` as its adapter. A click picks the window
+  under it (`ScreenWindow.list`: the window server's list, front to back,
+  layers 0 up to the Dock's and never the Dock's own windows, since the
+  Dock has a window the size of the screen at its level while it shows;
+  measured 2026-12-01), as ⇧⌘4 then Space does: `Ikoon window
+  "Untitled"`. A drawn mark is on the window under its middle, an arrow
+  on the window under its tip (`tie(_:to:at:)`), and it moves with that
+  window and is not drawn while the window is minimised, closed or on
+  another Space (`follow`). A picked window's picture is that window
+  alone (`SCContentFilter(desktopIndependentWindow:)`, no shadow), whole
+  even where another covers it; a drawn mark's picture is cut from the
+  display without the glass. The picture of the whole is each mark and
+  48 points round it, or a picked window and 16 round it, inside the
+  screen: one line boxed in a mail client is not the whole inbox. The
+  line under the sentence is `Screen: Ikoon, Safari`, and the details
+  file has `screen` with the same apps.
+- **Leaving.** Return copies and Esc (or ⇧⌘M again) takes the glass away;
+  the note is not kept, since its pictures are of other apps, but a copy
+  still being written lands first (`end`). ⌘Return types the note into
+  the agent of the session in front of Wortel's own window and brings
+  Wortel to the front for you to send it.
+- **Screen Recording.** Needed for the pictures and a window's title. A
+  press without it opens System Settings at the Screen Recording list and
+  puts one small card at the foot of its window (`PermissionDragHelp`),
+  Wortel's icon, "Drag Wortel into the top list"
+  over "under Screen & System Audio Recording" (the list's heading, which
+  is "Screen Recording" before macOS 15; the pane has a second list, for
+  audio only, so "the list above" did not say which), and ×; the whole
+  card is the handle, and its last line says what else the grant gives
+  (a tooltip for a day: a panel of an app that is not active shows none).
+  A click on it, not a drag, brings System Settings back to the front at
+  the pane (through the pane's URL: an app that is not active may not
+  hand the front to another since macOS 14), since the card floats over
+  windows that have come over System Settings. It sits by System
+  Settings' largest window, not its front one: the "Quit & Reopen" alert
+  macOS shows after the grant is a window of its own, and the card sat
+  on it. A drop the list took closes the card, since until Wortel is
+  reopened it cannot see the grant and would wait over that alert. Only
+  a drop inside System Settings' window counts: let go on the Desktop or
+  a terminal, the icon is taken and nothing is granted. Hidden with ⌘H,
+  System Settings hides the card too. macOS's own
+  prompt is not used: it is shown once ever, and leaves you at the list
+  to find Wortel with its + button. The card appears with System
+  Settings' window, under the list's column (or inside the window's foot
+  when the screen has no room under it), and follows it. Tried on
+  2026-12-02 and changed twice: the first waited for the window and gave
+  up after 5 s, so a slow start showed nothing; the second was up before
+  System Settings and was a big card of three parts. Now it waits as long
+  as System Settings is starting (20 s at most) and goes when the grant
+  is on, on its ×, or when System Settings' window closes (closing it
+  does not quit System Settings, and the card stayed over the desk).
+  One press in several showed no card, with nothing kept to say why;
+  the likely case is a System Settings still running with no window,
+  which the request for the pane does not always bring back, so a pane
+  with no window 1.5 s on is asked for again, once. Each step is logged
+  at notice level (`log show --last 1h --predicate 'category ==
+  "permission-card"'`, and `"screen-markup"` for the press itself). After PermissionFlow
+  (MIT): the drag carries the app as Finder's would, and the card lets
+  the pointer through while a drag is on, so it never covers the drop.
+  A terminal's grant is shared by every program run in it (macOS charges
+  a child to its responsible app), which is the real cost of this, and
+  the card says so. Not tried by a hand as of 2026-12-02: the drop into
+  the list, and whether a grant needs Wortel restarted before
+  `CGPreflightScreenCaptureAccess` says yes.
+- **What never goes into the picture** (a review, 2026-12-02). A mark
+  whose window left the screen, or that a window has come over since it
+  was made (`Tie.under`), is left out of the whole, and the note says it
+  is not in it; with none left there is no whole, never the display. A
+  picked window is drawn from its own picture over the screen's.
+- **The keyboard is the note's, and nothing else of Wortel's** (the same
+  review). The app behind looks in front, so a ⌘ or ⌃ key the note does
+  not take goes nowhere (`GlassKey`): ⇧⌘W ended a session out of sight.
+  The glass takes the keyboard back when Wortel's own command or an agent
+  brings a window forward, not when you click elsewhere. AppKit calls
+  Wortel active meanwhile, so attention asks `appBehindGlass` too, or a
+  session in view behind the glass raised nothing.
+- **A copy waits for its pictures** (`awaitingPicture`), four seconds at
+  most: Return a moment after a click sent the mark without one. This
+  holds for previews too.
+- **Odds and ends.** The bar sits above a Dock along the bottom. Hiding
+  Wortel leaves the glass. A display unplugged or resized ends mark-up
+  and its note. A press that began in an app stays the app's over the
+  bar, so a drag and drop crosses it.
+- **Not counted.** `MarkupSession.counts` is false: a "screen" place would
+  be a change to what wortel.sh/privacy lists.
+
+Tested in `ScreenMarkupTests` with a desk made in the test (a pick, a
+pick of the same window again, the desk, the outline of the part of a
+window that shows, a drawing that follows its window, a window that
+left, a picked window pictured alone, an arrow on the window it points
+at, the whole cut to the marks, the copied line), and Tab in
+`MarkupTests`. Used by the owner on one display, 2026-12-01 and 02.
+Not tried by a hand: a full-screen app's Space, a second display, a
+display change while the glass is up, and what the review of 2026-12-02
+changed.
 
 ## What it costs
 

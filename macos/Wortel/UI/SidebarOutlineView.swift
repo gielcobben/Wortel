@@ -1674,7 +1674,10 @@ struct SidebarOutlineView: NSViewRepresentable {
             guard operation.isEmpty,
                   let ids = session.draggingPasteboard.string(forType: Self.sessionDragType).map(Self.ids),
                   !ids.isEmpty,
-                  !NSApp.windows.contains(where: { $0.isVisible && $0.frame.contains(screenPoint) })
+                  !NSApp.windows.contains(where: {
+                      // Not the glass over the screen, which is everywhere.
+                      $0.isVisible && !ScreenMarkup.shared.owns($0) && $0.frame.contains(screenPoint)
+                  })
             else { return }
             // A turn later: the drag is still unwinding, and a window made
             // inside it is ordered behind the one the drag began in.

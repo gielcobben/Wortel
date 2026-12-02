@@ -260,12 +260,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         // A browser tab on a file shows the file's source through these.
         BrowserTabs.shared.previews = previewTabs
-        MarkupSession.agentSession = { [weak self] window in self?.agentBeside(window)?.session.id }
-        MarkupSession.agentPrompt = { [weak self] window, id in self?.agentPrompt(for: window, session: id) }
+        // A note made on the glass over the screen is for the agent in front
+        // of Wortel's own window (`ScreenMarkup`).
+        ScreenMarkup.shared.agentWindow = { [weak self] in self?.window }
+        manager.appBehindGlass = { ScreenMarkup.shared.isBehindAnotherApp }
+        MarkupSession.agentSession = { [weak self] window in
+            self?.agentBeside(self?.noteWindow(window))?.session.id
+        }
+        MarkupSession.agentPrompt = { [weak self] window, id in
+            self?.agentPrompt(for: self?.noteWindow(window), session: id)
+        }
         // Not while it is asking something: ⌘Return would copy instead,
         // and a button that says "Claude" must not.
         MarkupSession.agentName = { [weak self] window in
-            guard let self, let session = self.agentBeside(window)?.session,
+            guard let self, let session = self.agentBeside(self.noteWindow(window))?.session,
                   !self.manager.isAsking(session) else { return nil }
             return session.runningAgent.map(Self.agentName)
         }
@@ -468,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // The window has to exist before the chord that raises it can be
         // claimed, and nothing after this point is something the hot key needs.
         GlobalHotkey.shared.start { [weak self] in self?.toggleAppVisibility(nil) }
+        GlobalHotkey.shared.startMarkUp { [weak self] in self?.markUpFromAnywhere() }
 
         // Last, because everything it can be asked to do has to exist first.
         let cli = WortelCLIService(
@@ -570,7 +579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Telemetry.capture(.globalHotkeyUsed)
 
         let onScreen = controllers.contains { $0.window.isVisible && !$0.window.isMiniaturized }
-        if NSApp.isActive, !NSApp.isHidden, onScreen {
+        if NSApp.isActive, !ScreenMarkup.shared.isBehindAnotherApp, !NSApp.isHidden, onScreen {
             NSApp.hide(nil)
             return
         }
@@ -1935,6 +1944,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @objc func toggleMarkup(_ sender: Any?) {
         guard let target = markupTarget() else { return }
         if target.session.isOn || target.prepare() { target.session.toggle() }
+    }
+
+    /// ⇧⌘M, heard anywhere (`GlobalHotkey`): what View ▸ Mark Up does
+    /// while Wortel is in front and it can, and the glass over the screen
+    /// otherwise (`ScreenMarkup`). Through the menu item, so a preview
+    /// window's own answer counts as it does for the menu's key.
+    private func markUpFromAnywhere() {
+        if ScreenMarkup.shared.isOn { return ScreenMarkup.shared.toggle() }
+        if NSApp.isActive, let item = Self.menuItem(for: #selector(toggleMarkup(_:)), in: NSApp.mainMenu),
+           let menu = item.menu, let index = menu.items.firstIndex(of: item) {
+            menu.update()
+            if item.isEnabled { return menu.performActionForItem(at: index) }
+        }
+        ScreenMarkup.shared.toggle()
+    }
+
+    private static func menuItem(for action: Selector, in menu: NSMenu?) -> NSMenuItem? {
+        for item in menu?.items ?? [] {
+            if item.action == action { return item }
+            if let found = menuItem(for: action, in: item.submenu) { return found }
+        }
+        return nil
+    }
+
+    /// The window a mark-up note's agent is looked for in: the note's own,
+    /// or for the glass over the screen, Wortel's front window.
+    private func noteWindow(_ window: NSWindow?) -> NSWindow? {
+        ScreenMarkup.shared.owns(window) ? self.window : window
     }
 
     /// What View ▸ Mark Up acts on: the preview in front, the area you're

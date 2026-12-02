@@ -48,8 +48,10 @@ copied or committed somewhere else.
 
 Run it yourself, as a background command of your own, so you can read what it
 prints, see that it came up, and stop or restart it. Wortel shows it in the
-session's running processes. Not `wortel split`, unless the person asks for it
-in a split or wants it to outlive this conversation: a background command
+session's running processes. If your tool gives a background command a time
+limit, start it with the longest `timeout` it allows and tell the person when
+it will stop. Not `wortel split`, unless the person asks for it in a split or
+wants it to outlive that limit or this conversation: a background command
 stops when your session ends or moves, a split keeps running.
 
 ## Open a terminal beside this session

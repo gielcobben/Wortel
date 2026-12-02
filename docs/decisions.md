@@ -2294,6 +2294,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   thing to outlive the conversation: a background command stops when the
   session ends or moves (`wortel cd`), a split keeps running. The
   description no longer names a dev server. The user's call.
+  Claude Code 2.1.334 can also put a time limit on a background command,
+  behind a flag: its Bash tool then says "default 10 minutes, max 2 hours",
+  and a server started without a `timeout` was stopped at 10 minutes and
+  came back on another port. So the skill says to ask for the longest
+  `timeout` and tell the person when it stops, without naming numbers that
+  differ per session. Measured with `claude -p` on Opus, the test project's
+  skill the only one loaded (`--setting-sources project`) and a `wortel`
+  that only logs: "run the dev server" and three other wordings went to a
+  split 5 of 5 times with the old skill and 0 of 4 with the new; asked for
+  a split, both opened one. With the time limit line, 3 of 4 asked for two
+  hours and said so, and the fourth started the server with `nohup`.
 - **2026-11-19. From the review of the four above.** `~/Wortel` is used
   only when Wortel made it (a `.made-by-wortel` file): someone's own
   `~/Wortel`, or `~/wortel` on a case-insensitive disk, was about to get a

@@ -3229,7 +3229,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   part of a session's name, and `--name` replaced the whole of it, so a named
   session (`--worktree` too) landed in Sessions whatever folder it had been
   filed in. A name without a `/` is now only the row's name
-  (`SessionName.named`). `wortel rename` is unchanged.
+  (`SessionName.named`). `wortel rename` follows the same rule, since an
+  agent naming its row took it out of its project the same way; a leading
+  `/` is how it still moves a row to the top level. Renaming in the app is
+  unchanged: the field holds the whole name.
 
 ## Shell integration
 

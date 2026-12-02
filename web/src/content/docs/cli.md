@@ -18,7 +18,7 @@ It is inside the app, asks for no admin prompt, speaks to the running app over a
 | `wortel new -- <command>` | The same, running a command: an agent, with its task |
 | `wortel new --branch <name>` | A worktree session on that branch |
 | `wortel new --branch <name> --from <ref>` | Forks the new branch from something else |
-| `wortel rename <name>` | Renames the session it was run in |
+| `wortel rename <name>` | Renames the session it was run in, in its folder. `folder/name` moves it, `/name` takes it out |
 | `wortel notify <text>` | This session wants you |
 | `wortel mark <colour>` | Colours the session in the sidebar |
 | `wortel remind <when>` | Brings the session back to you later. [What it takes](/docs/reminders) |

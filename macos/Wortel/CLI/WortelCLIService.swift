@@ -113,7 +113,7 @@ final class WortelCLIService {
 
         case .rename(let session, let name):
             reply(withSession(session) { session in
-                manager.rename(session, to: name)
+                self.name(session, as: name)
                 return .success("Renamed to \u{201c}\(session.name)\u{201d}.", value: session.name)
             })
 
@@ -336,7 +336,7 @@ final class WortelCLIService {
         if created == nil { reply(.failure("No branch given.")) }
     }
 
-    /// `new --name`: names the row where it was filed.
+    /// `rename` and `new --name`: names the row where it is filed.
     private func name(_ session: Session, as name: String) {
         manager.rename(session, to: SessionName.named(name, keeping: session.folderPath))
     }

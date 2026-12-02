@@ -174,11 +174,13 @@ path, `/Applications/Wortel.app/Contents/Resources/bin/wortel`.
 ### `wortel rename [--session <s>] <name>`
 
 Renames **the session you're in**, or with `--session` another one (an id or a
-name, as below). A `/` in the name puts it in that folder in the sidebar.
+name, as below). The row stays in its folder. A `/` in the name puts it in
+that folder in the sidebar, and a leading `/` moves it to the top level.
 
 ```sh
 wortel rename "1482 login redirect"
 wortel rename "Lijn/css rules"
+wortel rename "/css rules"
 ```
 
 A rename this way counts as *yours*, so auto-naming will never overwrite it.

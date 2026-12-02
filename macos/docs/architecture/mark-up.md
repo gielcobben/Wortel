@@ -1281,9 +1281,10 @@ paragraph's edge and showed half of two words.
 
 ## The screen (a prototype)
 
-On the branch `screen-markup`, not on `main`. ⇧⌘M is taken system-wide
+On `main` since 2026-12-02 and in no release yet. ⇧⌘M is taken system-wide
 (`GlobalHotkey.startMarkUp`, a Carbon hot key like ⌃⌥⌘., so no
-Accessibility). While Wortel is in front and View ▸ Mark Up can act, it
+Accessibility), on the key that types an m in the layout in use, and again
+when the layout changes: by position, a French keyboard's was ",". While Wortel is in front and View ▸ Mark Up can act, it
 does what the menu does, through the menu item so a preview window's own
 answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
 
@@ -1334,11 +1335,12 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
 - **Screen Recording.** Needed for the pictures and a window's title. A
   press without it opens System Settings at the Screen Recording list and
   puts one small card at the foot of its window (`PermissionDragHelp`),
-  as the ChatGPT app does: Wortel's icon, "Drag Wortel into the top list"
+  Wortel's icon, "Drag Wortel into the top list"
   over "under Screen & System Audio Recording" (the list's heading, which
   is "Screen Recording" before macOS 15; the pane has a second list, for
   audio only, so "the list above" did not say which), and ×; the whole
-  card is the handle, and its tooltip says what else the grant gives.
+  card is the handle, and its last line says what else the grant gives
+  (a tooltip for a day: a panel of an app that is not active shows none).
   A click on it, not a drag, brings System Settings back to the front at
   the pane (through the pane's URL: an app that is not active may not
   hand the front to another since macOS 14), since the card floats over
@@ -1346,7 +1348,10 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
   Settings' largest window, not its front one: the "Quit & Reopen" alert
   macOS shows after the grant is a window of its own, and the card sat
   on it. A drop the list took closes the card, since until Wortel is
-  reopened it cannot see the grant and would wait over that alert. macOS's own
+  reopened it cannot see the grant and would wait over that alert. Only
+  a drop inside System Settings' window counts: let go on the Desktop or
+  a terminal, the icon is taken and nothing is granted. Hidden with ⌘H,
+  System Settings hides the card too. macOS's own
   prompt is not used: it is shown once ever, and leaves you at the list
   to find Wortel with its + button. The card appears with System
   Settings' window, under the list's column (or inside the window's foot
@@ -1370,6 +1375,25 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
   the card says so. Not tried by a hand as of 2026-12-02: the drop into
   the list, and whether a grant needs Wortel restarted before
   `CGPreflightScreenCaptureAccess` says yes.
+- **What never goes into the picture** (a review, 2026-12-02). A mark
+  whose window left the screen, or that a window has come over since it
+  was made (`Tie.under`), is left out of the whole, and the note says it
+  is not in it; with none left there is no whole, never the display. A
+  picked window is drawn from its own picture over the screen's.
+- **The keyboard is the note's, and nothing else of Wortel's** (the same
+  review). The app behind looks in front, so a ⌘ or ⌃ key the note does
+  not take goes nowhere (`GlassKey`): ⇧⌘W ended a session out of sight.
+  The glass takes the keyboard back when Wortel's own command or an agent
+  brings a window forward, not when you click elsewhere. AppKit calls
+  Wortel active meanwhile, so attention asks `appBehindGlass` too, or a
+  session in view behind the glass raised nothing.
+- **A copy waits for its pictures** (`awaitingPicture`), four seconds at
+  most: Return a moment after a click sent the mark without one. This
+  holds for previews too.
+- **Odds and ends.** The bar sits above a Dock along the bottom. Hiding
+  Wortel leaves the glass. A display unplugged or resized ends mark-up
+  and its note. A press that began in an app stays the app's over the
+  bar, so a drag and drop crosses it.
 - **Not counted.** `MarkupSession.counts` is false: a "screen" place would
   be a change to what wortel.sh/privacy lists.
 
@@ -1379,8 +1403,9 @@ window that shows, a drawing that follows its window, a window that
 left, a picked window pictured alone, an arrow on the window it points
 at, the whole cut to the marks, the copied line), and Tab in
 `MarkupTests`. Used by the owner on one display, 2026-12-01 and 02.
-Not tried by a hand: a full-screen app's Space, a second display, and a
-display change while the glass is up.
+Not tried by a hand: a full-screen app's Space, a second display, a
+display change while the glass is up, and what the review of 2026-12-02
+changed.
 
 ## What it costs
 

@@ -4,8 +4,7 @@ import OSLog
 /// A grant that only happens in a list in System Settings, made a drag:
 /// System Settings is opened at the list, and a small card of Wortel's sits
 /// at the foot of its window, the app's icon and "Drag Wortel into the top
-/// list" over the heading of that list, as the ChatGPT app does for its
-/// own. The heading, because the pane can have more than one list (Screen
+/// list" over the heading of that list. The heading, because the pane can have more than one list (Screen
 /// Recording's has a second, for audio only). The whole card is the
 /// handle. Without it, the way in is finding Wortel through the list's +
 /// button. Used for Screen Recording (`ScreenMarkup`), which macOS asks
@@ -27,6 +26,10 @@ import OSLog
 /// pane with no window a moment after the request is asked for again, and
 /// every step is logged at a level macOS keeps:
 /// `log show --predicate 'category == "permission-card"'`.
+///
+/// The card says in words that programs in Wortel's terminals get the grant
+/// too. It was only a tooltip for a day, and a panel of an app that is not
+/// active shows none.
 ///
 /// Built after PermissionFlow (MIT, github.com/jaywcjlove/PermissionFlow),
 /// which found the two things that make the drop take: the drag carries
@@ -56,7 +59,7 @@ final class PermissionDragHelp {
 
     /// Opens `pane` and shows the card with its window until `granted` says
     /// yes. `list` is the heading over the list to drag into, as System
-    /// Settings words it; `cost` is the card's tooltip: what else the grant
+    /// Settings words it; `cost` is the card's last line: what else the grant
     /// gives. Shown again while up, it opens the pane again.
     func show(pane: URL, list: String, cost: String, granted: @escaping () -> Bool) {
         self.granted = granted
@@ -69,15 +72,20 @@ final class PermissionDragHelp {
         NSWorkspace.shared.open(pane)
         guard panel == nil else { return }
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Wortel"
-        let card = PermissionDragCard(app: Bundle.main.bundleURL, name: name, list: list,
+        let card = PermissionDragCard(app: Bundle.main.bundleURL, name: name, list: list, cost: cost,
                                       close: { [weak self] in self?.close(because: "×") })
-        card.toolTip = cost
         let panel = PermissionDragPanel(card: card)
         card.onDrag = { [weak panel] dragging in panel?.ignoresMouseEvents = dragging }
         // A drop the list took is the grant given: System Settings then asks
         // to quit and reopen Wortel, and until it is, Wortel cannot see the
         // grant, so the card would wait over that question for nothing.
-        card.onDropped = { [weak self] in self?.close(because: "dropped in the list") }
+        card.onDropped = { [weak self] point in
+            // Taken by something else (the Desktop copies the app, a
+            // terminal types its path): the grant is still to be given.
+            guard let app = Self.settings, Self.window(of: app.processIdentifier)?.contains(point) == true
+            else { return }
+            self?.close(because: "dropped in the list")
+        }
         card.onClick = { [weak self] in self?.bringSettingsForward() }
         self.panel = panel
         seen = false
@@ -115,8 +123,7 @@ final class PermissionDragHelp {
     private func tick() {
         guard let panel else { return }
         if granted() { return close(because: "granted") }
-        guard let app = NSRunningApplication.runningApplications(
-            withBundleIdentifier: "com.apple.systempreferences").first, !app.isTerminated else {
+        guard let app = Self.settings else {
             // Quit, or still starting.
             if seen { close(because: "System Settings quit") }
             else if Date().timeIntervalSince(opened) > 20 { close(because: "System Settings never started") }
@@ -124,6 +131,11 @@ final class PermissionDragHelp {
         }
         // Mid-drag the card stays put: moving it would move the drag's start.
         guard !panel.ignoresMouseEvents else { return }
+        // Hidden with ⌘H is not closed: the card waits out of sight.
+        if app.isHidden {
+            panel.orderOut(nil)
+            return
+        }
         guard let window = Self.window(of: app.processIdentifier) else {
             guard seen else {
                 let waited = Date().timeIntervalSince(opened)
@@ -169,6 +181,11 @@ final class PermissionDragHelp {
         }
     }
 
+    private static var settings: NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences")
+            .first { !$0.isTerminated }
+    }
+
     /// System Settings' main window, in AppKit's coordinates: its largest.
     /// Not its front one: the "Quit & Reopen" alert after a grant is a
     /// window of its own over the main one, and the card sat on it.
@@ -206,6 +223,8 @@ private final class PermissionDragPanel: NSPanel {
         level = .floating
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
+        // Up while Wortel is hidden, and showing it must not unhide the rest.
+        canHide = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         contentView = card
     }
@@ -214,8 +233,8 @@ private final class PermissionDragPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
-/// One row: the app's icon, "Drag Wortel into the top list" over "under
-/// Screen & System Audio Recording", and ×. On the command palette's material, with the
+/// The app's icon, "Drag Wortel into the top list" over "under Screen &
+/// System Audio Recording", ×, and below them what else the grant gives. On the command palette's material, with the
 /// corners of System Settings' own list boxes. The whole card but the × is
 /// the handle, and the drag carries the app itself.
 private final class PermissionDragCard: NSView, NSDraggingSource {
@@ -224,13 +243,13 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
     /// Pressed and let go without a drag.
     var onClick: () -> Void = {}
     /// A drag ended on something that took it.
-    var onDropped: () -> Void = {}
+    var onDropped: (CGPoint) -> Void = { _ in }
     private let app: URL
     private let close: () -> Void
     private let shut = HoverFillButton.glyph("xmark", "Close")
     private var down: CGPoint?
 
-    init(app: URL, name: String, list: String, close: @escaping () -> Void) {
+    init(app: URL, name: String, list: String, cost: String, close: @escaping () -> Void) {
         self.app = app
         self.close = close
         super.init(frame: .zero)
@@ -251,10 +270,16 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
         let line = NSTextField(labelWithString: "under \(list)")
         line.font = .systemFont(ofSize: 12)
         line.textColor = .secondaryLabelColor
+        let also = NSTextField(wrappingLabelWithString: cost)
+        also.font = .systemFont(ofSize: 11)
+        also.textColor = .secondaryLabelColor
+        also.preferredMaxLayoutWidth = 280
+        also.setContentCompressionResistancePriority(.required, for: .vertical)
+        also.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         shut.target = self
         shut.action = #selector(closeClicked)
 
-        for view in [material, icon, heading, line, shut] as [NSView] {
+        for view in [material, icon, heading, line, also, shut] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -263,19 +288,22 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
             material.trailingAnchor.constraint(equalTo: trailingAnchor),
             material.topAnchor.constraint(equalTo: topAnchor),
             material.bottomAnchor.constraint(equalTo: bottomAnchor),
-            heightAnchor.constraint(equalToConstant: 60),
             icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.centerYAnchor.constraint(equalTo: topAnchor, constant: 30),
             icon.widthAnchor.constraint(equalToConstant: 36),
             icon.heightAnchor.constraint(equalToConstant: 36),
             heading.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
-            heading.bottomAnchor.constraint(equalTo: centerYAnchor, constant: 1),
+            heading.bottomAnchor.constraint(equalTo: topAnchor, constant: 31),
             line.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
-            line.topAnchor.constraint(equalTo: centerYAnchor, constant: 2),
+            line.topAnchor.constraint(equalTo: topAnchor, constant: 32),
+            also.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            also.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            also.topAnchor.constraint(equalTo: line.bottomAnchor, constant: 6),
+            also.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
             shut.leadingAnchor.constraint(greaterThanOrEqualTo: heading.trailingAnchor, constant: 12),
             shut.leadingAnchor.constraint(greaterThanOrEqualTo: line.trailingAnchor, constant: 12),
             shut.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            shut.centerYAnchor.constraint(equalTo: centerYAnchor),
+            shut.centerYAnchor.constraint(equalTo: topAnchor, constant: 30),
         ])
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -324,7 +352,7 @@ private final class PermissionDragCard: NSView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) { onDrag(true) }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         onDrag(false)
-        if !operation.isEmpty { onDropped() }
+        if !operation.isEmpty { onDropped(screenPoint) }
     }
 }
 

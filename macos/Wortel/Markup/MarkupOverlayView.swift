@@ -101,6 +101,9 @@ final class MarkupOverlayView: NSView {
     /// a rectangle: over the screen, the part of a window not covered by
     /// windows in front of it. Nil: the adapter's `probe`, as a rectangle.
     var hoverShape: ((CGPoint) -> CGPath?)?
+    /// How much higher the bar sits than over a preview: over the screen,
+    /// the height of a Dock along the bottom.
+    var barLift: CGFloat = 0
 
     init(session: MarkupSession, surface: any MarkupSurface, overScreen: Bool = false) {
         self.session = session
@@ -356,7 +359,7 @@ final class MarkupOverlayView: NSView {
         marksLayer.frame = bounds
         let span = barSpan()
         let height = noteBar.height(forWidth: span.width)
-        noteBar.frame = NSRect(x: span.x, y: bounds.height - span.margin - height, width: span.width, height: height)
+        noteBar.frame = NSRect(x: span.x, y: bounds.height - span.margin - barLift - height, width: span.width, height: height)
         window?.invalidateCursorRects(for: self)
         place()
     }

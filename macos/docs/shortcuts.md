@@ -388,8 +388,8 @@ else, so the keyboard is never stuck in a page.
 you're in first. In a preview window it is that window's file. Preview's own key for its Markup toolbar is ⇧⌘A, which is Select All
 in a terminal here.
 
-On the `screen-markup` branch (a prototype) ⇧⌘M is taken system-wide:
-anywhere outside a preview it lays clear glass over the screen to mark up
+⇧⌘M is taken system-wide (a prototype, so Chrome and others no longer get
+it): anywhere outside a preview it lays clear glass over the screen to mark up
 (`docs/architecture/mark-up.md`, "The screen").
 
 While marking up, the keyboard is in the note. ⌘R, ⌘L and ⌘+ still reach the

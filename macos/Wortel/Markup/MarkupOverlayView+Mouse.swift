@@ -46,6 +46,12 @@ extension MarkupOverlayView {
 
     /// Another tool was taken up in the bar.
     func toolChanged() {
+        // Tab mid-drag: the stroke in hand was the other tool's, and let go
+        // under this one it stayed painted and was no mark.
+        if press != nil {
+            press = nil
+            hideStroke()
+        }
         showHover(nil)
         select(nil)
         window?.invalidateCursorRects(for: self)

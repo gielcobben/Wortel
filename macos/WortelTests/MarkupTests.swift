@@ -69,6 +69,10 @@ final class MarkupTests: XCTestCase {
         XCTAssertEqual(MarkupTool.bar(overScreen: false), [.box, .pen, .arrow, .highlighter, .move])
         XCTAssertEqual(MarkupTool.bar(overScreen: true).prefix(3), [.through, .move, .box])
         XCTAssertEqual(Set(MarkupTool.bar(overScreen: true)), Set(MarkupTool.allCases))
+        // A solid line as wide as the pen's: a dashed 2pt box was tried for
+        // a day and taken back.
+        XCTAssertEqual(MarkPen.box.width, MarkStroke.width)
+        XCTAssertEqual(MarkPen.box.opacity, 1)
     }
 
     /// Tab and ⇧Tab in the note step along the bar, round its ends, and
@@ -92,10 +96,6 @@ final class MarkupTests: XCTestCase {
         let preview = MarkupNoteBar(session: previewSession, placeholders: [])
         preview.stepTool(forward: false)
         XCTAssertEqual(previewSession.tool, .move)
-        // A solid line as wide as the pen's: a dashed 2pt box was tried for
-        // a day and taken back.
-        XCTAssertEqual(MarkPen.box.width, MarkStroke.width)
-        XCTAssertEqual(MarkPen.box.opacity, 1)
     }
 
     // MARK: - Bringing a mark into view

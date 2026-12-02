@@ -110,7 +110,9 @@ final class ScreenMarkupSurface: MarkupSurface {
     private let desk: Desk
     /// The display, in points.
     private let size: CGSize
-    private let host: NSView
+    /// Weak: the host holds the layer, which holds this. Strong, every
+    /// glass was kept with its note for as long as Wortel ran.
+    private weak var host: NSView?
     private var moved: (() -> Void)?
 
     /// What a mark is on: a window, and where that window was last seen
@@ -120,6 +122,9 @@ final class ScreenMarkupSurface: MarkupSurface {
         var frame: CGRect?
         /// The mark is the window itself, picked with a click.
         var isWindow: Bool
+        /// The windows that lay over the mark when it was made, and so are
+        /// part of what was marked. Any other over it later covers it.
+        var under: Set<CGWindowID> = []
     }
     private var ties: [Int: Tie] = [:]
 
@@ -214,10 +219,13 @@ final class ScreenMarkupSurface: MarkupSurface {
         details.title = window.title
         // The window alone, whole where another lies over it: a click on
         // the part that shows means that window, not what covers the rest.
-        let desk = desk
+        let desk = desk, onScreen = screen
         let picture: (@escaping (MarkCapture?) -> Void) -> Void = { reply in
             desk.window(window.id) { image in
-                reply(image.map { MarkCapture(image: $0, showing: window.frame) })
+                if let image { return reply(MarkCapture(image: image, showing: window.frame)) }
+                // Not to be had on its own: what shows of it on the screen.
+                let part = window.frame.intersection(onScreen).integral
+                desk.picture(part) { reply($0.map { MarkCapture(image: $0, showing: part) }) }
             }
         }
         reply(.tied(MarkTie(placement: placement(of: number)!, name: window.name, details: details,
@@ -228,8 +236,10 @@ final class ScreenMarkupSurface: MarkupSurface {
     /// an arrow's tip), or to the desk where there is none.
     func tie(_ number: Int, to box: CGRect, at point: CGPoint, reply: @escaping (MarkTie?) -> Void) {
         guard box.intersects(screen) else { return reply(nil) }
-        let window = desk.windows().first { $0.frame.contains(point) }
-        ties[number] = Tie(window: window, frame: window?.frame, isWindow: false)
+        let windows = desk.windows()
+        let window = windows.first { $0.frame.contains(point) }
+        ties[number] = Tie(window: window, frame: window?.frame, isWindow: false,
+                           under: Self.over(box, of: window?.id, in: windows))
         var details = MarkDetails()
         details.app = window?.app
         reply(MarkTie(placement: placement(of: number)!, name: nil, details: details))
@@ -260,35 +270,106 @@ final class ScreenMarkupSurface: MarkupSurface {
         }
     }
 
+    /// The windows lying over `box`, in front of the window `id`; all
+    /// that lie over it for a mark on the desk.
+    private static func over(_ box: CGRect, of id: CGWindowID?, in windows: [ScreenWindow]) -> Set<CGWindowID> {
+        let front = id.flatMap { id in windows.firstIndex { $0.id == id } } ?? windows.count
+        return Set(windows[..<front].filter { $0.frame.intersects(box) }.map(\.id))
+    }
+
     /// The marks as they are now, each with some of what is around it, not
     /// the whole screen nor the whole of the windows they are on: a box
     /// over one line of a mail client brought in the whole inbox. A picked
     /// window is the mark, so it comes whole, with a little room.
+    ///
+    /// Nothing the marks are not about goes in. A mark whose window left
+    /// the screen, or that another window has since come over, is left out
+    /// (the note says it is not in the picture): the screen there shows
+    /// something else now. With none left there is no picture at all, never
+    /// the whole display. A picked window is drawn from a picture of its
+    /// own, so what lies over it is not in it.
     func whole(_ marks: [Mark], reply: @escaping (MarkupWhole?) -> Void) {
-        var part = CGRect.null
+        let windows = desk.windows()
+        var shown: [(mark: Mark, placement: MarkPlacement, box: CGRect)] = []
         for mark in marks {
-            guard let placement = placement(of: mark.number) else { continue }
-            let room = mark.shape == .thing ? Self.roomAroundWindow : Self.roomAroundMark
-            part = part.union(placement.box(of: mark.shape).insetBy(dx: -room, dy: -room))
+            guard let tie = ties[mark.number], let placement = placement(of: mark.number) else { continue }
+            let box = placement.box(of: mark.shape)
+            guard box.intersects(screen) else { continue }
+            if !tie.isWindow, !Self.over(box, of: tie.window?.id, in: windows).isSubset(of: tie.under) { continue }
+            shown.append((mark, placement, box))
         }
-        part = part.isNull ? screen : part.intersection(screen).integral
+        let part = shown.reduce(CGRect.null) { part, item in
+            let room = item.mark.shape == .thing ? Self.roomAroundWindow : Self.roomAroundMark
+            return part.union(item.box.insetBy(dx: -room, dy: -room))
+        }.intersection(screen).integral
         guard !part.isNull, part.width >= 1, part.height >= 1 else { return reply(nil) }
         let size = part.size, all = CGRect(origin: .zero, size: size)
         var placements: [Int: MarkPlacement] = [:]
-        for mark in marks {
-            guard var placement = placement(of: mark.number) else { continue }
+        for item in shown {
+            var placement = item.placement
             placement.origin.x -= part.minX
             placement.origin.y -= part.minY
             placement.clip = all
-            placements[mark.number] = placement
+            placements[item.mark.number] = placement
         }
+        // In the picture's points: where each picked window goes, and where
+        // the drawings elsewhere are, which a window's own picture must not
+        // be laid over.
+        let inPart = { (rect: CGRect) in rect.offsetBy(dx: -part.minX, dy: -part.minY) }
+        let picked = shown.compactMap { item -> (id: CGWindowID, at: CGRect)? in
+            guard let tie = ties[item.mark.number], tie.isWindow, let id = tie.window?.id else { return nil }
+            return (id, inPart(item.box))
+        }
+        let ids = Set(picked.map(\.id))
+        let drawn = shown.compactMap { item -> CGRect? in
+            guard let tie = ties[item.mark.number], !tie.isWindow, tie.window.map({ ids.contains($0.id) }) != true
+            else { return nil }
+            return inPart(item.box.insetBy(dx: -MarkStroke.room, dy: -MarkStroke.room))
+        }
+        let desk = desk
         desk.picture(part) { image in
             guard let image else { return reply(nil) }
-            let held = Pixels(image: image)
-            reply(MarkupWhole(draw: { context in
-                context.draw(held.image, in: CGRect(origin: .zero, size: size))
-            }, size: size, visible: all, placements: placements))
+            Self.pictures(of: picked.map(\.id), from: desk) { alone in
+                let held = Pixels(image: image)
+                let windows = picked.compactMap { item in
+                    alone[item.id].map { (pixels: Pixels(image: $0), at: item.at) }
+                }
+                reply(MarkupWhole(draw: { context in
+                    Self.draw(held, size: size, windows: windows, keeping: drawn, in: context)
+                }, size: size, visible: all, placements: placements))
+            }
         }
+    }
+
+    /// Each window's own picture, one after another.
+    private static func pictures(of ids: [CGWindowID], from desk: Desk, done: [CGWindowID: CGImage] = [:],
+                                 reply: @escaping ([CGWindowID: CGImage]) -> Void) {
+        guard let id = ids.first else { return reply(done) }
+        desk.window(id) { image in
+            var done = done
+            done[id] = image
+            pictures(of: Array(ids.dropFirst()), from: desk, done: done, reply: reply)
+        }
+    }
+
+    /// The screen's part, each picked window's own picture over it, and the
+    /// screen again where something was drawn on another window. The
+    /// context's y runs up, the points' down.
+    private nonisolated static func draw(_ screen: Pixels, size: CGSize,
+                                         windows: [(pixels: Pixels, at: CGRect)],
+                                         keeping drawn: [CGRect], in context: CGContext) {
+        let up = { (rect: CGRect) in
+            CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
+        }
+        let all = CGRect(origin: .zero, size: size)
+        context.draw(screen.image, in: all)
+        guard !windows.isEmpty else { return }
+        for window in windows { context.draw(window.pixels.image, in: up(window.at)) }
+        guard !drawn.isEmpty else { return }
+        context.saveGState()
+        context.clip(to: drawn.map(up))
+        context.draw(screen.image, in: all)
+        context.restoreGState()
     }
 
     /// Around a drawn mark in the whole: enough to see where it is.
@@ -298,5 +379,36 @@ final class ScreenMarkupSurface: MarkupSurface {
     /// A picture's pixels, to draw on another thread.
     private struct Pixels: @unchecked Sendable {
         let image: CGImage
+    }
+}
+
+/// What becomes of a ⌘ or ⌃ key while the glass has the keyboard, once the
+/// note has passed on it as a shortcut. The app behind looks in front, so
+/// none may reach Wortel's menus: ⇧⌘W there ended a session out of sight.
+enum GlassKey {
+    /// A text key (an arrow, a delete, ⌃A, ⌘.): the note's, as typing is.
+    case note
+    /// Any other shortcut: nobody's.
+    case swallowed
+    /// No ⌘ and no ⌃: not a shortcut, left alone.
+    case typing
+
+    init(flags: NSEvent.ModifierFlags, keyCode: UInt16, characters: String?) {
+        guard flags.contains(.command) || flags.contains(.control) else {
+            self = .typing
+            return
+        }
+        // Return, Tab, ⌫, Esc, forward delete, Home, End, the page keys and
+        // the arrows, by their key codes.
+        let moves: Set<UInt16> = [36, 76, 51, 53, 117, 115, 119, 116, 121, 123, 124, 125, 126]
+        if flags.contains(.command) {
+            let editing: Set<UInt16> = [51, 117, 123, 124, 125, 126]
+            self = (editing.contains(keyCode) && !flags.contains(.control) && !flags.contains(.option))
+                || characters == "." ? .note : .swallowed
+        } else {
+            // ⌃Tab and ⌃` are the menu's; a ⌃ letter is the note's.
+            let letter = characters?.first.map { $0.isLetter } ?? false
+            self = letter || (moves.contains(keyCode) && keyCode != 48) ? .note : .swallowed
+        }
     }
 }

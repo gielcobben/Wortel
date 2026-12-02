@@ -587,7 +587,7 @@ private final class NoteActionButton: NSButton {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
         let area = NSTrackingArea(rect: .zero,
-                                  options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  options: [.mouseEnteredAndExited, whenHovers, .inVisibleRect],
                                   owner: self, userInfo: nil)
         addTrackingArea(area)
         trackingArea = area

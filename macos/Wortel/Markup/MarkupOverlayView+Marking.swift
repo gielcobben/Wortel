@@ -55,9 +55,8 @@ extension MarkupOverlayView {
             self.session.add(mark)
             // Its own picture where the adapter has one; else the element
             // with some room, and nothing drawn on it.
-            let keep: (MarkCapture?) -> Void = { [weak self] capture in
-                if let capture { self?.session.keep(capture.image, for: number) }
-            }
+            let landed = self.session.awaitingPicture(of: number)
+            let keep: (MarkCapture?) -> Void = { landed($0?.image) }
             if let picture = tie.picture { return picture(keep) }
             let box = tie.placement.box(of: .thing).intersection(tie.placement.clip)
             self.surface.capture(box.insetBy(dx: -MarkStroke.room, dy: -MarkStroke.room), reply: keep)
@@ -97,11 +96,11 @@ extension MarkupOverlayView {
             // The area with its ink (a circle around a word and a line
             // through it are different things to say), and what is around
             // it, so the picture can be placed without another.
-            self.surface.capture(MarkStroke.pictured(area, within: self.bounds)) { [weak self] capture in
-                guard let capture else { return }
-                let inked = MarkupPicture.inked(capture.image, showing: capture.showing,
-                                                mark: mark, at: tie.placement, colour: colour)
-                self?.session.keep(inked, for: number)
+            let landed = self.session.awaitingPicture(of: number)
+            self.surface.capture(MarkStroke.pictured(area, within: self.bounds)) { capture in
+                landed(capture.map {
+                    MarkupPicture.inked($0.image, showing: $0.showing, mark: mark, at: tie.placement, colour: colour)
+                })
             }
         }
     }

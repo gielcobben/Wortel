@@ -1,8 +1,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// The shortcuts Wortel owns outside its own window: ⌃⌥⌘., and on the
-/// `screen-markup` branch ⇧⌘M (`startMarkUp`).
+/// The shortcuts Wortel owns outside its own window: ⌃⌥⌘., and ⇧⌘M
+/// (`startMarkUp`).
 ///
 /// Every other key equivalent in this app is a menu item, which means AppKit
 /// only ever sees it while Wortel is frontmost — the moment you are in your
@@ -49,13 +49,13 @@ final class GlobalHotkey {
     /// menu item has the same keys, so taking the chord system-wide only
     /// adds the places Wortel was not. It is taken from every other app
     /// too, which is the question this prototype has to answer.
-    private static let markUpKeyCode = UInt32(kVK_ANSI_M)
     private static let markUpModifiers = UInt32(cmdKey | shiftKey)
     private static let markUpIdentifier: UInt32 = 2
 
     private var hotKeys: [UInt32: EventHotKeyRef] = [:]
     private var handler: EventHandlerRef?
     fileprivate var onFire: [UInt32: () -> Void] = [:]
+    private var layoutObserver: NSObjectProtocol?
 
     private init() {}
 
@@ -68,9 +68,51 @@ final class GlobalHotkey {
         register(Self.keyCode, Self.modifiers, id: Self.identifier, onFire: onFire)
     }
 
-    /// Claim ⇧⌘M, the same way and with the same silence.
+    /// Claim ⇧⌘M, the same way and with the same silence: the key that
+    /// types an m in the keyboard layout in use, and again when that
+    /// changes. A hot key is a place on the keyboard, and the place a US
+    /// keyboard has M types "," on a French one, so ⇧⌘M did nothing there
+    /// and ⇧⌘, was taken from every app.
     func startMarkUp(onFire: @escaping () -> Void) {
-        register(Self.markUpKeyCode, Self.markUpModifiers, id: Self.markUpIdentifier, onFire: onFire)
+        register(Self.keyCode(typing: "m") ?? UInt32(kVK_ANSI_M), Self.markUpModifiers,
+                 id: Self.markUpIdentifier, onFire: onFire)
+        guard layoutObserver == nil else { return }
+        layoutObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let old = self.hotKeys.removeValue(forKey: Self.markUpIdentifier) else { return }
+                UnregisterEventHotKey(old)
+                self.startMarkUp(onFire: onFire)
+            }
+        }
+    }
+
+    /// The key that types `character` with ⌘ held, as a menu's key
+    /// equivalent is found, in the layout in use; in the last Latin one
+    /// where that has no such letter (Russian, Greek). Nil: none does.
+    static func keyCode(typing character: String) -> UInt32? {
+        let sources = [TISCopyCurrentKeyboardLayoutInputSource(),
+                       TISCopyCurrentASCIICapableKeyboardLayoutInputSource()]
+        for source in sources.compactMap({ $0?.takeRetainedValue() }) {
+            guard let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { continue }
+            let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+            let found = data.withUnsafeBytes { bytes -> UInt32? in
+                guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+                return (0..<UInt16(128)).first { code in
+                    var dead: UInt32 = 0
+                    var length = 0
+                    var typed = [UniChar](repeating: 0, count: 4)
+                    let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDisplay), UInt32(cmdKey >> 8),
+                                                UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                                                &dead, typed.count, &length, &typed)
+                    return status == noErr && String(utf16CodeUnits: typed, count: length).lowercased() == character
+                }.map(UInt32.init)
+            }
+            if let found { return found }
+        }
+        return nil
     }
 
     private func register(_ keyCode: UInt32, _ modifiers: UInt32, id: UInt32, onFire: @escaping () -> Void) {

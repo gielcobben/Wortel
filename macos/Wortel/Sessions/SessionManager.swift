@@ -465,6 +465,9 @@ final class SessionManager {
     /// viewing* (app active + window visible + selected) never raises
     /// attention — they can see it. Set by the app layer on activate/resign.
     @ObservationIgnored var appIsActive = true
+    /// The glass over the screen has the keyboard while another app is in
+    /// front. AppKit calls Wortel active then, and nobody is looking at it.
+    @ObservationIgnored var appBehindGlass: () -> Bool = { false }
 
 
     /// Busy is shown only after a command has been running this long, so
@@ -5115,7 +5118,7 @@ final class SessionManager {
         // question raised nothing while another app was being typed in.
         // Every window's front session counts: two windows side by side are
         // two sessions in view.
-        guard NSApp?.isActive ?? appIsActive else { return false }
+        guard NSApp?.isActive ?? appIsActive, !appBehindGlass() else { return false }
         let window = window(of: session)
         return window.isVisible && window.selectedID == session.id
     }

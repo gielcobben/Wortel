@@ -401,7 +401,7 @@ enum MarkupSubject: Equatable {
     case page(String)
     /// A file and the view of it: "Source", "Diff", "Rendered".
     case file(path: String, view: String?)
-    /// A still of the screen, and the apps whose windows the marks are on.
+    /// The screen, and the apps whose windows the marks are on.
     case screen(apps: [String])
 
     var line: String {

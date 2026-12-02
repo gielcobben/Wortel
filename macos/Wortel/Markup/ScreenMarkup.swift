@@ -2,7 +2,7 @@ import AppKit
 import OSLog
 @preconcurrency import ScreenCaptureKit
 
-/// Mark-up anywhere on the screen. A prototype, on its own branch.
+/// Mark-up anywhere on the screen. A prototype.
 ///
 /// ⇧⌘M outside a preview lays a clear pane of glass over the screen under
 /// the pointer, with the same layer, tools and note bar as over a preview
@@ -45,12 +45,28 @@ final class ScreenMarkup {
     private var pointer: CGPoint?
     /// What a picture is taken through: the display, without the glass.
     private var filter: Task<SCContentFilter?, Never>?
+    /// The display under the glass and its size, which a change of the
+    /// screens is checked against.
+    private var shown: (display: CGDirectDisplayID, frame: CGRect)?
+    private var screensChanged: NSObjectProtocol?
+    /// The mouse was down at the last frame, and whether that press began
+    /// on the glass.
+    private var wasPressing = false
+    private var pressIsOurs = false
     /// The note went into an agent's prompt, so Wortel comes to the front.
     private var toAgent = false
 
     private init() {}
 
     var isOn: Bool { panel != nil }
+
+    /// The glass is up over another app. AppKit calls Wortel active while
+    /// its panel has the keyboard, so what asks whether Wortel is in front
+    /// asks this too.
+    var isBehindAnotherApp: Bool {
+        panel != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier
+            != ProcessInfo.processInfo.processIdentifier
+    }
 
     /// Whether this window is the glass: a note made there is for the
     /// agent of `agentWindow`.
@@ -111,6 +127,9 @@ final class ScreenMarkup {
         overlay.frame = content.bounds
         overlay.autoresizingMask = [.width, .height]
         overlay.hoverShape = { [weak surface] in surface?.outline(at: $0) }
+        // Above the Dock where it is along the bottom: the bar cannot be
+        // moved, and sat on its middle icons.
+        overlay.barLift = max(screen.visibleFrame.minY - screen.frame.minY, 0)
         content.addSubview(overlay)
 
         self.panel = panel
@@ -120,7 +139,17 @@ final class ScreenMarkup {
         toAgent = false
         catches = false
         pointer = nil
+        wasPressing = false
+        pressIsOurs = false
         panel.ignoresMouseEvents = true
+        shown = (display, screen.frame)
+        // A display unplugged or resized under the glass: its points are no
+        // longer the screen's.
+        screensChanged = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensDidChange() }
+        }
         // The layer gives the note the keyboard only if its window is key
         // when it appears; the panel becomes key a moment later.
         panel.onKey = { [weak overlay] in overlay?.noteBar.focus() }
@@ -134,6 +163,15 @@ final class ScreenMarkup {
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         Self.log.debug("glass on, \(Int(size.width))x\(Int(size.height)) at \(scale, privacy: .public)x")
+    }
+
+    private func screensDidChange() {
+        guard let shown else { return }
+        let still = NSScreen.screens.contains {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == shown.display
+                && $0.frame == shown.frame
+        }
+        if !still { session?.turnOff() }
     }
 
     /// Screen Recording, by a drag into its list (`PermissionDragHelp`).
@@ -168,13 +206,21 @@ final class ScreenMarkup {
         guard let panel, let overlay, let session, let surface else { return }
         let point = overlay.convert(panel.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
         let overBar = overlay.noteBar.frame.contains(point)
-        // A press on the glass is the glass's until it ends.
+        // A press that began on the glass is the glass's until it ends. One
+        // that began in an app stays the app's, over the bar too, or a file
+        // dragged across the bar could not be dropped.
         let pressing = NSEvent.pressedMouseButtons != 0
-        let wants = session.tool != .through || overBar || (pressing && catches)
+        if pressing, !wasPressing { pressIsOurs = catches }
+        wasPressing = pressing
+        let wants = session.tool != .through || (pressing ? pressIsOurs : overBar)
         if wants != catches {
             catches = wants
             panel.ignoresMouseEvents = !wants
-            if !wants { overlay.showHover(nil) }
+            if !wants {
+                overlay.showHover(nil)
+                // The crosshair is the glass's, and the pointer is not now.
+                NSCursor.arrow.set()
+            }
         }
         if point != pointer, !pressing {
             pointer = point
@@ -196,15 +242,20 @@ final class ScreenMarkup {
     /// bar in it, so no picture is taken until it is found.
     private static func filter(for display: CGDirectDisplayID, without glass: CGWindowID) -> Task<SCContentFilter?, Never> {
         Task {
+            var failed: Error?
             for attempt in 0..<10 {
                 if attempt > 0 { try? await Task.sleep(nanoseconds: 100_000_000) }
-                guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-                      let shown = content.displays.first(where: { $0.displayID == display }) else { continue }
-                let own = content.windows.filter { $0.windowID == glass }
-                guard !own.isEmpty else { continue }
-                return SCContentFilter(display: shown, excludingWindows: own)
+                do {
+                    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                    guard let shown = content.displays.first(where: { $0.displayID == display }) else { continue }
+                    let own = content.windows.filter { $0.windowID == glass }
+                    guard !own.isEmpty else { continue }
+                    return SCContentFilter(display: shown, excludingWindows: own)
+                } catch {
+                    failed = error
+                }
             }
-            log.error("the glass was not found among the windows: no pictures")
+            log.error("the glass was not found among the windows: no pictures \(String(describing: failed), privacy: .public)")
             return nil
         }
     }
@@ -212,13 +263,20 @@ final class ScreenMarkup {
     /// Part of the display as it is now, in its points from its top-left,
     /// at its own pixels and in its own colours, without the pointer.
     private func picture(_ rect: CGRect, scale: CGFloat, colours: String?, reply: @escaping (CGImage?) -> Void) {
-        let filter = filter
-        Task { @MainActor in
-            guard let filter = await filter?.value else { return reply(nil) }
+        let filter = filter, display = shown?.display, glass = panel.map { CGWindowID($0.windowNumber) }
+        Task { @MainActor [weak self] in
+            var found = await filter?.value
+            // The first look failed: looked again for this picture, and kept
+            // for the next, rather than a note with no pictures and no word.
+            if found == nil, let display, let glass, self?.panel != nil {
+                let again = Self.filter(for: display, without: glass)
+                self?.filter = again
+                found = await again.value
+            }
+            guard let filter = found else { return reply(nil) }
             let config = SCStreamConfiguration()
             config.sourceRect = rect
-            config.width = max(Int((rect.width * scale).rounded()), 1)
-            config.height = max(Int((rect.height * scale).rounded()), 1)
+            (config.width, config.height) = Self.pixels(rect.size, scale: scale)
             config.showsCursor = false
             config.captureResolution = .best
             if let colours { config.colorSpaceName = colours as CFString }
@@ -229,6 +287,13 @@ final class ScreenMarkup {
                 reply(nil)
             }
         }
+    }
+
+    /// How many pixels a picture of `size` points is: the display's own,
+    /// and 4096 on its longer side at most, as every mark-up picture is.
+    private static func pixels(_ size: CGSize, scale: CGFloat) -> (Int, Int) {
+        let fit = min(scale, 4096 / max(size.width, size.height, 1))
+        return (max(Int((size.width * fit).rounded()), 1), max(Int((size.height * fit).rounded()), 1))
     }
 
     /// One window alone, at the display's pixels and in its colours: what
@@ -242,8 +307,7 @@ final class ScreenMarkup {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 guard let window = content.windows.first(where: { $0.windowID == id }) else { return reply(nil) }
                 let config = SCStreamConfiguration()
-                config.width = max(Int((window.frame.width * scale).rounded()), 1)
-                config.height = max(Int((window.frame.height * scale).rounded()), 1)
+                (config.width, config.height) = pixels(window.frame.size, scale: scale)
                 config.showsCursor = false
                 config.captureResolution = .best
                 config.ignoreShadowsSingleWindow = true
@@ -271,7 +335,11 @@ final class ScreenMarkup {
         filter = nil
         timer?.invalidate()
         timer = nil
+        shown = nil
+        if let screensChanged { NotificationCenter.default.removeObserver(screensChanged) }
+        screensChanged = nil
         panel.ignoresMouseEvents = true
+        panel.isLeaving = true
         if toAgent {
             NSApp.activate(ignoringOtherApps: true)
             agentWindow()?.makeKeyAndOrderFront(nil)
@@ -292,9 +360,9 @@ final class ScreenMarkup {
         Self.log.debug("glass off")
     }
 
-    /// The note is over with the glass: its pictures are of other apps, and
-    /// are not kept for a note that will not be opened again. A copy still
-    /// being written lands on the clipboard first, so this waits for it;
+    /// The note is over with the glass: it is not opened again. Its
+    /// pictures stay, for the paths already copied, until the sweep takes
+    /// them as it does every note's. A copy still being written lands on the clipboard first, so this waits for it;
     /// nothing else would end the note (`finishCopy` finds it off).
     private static func end(_ session: MarkupSession?) {
         guard let session else { return }
@@ -312,6 +380,8 @@ final class ScreenMarkup {
 private final class ScreenMarkupPanel: NSPanel {
     /// Became key: the keyboard goes to the note.
     var onKey: () -> Void = {}
+    /// Fading out: it keeps nothing.
+    var isLeaving = false
 
     init(screen: NSScreen) {
         super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
@@ -334,6 +404,48 @@ private final class ScreenMarkupPanel: NSPanel {
         isMovable = false
         acceptsMouseMovedEvents = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // Hiding Wortel must not take the glass, and a note unseen, with it.
+        canHide = false
+        // Wortel may be in a dialog of its own when ⇧⌘M is pressed elsewhere.
+        worksWhenModal = true
+    }
+
+    /// The note's own keys, and then no more: no shortcut of Wortel's runs
+    /// from here (`GlassKey`).
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if super.performKeyEquivalent(with: event) { return true }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        switch GlassKey(flags: flags, keyCode: event.keyCode, characters: event.charactersIgnoringModifiers) {
+        case .typing:
+            return false
+        case .note:
+            firstResponder?.keyDown(with: event)
+            return true
+        case .swallowed:
+            return true
+        }
+    }
+
+    /// Wortel's own windows are brought forward by its command and by what
+    /// agents ask of it, and that must not take the keyboard mid-sentence:
+    /// Return would land in another window. A click elsewhere is the
+    /// person's, and is left to take it, as is another app.
+    override func resignKey() {
+        // A tap on a trackpad is up again by now: a mouse event just
+        // handled says so too.
+        let mouse: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp]
+        let event = NSApp.currentEvent
+        let clicked = NSEvent.pressedMouseButtons != 0
+            || event.map { mouse.contains($0.type) && ProcessInfo.processInfo.systemUptime - $0.timestamp < 0.3 } == true
+        super.resignKey()
+        guard !clicked else { return }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isVisible, !self.isLeaving, !self.isKeyWindow,
+                      NSApp.keyWindow != nil else { return }
+                self.makeKey()
+            }
+        }
     }
 
     override var canBecomeKey: Bool { true }

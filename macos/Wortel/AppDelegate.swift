@@ -263,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // A note made on the glass over the screen is for the agent in front
         // of Wortel's own window (`ScreenMarkup`).
         ScreenMarkup.shared.agentWindow = { [weak self] in self?.window }
+        manager.appBehindGlass = { ScreenMarkup.shared.isBehindAnotherApp }
         MarkupSession.agentSession = { [weak self] window in
             self?.agentBeside(self?.noteWindow(window))?.session.id
         }
@@ -578,7 +579,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Telemetry.capture(.globalHotkeyUsed)
 
         let onScreen = controllers.contains { $0.window.isVisible && !$0.window.isMiniaturized }
-        if NSApp.isActive, !NSApp.isHidden, onScreen {
+        if NSApp.isActive, !ScreenMarkup.shared.isBehindAnotherApp, !NSApp.isHidden, onScreen {
             NSApp.hide(nil)
             return
         }

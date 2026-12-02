@@ -194,6 +194,95 @@ final class ScreenMarkupTests: XCTestCase {
         XCTAssertEqual(pictured.last, CGRect(x: 252, y: 52, width: 116, height: 106))
     }
 
+    private func whole(_ surface: ScreenMarkupSurface, _ marks: [Mark]) -> MarkupWhole? {
+        var whole: MarkupWhole?
+        surface.whole(marks) { whole = $0 }
+        return whole
+    }
+
+    /// A marked window closed or minimised by the time of the copy: no
+    /// picture, never the whole display with whatever is on it (found in
+    /// review, 2026-12-02).
+    func testWithEveryMarkedWindowGoneThereIsNoPicture() throws {
+        let surface = surface()
+        let mark = try XCTUnwrap(draw(surface, 1, CGRect(x: 60, y: 60, width: 10, height: 10)))
+        frames[7] = nil
+        surface.follow()
+        XCTAssertNil(whole(surface, [mark]))
+        XCTAssertEqual(pictured, [], "nothing was taken of the screen")
+    }
+
+    /// Another window brought over a mark since it was made: the mark is
+    /// not in the picture, which shows something else there now. A window
+    /// that lay over it when it was made is part of what was marked.
+    func testAMarkCoveredSinceItWasMadeIsLeftOut() throws {
+        let surface = surface()
+        let finder = try XCTUnwrap(draw(surface, 1, CGRect(x: 250, y: 100, width: 20, height: 20)))
+        let ikoon = try XCTUnwrap(draw(surface, 2, CGRect(x: 60, y: 60, width: 20, height: 20)))
+        windows.insert(ScreenWindow(id: 11, frame: CGRect(x: 240, y: 90, width: 100, height: 100),
+                                    app: "Mail", title: nil), at: 0)
+        let made = try XCTUnwrap(whole(surface, [finder, ikoon]))
+        XCTAssertNil(made.placements[1])
+        XCTAssertNotNil(made.placements[2])
+        XCTAssertEqual(pictured.last, CGRect(x: 12, y: 12, width: 116, height: 116))
+        // Drawn with Mail already there, it stays in.
+        let over = try XCTUnwrap(draw(surface, 3, CGRect(x: 230, y: 80, width: 40, height: 40),
+                                      at: CGPoint(x: 235, y: 85)))
+        XCTAssertNotNil(try XCTUnwrap(whole(surface, [over])).placements[3])
+    }
+
+    /// The whole takes a picked window from its own picture, so a window
+    /// over it is not in the note.
+    func testTheWholeTakesAPickedWindowOnItsOwn() throws {
+        let surface = surface()
+        guard case .tied(let tie) = pick(surface, 1, at: CGPoint(x: 60, y: 60)) else { return XCTFail("no window") }
+        let mark = Mark(number: 1, shape: .thing, name: tie.name!, picture: nil, details: tie.details)
+        XCTAssertNotNil(whole(surface, [mark]))
+        XCTAssertEqual(alone, [7])
+    }
+
+    func testTheWindowInFrontWins() {
+        windows.insert(ScreenWindow(id: 11, frame: CGRect(x: 40, y: 40, width: 60, height: 60),
+                                    app: "Mail", title: nil), at: 0)
+        guard case .tied(let tie) = pick(surface(), 1, at: CGPoint(x: 60, y: 60)) else { return XCTFail("no window") }
+        XCTAssertEqual(tie.details.app, "Mail")
+    }
+
+    /// The host holds the layer, which holds the surface: held back
+    /// strongly, every glass stayed in memory.
+    func testTheSurfaceDoesNotKeepItsHost() {
+        weak var host: NSView?
+        var kept: ScreenMarkupSurface?
+        autoreleasepool {
+            let view = NSView()
+            host = view
+            let desk = ScreenMarkupSurface.Desk(windows: { [] }, frames: { _ in [:] },
+                                                picture: { _, reply in reply(nil) },
+                                                window: { _, reply in reply(nil) })
+            kept = ScreenMarkupSurface(desk: desk, size: size, host: view)
+        }
+        XCTAssertNotNil(kept)
+        XCTAssertNil(host)
+    }
+
+    /// While the note has the keyboard, no shortcut reaches Wortel's menus:
+    /// the app behind looks in front.
+    func testNoShortcutOfWortelsRunsFromTheGlass() {
+        func key(_ flags: NSEvent.ModifierFlags, _ code: UInt16, _ characters: String) -> GlassKey {
+            GlassKey(flags: flags, keyCode: code, characters: characters)
+        }
+        XCTAssertEqual(key([.command, .shift], 13, "W"), .swallowed, "close the session")
+        XCTAssertEqual(key(.command, 12, "q"), .swallowed)
+        XCTAssertEqual(key(.command, 18, "1"), .swallowed)
+        XCTAssertEqual(key([.command, .option], 126, ""), .swallowed, "the session above")
+        XCTAssertEqual(key(.control, 48, "\t"), .swallowed, "next tab")
+        XCTAssertEqual(key(.command, 123, ""), .note, "to the line's start")
+        XCTAssertEqual(key(.command, 51, ""), .note, "delete to the line's start")
+        XCTAssertEqual(key(.control, 0, "a"), .note)
+        XCTAssertEqual(key(.command, 47, "."), .note, "as Esc")
+        XCTAssertEqual(key(.shift, 13, "W"), .typing)
+    }
+
     func testWhatIsCopiedSaysWhichApps() {
         XCTAssertEqual(MarkupSubject.screen(apps: ["Ikoon", "Finder"]).line, "Screen: Ikoon, Finder")
         XCTAssertEqual(MarkupSubject.screen(apps: []).line, "Screen")

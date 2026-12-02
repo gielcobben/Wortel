@@ -113,6 +113,44 @@ final class MarkupSessionTests: XCTestCase {
 
     // MARK: - Copying
 
+    /// Return a moment after a click: the note waits for the mark's picture
+    /// and does not go without it (found in review, 2026-12-02).
+    func testACopyWaitsForAPictureOnItsWay() throws {
+        let session = session()
+        let surface = HeldSurface()
+        session.surface = surface
+        session.turnOn()
+        session.add(mark(session.takeNumber()))
+        let landed = session.awaitingPicture(of: 1)
+        session.copyNote()
+        surface.replies[0](nil)
+        settle()
+        XCTAssertTrue(session.isCopying)
+        XCTAssertNil(pasteboard.string(forType: .string))
+        landed(try picture(0))
+        settle()
+        let copied = try XCTUnwrap(pasteboard.string(forType: .string))
+        XCTAssertTrue(copied.contains("1.png"), copied)
+    }
+
+    /// A picture that never answers does not hold the note for good, and a
+    /// moved drawing does not keep the picture of where it was.
+    func testAPictureThatNeverLandsDoesNotHoldTheCopy() throws {
+        let session = session()
+        session.patienceForPictures = 0.01
+        session.turnOn()
+        session.add(mark(session.takeNumber()))
+        session.keep(try picture(0), for: 1)
+        session.replace(mark(1))
+        XCTAssertNil(session.marks.first?.picture)
+        _ = session.awaitingPicture(of: 1)
+        session.copyNote()
+        settle()
+        settle()
+        let copied = try XCTUnwrap(pasteboard.string(forType: .string))
+        XCTAssertFalse(copied.contains("1.png"), copied)
+    }
+
     func testACopyCutShortDoesNotTakeTheClipboardFromANewerOne() throws {
         let session = session()
         let surface = HeldSurface()

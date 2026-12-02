@@ -3217,6 +3217,19 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   for. It prints nothing: the terminal's id would be taken by `read` and
   `send` as its session, and answer with the wrong screen. No `--focus`, and
   no verb to close or read a split yet (`macos/docs/cli.md`).
+- **2026-12-02. `wortel new` in a project files it as ⌘O would.** A session
+  an agent started in a directory no folder covered went to the top level
+  (Sessions), even in a git project, so asking an agent for a new session
+  left it loose while ⌘O on the same directory made a folder for it. Now
+  `wortel new` makes that folder too (`folder(forDirectory:)`), after the
+  covering folder and the caller's own folder. The home folder, anything
+  above it, `/` and the agents' folders under `~/Wortel` are no project and
+  still go to the top level (`ChatFolder.isProject`).
+- **2026-12-02. `wortel new --name` keeps the row's folder.** A folder is
+  part of a session's name, and `--name` replaced the whole of it, so a named
+  session (`--worktree` too) landed in Sessions whatever folder it had been
+  filed in. A name without a `/` is now only the row's name
+  (`SessionName.named`). `wortel rename` is unchanged.
 
 ## Shell integration
 

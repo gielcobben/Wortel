@@ -44,6 +44,33 @@ final class ChatFolderTests: XCTestCase {
         XCTAssertFalse(ChatFolder.wantsOwnFolder("/Users", home: home, root: wortel))
     }
 
+    // MARK: - Which directories are a project (`wortel new --cwd`)
+
+    /// A session an agent starts in a project goes under that project's
+    /// folder, not loose in Sessions.
+    func testAProjectDirectoryIsAProject() {
+        let wortel = home + "/Wortel"
+        XCTAssertTrue(ChatFolder.isProject(home + "/Developer/networth", home: home, root: wortel))
+        XCTAssertTrue(ChatFolder.isProject(home + "/Wortel-site", home: home, root: wortel),
+                      "a sibling whose name starts the same is not the agents' folder")
+        XCTAssertTrue(ChatFolder.isProject("/tmp/scratch", home: home, root: wortel))
+    }
+
+    func testHomeAndWhatHoldsItAreNot() {
+        let wortel = home + "/Wortel"
+        XCTAssertFalse(ChatFolder.isProject(home, home: home, root: wortel))
+        XCTAssertFalse(ChatFolder.isProject(home + "/", home: home, root: wortel))
+        XCTAssertFalse(ChatFolder.isProject("/Users", home: home, root: wortel))
+        XCTAssertFalse(ChatFolder.isProject("/", home: home, root: wortel))
+    }
+
+    /// An agent's own folder is no project: a session there stays at the top.
+    func testTheAgentsFoldersAreNot() {
+        let wortel = home + "/Wortel"
+        XCTAssertFalse(ChatFolder.isProject(wortel, home: home, root: wortel))
+        XCTAssertFalse(ChatFolder.isProject(wortel + "/2026-11-19/3", home: home, root: wortel))
+    }
+
     // MARK: - Making it
 
     func testFoldersAreNumberedPerDayFromOne() throws {

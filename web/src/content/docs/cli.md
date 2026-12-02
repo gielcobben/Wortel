@@ -51,4 +51,4 @@ wortel read Gift --lines 2
 
 Without `--`, a new session is a shell, whatever Settings says new sessions start with: that setting is for the sessions you start by hand, and a script says what it wants run.
 
-`wortel new` files its session by where the command was run, not by what is selected: in the folder that covers its directory, right after the session that ran it. Closing the new session takes you back there.
+`wortel new` files its session by where the command was run, not by what is selected: in the folder that covers its directory, or in a new folder for that project when none does. In the folder of the session that ran it, the new row goes right after that session. Closing the new session takes you back there. `--name` names the row where it was filed: only a `/` in the name puts it in another folder.

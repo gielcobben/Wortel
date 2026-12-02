@@ -4730,8 +4730,9 @@ final class SessionManager {
     /// worktree's goes with its repository (`folder(forWorktreeAt:)`, else a
     /// new folder for the repository), anything else in the deepest folder
     /// covering it, else a new folder named for the directory. nil for `/`,
-    /// which is no project. ⌘O's rule (`openFolder`).
-    private func folder(forDirectory path: String) -> String? {
+    /// which is no project. ⌘O's rule (`openFolder`), and `wortel new`'s for
+    /// a project directory.
+    func folder(forDirectory path: String) -> String? {
         let path = FolderRoot.normalize(path) ?? path
         if let linked = GitWorktree.linked(containing: path),
            let home = linked.repoHome.flatMap(FolderRoot.normalize) {

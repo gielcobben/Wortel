@@ -120,4 +120,21 @@ final class SessionNameTests: XCTestCase {
         XCTAssertNil(SessionName.leafRange(of: "Acme/"), "nothing after the slash")
         XCTAssertNil(SessionName.leafRange(of: "Acme/   "), "nothing but spaces after the slash")
     }
+
+    // MARK: - `wortel new --name`
+
+    /// A named session stays in the folder it was filed in, not in Sessions.
+    func testAGivenNameKeepsTheFolder() {
+        XCTAssertEqual(SessionName.named("css rules", keeping: "lijn"), "lijn/css rules")
+        XCTAssertEqual(SessionName.named("  css rules \n", keeping: "lijn"), "lijn/css rules")
+    }
+
+    func testASlashInAGivenNameSaysTheFolder() {
+        XCTAssertEqual(SessionName.named("Work/css rules", keeping: "lijn"), "Work/css rules")
+    }
+
+    func testAGivenNameAtTheTopLevelOrEmptyIsAsGiven() {
+        XCTAssertEqual(SessionName.named("css rules", keeping: nil), "css rules")
+        XCTAssertEqual(SessionName.named("   ", keeping: "lijn"), "", "rename ignores an empty name")
+    }
 }

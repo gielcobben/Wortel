@@ -126,8 +126,11 @@ The repository comes from *where you ran the command*, not from whatever the
 sidebar is pointing at. So does the row's place in the sidebar: the folder
 that covers that directory (a worktree counts as its repository's), else the
 folder of the session you ran it in when the directory is that session's own,
-else the top level. The new row goes right after the session you ran it in,
-and closing it takes you back there. The new session's id goes to stdout:
+else a new folder for that project, as ⌘O would make. Your home folder and
+the agents' own folders under `~/Wortel` are no project, so no folder is made
+for them. `--name` names the row where it was filed; only a `/` in the name
+puts it in another folder. A row filed in the caller's folder goes right after
+the session you ran the command in, and closing it takes you back there. The new session's id goes to stdout:
 
 ```sh
 id=$(wortel new --cwd ~/Developer/lijn)

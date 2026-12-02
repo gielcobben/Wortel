@@ -26,6 +26,16 @@ enum SessionName {
         return leaf.isEmpty ? name : leaf
     }
 
+    /// What `wortel new --name` calls a session filed in `folder`: the name
+    /// given, still in that folder. Only a "/" in it says another folder.
+    /// Stored as typed, a plain name would take the new row out of the
+    /// folder it had just been filed in, to the top level.
+    static func named(_ name: String, keeping folder: String?) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let folder, !name.isEmpty, !name.contains("/") else { return name }
+        return "\(folder)/\(name)"
+    }
+
     /// A generated name, made safe to store as a leaf. Automatic names come
     /// from an agent's title, the on-device model, or the user's first prompt,
     /// and all three are full of paths: "Debug web/src build" stored as-is

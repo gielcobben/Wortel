@@ -462,10 +462,14 @@ function __ghostty_wortel_program() {
 # names none. The program itself or the package a runner fetches it as
 # (`npx @anthropic-ai/claude-code` is claude, `bunx
 # @mariozechner/pi-coding-agent` is pi); quotes, a leading backslash and a
-# version pin are not part of the name. See the zsh copy.
+# version pin are not part of the name. `@opencode/cli` (OpenCode V2) is
+# matched whole, since `cli` names nothing. See the zsh copy.
 function __ghostty_wortel_agent_name() {
   REPLY="${1-}"
   REPLY="${REPLY//[\"\'\\]/}"
+  case "$REPLY" in
+    @opencode/cli|@opencode/cli@*) REPLY=opencode; return 0 ;;
+  esac
   REPLY="${REPLY##*/}"
   case "$REPLY" in
     ?*@*) REPLY="${REPLY%%@*}" ;;
@@ -475,7 +479,7 @@ function __ghostty_wortel_agent_name() {
     claude-code)        REPLY=claude ;;
     pi-coding-agent)    REPLY=pi ;;
     gemini-cli)         REPLY=gemini ;;
-    opencode-ai)        REPLY=opencode ;;
+    opencode-ai|opencode2) REPLY=opencode ;;
     aider-chat)         REPLY=aider ;;
     *)                  REPLY=""; return 1 ;;
   esac

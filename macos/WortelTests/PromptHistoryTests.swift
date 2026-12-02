@@ -294,7 +294,8 @@ final class PromptHistoryStoreTests: XCTestCase {
     private var locations: PromptHistoryStore.Locations {
         PromptHistoryStore.Locations(claude: root.appendingPathComponent("claude"),
                                      codex: root.appendingPathComponent("codex"),
-                                     piSessions: root.appendingPathComponent("pi/sessions"))
+                                     piSessions: root.appendingPathComponent("pi/sessions"),
+                                     opencode: root.appendingPathComponent("opencode/opencode.db"))
     }
 
     func testLocationsFollowTheAgentsVariables() {

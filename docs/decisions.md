@@ -2051,6 +2051,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   warm, which would be instant and would cost memory, hooks and MCP servers
   for a session nobody may open.
 
+- **2026-12-02. Session ▸ Open Recent.** A folder leaves the sidebar with
+  its last session, and a tester found nothing brought it back but ⌘O's
+  panel. The list is macOS's own recent documents (Wortel declares
+  `public.folder`), so it is as long as System Settings says, it is in the
+  Dock icon's menu too, and Wortel keeps no list of its own. A folder is
+  recorded when a person opens it: ⌘O, Finder or the Dock, a drop on the
+  sidebar, and a pick from the menu. Not a worktree opened from ⌘P, and not
+  a shell's `cd`. The menu is Wortel's, not AppKit's automatic one, which
+  would open the pick as a document; a pick does what ⌘O does
+  (`RecentFoldersMenu`). Not hand-checked: the menu as drawn.
+
 ## Attention and agent detection
 
 - **2026-07-10. Take the agent's own signal; fall back to the screen.** No
@@ -2150,6 +2161,29 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   icon is in the sidebar with its Grant button, as it is for a no. Not
   checked: the Dock badge before the question has been put, which needs a
   signed build on a Mac that was never asked.
+
+- **2026-12-02. OpenCode opens without its own tabs, unless you set
+  them.** OpenCode V2 has tabs of its own, a conversation each, inside one
+  Wortel session: tabs in tabs. It means to report every open tab (its
+  `program_status.rs`), but in 2.4.3 opening another tab while the first
+  works sends `idle`: Wortel announced a finished turn at once, and nothing
+  when the first one really finished (measured 2026-12-02). A tester was
+  turning them off by hand with a prefix on their command. Now every shell
+  Wortel starts carries `OPENCODE_CLI_CONFIG_CONTENT={"tabs":{"mode":"off"}}`
+  (`OpenCodeTabs`), as it carries Claude's fullscreen switch. Read from
+  OpenCode's 2.4.3 bundle the same day: the variable is deep-merged over
+  `cli.json`, so the person's other settings stand and nothing is written to
+  the file, but it wins on the same key. So it is left out when their
+  `cli.json` mentions `tabs`, can't be read, or the variable is already set.
+  Left as it is: an `XDG_CONFIG_HOME` exported only in shell startup files
+  is not seen, so a `tabs` set there is overridden. Catching it means the
+  same check in all three shell integrations, for someone who moved that
+  folder and also wants OpenCode's tabs.
+  Earlier the same day this said the switch was the person's to make: the
+  worry was that the variable replaced the whole file, and it doesn't.
+  Checked in a test copy: a new session's shell had the variable, `/new`
+  in OpenCode drew no tab strip, a command line turning tabs on drew one,
+  and no `cli.json` appeared in `~/.config/opencode`.
 
 ## Agent resume
 
@@ -2328,6 +2362,34 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   `wortel cd .` from the agent left it in `a` ("Move cancelled"); a move of
   the idle agent from outside landed in `b`; a second ask said "Already
   in".
+
+- **2026-12-02. OpenCode resumes its exact conversation, by what it
+  reports.** Each of OpenCode V2's status records is one of its
+  conversations, by id (`ses_…`), so the session's conversation is the one
+  it last reported working or waiting in: nothing is read or guessed while
+  it runs, and two sessions in one folder come back each in its own
+  (`opencode --session <id>`), where `--continue` brought both back in the
+  newest. Its database (`~/.local/share/opencode/opencode.db`) is opened
+  read-only and asked three things: which folder a conversation is in (for
+  a resume), the start of its last answer (for the banner) and the prompts
+  typed to it (for ⌘Y). Tested in a copy of the app with OpenCode 2.4.3 on
+  2026-12-02: two sessions in one folder, the keeper killed, each back in
+  its own conversation.
+- **2026-12-02. A literal environment prefix comes back with the resume.**
+  `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}' opencode` came back
+  as `opencode --continue`, tabs on again, because only plain words were
+  carried. A `NAME='value'` in single quotes is read back by a shell exactly
+  as written, so it is carried too (`AgentCommandLine.isLiteralAssignment`).
+  A value with a space or anything to expand is still left out. And quoted
+  text after `NAME=` or `--flag=` is no longer taken for a prompt to name
+  the session by (`FirstPrompt.fromCommandLine`): the tester's row was named
+  after the JSON.
+- **2026-12-02. OpenCode V2 is known by all its names.** `opencode2` (its
+  second command) and `npx @opencode/cli` (whose last part, `cli`, names
+  nothing) are opencode, in all three shells. An opencode 1.x that says
+  nothing is told the new version is a new install (`npm i -g
+  @opencode/cli`): its own `opencode upgrade` stays on 1.x, and
+  `npm i -g opencode-ai` still installs 1.19.6.
 
 ## Keeper
 
@@ -3244,6 +3306,20 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
 - **2026-09-17. A detached server is tied to its session only when its group
   holds a listening port.** Excluding `.app` bundles instead hid Electron dev
   builds (`fb118d7`).
+
+- **2026-12-02. A job goes to the session it was started for, even under
+  another session's tree.** OpenCode V2 runs one background server for every
+  OpenCode session, a child of whichever session started OpenCode first,
+  and every session's commands run under it, each with its own session's
+  `WORTEL_SESSION_ID`. By the tree, session 2's dev server was session 1's,
+  in its pill, and stopped when session 1 closed (measured 2026-12-02). Now
+  a group under OpenCode's pty daemon whose environment names another open
+  session is that session's (read nowhere else, so it costs nothing
+  without OpenCode);
+  one whose environment can't be read (an Apple binary) stays where it
+  hangs. OpenCode's server and its `opencode-pty` daemon are the agent:
+  never a row with Quit, and never an orphan or a detached server once the
+  session that started them has gone, though they hold a port.
 
 ## The command
 

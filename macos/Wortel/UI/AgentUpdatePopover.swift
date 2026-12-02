@@ -200,6 +200,22 @@ private struct AgentUpdateView: View {
                     Button("Release Notes") { open(reporter.notes) }
                         .controlSize(.small)
                 }
+                if let install = reporter.install {
+                    // A new install, not an update, from an old line whose
+                    // own update keeps it there. Silence is all Wortel has
+                    // seen, so which line is installed isn't known: the
+                    // sentence names the one it is for (a V2 too old to
+                    // report updates itself, with `opencode upgrade`).
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("From \(reporter.installFrom ?? reporter.name), it is a new install:")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Text(install)
+                            .font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Divider()
             Text("After updating, quit the agent and start it again.")

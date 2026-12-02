@@ -1781,7 +1781,7 @@ struct SidebarOutlineView: NSViewRepresentable {
 
             let folders = Self.directories(on: pb)
             if !folders.isEmpty {
-                folders.forEach { manager.openFolder($0, starting: .preferred) }
+                folders.forEach { RecentFoldersMenu.note($0); manager.openFolder($0, starting: .preferred) }
                 return true
             }
 

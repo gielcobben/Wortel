@@ -514,6 +514,9 @@ targets:
       # every call site and crashed the app when it went unmet. A menu item copy
       # needs no window, so it's pinned here.
       - path: Wortel/UI/ClosureMenuItem.swift
+      # Open Recent's titles: a folder by its name, by its path where two
+      # share one.
+      - path: Wortel/UI/RecentFoldersMenu.swift
       - path: Wortel/UI/Chrome.swift
       - path: Wortel/UI/SideTabStrip.swift
       - path: Wortel/UI/TabHoverCard.swift
@@ -737,6 +740,10 @@ targets:
       # past its bounds is a hitch in the terminal beside it. Foundation only.
       - path: Wortel/Sessions/PromptHistory.swift
       - path: Wortel/Sessions/PromptHistoryStore.swift
+      # OpenCode's conversations, prompts and answers, read from its own
+      # SQLite database: a schema nobody documents, where a drift shows
+      # nothing rather than failing. Foundation and SQLite3 only.
+      - path: Wortel/Sessions/OpenCodeStore.swift
       # Why a session is asking for attention, and the rollup rule a collapsed
       # folder shows on behalf of what it hides. Pure, and the rollup is a
       # max-not-latest rule whose failure mode is silence: a blocked agent
@@ -816,6 +823,9 @@ targets:
       # Whether a new shell gets Claude Code's fullscreen switch: off when the
       # person chose a renderer, since the variable beats their setting.
       - path: Wortel/Ghostty/ClaudeRenderer.swift
+      # Whether a new shell turns OpenCode's own tabs off: not when the person
+      # set them, since the variable beats their cli.json on that key.
+      - path: Wortel/Ghostty/OpenCodeTabs.swift
       # The CLI's wire protocol and argument parsing. Pure, and the layer where
       # a command-line tool rots: an argument silently ignored, a relative path
       # resolved against the wrong directory, an error a script can't detect.

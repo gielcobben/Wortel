@@ -169,14 +169,14 @@ it is built:
 
 **Prompt history** (⌘Y, `PromptHistory`, `PromptHistoryStore`,
 `PromptHistoryModel` in `SessionSwitcher.swift`) is ⌘P's panel in a fourth
-mode: everything typed to Claude Code, Codex or Pi, the session's project
+mode: everything typed to Claude Code, Codex, Pi or OpenCode, the session's project
 first (its repository home, so every worktree of it counts), and Return types
 the pick into the session's own terminal **unsent**, as a paste
 (`SurfaceView.sendText`, bracketed when the program asked for `?2004`; when it
 didn't, the lines are joined, since an unbracketed newline is Return). Wortel
 stores nothing for it: the agents' own files are read when the panel opens,
 off the main thread, from their tail (4 MB a file; Pi's newest conversations
-within a 16 MB budget), cut at 5000 entries, and kept only in memory keyed by
+within a 16 MB budget; OpenCode's newest 5000 from its database, read-only), cut at 5000 entries, and kept only in memory keyed by
 size and modification date. That memory is a value (`PromptHistoryStore`),
 not a locked shared object: the model keeps it on the main actor and a load
 reads with a copy and hands the copy back, so the main-thread rule holds. Ranking runs off the main thread too, the

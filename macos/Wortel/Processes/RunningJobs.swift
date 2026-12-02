@@ -382,6 +382,32 @@ enum RunningJobs {
     /// a killable row whose Quit ends the user's conversation.
     static let unresumableAgents: Set<String> = ["qwen", "kimi", "droid", "copilot"]
 
+    /// An agent's own helpers, which are part of the agent wherever they run:
+    /// never a job, so never a Quit. OpenCode V2 runs every session's
+    /// commands through one `opencode-pty daemon` under its background
+    /// server (`opencode.exe serve --service`, which is `opencode` by name);
+    /// quitting it would end the shell of every OpenCode session at once.
+    static let agentHelpers: Set<String> = ["opencode-pty"]
+
+    /// The processes of a server one agent shares between sessions: OpenCode's
+    /// (`opencode.exe serve --service`, `opencode` by name) and its pty
+    /// daemon. Outliving the session that started them, they are still the
+    /// agent, never a detached server or an orphan to stop. Only these: an
+    /// `ollama serve` or a `goose web` left behind is work like any other.
+    ///
+    /// `opencode` is also the TUI's name, and an `opencode serve` someone
+    /// started is theirs to stop, so the shared one is told by
+    /// `serve --service`.
+    static func isSharedAgentServer(_ entry: ProcessEntry, details: ProcessDetails) -> Bool {
+        switch plainName(entry.name) {
+        case "opencode-pty": return true
+        case "opencode":
+            let arguments = details.arguments(entry.pid)
+            return arguments.contains("serve") && arguments.contains("--service")
+        default: return false
+        }
+    }
+
     // MARK: - The scan
 
     /// Every job under every live session, plus the orphans.
@@ -438,6 +464,33 @@ enum RunningJobs {
         var jobs: [RunningJob] = []
         var claimed: Set<pid_t> = reserved
 
+        // Every tag a live shell hands down, to the session it belongs to: a
+        // side terminal's is its tab's id, not the session's.
+        var sessionOfTag: [UUID: UUID] = [:]
+        for root in roots {
+            sessionOfTag[root.sessionID] = root.sessionID
+            for tag in root.tags { sessionOfTag[tag] = root.sessionID }
+        }
+        let openSessions = Set(sessionOfTag.keys)
+        /// The open session a group's environment names, if it can be read.
+        func taggedSession(_ members: [ProcessEntry]) -> UUID? {
+            members.lazy.compactMap({ details.sessionTag($0) }).compactMap({ sessionOfTag[$0] }).first
+        }
+        /// Whether a group runs under a shared agent server's pty daemon,
+        /// where every session's commands run: the only place a group under
+        /// one session's shell can be another's. Asked before any
+        /// environment is read, so a Mac without OpenCode pays nothing.
+        func runsUnderSharedServer(_ members: [ProcessEntry]) -> Bool {
+            guard let first = members.first else { return false }
+            var pid = first.ppid
+            for _ in 0..<64 {
+                guard pid > 1, let parent = byPID[pid] else { return false }
+                if plainName(parent.name) == "opencode-pty" { return true }
+                pid = parent.ppid
+            }
+            return false
+        }
+
         for root in roots {
             guard byPID[root.shellPID] != nil else { continue }  // shell already gone
             // Groups, plural. Claude Code runs its sub-agents as further
@@ -464,8 +517,19 @@ enum RunningJobs {
                                                       parentOf: parentOf, details: details))
                     continue
                 }
+                // Under this shell, but started for another session: what an
+                // agent's shared server runs. OpenCode's background server
+                // is a child of the first session that started OpenCode, and
+                // runs every session's commands, each with its own
+                // session's environment (measured 2026-12-02: session 2's
+                // dev server, under session 1's tree, carrying session 2's
+                // `WORTEL_SESSION_ID`). Where it was started for wins over
+                // where it hangs. An Apple binary's environment can't be
+                // read, and stays where it hangs.
+                let owner = runsUnderSharedServer(members) ? taggedSession(members) ?? root.sessionID
+                                                           : root.sessionID
                 jobs.append(contentsOf: RunningJobs.jobs(pgid: pgid, members: members,
-                                                        sessionID: root.sessionID,
+                                                        sessionID: owner,
                                                         isAgent: agentPGIDs.contains(pgid),
                                                         parentOf: parentOf, details: details))
             }
@@ -480,7 +544,8 @@ enum RunningJobs {
             for pgid in membersOf.keys.sorted() where !claimed.contains(pgid) {
                 guard let members = membersOf[pgid],
                       members.allSatisfy({ $0.uid == uid }),
-                      let owner = members.lazy.compactMap({ owners[ProcessKey($0)] }).first
+                      let owner = members.lazy.compactMap({ owners[ProcessKey($0)] }).first,
+                      !members.contains(where: { isSharedAgentServer($0, details: details) })
                 else { continue }
                 claimed.insert(pgid)
                 let shaped = RunningJobs.jobs(pgid: pgid, members: members, sessionID: nil,
@@ -523,14 +588,6 @@ enum RunningJobs {
         // `Xcode.app/…/Python.app`, so excluding bundles hid a dev app and a
         // `python3 -m http.server` alike. An editor that really is serving
         // something (a Live Server on `:5500`) is a server too.
-        // Every tag a live shell hands down, to the session it belongs to: a
-        // side terminal's is its tab's id, not the session's.
-        var sessionOfTag: [UUID: UUID] = [:]
-        for root in roots {
-            sessionOfTag[root.sessionID] = root.sessionID
-            for tag in root.tags { sessionOfTag[tag] = root.sessionID }
-        }
-        let openSessions = Set(sessionOfTag.keys)
         // The session each shell's terminal session belongs to. `getsid` is the
         // second half of the answer, and the half that needs no environment:
         // a terminal session changes only when something calls `setsid`, so
@@ -559,7 +616,10 @@ enum RunningJobs {
                                                isAgent: false, parentOf: parentOf,
                                                details: details)
                     .filter { !$0.ports.isEmpty }
-                guard !servers.isEmpty else { continue }
+                // An agent's own server, left behind by the session that
+                // started it (OpenCode's, serving every session's OpenCode,
+                // once the first one has quit): not this session's to stop.
+                guard !servers.isEmpty, !members.contains(where: { isSharedAgentServer($0, details: details) }) else { continue }
                 claimed.insert(pgid)
                 jobs.append(contentsOf: servers.map { $0.attributed(to: tag) })
             }
@@ -641,7 +701,7 @@ enum RunningJobs {
     /// for whatever the name misses. See `agentGroups`.
     static func agentMatcher(named agent: String?,
                              details: ProcessDetails) -> (ProcessEntry) -> Bool {
-        var names = knownAgents
+        var names = knownAgents.union(agentHelpers)
         if let agent, !agent.isEmpty { names.insert(agent) }
         // `p_comm` is truncated, so each name needs its short form too.
         var truncated: Set<String> = []
@@ -852,6 +912,9 @@ enum RunningJobs {
                     guard let cwd = details.workingDirectory(member.pid) else { return false }
                     return projectRoots.contains { FolderRoot.root($0, contains: cwd) }
                 }) else { continue }
+                // An agent's own server, outliving the session that started
+                // it (OpenCode's, while other sessions still use it).
+                guard !tree.contains(where: { isSharedAgentServer($0, details: details) }) else { continue }
 
                 guard let candidate = job(pgid: pgid, tree: tree,
                                           ownsGroup: members.count == tree.count,

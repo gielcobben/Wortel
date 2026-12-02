@@ -135,6 +135,37 @@ offer a Quit button on, and stopping one breaks the agent mid-turn. The split
 job never owns the group (the group is the agent's), so stopping it signals its
 own processes and never `-pgid`.
 
+## A server shared by sessions
+
+OpenCode V2 runs one background server for every OpenCode on the Mac
+(`opencode.exe serve --service`), started by whichever `opencode` came first
+and left running as its child. Every session's commands run under it, through
+an `opencode-pty daemon`, each with the environment of the session that asked:
+measured 2026-12-02, session 2's agent started a dev server that hung under
+session 1's tree and carried session 2's `WORTEL_SESSION_ID`.
+
+By the tree, that server was session 1's: in its pill, and stopped when session
+1 closed. So **the environment wins over the tree** there: a group under
+OpenCode's pty daemon whose tag names another open session is that session's
+(`RunningJobs.scan`). Only there: the environment is read for no other group
+in a session's tree, so a Mac without OpenCode pays nothing for it. A group
+whose environment the kernel withholds (an Apple binary, a `zsh -c sleep`)
+stays where it hangs, since nothing else says.
+
+The server and the pty daemon are OpenCode itself (`agentHelpers`, and the
+server is `opencode` by name once `.exe` is taken off): dimmed rows with no
+Quit, since quitting either would end every OpenCode session's commands at
+once. When the session that started them goes, they carry on for the others,
+reparented to launchd and holding a port, in that session's folder, with its
+tag: never a detached server or an orphan (`isSharedAgentServer`, which
+tells it by `serve --service` from a stray OpenCode TUI, and from an
+`opencode serve` someone started themselves). Only
+OpenCode's: another agent's server left behind, an `ollama serve`, is still
+an orphan with Quit. Checked in a copy of the app the
+same day: session 2 (the server's) closed by its own agent with `wortel close`,
+session 1's dev server and OpenCode itself kept running, and session 1 went on
+answering.
+
 ## A server that left before any scan saw it
 
 The shape agents reach for most is `nohup pnpm dev > log 2>&1 &` in a shell tool

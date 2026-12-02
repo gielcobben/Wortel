@@ -440,6 +440,126 @@ final class RunningJobsTests: XCTestCase {
         XCTAssertEqual(unshown.jobs.first { $0.pgid == 50000 }?.sessionID, sessionID)
     }
 
+    /// OpenCode V2, as measured on 2026-12-02: one background server for
+    /// every OpenCode session, a child of the first session's `opencode`,
+    /// with a pty daemon under it that runs every session's commands, each
+    /// with its own session's environment.
+    ///
+    ///     zsh [60000]                       session A
+    ///       opencode [60010]                 A's agent
+    ///         opencode.exe serve [60020]     the shared server, :49374
+    ///           opencode-pty daemon [60030]
+    ///             zsh -c [60040]             B's command (zsh: no tag)
+    ///               node [60041]             B's dev server, :8765
+    ///             sleep [60050]              A's command
+    ///     zsh [61000]                       session B
+    ///       opencode [61010]                 B's agent
+    private func openCodeFixture(aRunning: Bool = true) -> (table: [ProcessEntry], details: ProcessDetails) {
+        var table = [
+            entry(60000, 1, 60000, "zsh"),
+            entry(60020, aRunning ? 60010 : 1, 60020, "opencode.exe"),
+            entry(60030, 60020, 60030, "opencode-pty"),
+            entry(60040, 60030, 60040, "zsh"),
+            entry(60041, 60040, 60040, "node"),
+            entry(60050, 60030, 60050, "sleep"),
+            entry(61000, 1, 61000, "zsh"),
+            entry(61010, 61000, 61010, "opencode.exe"),
+        ]
+        if aRunning { table.append(entry(60010, 60000, 60010, "opencode.exe")) }
+        let argv: [pid_t: [String]] = [
+            60000: ["/bin/zsh", "-zsh"], 61000: ["/bin/zsh", "-zsh"],
+            60010: ["/p/@opencode/cli/bin/opencode.exe", "opencode"],
+            61010: ["/p/@opencode/cli/bin/opencode.exe", "opencode2"],
+            60020: ["/p/@opencode/cli/bin/opencode.exe", "serve", "--service"],
+            60030: ["/Users/me/.cache/opencode/bin/opencode-pty/0.6.0/opencode-pty", "daemon"],
+            60040: ["/bin/zsh", "zsh", "+o", "nomatch", "-c", "node server.js &"],
+            60041: ["/opt/node", "node", "server.js"],
+            60050: ["/bin/sleep", "sleep", "25"],
+        ]
+        let tags: [pid_t: UUID] = [60010: openCodeA, 60020: openCodeA, 60030: openCodeA, 60041: openCodeB,
+                                   61010: openCodeB]
+        let ports: [pid_t: [Int]] = [60020: [49374], 60041: [8765]]
+        let details = ProcessDetails(
+            arguments: { argv[$0] ?? [] }, footprint: { _ in 1_000_000 },
+            listeningPorts: { ports[$0] ?? [] },
+            workingDirectory: { _ in "/Users/me/project" },
+            sessionTag: { tags[$0.pid] })
+        return (table, details)
+    }
+
+    private let openCodeA = UUID()
+    private let openCodeB = UUID()
+
+    private var openCodeRoots: [SessionProcessRoot] {
+        [SessionProcessRoot(sessionID: openCodeA, shellPID: 60000, agentName: "opencode"),
+         SessionProcessRoot(sessionID: openCodeB, shellPID: 61000, agentName: "opencode")]
+    }
+
+    /// B's server is B's, though it hangs under A; A's own command stays A's;
+    /// and OpenCode's server and pty daemon are the agent, never a Quit.
+    func testAJobUnderAnotherSessionsSharedServerIsWhereItWasStartedFor() throws {
+        let (table, details) = openCodeFixture()
+        let snapshot = RunningJobs.scan(table: table, roots: openCodeRoots, uid: 501, details: details)
+
+        let server = try XCTUnwrap(snapshot.jobs.first { $0.pgid == 60040 })
+        XCTAssertEqual(server.sessionID, openCodeB)
+        XCTAssertEqual(server.ports, [8765])
+        XCTAssertEqual(snapshot.jobs.first { $0.pgid == 60050 }?.sessionID, openCodeA,
+                       "a command whose environment can't be read stays where it hangs")
+        for helper in [pid_t(60020), 60030] {
+            let row = try XCTUnwrap(snapshot.jobs.first { $0.pids.contains(helper) })
+            XCTAssertTrue(row.isAgent, "OpenCode's own \(helper) is the agent")
+        }
+        XCTAssertEqual(snapshot.scoped(to: openCodeB).status.ports, [":8765"])
+        XCTAssertFalse(snapshot.scoped(to: openCodeA).work.contains { !$0.ports.isEmpty },
+                       "A's pill does not show B's server, or OpenCode's own")
+    }
+
+    /// A's OpenCode quit and its server carried on for B: the server is
+    /// nobody's job, though it holds a port, carries A's tag and sits in A's
+    /// folder, and B's dev server under it is still B's.
+    func testASharedServerLeftBehindIsNeverWork() {
+        let (table, details) = openCodeFixture(aRunning: false)
+        let snapshot = RunningJobs.scan(table: table, roots: openCodeRoots, projectRoots: ["/Users/me/project"],
+                                        uid: 501, details: details)
+        XCTAssertFalse(snapshot.jobs.contains { $0.pids.contains(60020) || $0.pids.contains(60030) })
+        XCTAssertFalse(snapshot.orphans.contains { $0.pids.contains(60020) || $0.pids.contains(60030) })
+        XCTAssertEqual(snapshot.jobs.first { $0.pgid == 60040 }?.sessionID, openCodeB)
+    }
+
+    /// Only OpenCode's shared server is kept off the list for being an
+    /// agent's: another agent's server left behind is still stoppable.
+    func testAnotherAgentsServerLeftBehindIsStillAnOrphan() throws {
+        let table = [entry(70000, 1, 70000, "ollama")]
+        let details = ProcessDetails(
+            arguments: { $0 == 70000 ? ["/opt/homebrew/bin/ollama", "serve"] : [] },
+            footprint: { _ in 300_000_000 }, listeningPorts: { $0 == 70000 ? [11434] : [] },
+            workingDirectory: { _ in "/Users/me/project" })
+        let snapshot = RunningJobs.scan(table: table, roots: [], projectRoots: ["/Users/me/project"],
+                                        uid: 501, details: details)
+        XCTAssertEqual(snapshot.orphans.map(\.pgid), [70000])
+    }
+
+    /// OpenCode's TUI is `opencode` by name too: left running with no
+    /// session, it is not taken for the shared server.
+    func testAnOpenCodeLeftRunningIsNotTheSharedServer() {
+        let table = [entry(70100, 1, 70100, "opencode.exe")]
+        let details = ProcessDetails(
+            arguments: { $0 == 70100 ? ["/p/opencode.exe", "opencode", "--session", "ses_x"] : [] },
+            footprint: { _ in 300_000_000 }, listeningPorts: { $0 == 70100 ? [4096] : [] },
+            workingDirectory: { _ in "/Users/me/project" })
+        XCTAssertFalse(RunningJobs.isSharedAgentServer(table[0], details: details))
+        // Nor is a server someone started themselves.
+        let own = ProcessDetails(arguments: { _ in ["/p/opencode.exe", "opencode", "serve", "--port", "4096"] },
+                                 footprint: { _ in 0 }, listeningPorts: { _ in [] },
+                                 workingDirectory: { _ in nil })
+        XCTAssertFalse(RunningJobs.isSharedAgentServer(table[0], details: own))
+        let server = ProcessDetails(arguments: { _ in ["/p/opencode.exe", "serve", "--service"] },
+                                    footprint: { _ in 0 }, listeningPorts: { _ in [] },
+                                    workingDirectory: { _ in nil })
+        XCTAssertTrue(RunningJobs.isSharedAgentServer(table[0], details: server))
+    }
+
     /// The same shape without `setsid`: `exec("pnpm dev &")` from an agent
     /// whose shell tool shares its group leaves the server in the agent's group
     /// with launchd as its parent.

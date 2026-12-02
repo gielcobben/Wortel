@@ -296,6 +296,14 @@ enum MainMenu {
         // session in a folder for its repository, made if there's none: that
         // is how folders are made.
         sessionMenu.addItem(withTitle: "Open Folder\u{2026}", action: #selector(AppDelegate.openFolder(_:)), keyEquivalent: "o")
+        // The folders ⌘O, Finder and a drop opened lately, so one whose last
+        // session closed comes back in a click. Filled as it opens; built by
+        // Wortel, not by AppKit's `clearRecentDocuments:` magic, which would
+        // open a pick as a document (`RecentFoldersMenu`).
+        let recentItem = sessionMenu.addItem(withTitle: "Open Recent", action: nil, keyEquivalent: "")
+        let recentMenu = NSMenu(title: "Open Recent")
+        recentMenu.delegate = RecentFoldersMenu.shared
+        recentItem.submenu = recentMenu
 
         // -- Move between sessions ---------------------------------------------
         sessionMenu.addItem(.separator())

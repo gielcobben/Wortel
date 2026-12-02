@@ -79,8 +79,11 @@ enum ClaudeRenderer {
     /// when a file changed, since every terminal made at a relaunch asks.
     static func forNewShell(inherited: [String: String] = ProcessInfo.processInfo.environment)
         -> [String: String] {
-        environment(settings: cache.contents(of: settingsURL(inherited: inherited)),
-                    globalConfig: cache.contents(of: globalConfigURL(inherited: inherited)),
+        // The files links point at, not the links: their size and date are
+        // what change (stow, a dotfiles repository), and a `tui` chosen
+        // there after a first shell was otherwise never seen.
+        environment(settings: cache.contents(of: settingsURL(inherited: inherited).resolvingSymlinksInPath()),
+                    globalConfig: cache.contents(of: globalConfigURL(inherited: inherited).resolvingSymlinksInPath()),
                     inherited: inherited)
     }
 

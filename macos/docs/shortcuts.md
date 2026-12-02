@@ -43,6 +43,7 @@ Sessions take the keys Codex and cmux give their chats and workspaces.
 | New terminal at home (on the same condition as New terminal) | ⌃⌥⌘N | |
 | New worktree session | ⌥⇧⌘N | |
 | Open folder | ⌘O | Codex, cmux, every Mac app |
+| Open a folder opened lately | Session ▸ Open Recent | every Mac app |
 | Close session | ⇧⌘W | iTerm, Ghostty, Warp, VS Code (close window) |
 | Next / previous session | ⌥⌘↓ / ⌥⌘↑ | Arc (its sidebar's tabs) |
 | Back / forward through the sessions you've been on | ⌃⌘[ / ⌃⌘] | Safari, Chrome (⌘[ / ⌘], with ⌃ added because those are the areas here) |
@@ -62,7 +63,7 @@ as in the Finder; right-click the selection to pin, mark, colour or close
 them all. Esc goes back to one. View ▸ Sort Unread First puts the sessions
 that want you at the top of each section.
 
-⌘Y searches what you've typed to Claude Code, Codex and Pi, in any session
+⌘Y searches what you've typed to Claude Code, Codex, Pi and OpenCode, in any session
 and any project (this one's first), and puts the one you pick in the
 session's input without sending it. ⌃R stays the shell's own history
 search, and the agent's.

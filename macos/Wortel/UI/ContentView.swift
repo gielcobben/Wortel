@@ -732,6 +732,7 @@ enum SessionActions {
 @MainActor
 func openFolderSession(_ manager: SessionManager) {
     guard let path = chooseDirectory(title: "Open a folder as a session") else { return }
+    RecentFoldersMenu.note(path)
     manager.openFolder(path, starting: .preferred)
 }
 

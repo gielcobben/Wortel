@@ -35,7 +35,7 @@ no):
 | Codex | yes | 0.163 (2026-10-09); `done`, `error`, `kind` from 0.164 | no | yes |
 | Claude Code | yes | 2.1.295; child records and the compaction fix in 2.1.326 | yes | yes |
 | Pi | yes | 1.1.0 (2026-10-07) | yes (`PI_PROGRAM_STATUS=1` skips it) | yes |
-| OpenCode V2 (`@opencode/cli`) | yes | 2.0.29 (2026-10-14) | no | **no**: `working`, `blocked`, `idle` only |
+| OpenCode V2 (`@opencode/cli`, also run as `opencode2`) | yes | 2.0.29 (2026-10-14) | no | **no**: `working`, `blocked`, `idle` only |
 | opencode 1.x (`opencode-ai`, what `npm i -g opencode-ai` still installs) | no (1.19.6, run here: silent) | | | |
 | crush | yes | 2026-10-08 (in 0.101.0) | no | yes |
 | Qwen Code | yes | design dated 2026-11-06, in 0.28.0 | no | yes |
@@ -62,6 +62,19 @@ program that has not shown it tells a finish from a stop: one not in
 starts its MCP servers, `working` then `idle`, before any first turn. What it
 costs: Codex 0.163 exactly, which had no `done` yet, ends its turns silently.
 
+**OpenCode's own tabs.** OpenCode V2 can hold several conversations in one
+terminal, as tabs, and reports one record per conversation (`ses_…`) under
+a root that sums them up. It means to report every open tab, but in 2.4.3
+opening another tab while the first is working clears the first one's
+record and sends `idle`, so Wortel announces a finished turn at once, and
+nothing when the first tab really finishes (measured 2026-12-02, a 45s
+command in tab one and a new tab opened). Read literally, the reports say
+nothing is working, so nothing in Wortel can tell; it is OpenCode's to fix. Until it does, Wortel
+starts OpenCode with its tabs off (`OpenCodeTabs`): one conversation per
+session, and the reports are exact. Someone who sets `tabs` in OpenCode's
+`cli.json` keeps their choice, and its cost.
+`docs/decisions.md`, 2026-12-02.
+
 Measured with Claude Code 2.1.328 in a pty that answered the question: `idle`
 at start, `working` as the prompt was sent, `done` 1.7s later, `clear` on
 exit, and at the trust dialog of an untrusted folder
@@ -84,6 +97,12 @@ from the app's log:
 - **OpenCode V2 2.3.2**: `idle` at start; a turn as `working` with a child
   record for its session, that record cleared, then `idle`, announced as a
   finished turn 0.4s later by the rule below.
+- **OpenCode V2 2.4.3** (2026-12-02, its free model): the same turns,
+  announced with the start of its answer, read from its database; a
+  question from its question tool as `blocked/question`, announced and
+  cleared when answered. With its default permissions it asked nothing for
+  a shell command, a file written outside the project or a server started,
+  so `blocked/permission` was not seen. Its tabs: above.
 
 **What each one sends**, read from its own code on 2026-11-19:
 
@@ -208,7 +227,9 @@ words, so one arriving within 2s of a reported block becomes that banner's
 text.
 
 **Its conversation is read for words only.** A finished turn is announced
-with the start of the agent's last answer (`announceFinishedTurn`, below). The
+with the start of the agent's last answer (`announceFinishedTurn`, below):
+Claude Code's transcript, Codex's rollout, Pi's session file, or OpenCode's
+database (`OpenCodeStore`, opened read-only). The
 file used to be asked for a verdict too: was there a turn at all, was it an
 error, a question, an idle compaction. A program that says `done` is not
 second-guessed, and a file that can't be found (another `CODEX_HOME`) costs
@@ -238,7 +259,11 @@ click opens a popover with which agent, the version it needs, a Release Notes
 button, and that the agent has to be started again after updating. The row's
 triangle can't be clicked, so the session's menu (its "…", a right-click, the
 titlebar's "…") starts with "Update Pi…", which opens that popover, and so
-does Session ▸ Update Pi… for the selected session, which puts it in ⌘P. With
+does Session ▸ Update Pi… for the selected session, which puts it in ⌘P.
+For opencode the popover also says that from 1.x the new version is a new
+install, with the command (`npm i -g @opencode/cli`): its 1.x `opencode upgrade`
+stays on 1.x, and `npm i -g opencode-ai` still installs 1.19.6
+(`Reporter.install`). With
 the sidebar hidden there is no icon to hang the popover off, and the item
 opens the agent's release notes instead. It was a grey line under the
 session's name first, which read as disabled and was cut off at the sidebar's

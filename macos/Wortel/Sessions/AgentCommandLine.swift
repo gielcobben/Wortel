@@ -46,8 +46,28 @@ enum AgentCommandLine {
     /// Whether a command line is one simple command, safe to run again as
     /// typed. `ollama run x; rm -rf build` is not: re-running it re-runs the
     /// `rm`. Nor is a heredoc, which the marker flattened onto one line.
+    /// A `NAME='value'` in front is read by a shell exactly as written
+    /// (`isLiteralAssignment`), so what is inside its quotes doesn't count:
+    /// `OPENCODE_CLI_CONFIG_CONTENT='{"tabs":…}' opencode` is one command.
     static func isSimple(_ argv: String) -> Bool {
-        !argv.unicodeScalars.contains { unsafe.contains($0) }
+        !afterLiteralAssignments(argv).unicodeScalars.contains { unsafe.contains($0) }
+    }
+
+    /// `argv` from the first word that is not a leading `NAME='value'`.
+    static func afterLiteralAssignments(_ argv: String) -> Substring {
+        var rest = Substring(argv)
+        while true {
+            rest = rest.drop(while: { $0 == " " || $0 == "\t" })
+            guard let equals = rest.firstIndex(of: "="),
+                  rest[rest.index(after: equals)...].first == "'",
+                  let close = rest[rest.index(equals, offsetBy: 2)...].firstIndex(of: "'")
+            else { return rest }
+            let end = rest.index(after: close)
+            guard isLiteralAssignment(String(rest[..<end])),
+                  end == rest.endIndex || rest[end] == " " || rest[end] == "\t"
+            else { return rest }
+            rest = rest[end...]
+        }
     }
 
     private static let unsafe = CharacterSet(charactersIn: ";&|<>`$(){}\n\\")
@@ -65,14 +85,35 @@ enum AgentCommandLine {
         let words = words(argv)
         guard let index = words.firstIndex(where: { names(agent, $0) }) else { return nil }
         let front = words[...index].filter { $0 != "exec" }
-        guard front.allSatisfy(isPlain) else { return nil }
+        guard front.allSatisfy({ isPlain($0) || isLiteralAssignment($0) }) else { return nil }
         return Array(front)
     }
 
-    /// Whether `word` is the agent: its name, or a path ending in it.
-    private static func names(_ agent: String, _ word: String) -> Bool {
-        word == agent || word.hasSuffix("/" + agent)
+    /// `NAME='value'`: an environment prefix whose value is in single quotes,
+    /// which a shell reads back as exactly those characters. How a JSON
+    /// setting is passed (`OPENCODE_CLI_CONFIG_CONTENT='{"tabs":{"mode":"off"}}'
+    /// opencode`), and leaving it out brought the agent back without it. A
+    /// value with a space in it is several words in the marker, and is still
+    /// left out.
+    static func isLiteralAssignment(_ word: String) -> Bool {
+        guard let equals = word.firstIndex(of: "="),
+              let first = word.first, first == "_" || first.isASCII && first.isLetter,
+              word[..<equals].allSatisfy({ $0 == "_" || $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { return false }
+        let value = word[word.index(after: equals)...]
+        guard value.count >= 2, value.first == "'", value.last == "'" else { return false }
+        return !value.dropFirst().dropLast().contains { $0 == "'" || $0.isNewline }
     }
+
+    /// Whether `word` is the agent: its name or a second command it is
+    /// installed as, or a path ending in one.
+    private static func names(_ agent: String, _ word: String) -> Bool {
+        ([agent] + (otherCommands[agent] ?? [])).contains { word == $0 || word.hasSuffix("/" + $0) }
+    }
+
+    /// OpenCode V2 is also `opencode2`, beside a 1.x that kept `opencode`:
+    /// resumed as typed, or the wrong one would start.
+    private static let otherCommands = ["opencode": ["opencode2"]]
 
     /// The flags on the line that set how `agent` runs, in the order typed,
     /// ready to go on a resume. Only flags known to mean the same on a resume
@@ -155,5 +196,11 @@ enum AgentCommandLine {
             bare: ["--dangerously-bypass-approvals-and-sandbox", "--full-auto", "--search", "--oss"],
             valued: ["--model", "-m", "--ask-for-approval", "-a", "--sandbox", "-s",
                      "--profile", "-p", "-c", "--config", "--cd", "-C", "--add-dir"]),
+        // OpenCode V2's `--help` (2.4.3). `--auto` approves on its own;
+        // `--standalone` and `--server` say which server the conversation is
+        // on, so a resume without them looks for it on another.
+        "opencode": Flags(
+            bare: ["--auto", "--standalone"],
+            valued: ["--server"]),
     ]
 }

@@ -42,6 +42,23 @@ final class ClaudeRendererTests: XCTestCase {
         XCTAssertEqual(env(nil, inherited: ["CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"]), [:])
     }
 
+    /// A `settings.json` that links into a dotfiles repository is watched
+    /// where it lives: a `tui` chosen there after a first shell is seen.
+    func testALinkedSettingsFileIsReadAtItsTarget() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClaudeRendererTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let target = root.appendingPathComponent("dotfiles.json")
+        try Data("{}".utf8).write(to: target)
+        try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("settings.json"),
+                                                   withDestinationURL: target)
+        let inherited = ["CLAUDE_CONFIG_DIR": root.path]
+        XCTAssertEqual(ClaudeRenderer.forNewShell(inherited: inherited), ["CLAUDE_CODE_NO_FLICKER": "1"])
+        try Data(#"{"tui": "default"}"#.utf8).write(to: target)
+        XCTAssertEqual(ClaudeRenderer.forNewShell(inherited: inherited), [:])
+    }
+
     func testFilesFollowClaudeConfigDir() {
         XCTAssertEqual(ClaudeRenderer.settingsURL(inherited: [:], home: "/Users/me").path,
                        "/Users/me/.claude/settings.json")

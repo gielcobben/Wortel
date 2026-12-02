@@ -2282,6 +2282,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   file of Wortel's own in a folder made for them, not a change to the
   person's instructions or settings. Claude Code only; other agents that
   read the same format are not checked yet.
+- **2026-12-02. An agent runs a dev server itself, in the background; a
+  split is for when the person asks.** The skill said a dev server, a watcher
+  or a log goes in a split (`wortel split`), and its description named "a dev
+  server", so "run the server" loaded the skill and put the server where the
+  agent couldn't read it: not whether it came up, not its errors, and it
+  couldn't stop or restart it. Now the skill tells the agent to start those
+  as a background command of its own, which Wortel already shows in the
+  running processes and doesn't count as a busy turn (2026-11-21 above), and
+  to use `wortel split` only when the person asks for a split or wants the
+  thing to outlive the conversation: a background command stops when the
+  session ends or moves (`wortel cd`), a split keeps running. The
+  description no longer names a dev server. The user's call.
 - **2026-11-19. From the review of the four above.** `~/Wortel` is used
   only when Wortel made it (a `.made-by-wortel` file): someone's own
   `~/Wortel`, or `~/wortel` on a case-insensitive disk, was about to get a

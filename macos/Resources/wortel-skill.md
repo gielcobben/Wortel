@@ -1,6 +1,6 @@
 ---
 name: wortel
-description: Use when running inside the Wortel terminal ($WORTEL_SESSION_ID is set) and the work calls for Wortel itself - moving this session and its conversation to another project folder (wortel cd), closing this session or removing, deleting or cleaning up its worktree (wortel close), running a dev server, a watcher or a log in a split beside this session (wortel split), starting another session or agent, reading, sending to or waiting on another session, raising attention, colouring or renaming a session, or setting a reminder.
+description: Use when running inside the Wortel terminal ($WORTEL_SESSION_ID is set) and the work calls for Wortel itself - moving this session and its conversation to another project folder (wortel cd), closing this session or removing, deleting or cleaning up its worktree (wortel close), opening a terminal in a split beside this session when the person asks for one (wortel split), starting another session or agent, reading, sending to or waiting on another session, raising attention, colouring or renaming a session, or setting a reminder.
 ---
 
 <!-- Written by Wortel and kept up to date by it. Edit it and Wortel leaves it alone; delete it and it stays deleted. -->
@@ -44,10 +44,17 @@ asks the person in the app first; if they keep it, the session is archived.
 Before you run it, say anything worth knowing that would go: work not yet
 copied or committed somewhere else.
 
-## Run something beside this session
+## A dev server, a watcher, a log
 
-When the person wants something running where they can see it (a dev server,
-a test watcher, a log), open a terminal in a split of this session:
+Run it yourself, as a background command of your own, so you can read what it
+prints, see that it came up, and stop or restart it. Wortel shows it in the
+session's running processes. Not `wortel split`, unless the person asks for it
+in a split or wants it to outlive this conversation: a background command
+stops when your session ends or moves, a split keeps running.
+
+## Open a terminal beside this session
+
+When the person asks for a split, open a terminal beside this session:
 
 ```sh
 wortel split -- npm run dev          # a split to the right, running the command
@@ -59,9 +66,7 @@ It starts in this session's folder, takes no keyboard and changes nothing the
 person is looking at, so it is safe to run while they type. The command is
 typed into a shell, so the shell stays when it exits; for a pipeline or `&&`,
 use `-- sh -c '...'`. It prints nothing. You can't read that terminal's output
-or close it: what you need to read yourself, run yourself, or start in a
-session with `wortel new` and use `wortel read`. Don't open a second split for
-something already running in one.
+or close it. Don't open a second split for something already running in one.
 
 ## Start and drive other sessions
 

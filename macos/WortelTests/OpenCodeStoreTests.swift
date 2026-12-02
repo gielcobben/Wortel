@@ -17,14 +17,17 @@ final class OpenCodeStoreTests: XCTestCase {
             .appendingPathComponent("OpenCodeStoreTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try execute("""
-            CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT NOT NULL, title TEXT NOT NULL);
+            CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT NOT NULL, title TEXT NOT NULL, parent_id TEXT);
             CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, type TEXT NOT NULL,
                 seq INTEGER NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
             CREATE TABLE session_part (message_id TEXT NOT NULL, session_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
                 type TEXT NOT NULL, call_id TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL,
                 data TEXT NOT NULL);
-            INSERT INTO session_v2 VALUES ('\(conversation)', '/Users/me/project', 'Purpose of calc.py');
-            INSERT INTO session_v2 VALUES ('ses_other0000000000000000000', '/Users/me/other', 'Other');
+            INSERT INTO session_v2 VALUES ('\(conversation)', '/Users/me/project', 'Purpose of calc.py', NULL);
+            INSERT INTO session_v2 VALUES ('ses_other0000000000000000000', '/Users/me/other', 'Other', NULL);
+            INSERT INTO session_v2 VALUES ('ses_child0000000000000000000', '/Users/me/project', 'Subagent', '\(conversation)');
+            INSERT INTO session_message VALUES ('m6', 'ses_child0000000000000000000', 'user', 1, 3000000, 3000000,
+                '{"text":"You are a subagent. Read calc.py."}');
             INSERT INTO session_message VALUES ('m1', '\(conversation)', 'user', 1, 1000000, 1000000,
                 '{"time":{"created":1000000},"text":"What does calc.py do?","files":[]}');
             INSERT INTO session_message VALUES ('m2', '\(conversation)', 'assistant', 2, 1001000, 1001000,
@@ -88,6 +91,8 @@ final class OpenCodeStoreTests: XCTestCase {
                                               since: .distantPast, database: database))
     }
 
+    /// Newest first, and never what OpenCode wrote to a subagent (the newest
+    /// row here).
     func testThePromptsNewestFirst() {
         let prompts = OpenCodeStore.prompts(limit: 10, database: database)
         XCTAssertEqual(prompts.map(\.text), ["Run the tests", "What does calc.py do?"])

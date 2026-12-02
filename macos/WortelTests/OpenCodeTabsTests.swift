@@ -42,6 +42,24 @@ final class OpenCodeTabsTests: XCTestCase {
         XCTAssertEqual(object, ["tabs": ["mode": "off"]])
     }
 
+    /// A `cli.json` that links into a dotfiles repository is watched where it
+    /// lives: a `tabs` added there after a first shell is seen.
+    func testALinkedConfigIsReadAtItsTarget() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OpenCodeTabsTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("opencode", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = root.appendingPathComponent("dotfiles.json")
+        try Data("{}".utf8).write(to: target)
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("cli.json"),
+                                                   withDestinationURL: target)
+        let inherited = ["XDG_CONFIG_HOME": root.path]
+        XCTAssertEqual(OpenCodeTabs.forNewShell(inherited: inherited), off)
+        try Data(#"{"tabs": {"mode": "global"}}"#.utf8).write(to: target)
+        XCTAssertEqual(OpenCodeTabs.forNewShell(inherited: inherited), [:])
+    }
+
     func testTheFileFollowsXDG() {
         XCTAssertEqual(OpenCodeTabs.cliConfigURL(inherited: [:], home: "/Users/me").path,
                        "/Users/me/.config/opencode/cli.json")

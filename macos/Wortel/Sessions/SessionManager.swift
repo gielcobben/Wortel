@@ -1292,7 +1292,7 @@ final class SessionManager {
         // One that names its conversation only in its reports says nothing
         // until it next works: until then, the one saved for this same run.
         if agentIsRunning, let agent, AgentConversation.reported.contains(agent.agent) {
-            session.liveConversationID = conversationID
+            session.restoredConversationID = conversationID
         }
         session.portBase = entry.portBase
         // An agent that reported its state and is still running is still
@@ -1432,7 +1432,10 @@ final class SessionManager {
             session.runningCwd = marker?.cwd
             if isNewRun {
                 changed = true
-                session.liveConversationID = nil
+                // Nothing for a run that has just begun, except the one
+                // restore found still going.
+                session.liveConversationID = session.restoredConversationID
+                session.restoredConversationID = nil
                 // What the last run was typed and when it worked are not
                 // this one's. And this one draws itself for the appearance
                 // of now. An agent that survived the last quit keeps what was

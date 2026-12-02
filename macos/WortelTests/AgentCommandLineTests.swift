@@ -80,6 +80,15 @@ final class AgentCommandLineTests: XCTestCase {
         XCTAssertEqual(resume("opencode", "opencode --auto", id: "ses_a"), "opencode --continue --auto")
     }
 
+    /// A V2 installed beside a 1.x is started as `opencode2`, and has to be
+    /// resumed as that, with what it was given.
+    func testOpenCodeBySecondNameComesBackAsTyped() {
+        let id = "ses_dc91bcb4effeyduKkGn8US6FFx"
+        XCTAssertEqual(resume("opencode", "opencode2 --server http://127.0.0.1:4096", id: id),
+                       "opencode2 --session \(id) --server http://127.0.0.1:4096")
+        XCTAssertEqual(resume("opencode", "/opt/bin/opencode2", id: id), "/opt/bin/opencode2 --session \(id)")
+    }
+
     /// The marker records the line from the agent to its end; what follows
     /// a separator belongs to another command.
     func testOnlyTheAgentsOwnCommandCounts() {

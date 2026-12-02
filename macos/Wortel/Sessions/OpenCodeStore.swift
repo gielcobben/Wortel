@@ -74,7 +74,9 @@ enum OpenCodeStore {
     }
 
     static func directory(of id: String, database: URL = database()) -> Directory {
-        guard let db = Database(database) else { return .unknown }
+        // Asked on the main thread (a restore, a resume), so it barely waits:
+        // `.unknown` takes the id OpenCode itself reported.
+        guard let db = Database(database, wait: 50) else { return .unknown }
         guard let rows = db.rows("SELECT directory FROM session_v2 WHERE id = ?1", [id]) else { return .unknown }
         guard let directory = rows.first?.first.flatMap({ $0 }) else { return .missing }
         return .found(directory)
@@ -109,13 +111,14 @@ enum OpenCodeStore {
     }
 
     /// The newest `limit` prompts typed to OpenCode, in every folder, newest
-    /// first. Bounded by the query, so a year of use costs the same.
+    /// first. Not a subagent's conversation (`parent_id`): those prompts are
+    /// OpenCode's own words. Bounded by the query, so a year of use costs the same.
     static func prompts(limit: Int, database: URL = database()) -> [Prompt] {
         guard let db = Database(database) else { return [] }
         let sql = """
             SELECT m.data, m.time_created, s.directory FROM session_message m
             JOIN session_v2 s ON s.id = m.session_id
-            WHERE m.type = 'user'
+            WHERE m.type = 'user' AND s.parent_id IS NULL
             ORDER BY m.time_created DESC LIMIT ?1
             """
         return (db.rows(sql, [Int64(limit)]) ?? []).compactMap { row in
@@ -135,13 +138,13 @@ enum OpenCodeStore {
 
     // MARK: - SQLite
 
-    /// One read-only connection, closed when it goes. Opened per read, off the
-    /// main thread: reads are rare (a resume, a turn's end, ⌘Y) and holding
-    /// the file open would hold OpenCode's write-ahead log back.
+    /// One read-only connection, closed when it goes. Opened per read: reads
+    /// are rare (a resume, a turn's end, ⌘Y) and holding the file open would
+    /// hold OpenCode's write-ahead log back.
     private final class Database {
         private var handle: OpaquePointer?
 
-        init?(_ url: URL) {
+        init?(_ url: URL, wait: Int32 = 250) {
             guard FileManager.default.fileExists(atPath: url.path),
                   sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK
             else {
@@ -149,7 +152,7 @@ enum OpenCodeStore {
                 return nil
             }
             // OpenCode may be writing; a moment's wait, never a hang.
-            sqlite3_busy_timeout(handle, 250)
+            sqlite3_busy_timeout(handle, wait)
         }
 
         deinit { sqlite3_close(handle) }

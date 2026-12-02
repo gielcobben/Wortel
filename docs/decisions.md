@@ -2175,6 +2175,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   `cli.json`, so the person's other settings stand and nothing is written to
   the file, but it wins on the same key. So it is left out when their
   `cli.json` mentions `tabs`, can't be read, or the variable is already set.
+  Left as it is: an `XDG_CONFIG_HOME` exported only in shell startup files
+  is not seen, so a `tabs` set there is overridden. Catching it means the
+  same check in all three shell integrations, for someone who moved that
+  folder and also wants OpenCode's tabs.
   Earlier the same day this said the switch was the person's to make: the
   worry was that the variable replaced the whole file, and it doesn't.
   Checked in a test copy: a new session's shell had the variable, `/new`

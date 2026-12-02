@@ -105,10 +105,15 @@ enum AgentCommandLine {
         return !value.dropFirst().dropLast().contains { $0 == "'" || $0.isNewline }
     }
 
-    /// Whether `word` is the agent: its name, or a path ending in it.
+    /// Whether `word` is the agent: its name or a second command it is
+    /// installed as, or a path ending in one.
     private static func names(_ agent: String, _ word: String) -> Bool {
-        word == agent || word.hasSuffix("/" + agent)
+        ([agent] + (otherCommands[agent] ?? [])).contains { word == $0 || word.hasSuffix("/" + $0) }
     }
+
+    /// OpenCode V2 is also `opencode2`, beside a 1.x that kept `opencode`:
+    /// resumed as typed, or the wrong one would start.
+    private static let otherCommands = ["opencode": ["opencode2"]]
 
     /// The flags on the line that set how `agent` runs, in the order typed,
     /// ready to go on a resume. Only flags known to mean the same on a resume

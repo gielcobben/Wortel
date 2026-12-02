@@ -340,6 +340,11 @@ final class Session: Identifiable {
     /// started in, and the file goes when Claude exits, which on a lost keeper
     /// is before Wortel can look. Cleared when the agent changes.
     @ObservationIgnored var liveConversationID: String?
+    /// A restored session's `liveConversationID`, for an agent still running
+    /// that names its conversation only in its reports. Held here until the
+    /// first read of the markers, which sees that run as new and clears what
+    /// the last run was in (`SessionManager.refreshAgentActivity`).
+    @ObservationIgnored var restoredConversationID: String?
 
     /// The agent that last left this session, for a moment after. See
     /// `AgentConversation.EndedAgent`.

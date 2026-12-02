@@ -55,5 +55,9 @@ final class AgentCommandsTests: XCTestCase {
         XCTAssertEqual(AgentCommands.agent(in: "bunx @anthropic-ai/claude-code"), "claude")
         XCTAssertNil(AgentCommands.agent(in: "npx @other/cli"))
         XCTAssertNil(AgentCommands.agent(in: ""))
+        // A user at a host is not an agent at a version.
+        XCTAssertNil(AgentCommands.agent(in: "ssh pi@raspberrypi.local"))
+        XCTAssertNil(AgentCommands.agent(in: "ssh pi@192.168.1.20"))
+        XCTAssertEqual(AgentCommands.agent(in: "npx pi@1.2.3"), "pi")
     }
 }

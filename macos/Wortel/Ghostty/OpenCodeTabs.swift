@@ -17,7 +17,9 @@ import Foundation
 /// writes only a setting they change. But on the same key the variable wins,
 /// so it is left out when their `cli.json` says anything about `tabs`, when
 /// that file can't be read as JSON, and when the variable is already in what
-/// Wortel inherited. A prefix on the command line (a tester's
+/// Wortel inherited. `XDG_CONFIG_HOME` is read from what Wortel inherited
+/// too: one exported only in a shell's startup files is not seen, and a
+/// `tabs` set in that other folder's `cli.json` is overridden. A prefix on the command line (a tester's
 /// `OPENCODE_CLI_CONFIG_CONTENT='…' opencode`) replaces it for that run.
 ///
 /// The same bargain as `ClaudeRenderer`: an environment variable for a shell
@@ -61,7 +63,9 @@ enum OpenCodeTabs {
     /// changed. A file that is there but can't be read is left to OpenCode.
     static func forNewShell(inherited: [String: String] = ProcessInfo.processInfo.environment)
         -> [String: String] {
-        switch cache.contents(of: cliConfigURL(inherited: inherited)) {
+        // The file a link points at, not the link: its size and date are
+        // what change (stow, a dotfiles repository).
+        switch cache.contents(of: cliConfigURL(inherited: inherited).resolvingSymlinksInPath()) {
         case .absent: return environment(cliConfig: nil, inherited: inherited)
         case .unreadable: return [:]
         case .read(let data): return environment(cliConfig: data, inherited: inherited)

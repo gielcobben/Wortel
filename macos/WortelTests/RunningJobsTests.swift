@@ -549,6 +549,11 @@ final class RunningJobsTests: XCTestCase {
             footprint: { _ in 300_000_000 }, listeningPorts: { $0 == 70100 ? [4096] : [] },
             workingDirectory: { _ in "/Users/me/project" })
         XCTAssertFalse(RunningJobs.isSharedAgentServer(table[0], details: details))
+        // Nor is a server someone started themselves.
+        let own = ProcessDetails(arguments: { _ in ["/p/opencode.exe", "opencode", "serve", "--port", "4096"] },
+                                 footprint: { _ in 0 }, listeningPorts: { _ in [] },
+                                 workingDirectory: { _ in nil })
+        XCTAssertFalse(RunningJobs.isSharedAgentServer(table[0], details: own))
         let server = ProcessDetails(arguments: { _ in ["/p/opencode.exe", "serve", "--service"] },
                                     footprint: { _ in 0 }, listeningPorts: { _ in [] },
                                     workingDirectory: { _ in nil })

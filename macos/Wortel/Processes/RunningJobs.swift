@@ -395,12 +395,15 @@ enum RunningJobs {
     /// agent, never a detached server or an orphan to stop. Only these: an
     /// `ollama serve` or a `goose web` left behind is work like any other.
     ///
-    /// `opencode` is also the TUI's name, so the server is told by its
-    /// `serve`: a TUI left running with no shell is not hidden by this.
+    /// `opencode` is also the TUI's name, and an `opencode serve` someone
+    /// started is theirs to stop, so the shared one is told by
+    /// `serve --service`.
     static func isSharedAgentServer(_ entry: ProcessEntry, details: ProcessDetails) -> Bool {
         switch plainName(entry.name) {
         case "opencode-pty": return true
-        case "opencode": return details.arguments(entry.pid).contains("serve")
+        case "opencode":
+            let arguments = details.arguments(entry.pid)
+            return arguments.contains("serve") && arguments.contains("--service")
         default: return false
         }
     }

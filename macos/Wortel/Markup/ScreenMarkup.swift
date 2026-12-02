@@ -22,7 +22,8 @@ import OSLog
 /// glass comes and when the bar is clicked.
 ///
 /// It needs Screen Recording, for the pictures and a window's title, which
-/// a terminal's programs share with it: asked for at the first press.
+/// a terminal's programs share with it: a press without it opens the list
+/// in System Settings with Wortel's icon to drag in (`PermissionDragHelp`).
 @MainActor
 final class ScreenMarkup {
     static let shared = ScreenMarkup()
@@ -46,9 +47,6 @@ final class ScreenMarkup {
     private var filter: Task<SCContentFilter?, Never>?
     /// The note went into an agent's prompt, so Wortel comes to the front.
     private var toAgent = false
-    /// Screen Recording was asked for once this launch: macOS asks only
-    /// the first time, and after that the switch is in System Settings.
-    private var asked = false
 
     private init() {}
 
@@ -72,16 +70,7 @@ final class ScreenMarkup {
         guard panel == nil else { return }
         let allowed = CGPreflightScreenCaptureAccess()
         Self.log.debug("start: screen recording \(allowed ? "allowed" : "not allowed", privacy: .public)")
-        guard allowed else {
-            if asked, let settings = URL(string:
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                NSWorkspace.shared.open(settings)
-            } else {
-                asked = true
-                CGRequestScreenCaptureAccess()
-            }
-            return
-        }
+        guard allowed else { return Self.askForScreenRecording() }
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main,
               let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
@@ -145,6 +134,20 @@ final class ScreenMarkup {
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         Self.log.debug("glass on, \(Int(size.width))x\(Int(size.height)) at \(scale, privacy: .public)x")
+    }
+
+    /// Screen Recording, by a drag into its list (`PermissionDragHelp`).
+    /// Not macOS's own prompt, which is shown once ever: its Open System
+    /// Settings button leaves you at the list to find Wortel in, and every
+    /// press after it could only open the list again.
+    private static func askForScreenRecording() {
+        guard let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+        else { return }
+        PermissionDragHelp.shared.show(
+            pane: pane,
+            title: "Drag Wortel into the list above",
+            detail: "Mark-up needs Screen Recording to see other apps. What runs in Wortel's terminals can then record the screen too.",
+            granted: { CGPreflightScreenCaptureAccess() })
     }
 
     /// Every frame while the glass is up: whether it takes the pointer,

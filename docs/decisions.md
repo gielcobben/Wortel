@@ -3224,6 +3224,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   enough for a mark to follow a move, though not a scroll inside a
   window. A picked window is pictured alone, and the picture of the whole
   is the marks with room round them, not every window they touch.
+- **2026-12-02. Screen Recording is granted by a drag.** The owner, after
+  the ChatGPT app: a press without the grant opens the list in System
+  Settings and a card under it with Wortel's icon to drag in. macOS's own
+  prompt shows once ever and then leaves you to find the app with the
+  list's +. The card also says that programs run in Wortel get the grant
+  too, so it is not given without knowing.
 
 ## Running processes
 

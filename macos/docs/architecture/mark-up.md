@@ -1331,11 +1331,18 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
   still being written lands first (`end`). ⌘Return types the note into
   the agent of the session in front of Wortel's own window and brings
   Wortel to the front for you to send it.
-- **Screen Recording.** Needed for the pictures and a window's title. Asked
-  for at the first press; a second press that launch opens the pane in
-  System Settings. A terminal's grant is shared by every program run in
-  it (macOS charges a child to its responsible app), which is the real
-  cost of this.
+- **Screen Recording.** Needed for the pictures and a window's title. A
+  press without it opens System Settings at the Screen Recording list and
+  puts a card under its window with Wortel's icon to drag into the list
+  (`PermissionDragHelp`), as the ChatGPT app does. macOS's own prompt is
+  not used: it is shown once ever, and leaves you at the list to find
+  Wortel with its + button. The card follows the window, and goes when
+  the grant is on, when its × is clicked, or when System Settings closes.
+  A terminal's grant is shared by every program run in it (macOS charges
+  a child to its responsible app), which is the real cost of this, and
+  the card says so. Not tried by a hand as of 2026-12-02: the drop into
+  the list, and whether a grant needs Wortel restarted before
+  `CGPreflightScreenCaptureAccess` says yes.
 - **Not counted.** `MarkupSession.counts` is false: a "screen" place would
   be a change to what wortel.sh/privacy lists.
 

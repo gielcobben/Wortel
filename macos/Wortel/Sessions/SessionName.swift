@@ -28,11 +28,12 @@ enum SessionName {
 
     /// What `wortel rename` and `wortel new --name` call a session filed in
     /// `folder`: the name given, still in that folder. Only a "/" in it says
-    /// another one, and a leading "/" alone says the top level. Stored as
+    /// another one: a leading "/" is read from the top level, so "/leaf" is
+    /// there and "/folder/leaf" is "folder/leaf". Stored as
     /// typed, a plain name would take the row out of its folder.
     static func named(_ name: String, keeping folder: String?) -> String {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.hasPrefix("/"), !name.dropFirst().contains("/") {
+        if name.hasPrefix("/") {
             return name.dropFirst().trimmingCharacters(in: .whitespaces)
         }
         guard let folder, !name.isEmpty, !name.contains("/") else { return name }

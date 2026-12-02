@@ -137,6 +137,8 @@ final class SessionNameTests: XCTestCase {
     func testALeadingSlashSaysTheTopLevel() {
         XCTAssertEqual(SessionName.named("/css rules", keeping: "lijn"), "css rules")
         XCTAssertEqual(SessionName.named("/css rules", keeping: nil), "css rules")
+        XCTAssertEqual(SessionName.named("/Work/css rules", keeping: "lijn"), "Work/css rules",
+                       "not a second folder called \"/Work\"")
         XCTAssertEqual(SessionName.named("/", keeping: "lijn"), "", "rename ignores an empty name")
     }
 

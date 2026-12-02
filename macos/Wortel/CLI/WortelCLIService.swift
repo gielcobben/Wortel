@@ -113,7 +113,7 @@ final class WortelCLIService {
 
         case .rename(let session, let name):
             reply(withSession(session) { session in
-                self.name(session, as: name)
+                guard self.name(session, as: name) else { return .failure("No name given.") }
                 return .success("Renamed to \u{201c}\(session.name)\u{201d}.", value: session.name)
             })
 
@@ -336,9 +336,14 @@ final class WortelCLIService {
         if created == nil { reply(.failure("No branch given.")) }
     }
 
-    /// `rename` and `new --name`: names the row where it is filed.
-    private func name(_ session: Session, as name: String) {
-        manager.rename(session, to: SessionName.named(name, keeping: session.folderPath))
+    /// `rename` and `new --name`: names the row where it is filed. False for
+    /// a name that is nothing once read, such as "/" alone.
+    @discardableResult
+    private func name(_ session: Session, as name: String) -> Bool {
+        let full = SessionName.named(name, keeping: session.folderPath)
+        guard !full.isEmpty else { return false }
+        manager.rename(session, to: full, claiming: true)
+        return true
     }
 
     /// The answer to a `new` that waited on git: the session's id, and any

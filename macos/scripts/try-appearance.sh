@@ -182,8 +182,8 @@ launch 4
 appear dark
 session painted sh -c "sh '$data/colours.sh'; exec python3 '$probe' '$data/painted.log' --no-subscribe --poll 0.25"
 session cover python3 "$probe" "$data/cover.log" --poll 0.25
-painted_id=$(w list --json | python3 -c "import json,sys; print([s['id'] for s in json.load(sys.stdin) if s['name']=='painted'][0])")
-listens_id=$(w list --json | python3 -c "import json,sys; print([s['id'] for s in json.load(sys.stdin) if s['name']=='listens'][0])")
+painted_id=$(w list --json | python3 -c "import json,sys; print([s['id'] for s in json.load(sys.stdin) if s['name'].split('/')[-1]=='painted'][0])")
+listens_id=$(w list --json | python3 -c "import json,sys; print([s['id'] for s in json.load(sys.stdin) if s['name'].split('/')[-1]=='listens'][0])")
 dropped() {
   /usr/bin/log show --last 2m --predicate "processID == $apppid AND category == \"hibernation\"" 2>/dev/null \
     | grep -q "dropped the terminal of $1"

@@ -87,7 +87,7 @@ quit() {
   while kill -0 $apppid 2>/dev/null; do pause 0.2; done
   apppid=""
 }
-id_of() { w list --json | /usr/bin/python3 -c "import json,sys; print([s['id'] for s in json.load(sys.stdin) if s['name']=='$1'][0])"; }
+id_of() { w list --json | /usr/bin/python3 -c "import json,sys; print([s['id'] for s in json.load(sys.stdin) if s['name'].split('/')[-1]=='$1'][0])"; }
 ok() { print "ok    $*"; }
 wrong() { print "WRONG $*"; failures=$((failures + 1)); }
 

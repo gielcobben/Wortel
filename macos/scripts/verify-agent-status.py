@@ -280,7 +280,10 @@ def start(name, agent, steps, cwd=None):
     path = f"{WORK}/steps/{len(os.listdir(WORK + '/steps'))}.steps"
     open(path, "w").write("\n".join(steps) + "\n")
     command = [f"{WORK}/bin/{agent}", path] if agent else ["python3", "-I", WORK + "/agent.py", "myprog", path]
-    return wortel("new", "--cwd", cwd or CWD, "--name", name[:40], "--", *command).splitlines()[-1]
+    # The leading slash keeps the row at the top level, where a new one goes on
+    # top. Filed in a folder it goes at the end, past the 20 terminals a launch
+    # brings back by itself, and relaunch() hears nothing from it.
+    return wortel("new", "--cwd", cwd or CWD, "--name", "/" + name[:40], "--", *command).splitlines()[-1]
 
 def unselect():
     # The newest session is the selected one. None under test should be: what

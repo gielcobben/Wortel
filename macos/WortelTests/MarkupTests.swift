@@ -64,6 +64,34 @@ final class MarkupTests: XCTestCase {
 
     func testTheBoxIsWhatIsInHandFirstAndIsDrawnWithTheInksLine() {
         XCTAssertEqual(MarkupTool.allCases.first, .box)
+        // A preview's bar is as it shipped; over the screen the two that
+        // draw nothing come first, and the box is still the first to draw.
+        XCTAssertEqual(MarkupTool.bar(overScreen: false), [.box, .pen, .arrow, .highlighter, .move])
+        XCTAssertEqual(MarkupTool.bar(overScreen: true).prefix(3), [.through, .move, .box])
+        XCTAssertEqual(Set(MarkupTool.bar(overScreen: true)), Set(MarkupTool.allCases))
+    }
+
+    /// Tab and ⇧Tab in the note step along the bar, round its ends, and
+    /// type nothing into the note.
+    @MainActor
+    func testTabStepsAlongTheTools() {
+        let session = MarkupSession()
+        let bar = MarkupNoteBar(session: session, placeholders: [], overScreen: true)
+        XCTAssertEqual(session.tool, .box)
+        bar.textView.doCommand(by: #selector(NSResponder.insertTab(_:)))
+        XCTAssertEqual(session.tool, .pen)
+        bar.textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+        bar.textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+        bar.textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+        XCTAssertEqual(session.tool, .through)
+        bar.textView.doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+        XCTAssertEqual(session.tool, .highlighter, "round from the start to the end")
+        XCTAssertEqual(session.text.length, 0)
+        // A preview's bar has no Use Apps to step to.
+        let previewSession = MarkupSession()
+        let preview = MarkupNoteBar(session: previewSession, placeholders: [])
+        preview.stepTool(forward: false)
+        XCTAssertEqual(previewSession.tool, .move)
         // A solid line as wide as the pen's: a dashed 2pt box was tried for
         // a day and taken back.
         XCTAssertEqual(MarkPen.box.width, MarkStroke.width)

@@ -45,7 +45,7 @@ final class MarkupOverlayTests: XCTestCase {
             tied[number] = CGSize(width: 40, height: 20)
             reply(.tied(MarkTie(placement: placement(of: number)!, name: "button", details: MarkDetails())))
         }
-        func tie(_ number: Int, to box: CGRect, reply: @escaping (MarkTie?) -> Void) {
+        func tie(_ number: Int, to box: CGRect, at point: CGPoint, reply: @escaping (MarkTie?) -> Void) {
             ties.append(box)
             tiedThrough.append(attached.map(ObjectIdentifier.init))
             let answer = { [self] in

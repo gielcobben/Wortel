@@ -245,7 +245,7 @@ final class PDFMarkupSurface: MarkupSurface {
         reply(.tied(MarkTie(placement: placement, name: "line \"\(words)\"", details: details)))
     }
 
-    func tie(_ number: Int, to box: CGRect, reply: @escaping (MarkTie?) -> Void) {
+    func tie(_ number: Int, to box: CGRect, at point: CGPoint, reply: @escaping (MarkTie?) -> Void) {
         // The page the ink starts on, or the nearest: `box` has room
         // around the ink, and a stroke begun in the gap between two pages
         // belongs to the page it was drawn toward.

@@ -179,7 +179,7 @@ final class WebMarkupSurface: NSObject, MarkupSurface, WKScriptMessageHandler {
         }
     }
 
-    func tie(_ number: Int, to box: CGRect, reply: @escaping (MarkTie?) -> Void) {
+    func tie(_ number: Int, to box: CGRect, at point: CGPoint, reply: @escaping (MarkTie?) -> Void) {
         let zoom = zoom
         ask("tie(n, l, t, w, h)",
             arguments: ["n": number, "l": box.minX / zoom, "t": box.minY / zoom,

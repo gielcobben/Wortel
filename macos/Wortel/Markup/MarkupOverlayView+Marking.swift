@@ -53,11 +53,14 @@ extension MarkupOverlayView {
             let mark = Mark(number: number, shape: .thing, name: tie.name ?? "element",
                             picture: nil, details: details)
             self.session.add(mark)
-            // The element with some room, and nothing drawn on it.
-            let box = tie.placement.box(of: .thing).intersection(tie.placement.clip)
-            self.surface.capture(box.insetBy(dx: -MarkStroke.room, dy: -MarkStroke.room)) { [weak self] capture in
+            // Its own picture where the adapter has one; else the element
+            // with some room, and nothing drawn on it.
+            let keep: (MarkCapture?) -> Void = { [weak self] capture in
                 if let capture { self?.session.keep(capture.image, for: number) }
             }
+            if let picture = tie.picture { return picture(keep) }
+            let box = tie.placement.box(of: .thing).intersection(tie.placement.clip)
+            self.surface.capture(box.insetBy(dx: -MarkStroke.room, dy: -MarkStroke.room), reply: keep)
         }
     }
 
@@ -79,7 +82,10 @@ extension MarkupOverlayView {
     /// area and its points are kept in the units of what they are tied to,
     /// from its origin: that is what lets them move and zoom with it.
     func tie(_ number: Int, pen: MarkPen, points: [CGPoint], area: CGRect, done: @escaping (Mark?) -> Void) {
-        surface.tie(number, to: area) { [weak self] tie in
+        // What an arrow is about is what it points at, not where it began.
+        let middle = CGPoint(x: area.midX, y: area.midY)
+        let about = pen == .arrow ? (points.last ?? middle) : middle
+        surface.tie(number, to: area, at: about) { [weak self] tie in
             guard let self, self.session.isOn, let tie, tie.placement.scale > 0 else { return done(nil) }
             var details = tie.details
             details.kind = "area"

@@ -550,9 +550,9 @@ targets:
       - path: Wortel/Markup/ViewPicture.swift
       - path: Wortel/Markup/LinesMarkupSurface.swift
       - path: Wortel/Markup/ImageMarkupSurface.swift
-      # A still of the screen (a prototype): a click picks the window under
-      # it, a picture is cut from the still's pixels, and the whole is the
-      # windows the marks are on, not the desk around them.
+      # Glass over the screen (a prototype): a click picks the window under
+      # it, a mark follows the window it is on, and the whole is the marks
+      # with some room round them, not the desk.
       - path: Wortel/Markup/ScreenMarkupSurface.swift
       # A PDF: a mark on its page through a scroll and a zoom, a picked line
       # found by its words when the PDF is built again, pictures drawn from

@@ -260,7 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         // A browser tab on a file shows the file's source through these.
         BrowserTabs.shared.previews = previewTabs
-        // A note made on a still of the screen is for the agent in front
+        // A note made on the glass over the screen is for the agent in front
         // of Wortel's own window (`ScreenMarkup`).
         ScreenMarkup.shared.agentWindow = { [weak self] in self?.window }
         MarkupSession.agentSession = { [weak self] window in
@@ -1946,7 +1946,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// ⇧⌘M, heard anywhere (`GlobalHotkey`): what View ▸ Mark Up does
-    /// while Wortel is in front and it can, and a still of the screen
+    /// while Wortel is in front and it can, and the glass over the screen
     /// otherwise (`ScreenMarkup`). Through the menu item, so a preview
     /// window's own answer counts as it does for the menu's key.
     private func markUpFromAnywhere() {
@@ -1968,7 +1968,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// The window a mark-up note's agent is looked for in: the note's own,
-    /// or for a still of the screen, Wortel's front window.
+    /// or for the glass over the screen, Wortel's front window.
     private func noteWindow(_ window: NSWindow?) -> NSWindow? {
         ScreenMarkup.shared.owns(window) ? self.window : window
     }

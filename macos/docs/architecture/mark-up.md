@@ -1079,7 +1079,8 @@ keep circles: nothing is out of view in a picture.
 
 Five, in a row along the bottom of the note bar with Copy at its other end
 (`MarkupTool`, `MarkupNoteBar`): a box, the pen, an arrow, a highlighter,
-and after a divider the one that moves a drawing. The box is first and is
+and after a divider the one that moves a drawing (over the screen the
+order differs, "The screen"). Tab and ⇧Tab step through them. The box is first and is
 what is in hand to begin with: most marks say "this area", and a box says
 it exactly where a hand's loop is rough. They are the chrome's own
 glyph buttons (`HoverFillButton`: 28pt, 8pt corners, a 14pt glyph), the one
@@ -1286,31 +1287,51 @@ Accessibility). While Wortel is in front and View ▸ Mark Up can act, it
 does what the menu does, through the menu item so a preview window's own
 answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
 
-- **A still, not a live overlay.** The display under the pointer is
-  taken with `SCScreenshotManager` at its own pixels and colour space,
-  without the pointer, and shown at its own size in a borderless window
-  of Wortel's at `.screenSaver` level on every Space (`ScreenMarkupWindow`).
-  So the screen looks frozen. Another app's window cannot be followed
-  through a scroll or a move without Accessibility, and by the time the
-  agent has rebuilt the app the live window is gone anyway; a still also
-  keeps a hover state or an open menu that a click would close.
-- **The same layer, note and copy.** `MarkupOverlayView` over the still,
-  with `ScreenMarkupSurface` as its adapter. A point of the layer is a
-  point of the still and nothing moves. A click picks the window under it
-  (`ScreenWindow.list`, the window server's list taken at the press, front
-  to back, below the menu bar), as ⇧⌘4 then Space does: `Ikoon window
-  "Untitled"`. A drawn area names the app of the window under its middle
-  (`details.app`). A mark's picture is cut from the still's pixels. The
-  picture of the whole is the windows the marks are on and 16 points
-  round them, not the desk. The line under the sentence is `Screen: Ikoon,
-  Safari`, and the details file has `screen` with the same apps.
-- **Back where you were.** Return copies and Esc leaves (the note is not
-  kept: the next press is another still), and either gives the front back
-  to the app that had it (`previous`). ⌘Return types the note into the
-  agent of the session in front of Wortel's own window (`noteWindow` in
-  the app delegate maps the still's window to it) and leaves Wortel in
-  front. Another app taken to the front ends it.
-- **Screen Recording.** Needed for the still and a window's title. Asked
+- **Clear glass over the live screen.** The first version froze a still
+  of the screen (`301181ef`); the owner wanted the apps to go on working
+  under the marks. Now the display under the pointer gets a clear
+  borderless panel of Wortel's on every Space (`ScreenMarkupPanel`), at
+  `.statusBar` level: above the Dock and the menu bar, below the tooltip
+  and menu windows, so a native tooltip shows over the note bar instead
+  of half under it. Not `isFloatingPanel`: setting it puts the level back
+  to floating, and the glass was then listed as a window and lit as one.
+  The panel never makes Wortel the front app, so the app being marked up
+  looks active in its pictures and gets its clicks.
+- **The pointer.** A window takes the pointer all over or not at all, so
+  a timer at 60 a second (`tick`) decides: the glass takes it with a pen
+  or Move in hand, lets it through to the apps with **Use Apps**
+  (`MarkupTool.through`), and always takes it over the note bar or for a
+  press that began on the glass. Only a pen outlines the window under the
+  pointer; the layer's own tracking is always on over the screen, and it
+  lit windows under Use Apps until it was told the same (2026-12-02).
+- **The tools over the screen** come in another order
+  (`MarkupTool.bar(overScreen:)`): Use Apps first, then Move, a divider,
+  then the pens. Box is still what is in hand when the glass comes. Tab
+  and ⇧Tab step through the tools in the bar's order, round at the ends,
+  over a preview as well; the note has no use for a tab.
+- **The same layer, note and copy.** `MarkupOverlayView` on the glass,
+  with `ScreenMarkupSurface` as its adapter. A click picks the window
+  under it (`ScreenWindow.list`: the window server's list, front to back,
+  layers 0 up to the Dock's and never the Dock's own windows, since the
+  Dock has a window the size of the screen at its level while it shows;
+  measured 2026-12-01), as ⇧⌘4 then Space does: `Ikoon window
+  "Untitled"`. A drawn mark is on the window under its middle, an arrow
+  on the window under its tip (`tie(_:to:at:)`), and it moves with that
+  window and is not drawn while the window is minimised, closed or on
+  another Space (`follow`). A picked window's picture is that window
+  alone (`SCContentFilter(desktopIndependentWindow:)`, no shadow), whole
+  even where another covers it; a drawn mark's picture is cut from the
+  display without the glass. The picture of the whole is each mark and
+  48 points round it, or a picked window and 16 round it, inside the
+  screen: one line boxed in a mail client is not the whole inbox. The
+  line under the sentence is `Screen: Ikoon, Safari`, and the details
+  file has `screen` with the same apps.
+- **Leaving.** Return copies and Esc (or ⇧⌘M again) takes the glass away;
+  the note is not kept, since its pictures are of other apps, but a copy
+  still being written lands first (`end`). ⌘Return types the note into
+  the agent of the session in front of Wortel's own window and brings
+  Wortel to the front for you to send it.
+- **Screen Recording.** Needed for the pictures and a window's title. Asked
   for at the first press; a second press that launch opens the pane in
   System Settings. A terminal's grant is shared by every program run in
   it (macOS charges a child to its responsible app), which is the real
@@ -1318,12 +1339,14 @@ answer counts. Anywhere else it marks up the screen (`ScreenMarkup`).
 - **Not counted.** `MarkupSession.counts` is false: a "screen" place would
   be a change to what wortel.sh/privacy lists.
 
-Tested in `ScreenMarkupTests` with a still made in the test (a pick, a
-pick of the same window again, the desk, a drawing's app, a picture's
-pixels, the whole cut to the window, the copied line). Not tried by a
-hand as of 2026-12-01: the feel, the return to the previous app, a
-full-screen app's Space, a second display, and whether the still's
-colours match the live screen.
+Tested in `ScreenMarkupTests` with a desk made in the test (a pick, a
+pick of the same window again, the desk, the outline of the part of a
+window that shows, a drawing that follows its window, a window that
+left, a picked window pictured alone, an arrow on the window it points
+at, the whole cut to the marks, the copied line), and Tab in
+`MarkupTests`. Used by the owner on one display, 2026-12-01 and 02.
+Not tried by a hand: a full-screen app's Space, a second display, and a
+display change while the glass is up.
 
 ## What it costs
 

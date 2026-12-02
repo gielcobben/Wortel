@@ -92,16 +92,31 @@ final class MarkupOverlayView: NSView {
     /// faint: three frames at 60 Hz. An idle page answers in under 1 ms.
     private static let patience: TimeInterval = 0.05
 
-    init(session: MarkupSession, surface: any MarkupSurface) {
+    /// Over the screen (`ScreenMarkup`): the layer's window is a panel
+    /// that never makes Wortel the front app, so a press counts from the
+    /// first click, and the pointer is heard whether that panel is key or
+    /// not. Set before the layer is in its window.
+    let overScreen: Bool
+    /// The outline of what a click at a point would pick, where that is not
+    /// a rectangle: over the screen, the part of a window not covered by
+    /// windows in front of it. Nil: the adapter's `probe`, as a rectangle.
+    var hoverShape: ((CGPoint) -> CGPath?)?
+
+    init(session: MarkupSession, surface: any MarkupSurface, overScreen: Bool = false) {
         self.session = session
         self.surface = surface
+        self.overScreen = overScreen
         noteBar = MarkupNoteBar(
             session: session,
-            placeholders: surface.picksThings
+            placeholders: overScreen
+                ? ["Click a window or drag over something, then say what you want",
+                   "Click or drag, then say what you want", "Say what you want"]
+                : surface.picksThings
                 ? ["Click something or drag over it, then say what you want",
                    "Click or drag, then say what you want", "Say what you want"]
                 : ["Drag over something, then say what you want",
-                   "Drag, then say what you want", "Say what you want"])
+                   "Drag, then say what you want", "Say what you want"],
+            overScreen: overScreen)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
@@ -132,6 +147,7 @@ final class MarkupOverlayView: NSView {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { overScreen }
     override var mouseDownCanMoveWindow: Bool { false }
 
     // MARK: - Coming and going

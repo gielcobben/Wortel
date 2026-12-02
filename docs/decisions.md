@@ -3215,6 +3215,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   under one key read as one feature (`macos/docs/architecture/mark-up.md`,
   "The screen"). Open: taking ⇧⌘M from every app (Chrome uses it), and
   Screen Recording, which every program in the terminal then shares.
+- **2026-12-02. The screen is marked up live, through clear glass.** The
+  owner used the still and wanted the apps to keep working under the
+  marks. A clear panel over the screen instead, with a Use Apps tool that
+  lets the pointer through and marks that move with their windows. The
+  reason for the still was following a window without Accessibility: the
+  window server's list gives each window's frame without it, which is
+  enough for a mark to follow a move, though not a scroll inside a
+  window. A picked window is pictured alone, and the picture of the whole
+  is the marks with room round them, not every window they touch.
 
 ## Running processes
 

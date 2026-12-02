@@ -11,6 +11,9 @@ final class NoteTextView: NSTextView {
     /// ⌘Return: the note into the agent's prompt beside it.
     var onCommandReturn: () -> Void = {}
     var onEscape: () -> Void = {}
+    /// Tab and ⇧Tab: the next tool in the bar, or the one before. A tab in
+    /// a note would travel into the prompt as nothing anyone meant.
+    var onTab: (_ forward: Bool) -> Void = { _ in }
     /// What an empty note says, longest first: the first that fits is shown.
     var placeholders: [String] = [] { didSet { needsDisplay = true } }
     /// What a chip is called when the note's own text is copied out of it.
@@ -215,8 +218,10 @@ final class NoteTextView: NSTextView {
             insertNewlineIgnoringFieldEditor(nil)
         case #selector(cancelOperation(_:)):
             onEscape()
-        case #selector(insertTab(_:)), #selector(insertBacktab(_:)):
-            break
+        case #selector(insertTab(_:)):
+            onTab(true)
+        case #selector(insertBacktab(_:)):
+            onTab(false)
         default:
             super.doCommand(by: selector)
         }

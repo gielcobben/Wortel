@@ -57,6 +57,17 @@ enum MarkupTool: Equatable, CaseIterable {
     // The box first: it is what is in hand to begin with. Most marks say
     // "this area", and a box says it exactly, where a hand's loop is rough.
     case box, pen, arrow, highlighter, move
+    /// Over the screen only (`ScreenMarkup`): the glass lets the pointer
+    /// through to the apps under it, and only the note bar takes it.
+    case through
+
+    /// The bar's order. A preview's is as it shipped: the pens, a divider,
+    /// Move. Over the screen the two that draw nothing come first, as a
+    /// drawing app has its pointer first, then the pens (`MarkupNoteBar`).
+    static func bar(overScreen: Bool) -> [MarkupTool] {
+        overScreen ? [.through, .move, .box, .pen, .arrow, .highlighter]
+                   : [.box, .pen, .arrow, .highlighter, .move]
+    }
 
     /// What it draws with, or nil for the one that draws nothing.
     var pen: MarkPen? {
@@ -65,7 +76,7 @@ enum MarkupTool: Equatable, CaseIterable {
         case .box: return .box
         case .arrow: return .arrow
         case .highlighter: return .highlighter
-        case .move: return nil
+        case .move, .through: return nil
         }
     }
 
@@ -76,6 +87,7 @@ enum MarkupTool: Equatable, CaseIterable {
         case .arrow: return "Arrow"
         case .highlighter: return "Highlighter"
         case .move: return "Move"
+        case .through: return "Use Apps"
         }
     }
 
@@ -86,6 +98,7 @@ enum MarkupTool: Equatable, CaseIterable {
         case .arrow: return "arrow.up.right"
         case .highlighter: return "highlighter"
         case .move: return "arrow.up.and.down.and.arrow.left.and.right"
+        case .through: return "cursorarrow"
         }
     }
 }
@@ -409,7 +422,7 @@ struct MarkupDetailsFile: Codable, Equatable {
     var page: String?
     var file: String?
     var view: String?
-    /// The apps on a still of the screen that has marks.
+    /// The apps on the screen that have marks.
     var screen: [String]?
     /// The picture of the whole, when there is one.
     var whole: String?

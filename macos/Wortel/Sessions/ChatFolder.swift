@@ -39,6 +39,18 @@ enum ChatFolder {
         return FolderRoot.root(standard(root), contains: path) && isOurs(root)
     }
 
+    /// Whether a session started in `directory` from somewhere else (`wortel
+    /// new --cwd`) is in a project, and so gets that project's folder in the
+    /// sidebar, made if there's none, as ⌘O would. Not the home folder or
+    /// anything above it, which hold every project, and not the agents'
+    /// folders here, which are no project: those stay at the top level.
+    static func isProject(_ directory: String, home: String = NSHomeDirectory(),
+                          root: String = root) -> Bool {
+        let path = standard(directory)
+        if FolderRoot.root(path, contains: standard(home)) { return false }
+        return !wantsOwnFolder(path, home: home, root: root)
+    }
+
     /// The file that says `root` is Wortel's.
     static let markerName = ".made-by-wortel"
 

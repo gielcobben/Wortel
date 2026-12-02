@@ -294,15 +294,21 @@ final class WortelCLIService {
         }
         guard let branch else {
             // Filed where ⌘O would file that directory, when a folder covers
-            // it (a worktree's repository counts); otherwise next to the
-            // session the command was run in when the directory is that
-            // session's, else at the top level; only from outside Wortel
-            // next to the selection. A script or an agent in
-            // one project must not land its session in whichever folder the
-            // sidebar happens to be showing.
+            // it (a worktree's repository counts); otherwise in the folder of
+            // the session the command was run in when the directory is that
+            // session's; otherwise, for a project, in a folder made for it as
+            // ⌘O makes one, so a session an agent starts in a project sits
+            // under that project rather than loose in Sessions. Home, the
+            // agents' own folders and `/` stay at the top level. Only from
+            // outside Wortel, with no directory, next to the selection. A
+            // script or an agent in one project must not land its session in
+            // whichever folder the sidebar happens to be showing.
             var folder = cwd.flatMap(manager.folder(covering:))
             if folder == nil, let beside, cwd.map({ manager.belongs($0, beside: beside) }) ?? true {
                 folder = beside.folderPath
+            }
+            if folder == nil, let cwd, ChatFolder.isProject(cwd) {
+                folder = manager.folder(forDirectory: cwd)
             }
             let session = manager.newSession(cwd: cwd, inFolder: folder, beside: beside,
                                              via: .cli, starting: input.map(SessionStart.line) ?? .plain)

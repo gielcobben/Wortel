@@ -145,8 +145,8 @@ final class ScreenMarkup {
         else { return }
         PermissionDragHelp.shared.show(
             pane: pane,
-            title: "Drag Wortel into the list above",
-            detail: "Mark-up needs Screen Recording to see other apps. What runs in Wortel's terminals can then record the screen too.",
+            permission: "Screen Recording",
+            detail: "Mark-up needs it to see other apps. Programs run in Wortel's terminals can then record the screen too.",
             granted: { CGPreflightScreenCaptureAccess() })
     }
 

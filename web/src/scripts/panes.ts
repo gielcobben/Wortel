@@ -85,6 +85,9 @@ export function initPanes() {
     return u;
   });
   drawn.hidden = true;
+  // The canvas draws the dev server's split zoomed, its split buttons
+  // hidden; here it is a split like any other.
+  for (const b of Array.from(drawn.parentElement!.children) as HTMLElement[]) if (b !== drawn) b.hidden = false;
 
   // ---- the session ------------------------------------------------------------
   // The one building the landing page, in its folder, as the film after this
@@ -276,7 +279,11 @@ export function initPanes() {
     slot('main').toggleAttribute('data-end', !edge);
     slot('edge').toggleAttribute('data-end', true);
     slot('main').toggleAttribute('data-zoomed', z);
-    unzooms.forEach((u) => (u.hidden = !z));
+    // Zoomed, a row shows only its way out (SplitPane.swift, fitSplitButtons).
+    unzooms.forEach((u) => {
+      u.hidden = !z;
+      for (const b of Array.from(u.parentElement!.children) as HTMLElement[]) if (b !== u) b.hidden = z;
+    });
     seatLead();
     const open: Split[] = z ? ['main'] : ['main', ...(state.side ? ['side' as const] : []), ...(edge ? ['web' as const] : [])];
     for (const p of ['terminal', 'split', 'page']) pane(p).removeAttribute('data-quiet');

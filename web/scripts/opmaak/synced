@@ -6,6 +6,6 @@
 #   canvas  the working canvas's revision after that check (the last line of
 #           `opmaak log`)
 #   date    the day of that check
-app c2f50fddabdfd9f06916525ac4c70d027d7ddb37
-canvas 1465
-date 2026-11-19
+app fdcb6f3cc1a88418118c58eadd60333d31b44b8f
+canvas 2202
+date 2026-12-03

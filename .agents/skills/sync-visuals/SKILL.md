@@ -47,7 +47,7 @@ starting: what you will redraw, what you will add, and what you are leaving
 out and why. A new frame is a decision about what the site and the marketing
 images need, so ask when it is not obvious.
 
-What the canvas holds (2026-11-27), all on its first page:
+What the canvas holds (2026-12-03), all on its first page:
 
 - A cover, the **Tokens** sheets and the **Components** sheets, light and dark.
 - **Panes**, each by itself in a slot (`Pane · Sidebar · Dark`, and so on):
@@ -60,7 +60,14 @@ What the canvas holds (2026-11-27), all on its first page:
 - **States**, whole windows, each four times: light and dark, on black and on
   a wallpaper. The twelve from before the splits, and since 2026-11-27: New
   Tab, Splits, Zoomed split, Mark-up, Mark-up on a page, and the browser's
-  find bar, downloads list and a page from a file.
+  find bar, downloads list and a page from a file. Since 2026-12-03: a PDF in
+  the side column, and mark-up on a PDF in the main area (both drawn from
+  `PDFPreview.swift`, the pages a rendered sample PDF); `No sidebar` carries
+  the dot on its Show Sidebar button.
+- **Screen mark-up** (⇧⌘M), light and dark, on the wallpaper only: marks
+  over another app's window (a screenshot of wortel.sh, in a plain window)
+  and the note bar at the screen's foot. Drawn from `MarkupNoteBar.swift`,
+  never captured: it can't be shown without moving the pointer.
 - **Mark-up · Parts**, light and dark: its button, chips, tools and marks.
 - **Shots** for marketing, and `Foggy Lake`, whose window is the site's hero.
 - **Other windows**, in a row at y 17100: Settings (General, and Updates as a
@@ -72,6 +79,12 @@ lost to app swaps that night. Compare against captures before moving the
 marker. The section header colour is plain classes
 (`text-black/[0.38] dark:text-white/[0.45]`), because the canvas refuses a
 custom token.
+
+On 2026-12-03 the frames that changed (Settings, the zoomed split's row,
+the mark-up note bar, the file headers' Mark Up button, the Appearance
+thumbnails) were checked against captures of a build of main, in both
+themes. The zoomed split's row keeps its two split buttons, hidden: the
+site's scripts show them again where it is not zoomed.
 
 Not drawn yet: the reminder picker, menus, sheets and hover cards. The one
 popover drawn is the downloads list, and its corner, arrow and shadow are

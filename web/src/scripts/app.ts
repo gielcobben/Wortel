@@ -207,11 +207,13 @@ function fitBar(bar: HTMLElement) {
     const arrows = bar.querySelector<HTMLElement>('[data-lead] [data-name="Back and Forward"]');
     if (arrows && !arrows.offsetWidth) room -= BACK_AND_FORWARD;
     const hides = room < SPLIT_ROOM;
-    // A zoomed split's row has Show All Splits after the two, and keeps it
-    // when they go (SplitPane.swift, fitSplitButtons).
+    // A zoomed split's row shows Show All Splits alone: the two split
+    // buttons go while it is zoomed, whatever the room (SplitPane.swift,
+    // fitSplitButtons). The canvas draws them hidden in its zoomed split, so
+    // a row of it that is not zoomed shows them here.
     const unzoom = pair.querySelector<HTMLElement>(':scope > [data-name="Show All Splits"]');
     const keeps = !!unzoom && !unzoom.hidden;
-    for (const b of Array.from(pair.children) as HTMLElement[]) if (b !== unzoom) b.hidden = keeps && hides;
+    for (const b of Array.from(pair.children) as HTMLElement[]) if (b !== unzoom) b.hidden = keeps;
     pair.hidden = hides && !keeps;
   }
   const kids = (Array.from(tabs.children) as HTMLElement[]).filter((k) => k.dataset.name && k.offsetWidth);

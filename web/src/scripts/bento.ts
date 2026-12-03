@@ -63,7 +63,11 @@ function splits(scope: HTMLElement, poster: HTMLElement) {
   named(bar, 'Title')!.textContent = 'wortel';
   named(bar.parentElement!, 'Terminal')!.replaceChildren(...Array.from(shell.children).map((el) => el.cloneNode(true)));
   const unzoom = named(win, 'Show All Splits');
-  if (unzoom) unzoom.hidden = true;
+  if (unzoom) {
+    unzoom.hidden = true;
+    // Drawn zoomed on the canvas, its split buttons hidden: shown again here.
+    for (const b of Array.from(unzoom.parentElement!.children) as HTMLElement[]) if (b !== unzoom) b.hidden = false;
+  }
   wholeRows(win);
 }
 

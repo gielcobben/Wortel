@@ -84,6 +84,22 @@ enum WortelCommand: Codable, Equatable {
     /// for none.
     case wait(session: String, text: String?, fromStart: Bool, idle: Bool, exit: Bool,
               timeout: Double)
+    /// `read --answer`: a session's agent's last answer whole, from its own
+    /// conversation, instead of its screen. Its own case, as `--pr` is: an
+    /// older app would print the screen where the answer was asked for.
+    case readAnswer(session: String)
+    /// `wortel spawn`: a player for the caller's orchestra, an agent started
+    /// with `task` in a worktree of its own (the caller's directory with
+    /// `here`). `caller` is the asking shell's `$WORTEL_SESSION_ID`; `agent`
+    /// nil means the caller's own. Nothing is selected or brought forward.
+    /// See `macos/docs/orchestra-plan.md`.
+    case spawn(caller: String?, task: String, name: String?, agent: String?, here: Bool)
+    /// `wortel players`: the caller's players, described as `list` describes.
+    case players(caller: String?)
+    /// `wortel close --session <player>`: a conductor closing one of its own
+    /// players. Its own case and not a field on `close`, which an older app
+    /// would drop and close the caller instead.
+    case closePlayer(caller: String?, session: String)
     /// Which Wortel is actually listening.
     ///
     /// Asked over the socket rather than read off disk because the two are
@@ -110,6 +126,10 @@ enum WortelCommand: Codable, Equatable {
         case .read: return "read"
         case .send: return "send"
         case .wait: return "wait"
+        case .readAnswer: return "read"
+        case .spawn: return "spawn"
+        case .players: return "players"
+        case .closePlayer: return "close"
         case .version: return "--version"
         }
     }
@@ -183,6 +203,12 @@ enum WortelCLI {
     /// number, so the two can't drift apart.
     static let sendPatience: TimeInterval = answerTimeout / 2
 
+    /// How long the app holds a `send` to a session whose agent was put to
+    /// sleep, for the agent to be back and saying what it does, before the
+    /// usual `sendPatience`. A resume is a shell line and an agent's start:
+    /// a few seconds, rarely more than ten.
+    static let wakePatience: TimeInterval = 30
+
     /// How long the CLI waits for a `new` that makes a worktree first: two
     /// network git commands at their own limit (300 s each, a pull request's
     /// `ls-remote` and `fetch`) and room for the checkout. Past
@@ -204,6 +230,12 @@ enum WortelCLI {
             return worktreeAnswerTimeout
         case .newRunning(let inner, _):
             return answerDeadline(for: inner)
+        case .send:
+            // Room for an agent asleep to be brought back first. An older
+            // app answers within `answerTimeout` anyway.
+            return wakePatience + answerTimeout
+        case .spawn(_, _, _, _, let here):
+            return here ? answerTimeout : worktreeAnswerTimeout
         default:
             return answerTimeout
         }
@@ -322,9 +354,11 @@ enum WortelCommandParser {
           cd <dir>                 move this session to another directory: its
                                    agent quits when its turn ends and continues
                                    the same conversation there
-          close                    close this session when its agent's turn ends;
+          close [--session <player>]
+                                   close this session when its agent's turn ends;
                                    its worktree goes to the Trash, after asking
-                                   you if it has uncommitted files
+                                   you if it has uncommitted files. A conductor
+                                   may name one of its own players
           split [right|down|left|up] [--session <s>] [-- <command>]
                                    a new terminal in a split beside this session's
                                    main one (right unless given), in its folder;
@@ -333,9 +367,10 @@ enum WortelCommandParser {
 
           list [--json]            the open sessions: id, name, state, agent,
                                    branch and directory
-          read <session> [--lines <n>] [--json]
+          read <session> [--lines <n> | --answer] [--json]
                                    the text on a session's screen; --lines gives
-                                   the last n lines, scrollback included
+                                   the last n lines, scrollback included;
+                                   --answer gives its agent's last answer whole
           send <session> [text] [--enter] [--stdin]
                                    type text into a session as a paste; --enter
                                    presses Return after it, --stdin reads the text
@@ -346,8 +381,17 @@ enum WortelCommandParser {
                                    30s unless given (90s, 5m, 0 for none). Exits 0
                                    when met, \(WortelCLI.waitTimedOutStatus) on timeout, 1 on error
 
+          spawn <task> [--name <name>] [--agent <agent>] [--here] [--stdin] [--json]
+                                   start a player: an agent in a worktree of its
+                                   own, from this session's branch, given the
+                                   task. Its finished turns are typed into this
+                                   session. Nothing is selected
+          players [--json]         this session's players, as list shows them
+
           --version                this command's version, and the running app's
           --help                   this
+
+        new and spawn take --json, to print the new session as list --json does.
 
         Commands act on the session they are run in, via $\(sessionVariable), unless
         given one. <session> is an id (the short one `list` prints will do) or a
@@ -390,8 +434,12 @@ enum WortelCommandParser {
             return Invocation(command: .list(caller: session), json: words.isOn("--json"))
 
         case "read":
-            let words = try Words(rest, valued: ["--lines"], switches: ["--json"])
+            let words = try Words(rest, valued: ["--lines"], switches: ["--json", "--answer"])
             let target = try words.target(for: verb)
+            if words.isOn("--answer") {
+                guard words["--lines"] == nil else { throw ParseError.conflict("--answer", "--lines") }
+                return Invocation(command: .readAnswer(session: target), json: words.isOn("--json"))
+            }
             var lines: Int?
             if let text = words["--lines"] {
                 guard let count = Int(text), (1...WortelCLI.maximumReadLines).contains(count) else {
@@ -449,6 +497,43 @@ enum WortelCommandParser {
             let idle = words.isOn("--idle") || (text == nil && !exit)
             return Invocation(command: .wait(session: target, text: text, fromStart: fromStart,
                                              idle: idle, exit: exit, timeout: timeout))
+
+        case "spawn":
+            let words = try Words(rest, valued: ["--name", "--agent"], switches: ["--here", "--stdin", "--json"])
+            var task = words.positionals.joined(separator: " ")
+            if words.isOn("--stdin") {
+                guard words.positionals.isEmpty else { throw ParseError.conflict("--stdin", "a task on the command line") }
+                guard let standardInput else { throw ParseError.missing("a task to read", "--stdin") }
+                task = try standardInput()
+            }
+            task = task.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !task.isEmpty else { throw ParseError.missing("a task", verb) }
+            guard task.utf8.count <= WortelCLI.maximumSendBytes else {
+                throw ParseError.invalid("the task", "\(task.utf8.count) bytes",
+                                         "at most \(WortelCLI.maximumSendBytes / 1024) KB")
+            }
+            if let name = words["--name"], name.trimmingCharacters(in: .whitespaces).isEmpty {
+                throw ParseError.missing("a name", "--name")
+            }
+            if let agent = words["--agent"], agent.isEmpty { throw ParseError.missing("an agent", "--agent") }
+            return Invocation(command: .spawn(caller: session, task: task, name: words["--name"],
+                                              agent: words["--agent"]?.lowercased(), here: words.isOn("--here")),
+                              json: words.isOn("--json"))
+
+        case "players":
+            let words = try Words(rest, valued: [], switches: ["--json"])
+            if let extra = words.positionals.first { throw ParseError.unexpected(extra, verb) }
+            return Invocation(command: .players(caller: session), json: words.isOn("--json"))
+
+        case "new":
+            // `--json` is ours and the CLI's alone, and only before `--`:
+            // after it, it is the command's.
+            let separator = rest.firstIndex(of: "--") ?? rest.count
+            let json = rest[..<separator].contains("--json")
+            let own = rest[..<separator].filter { $0 != "--json" } + rest[separator...]
+            return Invocation(command: try parseActingOnCaller(verb, Array(own), session: session,
+                                                               currentDirectory: currentDirectory),
+                              json: json)
 
         default:
             return Invocation(command: try parseActingOnCaller(verb, rest, session: session,
@@ -571,7 +656,16 @@ enum WortelCommandParser {
             return .changeDirectory(session: session, path: absolute(path, from: currentDirectory))
 
         case "close":
-            if let extra = rest.first { throw ParseError.unexpected(extra, verb) }
+            let words = try Words(rest, valued: ["--session"], switches: [])
+            if let extra = words.positionals.first { throw ParseError.unexpected(extra, verb) }
+            // Another session only by name, and the app takes it only from
+            // that session's conductor (`closePlayer`).
+            if let named = words["--session"] {
+                guard !named.isEmpty else {
+                    throw ParseError.missing("a session (an id or a name; `wortel players` shows them)", "--session")
+                }
+                return .closePlayer(caller: session, session: named)
+            }
             return .close(session: session)
 
         case "split":

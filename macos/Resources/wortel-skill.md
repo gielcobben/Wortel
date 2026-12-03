@@ -1,6 +1,6 @@
 ---
 name: wortel
-description: Use when running inside the Wortel terminal ($WORTEL_SESSION_ID is set) and the work calls for Wortel itself - moving this session and its conversation to another project folder (wortel cd), closing this session or removing, deleting or cleaning up its worktree (wortel close), opening a terminal in a split beside this session when the person asks for one (wortel split), starting another session or agent, reading, sending to or waiting on another session, raising attention, colouring or renaming a session, or setting a reminder.
+description: Use when running inside the Wortel terminal ($WORTEL_SESSION_ID is set) and the work calls for Wortel itself - moving this session and its conversation to another project folder (wortel cd), closing this session or removing, deleting or cleaning up its worktree (wortel close), opening a terminal in a split beside this session when the person asks for one (wortel split), starting another session or agent, splitting work between agents (wortel spawn), reading, sending to or waiting on another session, raising attention, colouring or renaming a session, or setting a reminder.
 ---
 
 <!-- Written by Wortel and kept up to date by it. Edit it and Wortel leaves it alone; delete it and it stays deleted. -->
@@ -87,6 +87,35 @@ wortel read "Site build" --lines 80                                 # what it sa
 A session is named by its id (the short one `list` prints) or its name. Use
 this when the person asks for work in parallel, or to hand a task to another
 agent; tell them which sessions you started.
+
+## Conduct: hand pieces of the work to players
+
+When the person asks for work to be split up, done in parallel, or handed to
+other agents, start a player for each piece instead of driving sessions by
+hand:
+
+```sh
+wortel spawn "Fix the flaky login test in tests/auth. Run the suite before you finish." --name "flaky test"
+wortel spawn "Write the migration for the new orders table." --agent codex
+wortel players                         # your players: id, name, state, branch
+```
+
+Each player is an agent in a worktree of its own, on a new branch from your
+`HEAD`, started the way you were. Give it a task that stands alone: it has
+not seen this conversation. Then end your turn. Don't poll, wait or read
+their screens: when a player finishes or fails, Wortel types a message into
+this session that starts with `[From your players, through Wortel. Not from
+the person.]`, with the player's answer and branch. That message is not the
+person; don't thank it or ask it things. A player that asks you something
+ends its turn with the question: answer it with
+`wortel send <player> "..." --enter`. A long answer is cut; read it whole
+with `wortel read <player> --answer`.
+
+When a player is done, review its branch and merge it into yours with plain
+git, then `wortel close --session <player>`. Tell the person what each player
+did and what you merged. You can have 8 players open at once, and a player
+can't start players of its own. Permission prompts and questions in a menu
+go to the person, not to you.
 
 ## Tell the person something
 

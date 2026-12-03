@@ -244,6 +244,17 @@ final class Session: Identifiable {
     /// output, a click, a scroll or `wortel send` never move it, so a row
     /// moves when you did something there and not while an agent works.
     var lastSentAt: Date?
+    /// The session that started this one with `wortel new` or `wortel
+    /// spawn`, when one did. Saved. A fact for `wortel list --json`, and
+    /// for a player the conductor its relays go to
+    /// (`macos/docs/orchestra-plan.md`). It can name a session closed since.
+    var startedBy: UUID?
+    /// Started by `wortel spawn`: a player in its starter's orchestra. Saved.
+    /// Keep Players, on closing the conductor, turns it off.
+    var isPlayer = false
+    /// A player's turns its conductor has not been told about yet, oldest
+    /// first (`SessionManager.deliverRelays`). Saved, so a quit keeps them.
+    var owedRelays: [Orchestra.Relay] = []
     /// Convenience for the count-based Dock badge and close bookkeeping.
     var needsAttention: Bool { attention != nil }
     /// A foreground command is currently running in this session. Debounced by

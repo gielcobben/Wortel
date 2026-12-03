@@ -411,6 +411,33 @@ awake. To see why an agent is still awake, or that one went:
 log stream --level info --predicate 'subsystem == "com.gielcobben.Wortel" && category == "sleep"'
 ```
 
+## Routed: a player's turn goes to its conductor
+
+An experiment, on the orchestra branch (`orchestra-plan.md`). A player's
+finished or failed turn is handed to its conductor as a relay
+(`SessionManager.noteRelay`, called from `raiseReported`, the one place every
+reported event passes) and raised **routed**: `raiseAttention` raises it
+quietly, so the row's dot, `attentionContent` and `turnOutcomes` are set as
+for any turn (`list` and `wait` read the same), but there is no banner and no
+sound, and `routedAttention` holds the session. `wantsYou` leaves a routed
+session out of the Dock badge, the folder and pinned rollups, the status
+item, the dot behind a hidden sidebar and ⌘⌥]. A replayed report after a
+relaunch is never relayed again, and a block (`needsInput`) is never routed:
+it is the person's.
+
+A conductor's own turn is routed when a relay started it (`relayTurn`) and a
+player still works or owes a relay. The person's next key in the conductor
+clears `relayTurn` and the brake count (`notePersonTyped`, from
+`SurfaceView.onTextInput`, which now says whether the input was scripted).
+
+When a routed session's conductor goes (its agent exited, its row closed with
+Keep Players, a wake that gave up), `releasePlayer` clears the flag and posts
+the stored banner, so nothing the person was owed is lost. The relays are in
+the `agent-status` log at debug level.
+
+A conductor stays awake while a player works or owes a relay
+(`considerSleep`), and is woken by a relay if it went to sleep before.
+
 ## Still true, and learned the hard way
 
 - macOS notification banners require a signed `/Applications` build

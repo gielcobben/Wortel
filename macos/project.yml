@@ -720,6 +720,11 @@ targets:
       # launcher and the flags that set how it runs. A slip here drops a
       # permission mode or turns a flag's value into a prompt. Foundation only.
       - path: Wortel/Sessions/AgentCommandLine.swift
+      # The orchestra's rules: who may start a player, the brief, the line
+      # that starts it, the relay's words and when one may be typed. A slip
+      # here types into someone's draft or never tells a conductor anything.
+      # Foundation only.
+      - path: Wortel/Sessions/Orchestra.swift
       # The auto-naming gate. Pure, and every one of its failure modes is
       # timing-shaped and invisible: too eager and the sidebar relabels itself
       # while you read it, too shy and a session keeps a name that stopped being

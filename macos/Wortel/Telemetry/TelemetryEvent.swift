@@ -742,5 +742,7 @@ enum CommandVerb: String {
     case read
     case send
     case wait
+    case spawn
+    case players
     case version
 }

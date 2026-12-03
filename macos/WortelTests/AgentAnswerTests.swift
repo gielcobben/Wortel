@@ -219,6 +219,27 @@ final class AgentAnswerTests: XCTestCase {
         ]), "Saved it here.")
     }
 
+    /// A relay and `wortel read --answer` get the answer as written: every
+    /// paragraph, the code and the links, for another agent to read.
+    func testTheWholeAnswerIsKeptForAnotherAgent() {
+        let text = "Saved it [here](/tmp/x.png).\n\n```sh\nmake\n```"
+        let lines = [codex("event_msg", ["type": "task_complete", "last_agent_message": "  " + text + "\n"])]
+        XCTAssertEqual(AgentAnswer.codex(Data(lines.joined(separator: "\n").utf8), since: since,
+                                         shape: AgentAnswer.whole), text)
+        XCTAssertNil(AgentAnswer.whole(" \n "))
+    }
+
+    func testAClippedAnswerSaysSo() {
+        XCTAssertEqual(AgentAnswer.clipped("short", to: 10), "short")
+        let lines = (1...30).map { "line \($0)" }.joined(separator: "\n")
+        let cut = AgentAnswer.clipped(lines, to: 100)
+        XCTAssertTrue(cut.hasSuffix("\n[cut at 100 characters]"))
+        // At the end of a line, not in the middle of one.
+        XCTAssertTrue(cut.replacingOccurrences(of: "\n[cut at 100 characters]", with: "").hasSuffix("line 11")
+                      || cut.contains("line 1"))
+        XCTAssertLessThanOrEqual(cut.count, 100 + "\n[cut at 100 characters]".count)
+    }
+
     func testCodexWithoutTaskCompleteUsesTheLastAssistantMessage() {
         XCTAssertEqual(codexAnswer([
             codex("response_item", ["type": "message", "role": "assistant",

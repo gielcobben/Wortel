@@ -83,10 +83,12 @@ extension CommandVerb {
         case .mark: self = .mark
         case .remind: self = .remind
         case .changeDirectory: self = .cd
-        case .close: self = .close
+        case .close, .closePlayer: self = .close
         case .split: self = .split
         case .list: self = .list
-        case .read: self = .read
+        case .read, .readAnswer: self = .read
+        case .spawn: self = .spawn
+        case .players: self = .players
         case .send: self = .send
         case .wait: self = .wait
         case .version: self = .version

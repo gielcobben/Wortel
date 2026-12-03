@@ -200,6 +200,11 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(CommandVerb(.send(session: "x", text: "secret prompt", enter: true)).rawValue, "send")
         XCTAssertEqual(CommandVerb(.wait(session: "x", text: "DONE", fromStart: false, idle: true, exit: false,
                                          timeout: 30)).rawValue, "wait")
+        XCTAssertEqual(CommandVerb(.readAnswer(session: "x")).rawValue, "read")
+        XCTAssertEqual(CommandVerb(.closePlayer(caller: nil, session: "x")).rawValue, "close")
+        XCTAssertEqual(CommandVerb(.spawn(caller: nil, task: "secret task", name: "secret", agent: "codex",
+                                          here: false)).rawValue, "spawn")
+        XCTAssertEqual(CommandVerb(.players(caller: nil)).rawValue, "players")
         XCTAssertEqual(CommandVerb(.version).rawValue, "version")
 
         XCTAssertEqual(TabOpenedKind(.terminal(UUID()))?.rawValue, "terminal")
@@ -716,7 +721,7 @@ final class TelemetryTests: XCTestCase {
         events.append(.appHung(activity: .other, site: nil, signature: nil, version: nil, arch: .other,
                                lasted: nil, memory: nil))
         let verbs: [CommandVerb] = [.open, .new, .rename, .notify, .mark, .remind, .cd, .split, .list, .read,
-                                    .send, .wait, .version]
+                                    .send, .wait, .spawn, .players, .version]
         for verb in verbs {
             events.append(.commandRun(verb: verb))
         }

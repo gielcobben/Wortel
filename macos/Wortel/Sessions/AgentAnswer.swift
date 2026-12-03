@@ -213,7 +213,8 @@ enum AgentAnswer {
     /// before that, the answer is a `response_item` / `message` with role
     /// `assistant` and `output_text` blocks (also how an older Codex without
     /// `last_agent_message` leaves it).
-    static func codex(_ data: Data, since: Date) -> String? {
+    static func codex(_ data: Data, since: Date,
+                      shape: (String) -> String? = { summary(ofMarkdown: $0) }) -> String? {
         for entry in entries(data) {
             guard let payload = entry["payload"] as? [String: Any] else { continue }
             let kind = payload["type"] as? String
@@ -235,7 +236,7 @@ enum AgentAnswer {
                 continue
             }
             if let date = AgentFiles.date(entry["timestamp"]), date < since { return nil }
-            return text.flatMap { summary(ofMarkdown: $0) }
+            return text.flatMap(shape)
         }
         return nil
     }
@@ -251,7 +252,8 @@ enum AgentAnswer {
     /// `content` blocks (`text`, `thinking`, `toolCall`) and, for the
     /// assistant, a `stopReason`. An assistant message that calls a tool, or
     /// failed, is not an answer.
-    static func pi(_ data: Data, since: Date) -> String? {
+    static func pi(_ data: Data, since: Date,
+                   shape: (String) -> String? = { summary(ofMarkdown: $0) }) -> String? {
         for entry in entries(data) {
             guard entry["type"] as? String == "message",
                   let message = entry["message"] as? [String: Any],
@@ -267,9 +269,27 @@ enum AgentAnswer {
                 .joined(separator: "\n\n")
             // Thinking alone: the answer, if any, is in the entry before.
             if text.isEmpty { continue }
-            return summary(ofMarkdown: text)
+            return shape(text)
         }
         return nil
+    }
+
+    /// An answer as the agent wrote it, for a relay and `wortel read
+    /// --answer`: the Markdown whole, its ends trimmed, nil when that leaves
+    /// nothing. Code and tables stay; the reader is another agent.
+    static func whole(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// `text` cut to `limit` characters at the end of a line where there is
+    /// one in its last fifth, with a line saying it was cut. For a relay,
+    /// which points at `wortel read --answer` for the rest.
+    static func clipped(_ text: String, to limit: Int) -> String {
+        guard text.count > limit else { return text }
+        let cut = text.prefix(limit)
+        let line = cut.lastIndex(of: "\n").flatMap { cut.distance(from: cut.startIndex, to: $0) >= limit * 4 / 5 ? $0 : nil }
+        return String(cut[..<(line ?? cut.endIndex)]) + "\n[cut at \(limit) characters]"
     }
 
     // MARK: - Reading

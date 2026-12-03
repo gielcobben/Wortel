@@ -34,7 +34,12 @@ enum ClaudeTranscriptTail {
     /// Claude writes each block of a message as its own entry, thinking, text
     /// and tool call one after another, so an entry with only thinking in it
     /// means the words are in the entry before.
-    static func lastAnswer(_ data: Data, since: Date) -> String? {
+    ///
+    /// `shape` makes the words into what is wanted of them: the start of the
+    /// prose for a banner (`AgentAnswer.summary`), or the answer whole for a
+    /// relay and `wortel read --answer` (`AgentAnswer.whole`).
+    static func lastAnswer(_ data: Data, since: Date,
+                           shape: (String) -> String? = { AgentAnswer.summary(ofMarkdown: $0) }) -> String? {
         for entry in AgentAnswer.entries(data) {
             guard let type = entry["type"] as? String, type == "assistant" || type == "user" else { continue }
             if entry["isSidechain"] as? Bool == true || entry["isMeta"] as? Bool == true { continue }
@@ -47,9 +52,9 @@ enum ClaudeTranscriptTail {
                 switch call["name"] as? String {
                 case "AskUserQuestion":
                     let first = (input?["questions"] as? [[String: Any]])?.first
-                    return (first?["question"] as? String).flatMap { AgentAnswer.summary(ofMarkdown: $0) }
+                    return (first?["question"] as? String).flatMap(shape)
                 case "ExitPlanMode":
-                    return (input?["plan"] as? String).flatMap { AgentAnswer.summary(ofMarkdown: $0) }
+                    return (input?["plan"] as? String).flatMap(shape)
                 default:
                     return nil
                 }
@@ -58,7 +63,7 @@ enum ClaudeTranscriptTail {
                 .compactMap { $0["text"] as? String }
                 .joined(separator: "\n\n")
             if text.isEmpty { continue }
-            return AgentAnswer.summary(ofMarkdown: text)
+            return shape(text)
         }
         return nil
     }

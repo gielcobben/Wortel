@@ -671,7 +671,8 @@ final class SessionManager {
     /// hides, as `attention(inFolder:)` does for a folder.
     func attention(inPinned pinned: Bool, of window: SessionWindow) -> AttentionKind? {
         guard pinned ? pinnedCollapsed : looseCollapsed else { return nil }
-        return AttentionKind.loudest(of: sessionsHidden(inPinned: pinned, of: window).map(\.attention))
+        return AttentionKind.loudest(of: sessionsHidden(inPinned: pinned, of: window)
+            .map { self.wantsYou($0) ? $0.attention : nil })
     }
 
     /// Whether a folded Pinned or Sessions header is hiding a session at
@@ -689,7 +690,7 @@ final class SessionManager {
     /// window behind another, or while you were away) is one its row shows
     /// as well, and leaving it out left no titlebar saying anything.
     func attentionBehindSidebar(of window: SessionWindow) -> AttentionKind? {
-        AttentionKind.loudest(of: sessions(in: window).lazy.map(\.attention))
+        AttentionKind.loudest(of: sessions(in: window).lazy.map { self.wantsYou($0) ? $0.attention : nil })
     }
 
     private func sessionsHidden(inPinned pinned: Bool, of window: SessionWindow) -> some Sequence<Session> {
@@ -1205,6 +1206,9 @@ final class SessionManager {
         // One already past is due now: `syncReminders` fires it once launch is done.
         session.remindAt = entry.remindAt
         session.createdAt = entry.createdAt
+        session.startedBy = entry.startedBy
+        session.isPlayer = entry.player ?? false
+        session.owedRelays = entry.owedRelays ?? []
         // Saved before Returns were kept: when keys last went in is the
         // nearest thing, read once here so a click later never moves it.
         session.lastSentAt = entry.lastSentAt ?? entry.lastTypedAt
@@ -1881,7 +1885,8 @@ final class SessionManager {
     /// the right one (`wortel new --cwd` into another project isn't).
     @discardableResult
     func newSession(cwd: String? = nil, inFolder folder: String? = nil, beside: Session? = nil,
-                    via origin: SessionOrigin = .menu, starting start: SessionStart) -> Session {
+                    via origin: SessionOrigin = .menu, select: Bool = true,
+                    starting start: SessionStart) -> Session {
         // New sessions land next to what you're looking at: the explicit folder
         // (header context menu) or the selected session's folder, else top level.
         let selected = beside ?? (placingWindow ?? activeWindow)?.selected
@@ -1902,7 +1907,7 @@ final class SessionManager {
         // folder, gets one of its own. Not where the caller named the place.
         if cwd == nil, let own = agentFolder(for: directory, starting: start) {
             return makeSession(cwd: own.path, inFolder: dir, beside: beside, via: origin,
-                               starting: start) { [weak self] session in
+                               starting: start, select: select) { [weak self] session in
                 guard let self else { return }
                 let leaf = self.uniqueLeaf(own.name, in: dir)
                 session.name = dir.map { "\($0)/\(leaf)" } ?? leaf
@@ -1910,7 +1915,8 @@ final class SessionManager {
         }
         // Through `prepare`, because selecting the row starts its shell, and
         // that is before this returns.
-        return makeSession(cwd: directory, inFolder: dir, beside: beside, via: origin, starting: start)
+        return makeSession(cwd: directory, inFolder: dir, beside: beside, via: origin, starting: start,
+                           select: select)
     }
 
     /// Whether a session started in `path` from `session` belongs beside it:
@@ -1966,9 +1972,14 @@ final class SessionManager {
     /// nothing, or a line of the caller's own (`SessionStart`). Read here and
     /// nowhere else, when the row is made, so a worktree session that is
     /// still being prepared keeps the answer it was made with.
+    ///
+    /// `select: false` is `wortel spawn`'s: the row is made where it belongs
+    /// and nothing else moves. Not selected, no folder unfolded, nothing on
+    /// the trail, so whoever is typing elsewhere is not taken away from it.
     private func makeSession(
         cwd directory: String?, inFolder dir: String?, beside: Session? = nil, via origin: SessionOrigin,
-        starting start: SessionStart, reported: Bool = true, prepare: ((Session) -> Void)? = nil
+        starting start: SessionStart, reported: Bool = true, select: Bool = true,
+        prepare: ((Session) -> Void)? = nil
     ) -> Session {
         let preferred = AppSettings.shared.newSessionCommand
         let usesCommand = start.usesPreferredCommand(stored: preferred)
@@ -2011,12 +2022,14 @@ final class SessionManager {
         let madeIn = placingWindow ?? activeWindow
         let madeFrom = beside?.id ?? madeIn?.selectedID
         normalizeOrder() // slot the new row into its folder's contiguous block
-        // Never select into a hidden row.
-        if let dir { collapsedFolders.remove(dir) } else { setLooseCollapsed(false) }
-        selectedID = session.id
-        // Making a session from one is using it, however short the visit:
-        // ⌘N, do the thing, ⌘W lands back where ⌘N was pressed.
-        if let madeFrom, let madeIn { noteTrail(madeFrom, in: madeIn) }
+        if select {
+            // Never select into a hidden row.
+            if let dir { collapsedFolders.remove(dir) } else { setLooseCollapsed(false) }
+            selectedID = session.id
+            // Making a session from one is using it, however short the visit:
+            // ⌘N, do the thing, ⌘W lands back where ⌘N was pressed.
+            if let madeFrom, let madeIn { noteTrail(madeFrom, in: madeIn) }
+        }
         scheduleSave()
         if reported { Telemetry.capture(.sessionCreated(via: origin, command: usesCommand)) }
         return session
@@ -2132,27 +2145,29 @@ final class SessionManager {
     /// on screen while it runs.
     @discardableResult
     func newSession(onBranch branch: String, base: String? = nil, from: String?,
-                    inFolder folder: String? = nil, after fetch: Task<Void, Never>? = nil,
+                    inFolder folder: String? = nil, beside: Session? = nil, select: Bool = true,
+                    after fetch: Task<Void, Never>? = nil,
                     starting start: SessionStart, completion: WorktreeCompletion? = nil) -> Session? {
         let branch = GitWorktree.branchName(from: branch)
         guard !branch.isEmpty, let from else { return nil }
         return beginWorktreeSession(.branch(branch, base: base), branch: branch,
                                     leaf: GitWorktree.sessionLeaf(forBranch: branch),
-                                    from: from, inFolder: folder, after: fetch,
-                                    starting: start, completion: completion)
+                                    from: from, inFolder: folder, beside: beside, select: select,
+                                    after: fetch, starting: start, completion: completion)
     }
 
     /// A session on pull request `pr`, in a worktree of its own on
     /// `worktree/pr-<n>`: the sheet given `#123` or a URL, or `wortel new --pr`.
     @discardableResult
     func newSession(onPullRequest pr: PullRequestRef, from: String?, inFolder folder: String? = nil,
+                    beside: Session? = nil,
                     after fetch: Task<Void, Never>? = nil, starting start: SessionStart,
                     completion: WorktreeCompletion? = nil) -> Session? {
         guard let from else { return nil }
         return beginWorktreeSession(.pullRequest(pr), branch: pr.branch,
                                     leaf: GitWorktree.sessionLeaf(forBranch: pr.branch),
-                                    from: from, inFolder: folder, after: fetch,
-                                    starting: start, completion: completion)
+                                    from: from, inFolder: folder, beside: beside, select: true,
+                                    after: fetch, starting: start, completion: completion)
     }
 
     /// What a caller waiting on a worktree session hears once it's ready: the
@@ -2165,7 +2180,8 @@ final class SessionManager {
     /// it's preparing on its own page, and becomes a terminal when git is done.
     private func beginWorktreeSession(
         _ request: WorktreePreparation.Request, branch: String?, leaf: String, from: String,
-        inFolder folder: String?, after fetch: Task<Void, Never>?, starting start: SessionStart,
+        inFolder folder: String?, beside: Session?, select: Bool,
+        after fetch: Task<Void, Never>?, starting start: SessionStart,
         completion: WorktreeCompletion?
     ) -> Session {
         let dir = folder ?? self.folder(forRepositoryAt: from)
@@ -2177,8 +2193,11 @@ final class SessionManager {
         let name = start.input(preferred: AppSettings.shared.newSessionCommand)
             .flatMap(AgentCommands.agent(in:))
             .map { uniqueLeaf(ChatFolder.sessionName(for: $0), in: dir) } ?? leaf
-        let session = makeSession(cwd: nil, inFolder: dir,
-                                  via: .worktree, starting: start, reported: false) { session in
+        // Beside the caller only when it is in that folder: in another
+        // project's it is no anchor, and the row goes where ⌘O would put it.
+        let anchor = beside.flatMap { $0.folderPath == dir ? $0 : nil }
+        let session = makeSession(cwd: nil, inFolder: dir, beside: anchor,
+                                  via: .worktree, starting: start, reported: false, select: select) { session in
             session.name = session.folderPath.map { "\($0)/\(name)" } ?? name
             session.worktreeBranch = branch
             session.preparation = WorktreePreparation(request: request, from: from, branch: branch ?? "")
@@ -2881,9 +2900,43 @@ final class SessionManager {
         scheduleSave()
     }
 
+    /// What to do with a conductor's players when its row is closed.
+    enum ConductorClose {
+        /// The conductor and every player, each ended as closing it would.
+        case all
+        /// The conductor alone; the players stay as ordinary sessions.
+        case keepPlayers
+        case cancel
+    }
+
+    /// Asks what to do with a conductor's open players, set by the app layer.
+    /// When nil, the players are kept.
+    @ObservationIgnored var confirmCloseConductor: ((Session, [Session], @escaping (ConductorClose) -> Void) -> Void)?
+
     /// Interactive close (menu / context menu / ⌘W): confirms first if the
     /// session still has a running process, otherwise closes immediately.
+    /// A conductor with open players asks about them first, once.
     func requestClose(_ session: Session) {
+        let players = players(of: session)
+        if !players.isEmpty {
+            let ask = confirmCloseConductor ?? { _, _, answer in answer(.keepPlayers) }
+            ask(session, players) { [weak self] answer in
+                guard let self, self.sessions.contains(where: { $0.id == session.id }) else { return }
+                switch answer {
+                case .all:
+                    self.end([session] + self.players(of: session))
+                case .keepPlayers:
+                    for player in self.players(of: session) {
+                        player.isPlayer = false
+                        self.releasePlayer(player)
+                    }
+                    self.requestClose(session)
+                case .cancel:
+                    break
+                }
+            }
+            return
+        }
         let needsConfirm = session.needsConfirmClose || hasBackgroundWork?(session) == true
         guard needsConfirm, let confirmClose else {
             end(session)
@@ -2990,11 +3043,12 @@ final class SessionManager {
     /// pressed on it as it opens (`newWorktreeSessionFromSheet`).
     @discardableResult
     func newWorktreeSession(from directory: String? = nil, inFolder folder: String? = nil,
+                            beside: Session? = nil,
                             starting start: SessionStart, completion: WorktreeCompletion? = nil) -> Session? {
         guard let from = directory ?? branchSource() else { return nil }
         let fetch = Task { await fetchFromOrigin(in: from) }
         return newSession(onBranch: placeholderBranch(), base: nil, from: from, inFolder: folder,
-                          after: fetch, starting: start, completion: completion)
+                          beside: beside, after: fetch, starting: start, completion: completion)
     }
 
     /// A placeholder branch name no session, archived one or worktree has.
@@ -3509,7 +3563,7 @@ final class SessionManager {
     /// Whether any session is currently waiting on the user (drives menu
     /// enablement for "Next Waiting Session").
     var hasAttention: Bool {
-        sessions.contains { $0.attention != nil }
+        sessions.contains(where: wantsYou)
     }
 
     /// Jump to the session that most needs the user — "take me to whatever
@@ -3519,14 +3573,14 @@ final class SessionManager {
     /// waiting. Selecting it clears its attention and flashes the ring.
     func selectNextAttention() {
         guard !sessions.isEmpty,
-              let loudest = sessions.compactMap(\.attention).max(by: { $0.priority < $1.priority })
+              let loudest = sessions.filter(wantsYou).compactMap(\.attention).max(by: { $0.priority < $1.priority })
         else { return }
         // In the order the sidebar shows them, so the jump goes down the rows.
         let ordered = sessionsInSidebarOrder
         let start = ordered.firstIndex { $0.id == selectedID } ?? -1
         for offset in 1...ordered.count {
             let candidate = ordered[(start + offset) % ordered.count]
-            if candidate.attention == loudest {
+            if candidate.attention == loudest, wantsYou(candidate) {
                 selectedID = candidate.id
                 // Only when it actually lands. Counting the misses would report
                 // the shortcut as used by someone who pressed it and got
@@ -3833,6 +3887,14 @@ final class SessionManager {
         // A resume typed and not yet answered: the agent is on its way up.
         if let owed = session.owedResume, owed.isOwed(at: Date()) {
             if !pressure { armSleep(session, after: AgentSleep.finishedAfter, replacing: true) }
+            return
+        }
+        // A conductor whose players are at work, or have relays waiting for
+        // it, stays awake: what it waits for is on its way, and waking it
+        // for each relay would be a resume a minute. Asked again in an hour.
+        if players(of: session).contains(where: { playerWorking($0) || !$0.owedRelays.isEmpty }) {
+            AgentSleepLog.log.info("session \(session.id.uuidString, privacy: .public) stays awake: conducting")
+            armSleep(session, after: AgentSleep.finishedAfter, replacing: true)
             return
         }
         guard let candidate = sleepCandidate(for: session) else {
@@ -4646,6 +4708,10 @@ final class SessionManager {
             pendingCloses[session.id]?.turnEnded = true
             scheduleCloseCheck(session, after: 0.5)
         }
+        // A conductor at rest may be told what its players owe it.
+        if sessions.contains(where: { $0.startedBy == session.id && !$0.owedRelays.isEmpty }) {
+            scheduleRelays(to: session, after: 1)
+        }
     }
 
     /// Look at which conversation the running agent is in: when it starts,
@@ -4716,54 +4782,87 @@ final class SessionManager {
     /// The fixed text is what is left for another agent, a conversation not
     /// known, or an answer that is only code.
     private func announceFinishedTurn(_ session: Session, startedAt: Date?) {
-        let raise = { [weak self, weak session] (answer: String?) in
+        let raise = { [weak self, weak session] (answer: String?, whole: String?) in
             guard let self, let session else { return }
             self.raiseReported(session, kind: .turnDone, body: answer ?? Self.fixedWords(for: .turnDone),
-                               source: answer == nil ? "status" : "status-answer")
+                               source: answer == nil ? "status" : "status-answer", answer: whole)
             // A finished turn is the best moment to (re)name the session from
             // what's now on screen, even when it's the one you're watching.
             self.considerAutoName(session)
         }
-        guard let agent = session.runningAgent, AgentConversation.exact.contains(agent),
-              let cwd = session.runningCwd ?? session.cwd, let startedAt,
-              session.liveConversationID != nil || agent == "codex"
-        else { return raise(nil) }
-        let id = session.liveConversationID
-        // Other sessions' conversations, which are never this one's to quote.
-        let others = Set(sessions.compactMap { $0 === session ? nil : $0.liveConversationID })
         // Two seconds of slack: the prompt that opened the turn is stamped
         // when the agent wrote it, which can be a moment before it said
         // `working`.
-        let since = startedAt.addingTimeInterval(-2)
+        guard let startedAt, let reading = answerReading(of: session, since: startedAt.addingTimeInterval(-2))
+        else { return raise(nil, nil) }
+        // A player's turn is relayed with its answer whole, for its conductor
+        // to read (`deliverRelays`).
+        let wantsWhole = session.isPlayer
         DispatchQueue.global(qos: .userInitiated).async {
-            var answer: String?
+            let answer = reading.read { AgentAnswer.summary(ofMarkdown: $0) }
+            let whole = wantsWhole ? reading.read(shape: AgentAnswer.whole) : nil
+            DispatchQueue.main.async { [weak self, weak session] in
+                guard let self, let session else { return }
+                // Working again while the file was read: it carried on.
+                guard !session.isBusy, self.busyTimers[session.id] == nil else { return }
+                raise(answer, whole)
+            }
+        }
+    }
+
+    /// Where a session's agent keeps its last answer, gathered on the main
+    /// thread so the file can be read off it. nil for an agent whose files
+    /// aren't known (`AgentConversation.exact`), or a conversation not known
+    /// (Codex finds its own rollout without one). `asleep` also takes the
+    /// conversation of an agent put to sleep, for `wortel read --answer`; a
+    /// turn that just ended is the live one's.
+    func answerReading(of session: Session, since: Date, asleep: Bool = false) -> AnswerReading? {
+        guard let agent = session.runningAgent ?? (asleep ? session.sleep.agent?.marker.agent : nil),
+              AgentConversation.exact.contains(agent),
+              let cwd = session.runningCwd ?? session.cwd
+        else { return nil }
+        let id = session.liveConversationID ?? (asleep ? session.sleep.agent?.conversationID : nil)
+        guard id != nil || agent == "codex" else { return nil }
+        // Other sessions' conversations, which are never this one's to quote.
+        let others = Set(sessions.compactMap { $0 === session ? nil : $0.liveConversationID })
+        return AnswerReading(agent: agent, id: id, cwd: cwd, since: since, others: others)
+    }
+
+    /// One agent's last answer, to be read off the main thread: blocking
+    /// file reads (a transcript's tail, a rollout, a session file) or one
+    /// SQLite query.
+    struct AnswerReading: Sendable {
+        let agent: String
+        let id: String?
+        let cwd: String
+        let since: Date
+        let others: Set<String>
+
+        /// The answer as `shape` makes it (`AgentAnswer.summary` for a
+        /// banner, `AgentAnswer.whole` for a relay), or nil when the turn
+        /// since `since` left none.
+        func read(shape: (String) -> String?) -> String? {
             switch (agent, id) {
             case ("claude", let id?):
-                answer = AgentResumeStore.claudeTranscript(id: id, cwd: cwd)
+                return AgentResumeStore.claudeTranscript(id: id, cwd: cwd)
                     .flatMap(ClaudeTranscriptTail.readTail(of:))
-                    .flatMap { ClaudeTranscriptTail.lastAnswer($0, since: since) }
+                    .flatMap { ClaudeTranscriptTail.lastAnswer($0, since: since, shape: shape) }
             case ("codex", _):
                 // Through `turnReading` for which rollout, not for whether: a
                 // `/new` or `/resume` inside Codex leaves the known id behind.
                 if case .turn(let tail, _) = AgentConversation.Codex.turnReading(
                     conversation: id, cwd: cwd, since: since, others: others) {
-                    answer = AgentAnswer.codex(tail, since: since)
+                    return AgentAnswer.codex(tail, since: since, shape: shape)
                 }
+                return nil
             case ("pi", let id?):
-                answer = AgentConversation.Pi.file(id: id, cwd: cwd)
+                return AgentConversation.Pi.file(id: id, cwd: cwd)
                     .flatMap(ClaudeTranscriptTail.readTail(of:))
-                    .flatMap { AgentAnswer.pi($0, since: since) }
+                    .flatMap { AgentAnswer.pi($0, since: since, shape: shape) }
             case ("opencode", let id?):
-                answer = OpenCodeStore.lastAnswer(conversation: id, since: since)
-                    .flatMap { AgentAnswer.summary(ofMarkdown: $0) }
+                return OpenCodeStore.lastAnswer(conversation: id, since: since).flatMap(shape)
             default:
-                break
-            }
-            DispatchQueue.main.async { [weak self, weak session] in
-                guard let self, let session else { return }
-                // Working again while the file was read: it carried on.
-                guard !session.isBusy, self.busyTimers[session.id] == nil else { return }
-                raise(answer)
+                return nil
             }
         }
     }
@@ -4963,9 +5062,16 @@ final class SessionManager {
     /// Raise what a report came to, and remember that a report raised it:
     /// that, and nothing else on the session, is what a later report may take
     /// back (`reportRaised`).
+    ///
+    /// The one place every reported turn end and block passes, after the
+    /// settle and the reading of the answer: so it is also where a player's
+    /// turn becomes a relay to its conductor (`noteRelay`), with `answer`
+    /// whole when it was read.
     private func raiseReported(_ session: Session, kind: AttentionKind, body: String, source: String,
-                               quietly: Bool = false) {
-        raiseAttention(session, kind: kind, title: session.name, body: body, source: source, quietly: quietly)
+                               quietly: Bool = false, answer: String? = nil) {
+        let routed = noteRelay(from: session, kind: kind, answer: answer, replayed: source == "status-replayed")
+        raiseAttention(session, kind: kind, title: session.name, body: body, source: source,
+                       quietly: quietly, routed: routed)
         if session.attention == kind { reportRaised[session.id] = kind }
     }
 
@@ -5206,6 +5312,7 @@ final class SessionManager {
     private func clearAttention(_ session: Session, refreshingBadge: Bool = true) -> Bool {
         raisedWhileAway.remove(session.id)
         reportRaised.removeValue(forKey: session.id)
+        routedAttention.remove(session.id)
         guard session.attention != nil else { return false }
         AgentStatusLog.log.debug("attention cleared id=\(session.id.uuidString, privacy: .public)")
         session.attention = nil
@@ -5427,14 +5534,21 @@ final class SessionManager {
     /// `quietly`: the dot and the badge, with no banner and no sound. For what
     /// happened while Wortel was closed, which is worth finding and not worth
     /// a banner per session at launch.
+    ///
+    /// `routed`: an orchestra's conductor answers it (`noteRelay`). The dot
+    /// and `turnOutcomes` as usual, so the row and `wortel list` say what
+    /// happened; no banner, no sound, and nothing that counts what waits on
+    /// the person counts it (`wantsYou`).
     private func raiseAttention(_ session: Session, kind: AttentionKind, title: String, body: String,
-                                source: String, quietly: Bool = false) {
+                                source: String, quietly: Bool = false, routed: Bool = false) {
+        let quietly = quietly || routed
         // Logged before the gates, and always: when a dot shows up on a session
         // the user hasn't touched in days, the only question worth answering is
         // which signal raised it — and that used to be unanswerable, because
         // every trace line named the signal without naming the session.
         AgentStatusLog.log.debug("""
             attention \(source, privacy: .public) kind=\(String(describing: kind), privacy: .public) \
+            routed=\(routed, privacy: .public) \
             id=\(session.id.uuidString, privacy: .public) name=\(session.name, privacy: .private)
             """)
         // Before the viewing gate: whether anyone is looking doesn't change
@@ -5471,6 +5585,7 @@ final class SessionManager {
         // Past the gate while on screen means nobody is there to see it, so
         // being on screen can't answer it either (`raisedWhileAway`).
         if whileAway { raisedWhileAway.insert(session.id) }
+        if routed { routedAttention.insert(session.id) } else { routedAttention.remove(session.id) }
         session.attention = kind // observed → sidebar dot
         // The quieter tier: mark it unread too, at the highest kind seen, so the
         // trail survives past the loud dot until you've actually engaged.
@@ -5828,7 +5943,8 @@ final class SessionManager {
     /// system exists to prevent.
     func attention(inFolder folder: String, of window: SessionWindow) -> AttentionKind? {
         guard collapsedFolders.contains(folder) else { return nil }
-        return AttentionKind.loudest(of: sessionsHidden(inFolder: folder, of: window).map(\.attention))
+        return AttentionKind.loudest(of: sessionsHidden(inFolder: folder, of: window)
+            .map { self.wantsYou($0) ? $0.attention : nil })
     }
 
     /// Whether a collapsed folder is hiding a session at work: the three dots
@@ -5858,12 +5974,269 @@ final class SessionManager {
 
     /// Dock badge = number of background sessions waiting on the user.
     private func refreshDockBadge() {
-        let count = sessions.reduce(into: 0) { $0 += $1.needsAttention ? 1 : 0 }
+        let count = sessions.reduce(into: 0) { $0 += wantsYou($1) ? 1 : 0 }
         NSApp.dockTile.badgeLabel = count > 0 ? String(count) : nil
         // Setting the label is supposed to be enough, and mostly is; asking for
         // the redraw costs nothing and removes the one case where it isn't.
         NSApp.dockTile.display()
         onAttentionChanged?()
+    }
+
+    // MARK: - Orchestra (an experiment: macos/docs/orchestra-plan.md)
+
+    /// Sessions whose standing dot is one an orchestra's conductor answers:
+    /// a player's finished turn, or a conductor's turn a relay started while
+    /// its players still work. The row shows it; the Dock badge, a folded
+    /// header, the menu bar and Next Waiting Session leave it out, and no
+    /// banner was posted for it (`raiseAttention`'s `routed`).
+    private(set) var routedAttention: Set<Session.ID> = []
+    /// When the person last typed text into each session (not a script, not
+    /// a click): a conductor holds its relays while this is after its last
+    /// Return, as there may be a draft in its box.
+    @ObservationIgnored private var personTypedAt: [Session.ID: Date] = [:]
+    /// Players the person typed into since their last relay.
+    @ObservationIgnored private var personSpokeTo: Set<Session.ID> = []
+    /// Relays typed into each conductor since the person last typed there.
+    @ObservationIgnored private var relaysInARow: [Session.ID: Int] = [:]
+    /// Conductors whose turn now was started by a relay, not by the person.
+    @ObservationIgnored private var relayTurn: Set<Session.ID> = []
+    /// Conductors told about relays held behind a draft or the brake, so
+    /// that is said once per wait, not every tick.
+    @ObservationIgnored private var relayHoldRaised: Set<Session.ID> = []
+    /// Conductors a relay is being typed into right now.
+    @ObservationIgnored private var relaying: Set<Session.ID> = []
+    /// Asks again every few seconds while any relay is owed, and stops when
+    /// none is: what it waits on (a turn, a question answered, a wake, a
+    /// Return) has no one event that says so.
+    @ObservationIgnored private var relayTimer: Timer?
+
+    /// The players a session started with `wortel spawn` that are still open,
+    /// in sidebar order.
+    func players(of conductor: Session) -> [Session] {
+        sessions.filter { $0.isPlayer && $0.startedBy == conductor.id }
+    }
+
+    /// The conductor a player relays to, while it is open.
+    func conductor(of player: Session) -> Session? {
+        guard player.isPlayer, let id = player.startedBy else { return nil }
+        return session(id: id)
+    }
+
+    /// Whether a session's dot is waiting on the person: it has one, and it
+    /// is not one its conductor answers (`routedAttention`).
+    func wantsYou(_ session: Session) -> Bool {
+        session.attention != nil && !routedAttention.contains(session.id)
+    }
+
+    /// A player still at work: its worktree being made, or its turn running.
+    private func playerWorking(_ player: Session) -> Bool {
+        let activity = activity(of: player)
+        return player.preparation != nil || activity.busy || activity.settling
+    }
+
+    /// An agent is in the conductor row, running or asleep, or it is being
+    /// brought back after a launch. While none is, its players speak to the
+    /// person and what was owed is dropped.
+    private func conductorPresent(_ conductor: Session) -> Bool {
+        conductor.runningAgent != nil || conductor.sleep.agent != nil || conductorComingBack(conductor)
+    }
+
+    /// The first minute after a launch, while a resumed agent's marker may
+    /// not be back yet.
+    private func conductorComingBack(_ conductor: Session) -> Bool {
+        conductor.runningAgent == nil && Date().timeIntervalSince(launchedAt) < 60
+    }
+
+    /// The person typed text into `session`: a draft may be in its box, the
+    /// brake lets go, and a turn it starts is theirs, not a relay's.
+    private func notePersonTyped(_ session: Session) {
+        personTypedAt[session.id] = Date()
+        relaysInARow[session.id] = nil
+        relayTurn.remove(session.id)
+        // The dot that said relays were held is answered by typing; a
+        // program's own question is not.
+        if relayHoldRaised.remove(session.id) != nil, session.attention == .needsInput,
+           programRecords[session.id]?.block == nil {
+            clearAttention(session)
+        }
+        if session.isPlayer { personSpokeTo.insert(session.id) }
+    }
+
+    /// What a turn end or a block in `session` comes to for an orchestra, at
+    /// `raiseReported`. A player's finished or failed turn becomes a relay
+    /// owed to its conductor. Returns whether the attention is the
+    /// conductor's to answer (`routed`): then the row gets its dot and the
+    /// person no banner.
+    ///
+    /// Never for a block: a permission, a sign-in or a question menu is the
+    /// person's, because one agent must not approve another's command, and
+    /// a key typed into a menu can pick the wrong choice. Never for a report
+    /// replayed after a relaunch: the turn may have been relayed already.
+    private func noteRelay(from session: Session, kind: AttentionKind, answer: String?, replayed: Bool) -> Bool {
+        guard !session.isPlayer else {
+            guard kind == .turnDone || kind == .failed, !replayed,
+                  let conductor = conductor(of: session), conductorPresent(conductor) else { return false }
+            let relay = Orchestra.Relay(
+                outcome: kind == .failed ? .failed : .finished,
+                // Kept short of the file growing without end; the message cuts it.
+                answer: answer.map { String($0.prefix(Orchestra.relayAnswerLimit * 2)) },
+                personSpoke: personSpokeTo.remove(session.id) != nil, at: Date())
+            // Three at most: a player that ends turn after turn with nobody
+            // listening needs its last words passed on, not every one.
+            session.owedRelays = Array((session.owedRelays + [relay]).suffix(3))
+            AgentStatusLog.log.debug("""
+                relay owed outcome=\(relay.outcome.rawValue, privacy: .public) \
+                player=\(session.id.uuidString, privacy: .public) \
+                conductor=\(conductor.id.uuidString, privacy: .public)
+                """)
+            scheduleSave()
+            // A moment's gathering, so players that finish together are one
+            // message.
+            scheduleRelays(to: conductor, after: 2)
+            return true
+        }
+        // A conductor's own turn that a relay started ends quietly while
+        // there is more to come: a banner per relay is a banner that asks
+        // nothing. Its question, an answer to the person's own message and
+        // the turn after the last player is done all come as usual.
+        guard kind == .turnDone, relayTurn.contains(session.id) else { return false }
+        return players(of: session).contains { playerWorking($0) || !$0.owedRelays.isEmpty }
+    }
+
+    /// Ask whether `conductor` can be told what it is owed, `after` seconds
+    /// from now, and keep asking while anything is owed anywhere.
+    private func scheduleRelays(to conductor: Session, after delay: TimeInterval) {
+        let id = conductor.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let conductor = self.session(id: id) else { return }
+            self.deliverRelays(to: conductor)
+        }
+        guard relayTimer == nil else { return }
+        relayTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.relayTick() }
+        }
+    }
+
+    private func relayTick() {
+        let conductors = Set(sessions.compactMap { $0.owedRelays.isEmpty ? nil : $0.startedBy })
+        guard !conductors.isEmpty else {
+            relayTimer?.invalidate()
+            relayTimer = nil
+            return
+        }
+        for player in sessions where !player.owedRelays.isEmpty && conductor(of: player) == nil {
+            // Its conductor closed: nothing left to tell.
+            releasePlayer(player)
+        }
+        for id in conductors { if let conductor = session(id: id) { deliverRelays(to: conductor) } }
+    }
+
+    /// What `RelayDelivery` is asked about a conductor.
+    private func relayInputs(_ conductor: Session) -> RelayDelivery.Inputs {
+        let activity = activity(of: conductor)
+        let typed = personTypedAt[conductor.id] ?? .distantPast
+        // Past the person's last Return (plus the moment between the key and
+        // `onSubmit`): text in the box that nobody sent.
+        let draft = typed > (conductor.lastSentAt ?? .distantPast).addingTimeInterval(0.5)
+        return RelayDelivery.Inputs(
+            agentPresent: conductor.runningAgent != nil || conductor.sleep.agent != nil,
+            comingBack: conductorComingBack(conductor),
+            asleep: conductor.sleep.agent != nil,
+            reports: reports(conductor),
+            working: activity.busy || activity.settling,
+            asking: isAsking(conductor),
+            draft: draft,
+            inARow: relaysInARow[conductor.id] ?? 0)
+    }
+
+    static let relayHoldSource = "relay-hold"
+
+    /// Type what is owed to `conductor`, in one message, when
+    /// `RelayDelivery` says it may be; otherwise wake it, wait, or drop it.
+    private func deliverRelays(to conductor: Session) {
+        let owing = players(of: conductor).filter { !$0.owedRelays.isEmpty }
+        guard !owing.isEmpty, !relaying.contains(conductor.id) else { return }
+        switch RelayDelivery.decide(relayInputs(conductor)) {
+        case .drop:
+            AgentStatusLog.log.debug("relays dropped, no agent in conductor=\(conductor.id.uuidString, privacy: .public)")
+            owing.forEach(releasePlayer)
+        case .wake:
+            if case .gaveUp = wake(conductor) {
+                AgentStatusLog.log.debug("relays dropped, conductor did not wake=\(conductor.id.uuidString, privacy: .public)")
+                owing.forEach(releasePlayer)
+            }
+        case .wait(let reason):
+            holdRelays(for: conductor, because: reason, oldest: owing.compactMap(\.owedRelays.first?.at).min())
+        case .deliver:
+            typeRelays(owing, into: conductor)
+        }
+    }
+
+    /// Said once on the conductor when its relays are held on the person:
+    /// behind what they may have typed for a while, or by the brake.
+    private func holdRelays(for conductor: Session, because reason: RelayDelivery.Reason, oldest: Date?) {
+        let body: String
+        switch reason {
+        case .draft:
+            guard let oldest, Date().timeIntervalSince(oldest) >= Orchestra.draftPatience else { return }
+            body = "Your players have news, held while you may be typing here. Send your message, or press Return on an empty prompt."
+        case .brake:
+            body = "\(Orchestra.brakeAfter) relays in a row with nothing from you. Type here to let the next ones through."
+        case .working, .asking, .starting:
+            return
+        }
+        guard relayHoldRaised.insert(conductor.id).inserted else { return }
+        raiseAttention(conductor, kind: .needsInput, title: conductor.name, body: body, source: Self.relayHoldSource)
+    }
+
+    /// Paste the owed relays into the conductor and press Return, as `wortel
+    /// send` would, once its terminal can take a paste. Asked again at the
+    /// last moment: the person may have started typing meanwhile.
+    private func typeRelays(_ owing: [Session], into conductor: Session) {
+        guard let view = warmSurface(of: conductor), !view.shellHasExited else { return }
+        relaying.insert(conductor.id)
+        view.whenPasteReachesProgram(within: WortelCLI.sendPatience) { [weak self, weak view, weak conductor] ready in
+            guard let self, let conductor else { return }
+            self.relaying.remove(conductor.id)
+            guard ready, let view, RelayDelivery.decide(self.relayInputs(conductor)) == .deliver else { return }
+            let owing = self.players(of: conductor).filter { !$0.owedRelays.isEmpty }
+            guard !owing.isEmpty else { return }
+            let relays = owing.flatMap { player in
+                player.owedRelays.map { (from: self.relaySender(player), relay: $0) }
+            }
+            view.sendText(Orchestra.message(relays), scripted: true)
+            for player in owing { player.owedRelays = [] }
+            self.relaysInARow[conductor.id, default: 0] += relays.count
+            self.relayTurn.insert(conductor.id)
+            self.relayHoldRaised.remove(conductor.id)
+            self.scheduleSave()
+            AgentStatusLog.log.debug("""
+                relays typed count=\(relays.count, privacy: .public) \
+                conductor=\(conductor.id.uuidString, privacy: .public)
+                """)
+            DispatchQueue.main.asyncAfter(deadline: .now() + WortelCLIService.returnAfterPaste) { [weak view] in
+                view?.pressReturn(scripted: true)
+            }
+        }
+    }
+
+    private func relaySender(_ player: Session) -> Orchestra.From {
+        Orchestra.From(name: player.leafName, id: player.id.uuidString,
+                       branch: player.worktreeBranch ?? player.homeCheckout.flatMap {
+                           GitWorktree.checkedOutBranch(at: $0.root) })
+    }
+
+    /// A player whose conductor can no longer be told: what it owed is
+    /// dropped, and its dot is the person's again, with the banner it was
+    /// spared.
+    private func releasePlayer(_ player: Session) {
+        player.owedRelays = []
+        scheduleSave()
+        guard routedAttention.remove(player.id) != nil else { return }
+        refreshDockBadge()
+        if let kind = player.attention, let content = attentionContent[player.id] {
+            onNeedsAttention?(player, kind, content.title ?? player.name, content.body, false)
+        }
     }
 
     // MARK: - Auto-naming
@@ -6199,7 +6572,9 @@ final class SessionManager {
             reportedState: agent == nil ? nil : programRecords[session.id].map {
                 ($0.said?.state ?? .idle).rawValue
             },
-            agentPaintedDark: session.runningAgent == nil ? nil : session.agentPaintedDark)
+            agentPaintedDark: session.runningAgent == nil ? nil : session.agentPaintedDark,
+            startedBy: session.startedBy, player: session.isPlayer ? true : nil,
+            owedRelays: session.owedRelays.isEmpty ? nil : session.owedRelays)
     }
 
     /// The agent the next launch should bring back in `session`, and its
@@ -6520,9 +6895,10 @@ final class SessionManager {
                 self.lastTypedAt[session.id] = Date()
                 self.noteUserInput(session)
             }
-            view.onTextInput = { [weak self, weak session] in
+            view.onTextInput = { [weak self, weak session] scripted in
                 guard let self, let session else { return }
                 self.lastKeysAt[session.id] = Date()
+                if !scripted { self.notePersonTyped(session) }
                 // Somebody is using it: no restart under their hands.
                 self.repaintInPlace.remove(session.id)
             }

@@ -162,13 +162,71 @@ final class WortelCommandTests: XCTestCase {
         XCTAssertThrowsError(try parse(["cd", "My", "Project"]))
     }
 
-    /// `close` is the caller's own session only, and takes nothing: a stray
-    /// word is more likely a session name, which it refuses to act on.
-    func testCloseIsTheCallersOnly() {
+    /// `close` is the caller's own session, and takes no word: a stray one
+    /// is more likely a session name, which it refuses to act on. Another
+    /// session only by `--session`, as its own case, which the app takes
+    /// only from that session's conductor.
+    func testCloseIsTheCallersOrItsPlayers() {
         XCTAssertEqual(try parse(["close"]), .close(session: session))
         XCTAssertThrowsError(try parse(["close", "other"]))
-        XCTAssertThrowsError(try parse(["close", "--session", "other"]))
+        XCTAssertEqual(try parse(["close", "--session", "other"]), .closePlayer(caller: session, session: "other"))
+        XCTAssertThrowsError(try parse(["close", "--session"]))
+        XCTAssertThrowsError(try parse(["close", "--session", ""]))
         XCTAssertEqual(try WortelCommandParser.parse(["close"], environment: [:]), .close(session: nil))
+    }
+
+    // MARK: - spawn, players, read --answer
+
+    private func invocation(_ arguments: [String], stdin: String? = nil) throws -> WortelCommandParser.Invocation {
+        try WortelCommandParser.parseInvocation(arguments, environment: environment,
+                                                currentDirectory: "/Users/x/project",
+                                                standardInput: stdin.map { text in { text } })
+    }
+
+    func testSpawnTakesATaskAndItsOptions() throws {
+        XCTAssertEqual(try parse(["spawn", "fix the flaky test"]),
+                       .spawn(caller: session, task: "fix the flaky test", name: nil, agent: nil, here: false))
+        // Unquoted words are one task, as `remind` reads its time.
+        XCTAssertEqual(try parse(["spawn", "fix", "the", "test", "--name", "flaky", "--agent", "Codex", "--here"]),
+                       .spawn(caller: session, task: "fix the test", name: "flaky", agent: "codex", here: true))
+        let json = try invocation(["spawn", "x", "--json"])
+        XCTAssertTrue(json.json)
+        XCTAssertEqual(try invocation(["spawn", "--stdin"], stdin: "  a long\ntask\n").command,
+                       .spawn(caller: session, task: "a long\ntask", name: nil, agent: nil, here: false))
+    }
+
+    func testSpawnRefusesWhatItCantStart() {
+        XCTAssertThrowsError(try parse(["spawn"]))
+        XCTAssertThrowsError(try parse(["spawn", "   "]))
+        XCTAssertThrowsError(try parse(["spawn", "x", "--name", " "]))
+        XCTAssertThrowsError(try parse(["spawn", "x", "--agent", ""]))
+        XCTAssertThrowsError(try parse(["spawn", "x", "--worktree"]))
+        XCTAssertThrowsError(try invocation(["spawn", "x", "--stdin"], stdin: "y"))
+        XCTAssertThrowsError(try parse(["spawn", String(repeating: "x", count: WortelCLI.maximumSendBytes + 1)]))
+    }
+
+    func testPlayersIsTheCallers() throws {
+        XCTAssertEqual(try parse(["players"]), .players(caller: session))
+        XCTAssertTrue(try invocation(["players", "--json"]).json)
+        XCTAssertThrowsError(try parse(["players", "x"]))
+    }
+
+    func testReadAnswerIsItsOwnCase() throws {
+        XCTAssertEqual(try parse(["read", "flaky", "--answer"]), .readAnswer(session: "flaky"))
+        XCTAssertTrue(try invocation(["read", "flaky", "--answer", "--json"]).json)
+        XCTAssertThrowsError(try parse(["read", "flaky", "--answer", "--lines", "5"]))
+    }
+
+    /// `--json` on `new` is the CLI's alone, and only before `--`: after it,
+    /// it is the command's.
+    func testNewTakesJSONBeforeTheCommandOnly() throws {
+        let plain = try invocation(["new", "--json", "--name", "x"])
+        XCTAssertTrue(plain.json)
+        XCTAssertEqual(plain.command, .newSession(cwd: "/Users/x/project", name: "x", branch: nil, base: nil))
+        let running = try invocation(["new", "--", "jq", "--json"])
+        XCTAssertFalse(running.json)
+        XCTAssertEqual(running.command, .newRunning(.newSession(cwd: "/Users/x/project", name: nil, branch: nil,
+                                                                base: nil), argv: ["jq", "--json"]))
     }
 
     /// A reminder that can't be understood is refused here, not set for some
@@ -459,6 +517,11 @@ final class WortelCommandTests: XCTestCase {
             .newRunning(.newWorktree(cwd: "/a", name: nil), argv: ["claude", "--resume", "x"]),
             .split(session: session, edge: "down", argv: ["npm", "run", "dev"]),
             .split(session: nil, edge: "right", argv: []),
+            .readAnswer(session: "flaky"),
+            .spawn(caller: session, task: "a\nb", name: "x", agent: "codex", here: true),
+            .spawn(caller: nil, task: "a", name: nil, agent: nil, here: false),
+            .players(caller: session),
+            .closePlayer(caller: session, session: "x"),
             .version,
         ]
         for command in commands {
@@ -489,13 +552,18 @@ final class WortelCommandTests: XCTestCase {
         XCTAssertEqual(WortelCommand.send(session: "a", text: "", enter: true).verb, "send")
         XCTAssertEqual(WortelCommand.wait(session: "a", text: nil, fromStart: false, idle: true, exit: false,
                                           timeout: 30).verb, "wait")
+        XCTAssertEqual(WortelCommand.readAnswer(session: "a").verb, "read")
+        XCTAssertEqual(WortelCommand.spawn(caller: nil, task: "a", name: nil, agent: nil, here: false).verb, "spawn")
+        XCTAssertEqual(WortelCommand.players(caller: nil).verb, "players")
+        XCTAssertEqual(WortelCommand.closePlayer(caller: nil, session: "a").verb, "close")
         XCTAssertEqual(WortelCommand.version.verb, "--version")
     }
 
     func testUsageListsEveryCommand() {
         for verb in ["open", "new", "rename", "notify", "mark", "remind", "split [right|down|left|up]", "list",
                      "read <session>",
-                     "send <session>", "wait <session>", "--version"] {
+                     "send <session>", "wait <session>", "spawn <task>", "players", "--answer",
+                     "close [--session <player>]", "--version"] {
             XCTAssertTrue(WortelCommandParser.usage.contains(verb), "usage omits \(verb)")
         }
         // The colours are listed by hand there (the CLI can't see the app's
@@ -526,5 +594,11 @@ final class WortelCommandTests: XCTestCase {
         XCTAssertEqual(WortelCLI.answerDeadline(for: .newRunning(plain, argv: ["ls"])), 10)
         XCTAssertEqual(WortelCLI.answerDeadline(for: .wait(session: "a", text: nil, fromStart: false, idle: true, exit: false, timeout: 5)), 15)
         XCTAssertEqual(WortelCLI.answerDeadline(for: .wait(session: "a", text: nil, fromStart: false, idle: true, exit: false, timeout: 0)), 0)
+        // Room for an agent asleep to come back before the text goes in.
+        XCTAssertEqual(WortelCLI.answerDeadline(for: .send(session: "a", text: "x", enter: true)), 40)
+        XCTAssertEqual(WortelCLI.answerDeadline(for: .spawn(caller: nil, task: "a", name: nil, agent: nil,
+                                                            here: false)), 660)
+        XCTAssertEqual(WortelCLI.answerDeadline(for: .spawn(caller: nil, task: "a", name: nil, agent: nil,
+                                                            here: true)), 10)
     }
 }

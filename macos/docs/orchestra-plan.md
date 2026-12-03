@@ -70,6 +70,11 @@ conductor can run Codex players.
 
 ## Phases
 
+Phases 1 to 5, and the skill's first section from 7, are built (2026-12-03),
+not yet tried by the owner. How they behave is in the user's guide
+(`wortel-command.md`, "The orchestra") and `agent-signals.md` ("Routed"); what
+follows is the plan as it was, kept for the order and the reasons.
+
 ### 1. Who started whom
 
 - `Session.startedBy` and `Session.isPlayer`, saved in `sessions.json`.

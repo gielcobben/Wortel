@@ -154,7 +154,49 @@ final class WortelCLIService {
         case .close(let session):
             // Answered at once, as `cd` is: the agent asking is waiting on
             // this reply, and the close waits for its turn to end.
-            reply(withSession(session) { target in manager.closeFromCommand(target) })
+            reply(withSession(session) { target in
+                // A conductor leaving its players behind would leave them
+                // relaying to nobody, unseen: it closes them first, or the
+                // person closes the row and is asked about them.
+                let players = manager.players(of: target)
+                guard players.isEmpty else {
+                    let names = players.map { "\u{201c}\($0.leafName)\u{201d} (\($0.id.uuidString.prefix(8)))" }
+                    return .failure("This session conducts \(players.count) open "
+                        + (players.count == 1 ? "player" : "players") + ": \(names.joined(separator: ", ")). "
+                        + "Close them first with wortel close --session <player>, or leave this row for the person to close.")
+                }
+                return manager.closeFromCommand(target)
+            })
+
+        case .closePlayer(let callerID, let query):
+            reply(withSession(callerID) { conductor in
+                switch lookUp(query) {
+                case .refused(let refusal): return refusal
+                case .found(let player):
+                    // Only one's own: closing another's work by name is not
+                    // something a script does (`close` takes no session).
+                    guard player.isPlayer, player.startedBy == conductor.id else {
+                        return .failure("\u{201c}\(player.name)\u{201d} isn't one of this session's players. "
+                            + "A conductor can close its own players, and nothing else.")
+                    }
+                    return manager.closeFromCommand(player)
+                }
+            })
+
+        case .spawn(let callerID, let task, let name, let agent, let here):
+            let conductor = callerID.flatMap(UUID.init(uuidString:)).flatMap(manager.session(id:))
+                ?? callerSession(caller)
+            manager.inWindow(window(of: conductor)) {
+                spawn(task, name: name, agent: agent, here: here, conductor: conductor, reply: reply)
+            }
+
+        case .players(let callerID):
+            reply(withSession(callerID) { conductor in
+                describe(manager.players(of: conductor), caller: nil)
+            })
+
+        case .readAnswer(let query):
+            readAnswer(query, reply: reply)
 
         case .notify(let session, let title, let body):
             reply(withSession(session) { session in
@@ -253,11 +295,13 @@ final class WortelCLIService {
             guard let cwd = cwd ?? beside?.cwd ?? manager.placingSelected?.cwd else {
                 return reply(.failure("No session to take a repository from."))
             }
-            _ = manager.newWorktreeSession(
-                from: cwd, inFolder: manager.folder(covering: cwd), starting: input.map(SessionStart.line) ?? .plain,
+            let made = manager.newWorktreeSession(
+                from: cwd, inFolder: manager.folder(covering: cwd), beside: beside,
+                starting: input.map(SessionStart.line) ?? .plain,
                 completion: { [weak self] result, warnings in
                     self?.replyStarted(result, warnings: warnings, name: name, reply: reply)
                 })
+            made?.startedBy = beside?.id
 
         case .newFromPullRequest(let cwd, let name, let text):
             guard let pr = PullRequestRef.parse(text) else {
@@ -266,17 +310,18 @@ final class WortelCLIService {
             guard let cwd = cwd ?? beside?.cwd ?? manager.placingSelected?.cwd else {
                 return reply(.failure("No session to take a repository from."))
             }
-            _ = manager.newSession(
-                onPullRequest: pr, from: cwd, inFolder: manager.folder(covering: cwd),
+            let made = manager.newSession(
+                onPullRequest: pr, from: cwd, inFolder: manager.folder(covering: cwd), beside: beside,
                 starting: input.map(SessionStart.line) ?? .plain,
                 completion: { [weak self] result, warnings in
                     self?.replyStarted(result, warnings: warnings, name: name, reply: reply)
                 })
+            made?.startedBy = beside?.id
 
         // Listed rather than `default`, so a fourth kind of `new` is a
         // compile error here instead of this refusal.
         case .open, .rename, .notify, .mark, .remind, .changeDirectory, .close, .split, .version,
-             .newRunning, .list, .read, .send, .wait:
+             .newRunning, .list, .read, .send, .wait, .readAnswer, .spawn, .players, .closePlayer:
             reply(.failure("Only a new session can be given a command to run."))
         }
     }
@@ -313,6 +358,7 @@ final class WortelCLIService {
             }
             let session = manager.newSession(cwd: cwd, inFolder: folder, beside: beside,
                                              via: .cli, starting: input.map(SessionStart.line) ?? .plain)
+            session.startedBy = beside?.id
             if let name { self.name(session, as: name) }
             orderFront()
             if let refusal = commandDropped(session) { return reply(refusal) }
@@ -328,11 +374,12 @@ final class WortelCLIService {
             return reply(.failure("No session to take a repository from."))
         }
         let created = manager.newSession(
-            onBranch: branch, base: base, from: cwd, inFolder: manager.folder(covering: cwd),
+            onBranch: branch, base: base, from: cwd, inFolder: manager.folder(covering: cwd), beside: beside,
             starting: input.map(SessionStart.line) ?? .plain,
             completion: { [weak self] result, warnings in
                 self?.replyStarted(result, warnings: warnings, name: name, reply: reply)
             })
+        created?.startedBy = beside?.id
         if created == nil { reply(.failure("No branch given.")) }
     }
 
@@ -371,6 +418,130 @@ final class WortelCLIService {
         guard session.startupInputDropped else { return nil }
         return .failure("Started \u{201c}\(session.name)\u{201d}, but its shell came up without "
             + "Wortel's keeper, so the command was not run in it.")
+    }
+
+    // MARK: - Orchestra (an experiment: macos/docs/orchestra-plan.md)
+
+    /// `wortel spawn`: a player for `conductor`, its agent started with the
+    /// brief in a worktree of its own, forked from the conductor's `HEAD` so
+    /// it has the conductor's commits and merges back into them. With
+    /// `here`, or outside a repository, in the conductor's directory.
+    ///
+    /// Nothing is selected and nothing comes forward: the person is typing
+    /// to the conductor, and a player is the conductor's business until it
+    /// needs them. Its row goes after the conductor's other players.
+    private func spawn(_ task: String, name: String?, agent: String?, here: Bool, conductor: Session?,
+                       reply: @escaping @Sendable (WortelResponse) -> Void) {
+        guard let conductor else {
+            return reply(.failure("spawn is for an agent running in a Wortel session: that session conducts."))
+        }
+        if let refusal = Orchestra.refusal(
+            callerIsPlayer: conductor.isPlayer, openPlayers: manager.players(of: conductor).count,
+            conductorAgent: conductor.runningAgent, conductorReports: manager.reports(conductor), agent: agent) {
+            return reply(.failure(refusal.message))
+        }
+        guard let conductorAgent = conductor.runningAgent,
+              let directory = conductor.cwd ?? conductor.originCwd else {
+            return reply(.failure("This session has no directory to start a player from."))
+        }
+        let agent = agent ?? conductorAgent
+        guard let brief = Self.writeBrief(Orchestra.brief(task: task)),
+              let line = Orchestra.startLine(agent: agent, conductorAgent: conductorAgent,
+                                             conductorArgv: conductor.runningArgv, briefPath: brief.path)
+        else { return reply(.failure("Couldn't write the player's brief to Wortel's cache folder.")) }
+        // After the conductor's last player, so they read in the order made.
+        let anchor = manager.players(of: conductor).last { $0.folderPath == conductor.folderPath } ?? conductor
+        let enlist = { [weak self] (player: Session) in
+            player.startedBy = conductor.id
+            player.isPlayer = true
+            if let name { self?.name(player, as: name) }
+        }
+        guard !here, GitWorktree.repositoryHome(containing: directory) != nil else {
+            let player = manager.newSession(cwd: directory, inFolder: conductor.folderPath, beside: anchor,
+                                            via: .cli, select: false, starting: .line(line))
+            enlist(player)
+            // Not selected, so nothing else would start its shell yet.
+            _ = manager.warmSurface(of: player)
+            if let refusal = commandDropped(player) { return reply(refusal) }
+            return reply(.success("Started \u{201c}\(player.name)\u{201d} in \(directory).",
+                                  value: player.id.uuidString))
+        }
+        let player = manager.newSession(
+            onBranch: manager.placeholderBranch(), base: "HEAD", from: directory,
+            inFolder: manager.folder(covering: directory), beside: anchor, select: false,
+            starting: .line(line),
+            completion: { [weak self] result, warnings in
+                guard let self else { return }
+                switch result {
+                case .success(let player):
+                    if let refusal = self.commandDropped(player) { return reply(refusal) }
+                    let notes = warnings.isEmpty ? "" : "\n" + warnings.joined(separator: "\n")
+                    reply(.success("Started \u{201c}\(player.name)\u{201d} on \(player.worktreeBranch ?? "its own branch")."
+                        + notes, value: player.id.uuidString))
+                case .failure(let failure):
+                    reply(.failure(failure.message))
+                }
+            })
+        guard let player else { return reply(.failure("Couldn't make a branch for the player.")) }
+        enlist(player)
+    }
+
+    /// Where briefs are written for a player's first line to read: Wortel's
+    /// cache folder, as a mark-up note's pictures are, and removed after a
+    /// week, which is the cache exception in `AGENTS.md`. A brief is read once,
+    /// when its agent starts.
+    private static let briefs = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent(Bundle.main.bundleIdentifier ?? "sh.wortel", isDirectory: true)
+        .appendingPathComponent("Briefs", isDirectory: true)
+
+    private static func writeBrief(_ text: String) -> URL? {
+        let files = FileManager.default
+        try? files.createDirectory(at: briefs, withIntermediateDirectories: true)
+        let weekAgo = Date().addingTimeInterval(-7 * 24 * 3600)
+        for old in (try? files.contentsOfDirectory(at: briefs, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let date = (try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            if let date, date < weekAgo { try? files.removeItem(at: old) }
+        }
+        let url = briefs.appendingPathComponent("\(UUID().uuidString).md")
+        do {
+            try Data(text.utf8).write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// `wortel read --answer`: the agent's last answer whole, from the file
+    /// it keeps its conversation in, off the main thread.
+    private func readAnswer(_ query: String, reply: @escaping @Sendable (WortelResponse) -> Void) {
+        let session: Session
+        switch lookUp(query) {
+        case .found(let found): session = found
+        case .refused(let refusal): return reply(refusal)
+        }
+        let name = session.name
+        let id = session.id.uuidString
+        // Any answer in its conversation will do, except for a Codex with no
+        // conversation known, which would otherwise look through every
+        // rollout there is: from its start, or the last day.
+        let unknownCodex = session.runningAgent == "codex" && session.liveConversationID == nil
+        let since = unknownCodex ? (session.runningStartedAt ?? Date().addingTimeInterval(-24 * 3600)) : .distantPast
+        guard let reading = manager.answerReading(of: session, since: since, asleep: true) else {
+            return reply(.failure("\u{201c}\(name)\u{201d} has no agent whose answers Wortel can read "
+                + "(Claude Code, Codex, Pi and OpenCode). Its screen: wortel read \(id.prefix(8)) --lines 80"))
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let text = reading.read(shape: AgentAnswer.whole)
+            guard let text else {
+                return reply(.failure("\u{201c}\(name)\u{201d} has no answer to read: its turn is still running, "
+                    + "it ended on a question or a tool, or the answer was code alone."))
+            }
+            let answer = WortelScreen(id: id, name: name, text: text)
+            guard let data = try? JSONEncoder().encode(answer) else {
+                return reply(.failure("Couldn't describe the answer."))
+            }
+            reply(.success(value: String(decoding: data, as: UTF8.self)))
+        }
     }
 
     /// `wortel split`: a new terminal in a split on `edge` of the session's
@@ -493,10 +664,15 @@ final class WortelCLIService {
     /// `wortel list`: every open session in sidebar order: pinned, the folders, then
     /// the sessions in no folder, each section by its Sort By.
     private func list(caller: String?) -> WortelResponse {
-        let you = caller.flatMap(UUID.init(uuidString:)).flatMap(manager.session(id:))
         // Each window's in turn, the one in front first; `selected` is the
         // session in front in its window, so with two windows two are.
-        let sessions = manager.sessionsInSidebarOrder.map { session in
+        describe(manager.sessionsInSidebarOrder, caller: caller)
+    }
+
+    /// `sessions` as `list` describes them, in the reply's value.
+    private func describe(_ sessions: [Session], caller: String?) -> WortelResponse {
+        let you = caller.flatMap(UUID.init(uuidString:)).flatMap(manager.session(id:))
+        let described = sessions.map { session in
             WortelSessionInfo(
                 id: session.id.uuidString, name: session.name, folder: session.folderPath,
                 directory: session.cwd ?? session.originCwd,
@@ -505,9 +681,10 @@ final class WortelCLIService {
                 // An agent asleep is still this session's agent: sleep is
                 // Wortel's business, and a script should not have to know.
                 agent: session.runningAgent ?? session.sleep.agent?.marker.agent, state: state(of: session),
-                selected: manager.isFront(session), caller: session === you)
+                selected: manager.isFront(session), caller: session === you,
+                startedBy: session.startedBy?.uuidString, player: session.isPlayer ? true : nil)
         }
-        guard let data = try? JSONEncoder().encode(sessions) else {
+        guard let data = try? JSONEncoder().encode(described) else {
             return .failure("Couldn't describe the sessions.")
         }
         return .success(value: String(decoding: data, as: UTF8.self))
@@ -586,7 +763,7 @@ final class WortelCLIService {
     /// keys that arrive in a burst as one paste, and a Return inside the
     /// burst as a newline in the prompt rather than sending it. Long enough to
     /// be its own keypress, short enough not to be noticed.
-    private static let returnAfterPaste: TimeInterval = 0.2
+    static let returnAfterPaste: TimeInterval = 0.2
 
     /// `wortel send`: the text in as a paste, exactly as ⌘V would put it
     /// (`ghostty_surface_text`, bracketed when the program asked for that, so
@@ -608,24 +785,46 @@ final class WortelCLIService {
         // Its agent is asleep, or on its way there (`AgentSleep`): what is
         // being sent is for the agent, and typed now it would land in the
         // bare shell and run as a command. So the agent is asked back, and
-        // nothing is typed. What is said is what is actually happening: a
-        // script that is told to try again must not be told so for ever.
+        // the text waits for it to be up and saying what it does
+        // (`WortelCLI.wakePatience`), then goes in as to any agent.
         if session.sleep.agent != nil {
             let quoted = "\u{201c}\(session.name)\u{201d}"
-            switch manager.wake(session) {
-            case .starting:
-                return reply(.failure("\(quoted) had its agent put to sleep and is bringing it back now, "
-                    + "so nothing was typed. Send it again in a few seconds."))
-            case .shellBusy:
-                return reply(.failure("\(quoted) had its agent put to sleep, and its shell isn't at a prompt "
-                    + "yet to bring it back from, so nothing was typed. Send it again in a few seconds."))
-            case .gaveUp:
+            if case .gaveUp = manager.wake(session) {
                 return reply(.failure("\(quoted) had its agent put to sleep, and it didn't start again when "
                     + "resumed. Nothing was typed. The session is a plain shell now."))
-            case .notAsleep:
-                break
+            }
+            return whenAwake(session, until: Date().addingTimeInterval(WortelCLI.wakePatience)) { [weak self] awake in
+                guard awake else {
+                    return reply(.failure("\(quoted) had its agent put to sleep, and it wasn't back within "
+                        + "\(Int(WortelCLI.wakePatience))s, so nothing was typed. Send it again in a few seconds."))
+                }
+                guard !caller.hasHungUp() else { return reply(.failure("Nobody is waiting any more.")) }
+                self?.type(text, into: session, pressingReturn: enter, caller: caller, reply: reply)
             }
         }
+        type(text, into: session, pressingReturn: enter, caller: caller, reply: reply)
+    }
+
+    /// Call `body` once the agent woken in `session` is back, at rest and
+    /// reporting, or with false at `deadline`. Asked four times a second;
+    /// only while a `send` waits on it.
+    private func whenAwake(_ session: Session, until deadline: Date, _ body: @escaping (Bool) -> Void) {
+        let back = session.sleep.agent == nil && session.runningAgent != nil && manager.reports(session)
+            && !manager.activity(of: session).busy
+        if back { return body(true) }
+        guard Date() < deadline, manager.session(id: session.id) != nil else { return body(false) }
+        // A shell still coming up says so; asked again, it types the resume.
+        if session.sleep.agent != nil, case .gaveUp = manager.wake(session) { return body(false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak session] in
+            guard let self, let session else { return body(false) }
+            self.whenAwake(session, until: deadline, body)
+        }
+    }
+
+    /// The paste, and the Return after it, of a `send` whose agent is awake.
+    private func type(_ text: String, into session: Session, pressingReturn enter: Bool,
+                      caller: WortelCLIServer.Caller,
+                      reply: @escaping @Sendable (WortelResponse) -> Void) {
         let (view, refusal) = terminal(of: session)
         guard let view else { return reply(refusal ?? .failure("That session has closed.")) }
         let name = session.name

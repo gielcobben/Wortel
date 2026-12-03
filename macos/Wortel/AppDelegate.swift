@@ -167,6 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         manager.confirmCloseSessions = { [weak self] batch, running, completion in
             self?.confirmClose(batch, running: running, completion: completion)
         }
+        manager.confirmCloseConductor = { [weak self] session, players, completion in
+            self?.confirmCloseConductor(session, players: players, completion: completion)
+        }
         manager.confirmTrashChanges = { [weak self] session, changes, completion in
             guard let self else {
                 completion(false)
@@ -1419,6 +1422,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { response in
             completion(response == .alertFirstButtonReturn)
+        }
+    }
+
+    /// Closing a conductor that still has open players: one question for
+    /// all of them (`macos/docs/orchestra-plan.md`). Close All ends each as
+    /// closing it would (a worktree is archived, never deleted); Keep Players
+    /// leaves them as ordinary sessions.
+    private func confirmCloseConductor(_ session: Session, players: [Session],
+                                       completion: @escaping (SessionManager.ConductorClose) -> Void) {
+        guard let window = sessionWindow(session) else {
+            completion(.keepPlayers)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Close \u{201c}\(session.leafName)\u{201d} and its players?"
+        let count = players.count == 1 ? "1 player" : "\(players.count) players"
+        alert.informativeText = "\u{201c}\(session.leafName)\u{201d} started \(count). Close All closes them "
+            + "with it, as closing each would: work in a worktree is kept and can be found again. Keep "
+            + "Players leaves them open as ordinary sessions."
+        alert.addButton(withTitle: "Close All")
+        alert.addButton(withTitle: "Keep Players")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { response in
+            switch response {
+            case .alertFirstButtonReturn: completion(.all)
+            case .alertSecondButtonReturn: completion(.keepPlayers)
+            default: completion(.cancel)
+            }
         }
     }
 

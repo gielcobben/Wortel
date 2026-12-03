@@ -162,6 +162,13 @@ struct PersistedSession: Codable {
     /// next save; either way the order falls back (`SectionSort`).
     let createdAt: Date?
     let lastSentAt: Date?
+    /// `Session.startedBy` and `Session.isPlayer` (the orchestra). Absent in
+    /// older files; an older build drops them on its next save, and the
+    /// players become ordinary rows.
+    let startedBy: UUID?
+    let player: Bool?
+    /// `Session.owedRelays`, left out when there are none.
+    let owedRelays: [Orchestra.Relay]?
     /// The last Claude conversation this session was seen writing to, kept
     /// **whether or not** that agent is still running.
     ///
@@ -201,7 +208,7 @@ struct PersistedSession: Codable {
         case splitLayout, paneTabs, unsizedLeaves
         case runningAgent, runningModel, runningArgv, runningConversationID, runningStartedAt
         case lastConversationID, portBase, remindAt, agentAsleep, lastTypedAt
-        case createdAt, lastSentAt
+        case createdAt, lastSentAt, startedBy, player, owedRelays
         case reportedState, agentPaintedDark
     }
     /// Read-only: the flag `nameSource` replaced. Kept apart from `CodingKeys`
@@ -230,7 +237,8 @@ struct PersistedSession: Codable {
          lastConversationID: String? = nil,
          portBase: Int? = nil, remindAt: Date? = nil, agentAsleep: String? = nil,
          lastTypedAt: Date? = nil, createdAt: Date? = nil, lastSentAt: Date? = nil,
-         reportedState: String? = nil, agentPaintedDark: Bool? = nil) {
+         reportedState: String? = nil, agentPaintedDark: Bool? = nil,
+         startedBy: UUID? = nil, player: Bool? = nil, owedRelays: [Orchestra.Relay]? = nil) {
         self.id = id; self.name = name; self.title = title; self.cwd = cwd
         self.originCwd = originCwd
         self.selected = selected; self.nameSource = nameSource
@@ -268,6 +276,9 @@ struct PersistedSession: Codable {
         self.lastSentAt = lastSentAt
         self.reportedState = reportedState
         self.agentPaintedDark = agentPaintedDark
+        self.startedBy = startedBy
+        self.player = player
+        self.owedRelays = owedRelays
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -355,6 +366,11 @@ struct PersistedSession: Codable {
         remindAt = try c.decodeIfPresent(Date.self, forKey: .remindAt)
         reportedState = try c.decodeIfPresent(String.self, forKey: .reportedState)
         agentPaintedDark = try c.decodeIfPresent(Bool.self, forKey: .agentPaintedDark)
+        startedBy = try c.decodeIfPresent(UUID.self, forKey: .startedBy)
+        player = try c.decodeIfPresent(Bool.self, forKey: .player)
+        // A relay a newer build wrote differently is one this build can't
+        // type; losing it costs one message, never the file.
+        owedRelays = try? c.decodeIfPresent([Orchestra.Relay].self, forKey: .owedRelays)
     }
 }
 

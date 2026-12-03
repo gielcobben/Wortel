@@ -54,6 +54,11 @@ struct WortelSessionInfo: Codable, Equatable {
     var selected: Bool
     /// The session the command was run in.
     var caller: Bool
+    /// The id of the session that started this one (`wortel new`, `wortel
+    /// spawn`), when one did. It may have closed since.
+    var startedBy: String? = nil
+    /// True for a player in an orchestra (`wortel spawn`); left out otherwise.
+    var player: Bool? = nil
 
     /// The first block of the id: what the table prints and what `<session>`
     /// accepts, the way a short commit hash stands in for a long one.

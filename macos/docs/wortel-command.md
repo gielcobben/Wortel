@@ -54,6 +54,10 @@ Directories are refused rather than guessed at; use `wortel new --cwd` for those
 ### `wortel new [--cwd <path>] [--name <name>] [--branch <branch>] [--from <ref>] [--pr <n|url>] [--worktree] [-- <command>]`
 
 Starts a session. With no arguments it opens one in your current directory.
+Run from a session, the new one's row goes beside that session's, whichever
+form it takes, and Wortel remembers which session started it (`startedBy` in
+`list --json`). Nothing else depends on that. `--json` (before any `--`) prints
+the new session as `list --json` describes it, instead of its bare id.
 
 ```sh
 wortel new
@@ -265,7 +269,7 @@ is still running when it quits stops. A relative `<dir>` is read from where the
 command was run. `wortel cd .` (the folder it is in) calls off a move that is
 still waiting.
 
-### `wortel close`
+### `wortel close [--session <player>]`
 
 Closes the session it was run in, the way its row's × does, and removes its
 worktree. Meant for the agent: tell it "we're done, delete this worktree" and
@@ -290,8 +294,12 @@ wortel close
 Anything else still running in the session (a dev server) gets the same
 question closing it by hand does. In a session that isn't in a worktree it
 only closes the session. If the turn doesn't end within an hour, the session
-gets a red dot and stays open. No `--session`: it closes the session it was
-run in, and nothing else.
+gets a red dot and stays open.
+
+`--session` closes another session, and only one of the caller's own players
+(below): a conductor closing a player it has merged. It is closed as its row's
+× would close it, at once. A conductor can't close itself with `wortel close`
+while it still has open players; closing its row asks about them instead.
 
 ### `wortel split [right|down|left|up] [--session <s>] [-- <command>]`
 
@@ -368,8 +376,9 @@ agent itself reports. One that reports nothing (Gemini CLI, goose, aider, or
 an old version of one that does) reads as `idle` whatever it is doing.
 
 `--json` prints the same as an array of objects with the fields `id`, `name`,
-`folder`, `directory`, `branch`, `worktree`, `agent`, `state`, `selected` and
-`caller`. A field with nothing to say is left out rather than `null`. The field
+`folder`, `directory`, `branch`, `worktree`, `agent`, `state`, `selected`,
+`caller`, `startedBy` (the id of the session that ran `wortel new` or `wortel
+spawn` for it) and `player` (true for a player, see below). A field with nothing to say is left out rather than `null`. The field
 names are a contract: new ones may be added, none will be renamed.
 
 ### Naming a session
@@ -399,6 +408,18 @@ wortel read website --lines 200     # the last 200 lines, scrollback included
 ```
 
 `--lines` takes up to 10000.
+
+```sh
+wortel read "flaky test" --answer   # the agent's last answer, whole
+```
+
+`--answer` prints the agent's last answer as it wrote it, every paragraph, the
+code and the links, read from the file the agent keeps its conversation in
+rather than from the screen: no frame, no input box, nothing cut off by the
+window's width. Claude Code, Codex, Pi and OpenCode. It fails (exit 1) when
+there is no answer to read: the turn is still running, it ended on a question
+in a menu or a tool, or the agent is one Wortel can't read. It can't be used
+with `--lines`.
 
 It's the screen as the program last drew it, not wherever someone has
 scrolled to. For a full-screen agent that includes its frame and input box.
@@ -437,9 +458,11 @@ rather than its prompt. When that matters, `wait --idle` and `read` first.
 
 A session whose agent has been idle for an hour may have had it put to sleep.
 `list` still names the agent, and selecting the session brings it back. `send`
-to such a session types nothing (the text is for the agent, and would land in
-the bare shell): it starts the resume and fails with a message saying so. Send
-again a few seconds later.
+to such a session brings it back too, and waits up to 30 seconds for the agent
+to be at its prompt before typing (the text is for the agent, and typed at once
+would land in the bare shell). If it isn't back by then, nothing is typed and
+the command fails saying so. Before 2026-12-03 (the orchestra branch) it
+failed at once and asked you to send again.
 
 ### `wortel wait <session> [--for <text> [--from-start]] [--idle] [--exit] [--timeout <dur>]`
 
@@ -499,6 +522,77 @@ The first task goes on `new`'s command line rather than through `send`: the
 agent isn't there to paste into until it has started. The second agent is in
 the sidebar the whole time, so you can watch it work, answer it yourself, or
 take it over. Its id is the only thing the first one has to keep.
+
+## The orchestra: one agent conducting others
+
+An experiment, on the branch `orchestrate-wortel-sessions` and not in a
+release. The plan and every decision behind it: `orchestra-plan.md`.
+
+You talk to one agent, the **conductor**. When you ask it to split the work,
+it starts **players**, each an agent in a worktree of its own, and Wortel
+tells it when each one is done. The skill Wortel installs teaches Claude Code
+how; any agent that reports its state can be told the commands.
+
+### `wortel spawn <task> [--name <name>] [--agent <name>] [--here] [--stdin] [--json]`
+
+```sh
+wortel spawn "Fix the flaky login test in tests/auth. Run the suite before you finish." --name "flaky test"
+wortel spawn --agent codex --stdin < task.md
+```
+
+Starts a player for the session it is run in, which becomes its conductor. In
+a git repository the player gets a worktree on a new branch from the
+conductor's `HEAD`, so it has the conductor's commits and its branch merges
+back into them; with `--here`, or outside a repository, it works in the
+conductor's directory. Its agent is started the way the conductor's was (the
+same launcher and the flags that set how it runs), or as `--agent` says:
+Claude Code, Codex, Pi or OpenCode. The task is given to it with a short
+paragraph that says it is a player: commit on its own branch, don't merge,
+push or close, end with what changed and how it was checked.
+
+Nothing is selected and nothing comes forward: you are typing to the
+conductor. The player's row goes after the conductor's other players. It
+prints the player's id (with `--json`, the player as `list --json` has it).
+
+It refuses: from a player (one level only), a ninth open player, a conductor
+whose agent doesn't report its turns, and an agent that can't be a player.
+
+### `wortel players [--json]`
+
+The caller's open players, as `list` prints them.
+
+### What Wortel does for an orchestra
+
+- **Relays.** When a player's turn finishes or fails, Wortel types it into the
+  conductor as one message: a line saying it is from the players and not from
+  you, the player's name, id, branch and answer (cut at 4,000 characters, with
+  `wortel read <id> --answer` for the rest). Everything owed goes in one
+  message. A relay is typed only when the conductor is at rest, awake, its
+  agent reporting, not asking you anything, and you have typed nothing in it
+  since your last Return. Otherwise it waits. Held behind what you were
+  typing for ten minutes, the conductor gets a dot.
+- **Quiet players.** A player's finished turn is relayed instead of shown to
+  you: its row still gets its dot, but no banner, no sound, no Dock badge, no
+  folder dot and no ⌘⌥] stop. Whatever blocks a player (a permission, a
+  sign-in, a question in a menu) comes to you, as from any session. A turn of
+  the conductor's that a relay started ends quietly too while other players
+  still work.
+- **Your words to a player** don't stop its relay: it is marked "the person
+  spoke to this player".
+- **A brake.** After 30 relays in a row with no key from you in the
+  conductor, they are held and the conductor gets a dot.
+- **No conductor.** If the conductor's agent has exited (its row is back at a
+  shell prompt), owed relays are dropped and its players speak to you like
+  any session.
+- **Sleep.** A conductor stays awake while a player works or a relay waits;
+  one asleep is woken by a relay. If it doesn't come back, the player comes to
+  you instead.
+- **Closing.** Closing the conductor's row asks once: **Close All** closes the
+  players with it (a worktree is archived or trashed by the usual rules),
+  **Keep Players** leaves them as ordinary sessions.
+- **Quitting** keeps the orchestra: who started whom, and any relay not yet
+  typed, are saved with the sessions. An older build of Wortel opening the
+  same sessions forgets them; the rows stay.
 
 ## Which session a command means
 

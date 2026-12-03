@@ -86,6 +86,10 @@ final class WortelCLIServerTests: XCTestCase {
             .send(session: "x", text: "", enter: false),
             .wait(session: "x", text: "DONE", fromStart: true, idle: false, exit: true, timeout: 0),
             .wait(session: "x", text: nil, fromStart: false, idle: true, exit: false, timeout: 30),
+            .readAnswer(session: "x"),
+            .spawn(caller: UUID().uuidString, task: "line one\nline two", name: "x", agent: "pi", here: false),
+            .players(caller: nil),
+            .closePlayer(caller: UUID().uuidString, session: "agent two"),
             .version,
         ]
         for command in commands {

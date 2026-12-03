@@ -146,21 +146,24 @@ final class SurfaceView: NSView {
     /// knowing that a prompt may be half written, or that the program was
     /// told something (`/new`) nobody else heard: an agent Wortel would end
     /// and bring back is left alone after this until it has worked again
-    /// (`AgentSleep.Inputs.keysSinceWork`).
-    var onTextInput: (() -> Void)?
+    /// (`AgentSleep.Inputs.keysSinceWork`). `scripted` is a script's
+    /// (`wortel send`, a relay), not the person's: an orchestra's conductor
+    /// holds its relays while the person may have a draft in its box, and
+    /// only the person's keys say that.
+    var onTextInput: ((_ scripted: Bool) -> Void)?
 
     /// Every input path reports here, so the time and the hook can't drift apart.
     private func noteUserInput(text: Bool = true) {
         lastUserInputAt = Date()
         onUserInput?()
-        if text { onTextInput?() }
+        if text { onTextInput?(false) }
     }
 
     private func noteInput(scripted: Bool) {
         guard scripted else { return noteUserInput() }
         lastScriptedInputAt = Date()
         onScriptedInput?()
-        onTextInput?()
+        onTextInput?(true)
     }
 
     private(set) var pwd: String?

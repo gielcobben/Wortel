@@ -123,7 +123,7 @@ about the thing it happened to:
   window, dragged out to a new one, from a menu, or by merging all windows
 - a `wortel` command was run, and which one (`open`, `new`, `rename`, `notify`,
   `mark`, `remind`, `cd`, `close`, `split`, `list`, `read`, `send`, `wait`,
-  `version`)
+  `spawn`, `players`, `version`)
 - one last message when you turn reporting off, and then silence
 
 Each carries the app version, your macOS version to one decimal place, and

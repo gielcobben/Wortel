@@ -102,6 +102,22 @@ private func output(of value: String, for invocation: WortelCommandParser.Invoca
     case .read:
         guard let screen = try? JSONDecoder().decode(WortelScreen.self, from: data) else { return nil }
         return invocation.json ? json(screen) : screen.text
+    case .readAnswer:
+        guard let answer = try? JSONDecoder().decode(WortelScreen.self, from: data) else { return nil }
+        return invocation.json ? json(answer) : answer.text
+    case .players:
+        guard let sessions = try? JSONDecoder().decode([WortelSessionInfo].self, from: data) else { return nil }
+        return invocation.json ? json(sessions) : WortelSessionInfo.table(sessions)
+    case .newSession, .newWorktree, .newFromPullRequest, .newRunning, .spawn:
+        // The id, or with `--json` the session as `list --json` has it,
+        // asked for once it exists. A second question rather than a new
+        // answer, so an older app answers `new --json` too.
+        guard invocation.json else { return value }
+        guard let reply = try? WortelCLIClient.send(.list(caller: nil)), reply.ok,
+              let listed = reply.value.flatMap({ try? JSONDecoder().decode([WortelSessionInfo].self,
+                                                                            from: Data($0.utf8)) }),
+              let session = listed.first(where: { $0.id == value }) else { return nil }
+        return json(session)
     default:
         return value
     }

@@ -389,6 +389,25 @@ doesn't outlive the shell that asked.
   `list`'s state column
   reads, so the CLI and the sidebar can't disagree.
 
+## `spawn`, `players`, `read --answer`: the orchestra
+
+An experiment (`orchestra-plan.md`, the user's guide in `wortel-command.md`).
+The wire decisions:
+
+- **Each is its own case**: `spawn`, `players`, `readAnswer`, and
+  `closePlayer` for `close --session`. An older app answers a new case with
+  "doesn't know that command" instead of reading it as an old one with a
+  field it ignored: `close --session x` sent as `close` would close the
+  caller.
+- **`--json` is the CLI's alone.** `new --json` and `spawn --json` ask the app
+  a second question (`list`) once the reply's id is known, so an older app
+  answers them too.
+- **The brief goes through a file**, in Wortel's cache folder (`Briefs/`,
+  swept after a week), and the player's first line reads it with
+  `"$(cat '<path>')"`: a typed line holds 1024 bytes, and a brief is longer.
+- **`send` waits for a sleeping agent** for up to `WortelCLI.wakePatience`
+  (30 s), so its deadline is that plus `answerTimeout`.
+
 ## `split`: a terminal beside the agent, and nothing moves
 
 `wortel split [right|down|left|up] [--session <s>] [-- <command>]` is ⌘D for

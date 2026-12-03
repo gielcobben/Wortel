@@ -27,7 +27,7 @@ final class AttentionStatusItem: NSObject, NSMenuDelegate {
     /// Waiting sessions, loudest first, then in sidebar order.
     private var waiting: [Session] {
         manager.sessionsInSidebarOrder.enumerated()
-            .filter { $0.element.attention != nil }
+            .filter { manager.wantsYou($0.element) }
             .sorted { a, b in
                 let pa = a.element.attention?.priority ?? 0, pb = b.element.attention?.priority ?? 0
                 return pa != pb ? pa > pb : a.offset < b.offset

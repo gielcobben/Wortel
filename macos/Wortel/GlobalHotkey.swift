@@ -82,9 +82,12 @@ final class GlobalHotkey {
             object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let old = self.hotKeys.removeValue(forKey: Self.markUpIdentifier) else { return }
+                // The action from the table, not captured: this block is
+                // Sendable and the action is not.
+                guard let self, let fire = self.onFire[Self.markUpIdentifier],
+                      let old = self.hotKeys.removeValue(forKey: Self.markUpIdentifier) else { return }
                 UnregisterEventHotKey(old)
-                self.startMarkUp(onFire: onFire)
+                self.startMarkUp(onFire: fire)
             }
         }
     }

@@ -232,14 +232,44 @@ final class SavedAgentTests: XCTestCase {
         guard case .owed = restored.resume else { return XCTFail("expected an owed resume") }
     }
 
-    /// An agent nobody can resume exactly (not Claude, Pi or Codex) running
-    /// still reports its state, and is owed its command line.
+    /// An agent nobody can resume exactly (not Claude, Pi, Codex or
+    /// OpenCode) running still reports its state.
     func testAnyRunningAgentReportsItsState() {
-        let restored = SavedAgent.restore(persisted(agent: "opencode", conversation: nil),
-                                          marker: marker("opencode", argv: "opencode"),
+        let restored = SavedAgent.restore(persisted(agent: "crush", conversation: nil),
+                                          marker: marker("crush", argv: "crush"),
                                           locate: { _ in .running(4200) }, records: records(on: []))
         XCTAssertTrue(restored.agentIsRunning)
         XCTAssertNil(restored.conversationID)
+        XCTAssertNil(restored.heldUntilItReports)
+    }
+
+    /// OpenCode names its conversation only in its reports, and reports only
+    /// when it works. Still running after a relaunch, the one saved for this
+    /// run is held until it does.
+    func testARunningOpenCodeHoldsItsSavedConversationUntilItReports() {
+        let started = now.addingTimeInterval(-600)
+        let saved = persisted(agent: "opencode", conversation: "ses_saved", startedAt: started)
+        let restored = SavedAgent.restore(saved, marker: marker("opencode", startedAt: started, argv: "opencode"),
+                                          locate: { _ in .running(4200) }, records: records(on: ["ses_saved"]))
+        XCTAssertTrue(restored.agentIsRunning)
+        XCTAssertEqual(restored.conversationID, "ses_saved")
+        XCTAssertEqual(restored.heldUntilItReports, "ses_saved")
+        XCTAssertEqual(restored.resume, .none)
+    }
+
+    /// Gone, it is owed its conversation like any other, and nothing is held.
+    func testAnOpenCodeThatIsGoneHoldsNothing() {
+        let restored = SavedAgent.restore(persisted(agent: "opencode", conversation: "ses_saved"), marker: nil,
+                                          locate: { _ in .gone }, records: records(on: ["ses_saved"]))
+        XCTAssertNil(restored.heldUntilItReports)
+        XCTAssertEqual(restored.conversationID, "ses_saved")
+    }
+
+    /// A running Claude names its conversation itself: nothing is held.
+    func testARunningClaudeHoldsNothing() {
+        let restored = SavedAgent.restore(persisted(), marker: marker(), locate: { _ in .running(4200) },
+                                          records: records(on: ["c-said"], said: "c-said"))
+        XCTAssertNil(restored.heldUntilItReports)
     }
 
     /// No agent saved and no marker: nothing.

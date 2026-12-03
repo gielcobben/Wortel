@@ -147,6 +147,12 @@ struct PersistedSession: Codable {
     /// When that agent started, as its marker says: which run the saved
     /// conversation is of (`SessionManager.savedConversation`).
     let runningStartedAt: Date?
+    /// The folder that agent was started in, as its marker says. Not always
+    /// `cwd`: bash reports its folder only at a prompt, so `cd ~/b && codex`
+    /// in a session at `~/a` leaves `cwd` at `~/a`, and the conversation is
+    /// `~/b`'s (Codex and Pi look one up by folder). nil in a file from
+    /// before 2026-12-03, which means `cwd`.
+    let runningCwd: String?
     /// Set when the agent named by `runningAgent` was asleep at the save
     /// (`AgentSleep`): "finished" or "waiting", for which clock it was on.
     /// The next launch then leaves it asleep, and resumes it when the session
@@ -199,7 +205,7 @@ struct PersistedSession: Codable {
         case bottomTabs, activeBottomTab, bottomVisible, closedTabs
         case mainTabs, activeMainTab, sideColumnLeading, browserAddresses, gitCheckout, tabHabits
         case splitLayout, paneTabs, unsizedLeaves
-        case runningAgent, runningModel, runningArgv, runningConversationID, runningStartedAt
+        case runningAgent, runningModel, runningArgv, runningConversationID, runningStartedAt, runningCwd
         case lastConversationID, portBase, remindAt, agentAsleep, lastTypedAt
         case createdAt, lastSentAt
         case reportedState, agentPaintedDark
@@ -227,6 +233,7 @@ struct PersistedSession: Codable {
          unsizedLeaves: [String]? = nil,
          runningAgent: String? = nil, runningModel: String? = nil, runningArgv: String? = nil,
          runningConversationID: String? = nil, runningStartedAt: Date? = nil,
+         runningCwd: String? = nil,
          lastConversationID: String? = nil,
          portBase: Int? = nil, remindAt: Date? = nil, agentAsleep: String? = nil,
          lastTypedAt: Date? = nil, createdAt: Date? = nil, lastSentAt: Date? = nil,
@@ -259,6 +266,7 @@ struct PersistedSession: Codable {
         self.runningArgv = runningArgv
         self.runningConversationID = runningConversationID
         self.runningStartedAt = runningStartedAt
+        self.runningCwd = runningCwd
         self.lastConversationID = lastConversationID
         self.portBase = portBase
         self.remindAt = remindAt
@@ -350,6 +358,7 @@ struct PersistedSession: Codable {
         runningArgv = c.lenient(String.self, .runningArgv)
         runningConversationID = c.lenient(String.self, .runningConversationID)
         runningStartedAt = c.lenient(Date.self, .runningStartedAt)
+        runningCwd = c.lenient(String.self, .runningCwd)
         // Older files never recorded it; the running id, when there is one, is
         // the same fact for a session whose agent was alive at quit.
         lastConversationID = c.lenient(String.self, .lastConversationID)

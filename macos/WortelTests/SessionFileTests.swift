@@ -127,7 +127,7 @@ final class SessionFileTests: XCTestCase {
     func testOneOddSessionDoesNotCostTheOthers() throws {
         let optional = ["title", "originCwd", "worktreeBranch", "colour", "gitPanelVisible", "inspectorPane",
                         "sideTabs", "sideColumnWidth", "bottomTabs", "closedTabs", "browserAddresses",
-                        "runningAgent", "runningStartedAt", "portBase", "remindAt", "agentAsleep",
+                        "runningAgent", "runningStartedAt", "runningCwd", "portBase", "remindAt", "agentAsleep",
                         "createdAt", "reportedState", "agentPaintedDark"]
         let odd: [Any] = [NSNull(), 42, "text", [1, 2], ["k": "v"], true, 1.5]
         for seed in Seeded.seeds {
@@ -169,7 +169,8 @@ final class SessionFileTests: XCTestCase {
             tabHabits: r.maybe { r in [r.pick(tabs): r.pick(["side", "main"])] },
             runningAgent: r.maybe { $0.pick(agents) }, runningModel: r.maybe { $0.text(max: 8) },
             runningArgv: r.maybe { $0.text() }, runningConversationID: r.maybe { _ in UUID().uuidString },
-            runningStartedAt: r.maybe { $0.date() }, lastConversationID: r.maybe { _ in UUID().uuidString },
+            runningStartedAt: r.maybe { $0.date() }, runningCwd: r.maybe { "/" + $0.text() },
+            lastConversationID: r.maybe { _ in UUID().uuidString },
             portBase: r.maybe { Int.random(in: 20000...60000, using: &$0) }, remindAt: r.maybe { $0.date() },
             agentAsleep: r.maybe { $0.pick(["waiting", "finished"]) }, lastTypedAt: r.maybe { $0.date() },
             createdAt: r.maybe { $0.date() }, lastSentAt: r.maybe { $0.date() },

@@ -52,6 +52,17 @@ RULES = [
      "        if let said { return exists(said) ? .conversation(said) : .fresh }",
      "        if let said, exists(said) { return .conversation(said) }",
      "SavedAgentTests/testAConversationNeverWrittenStartsAfresh"),
+    # Not an incident: found by the review of slice 1 before anyone hit it.
+    ("2026-12-03", "an agent started elsewhere is resumed from its own folder",
+     "Wortel/Sessions/SavedAgent.swift",
+     "cwd: entry.runningCwd ?? entry.cwd, argv: entry.runningArgv,",
+     "cwd: entry.cwd, argv: entry.runningArgv,",
+     "SavedAgentTests/testAnAgentStartedElsewhereIsResumedFromItsOwnFolder"),
+    ("2026-12-03", "a shell owed a resume starts in the agent's folder",
+     "Wortel/Sessions/SavedAgent.swift",
+     "        if let agentFolder, isFolder(agentFolder) { return agentFolder }",
+     "        if false, let agentFolder, isFolder(agentFolder) { return agentFolder }",
+     "SavedAgentTests/testAShellOwedAResumeStartsInTheAgentsFolder"),
 ]
 
 

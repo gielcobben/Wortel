@@ -85,7 +85,11 @@ it (still running, asleep, owed a resume, or nothing, and in which
 conversation). `SessionManager` hands it the session's fields and applies
 what it decides. `SavedAgentTests` has a test per incident behind those
 rules, and `scripts/quality/incident-rules.py` shows each one fails with its
-rule taken out.
+rule taken out. An agent's own folder is saved beside the session's
+(`runningCwd`), because bash reports its folder only at a prompt and
+`cd ~/b && codex` leaves the session's at `~/a`: the conversation is looked
+for there, and a fresh shell that is to bring the agent back starts there
+(`SavedAgent.shellFolder`).
 
 **Terminal modes** (`Wortel/Ghostty/TerminalModes.swift`): the keeper keeps
 each session's terminal, so the modes a program set travel in every snapshot

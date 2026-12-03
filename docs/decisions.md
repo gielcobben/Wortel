@@ -3337,6 +3337,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
 - **Rejected when the reach verbs were planned:** usage meters and rate-limit
   auto-continue (agents show that themselves), nested child sessions,
   user-named sections.
+- **2026-12-03. Experiment: the orchestra** (branch
+  `orchestrate-wortel-sessions`, not on `main`). One session, the conductor,
+  starts players with `wortel spawn`, and Wortel relays their finished turns
+  back to it. It goes against two rules above on purpose: nested child
+  sessions (a player is one) and, in its sidebar phase, "a row is one line".
+  The whole plan and its decisions are in `macos/docs/orchestra-plan.md`.
 - **2026-11-21. Both sockets serve only this user.** The CLI's and the
   keeper's socket are owner-only from the moment they are bound (the umask is
   narrowed around `bind`; a chmod after it left a window, and a Unix socket

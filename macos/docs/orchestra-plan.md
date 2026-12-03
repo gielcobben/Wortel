@@ -1,0 +1,143 @@
+# Orchestra plan
+
+A plan, not a record of what the app does. Decided 2026-12-03 in question
+rounds with the owner, after a survey of what other tools ship. It is an
+experiment, on its own branch: two of its rules go against ones written
+down before it (below). When a phase lands, its behaviour moves to
+`architecture/` and `docs/decisions.md`, and its section here is deleted.
+When all are done, so is this file.
+
+## What it is for
+
+Talking to one session that gets the work done with others. You ask an agent
+for something too big for one turn, and it starts **players**, each an agent
+in a worktree of its own. Wortel carries the traffic: when a player's turn
+ends, the conductor is told, without polling and without you passing it on.
+You hear from the conductor, not from eight players.
+
+It sits beside the other ways of working (a session, a folder of worktrees,
+splits, mark-up) and changes none of them.
+
+What the field does, and why Wortel's part is different: an agent vendor's
+own teams (Claude Code's agent teams, Codex's subagents) keep the workers
+inside one program, invisible to the terminal or drawn as tmux panes.
+Wortel's players are sessions: you can watch any of them, type to it, take
+it over, and they survive a quit like every session does. A Claude
+conductor can run Codex players.
+
+## Words
+
+| Word | Means |
+| --- | --- |
+| Orchestra | A conductor and its open players. Not "team": Claude Code's own feature is called agent teams. Not a folder, which groups rows by name. |
+| Conductor | The session that ran `wortel spawn`. The one the person talks to. ("Lead" is taken: the main item of a multiple selection.) |
+| Player | A session a conductor started with `wortel spawn`. Any agent that reports. A worktree of its own. |
+| Brief | The task a player is started with, and the fixed paragraph Wortel adds to it. |
+| Relay | What Wortel tells a conductor about one of its players: its turn ended or failed. Not a report, which is a program speaking for itself. |
+
+## Decisions
+
+| Question | Answer |
+| --- | --- |
+| How an orchestra starts | By asking. Any session with a reporting agent becomes a conductor on its first `spawn`. No menu, no new kind of session. |
+| Whose it is | The session row's, not the conversation's. `/clear` or a restarted agent keeps its players; each relay can be understood cold. |
+| Depth | One level. A player cannot spawn. |
+| Size | 8 open players per conductor. The 9th `spawn` is refused. |
+| Who can play or conduct | Only agents that report their state (`ReportedStatus.knownReporters`). `spawn` refuses others at either end and says why. Scripts keep `wortel new`. |
+| A player's branch | Forks from the conductor's `HEAD`, so it has the conductor's commits and merges back into them. Uncommitted files are not carried. |
+| A player's agent | Started the way the conductor was (its launcher and carried flags), or `--agent <name>`. |
+| The brief's fixed paragraph | You are a player in an orchestra. Commit on your own branch. Do not merge, push or close anything. End with what changed, how you checked it and what is open. A decision you need is asked in plain words, and then the turn ends. |
+| A blocked player | Always comes to the person, as today: a permission, a sign-in, a question menu. An agent never approves another agent's command, and text typed into a menu can pick the wrong choice. Only finished and failed turns are relayed. A question in plain words is a finished turn, so the conductor answers those. |
+| When a relay is typed | Only into a conductor that is at rest, awake, reporting, not asking, and in which the person has typed nothing since its last turn. Otherwise it waits and the row says so. After 10 minutes behind a draft the conductor raises a dot. |
+| The person types to a player | The relay still goes out, marked "the person spoke to this player". The player stays a player. |
+| The conductor's own banners | A turn a relay started ends quietly while players still work. A banner comes when the conductor asks something, when the person's own message is answered, or when the last player is done and the conductor has finished. |
+| A brake | After 30 relays in a row with no key from the person in the conductor, delivery stops and the conductor raises a dot. |
+| The conductor's agent has exited | While no agent runs in the conductor row, its players raise attention like ordinary sessions and waiting relays are dropped, never typed into a shell or a later agent. A new agent there gets new relays. A relaunch that resumes the same conversation is not this: relays wait for it. |
+| Closing players | A conductor may close its own players, and only those (`wortel close --session`), through today's archive path: clean and merged goes to the Trash, uncommitted files are asked about. |
+| Closing the conductor row | One question: Close All (archived by today's rules), Keep Players (they become ordinary sessions), Cancel. `wortel close` run by a conductor on itself is refused while it has open players. |
+| A conductor and sleep | It stays awake while a player works or a relay waits. Otherwise it sleeps like any agent, and a relay wakes it first. A wake that fails sends that relay's player to the person. |
+| Merging | The conductor's own job, with plain git. No merge verb. |
+| `wortel new` | Stays as it is (it selects, it comes forward). It gains: it remembers who started the session, `--json`, and its worktree forms file the row beside the caller. |
+| First try | After the quiet-players phase, before the sidebar phase. Players are ordinary rows under the conductor until then. |
+
+## Rules it goes against
+
+- **"Nested child sessions"**, rejected when the reach verbs were planned
+  (`docs/decisions.md`, the command, 2026-11-03). No reason was written
+  down. A player is a child session.
+- **"A row is one line"** (`docs/decisions.md`, sidebar). The sidebar phase
+  gives a folded conductor a second line.
+
+## Phases
+
+### 1. Who started whom
+
+- `Session.startedBy` and `Session.isPlayer`, saved in `sessions.json`.
+- `wortel new` records `startedBy` for every form. Its worktree forms
+  (`--branch`, `--worktree`, `--pr`) file the row beside the caller, as the
+  plain form does.
+- `wortel new --json` prints the session as `list --json` does.
+- `wortel list --json` gains `startedBy` and `player`.
+
+### 2. `wortel spawn`, `wortel players`, closing a player
+
+```
+wortel spawn "<task>" [--name <name>] [--agent <name>] [--here] [--json]
+wortel players [--json]
+wortel close --session <player>
+```
+
+`spawn` selects nothing and brings nothing forward. The skill gets a first
+"Orchestra" section with it.
+
+### 3. The whole answer
+
+`wortel read <session> --answer` prints the agent's last answer whole, from
+its own conversation file, instead of its screen.
+
+### 4. Relays
+
+A player's finished or failed turn becomes a relay to its conductor, typed
+when the rules above allow, all waiting relays in one message:
+
+```
+[From your players, through Wortel. Not from the person.]
+"flaky test" (3F2A91C0) finished. Branch worktree/flaky-test.
+<its answer, up to 4,000 characters>
+Whole answer: wortel read 3F2A91C0 --answer
+```
+
+### 5. Quiet players, quiet conductor
+
+A player's finished or failed turn sets its dot but posts no banner and no
+sound, and is not in the Dock badge. Neither is a conductor turn a relay
+started, while a player still works. Closing a conductor asks once.
+
+**The owner tries it here.**
+
+### 6. The sidebar (decided after the first try)
+
+Players nested under their conductor, folded by default, with a summary line
+("3 working, 1 done", "2 relays waiting") on the folded conductor.
+
+### 7. Teaching it
+
+The skill's "Orchestra" section, the user's guide, the architecture docs.
+
+## Known limits
+
+- Only Claude Code gets the skill, so in practice only Claude conducts unless
+  told the commands. Any reporting agent can play: the brief is all a player
+  needs.
+- Eight agents at once use a subscription's allowance eight times as fast.
+  Wortel shows no meter.
+- An older build opened on the same data folder saves the session file
+  without the new fields: the orchestra is forgotten and its players become
+  ordinary rows. No work is lost.
+
+## Left for later
+
+One diff for the whole orchestra in the conductor's Changes view. A player's
+terminal in a split beside the conductor. A shared task board. `wortel wait`
+on several sessions, for a script that conducts. Showing an agent vendor's
+own teams in these rows.

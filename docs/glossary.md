@@ -179,6 +179,23 @@ of every shell Wortel starts. It exists inside a session and nowhere else.
 **Reach.** The four verbs that act on another session: `list`, `read`, `send`,
 `wait`.
 
+**Orchestra.** A conductor and its open players: one session getting work
+done with others. Not "team", which is Claude Code's own feature, and not a
+folder, which groups rows by name. An experiment, not on `main`
+(`macos/docs/orchestra-plan.md`).
+
+**Conductor.** The session that started players with `wortel spawn`. The one
+the person talks to.
+
+**Player.** A session a conductor started, with an agent that reports, in a
+worktree of its own.
+
+**Brief.** The task a player is started with, and the fixed paragraph Wortel
+adds to it.
+
+**Relay.** What Wortel tells a conductor about one of its players: its turn
+ended or failed. Not a report, which is a program speaking for itself.
+
 ## Configuration and releases
 
 **Settings.** The one Settings window (⌘,) with the few switches that differ per

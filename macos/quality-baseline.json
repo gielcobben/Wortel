@@ -37,8 +37,6 @@
   "WortelCLI/main.swift": 2
  },
  "runtime": {
-  "MarkupOverlayTests": 30,
-  "MarkupPDFTests": 1,
   "TabStripTests": 9
  },
  "swiftlint": {

@@ -277,7 +277,10 @@ TEST_RUNNER_DYLD_INSERT_LIBRARIES=$(xcode-select -p)/usr/lib/libMainThreadChecke
   constraints detected" as a test warning. 40 tests raised it, 489 times in
   one run: 30 in `MarkupOverlayTests`, 9 in `TabStripTests`, 1 in
   `MarkupPDFTests`. Each is a view whose constraints cannot all hold, so
-  AppKit breaks one of its choosing.
+  AppKit breaks one of its choosing. 2026-12-03: 9, all in
+  `TabStripTests`. Mark-up's were one cause, its bar's buttons laid out by
+  frame while keeping their 28 pt size constraints (`MarkupNoteBar.byFrame`
+  lets them go), and `MarkupPDFTests`' went with the 1x page fix.
 - **Run again:** two tests failed once each and passed the other seven
   times. `ShellIntegrationAgentMarkerTests.testZshKeepsAStoppedAgentsMarker`
   (a plain run: the marker was cleared where it should have been kept) and
@@ -350,7 +353,7 @@ Decided with the owner on 2026-12-01.
 | 5 | The two races: `FileMatch.rank`'s shared arrays, `ProcessExitWatch` made safe on any queue; Thread Sanitizer on CI weekly | 2 | 1 | 1 | 2.0 |
 | 6 | The keeper attach race under load (open, skipped on CI) | 4 | 2 | 4 | 2.0 |
 | 7 | Menu actions out of `AppDelegate` (63 commits shared with `MainMenu`) | 2 | 3 | 3 | 2.0 |
-| 8 | The 40 tests with Auto Layout conflicts | 1 | 1 | 2 | 0.5 |
+| 8 | The 40 tests with Auto Layout conflicts (9 left, in `TabStripTests`, 2026-12-03) | 1 | 1 | 2 | 0.5 |
 | 9 | Periphery's 54 unused declarations | 1 | 1 | 2 | 0.5 |
 
 The decisions behind it:

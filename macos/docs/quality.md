@@ -434,14 +434,26 @@ the one the incidents pointed at. The verdict on it over time is the
 "Where bugs came from" table run again: commits to these files that later
 need a fix.
 
-**Found and left for its own change:** the `/code-review max` of this slice
-found that an agent's launch folder is not saved. `toSave` knows it (the
-marker's `cwd`), `PersistedSession` has no field for it, and `restore` uses
-the session's folder. In bash, which reports the folder only at a prompt,
-`cd ~/proj && codex` in a session at `~/a`, then a quit and a launch (or an
-archived session restored), looks for the conversation in `~/a`, finds none,
-and starts Codex afresh. Pi the same; Claude looks in every project folder,
-and zsh and fish report the folder on every change. It was so before this
-slice (the logic moved unchanged). The fix is a `runningCwd` in the session
-file, used by `restore` and for where the shell starts, and it wants a test
-with real agents, so it is the next item on the plan, as a beta.
+**Found by the review, fixed after it (2026-12-03):** the `/code-review
+max` of this slice found that an agent's launch folder was not saved.
+`toSave` knew it (the marker's `cwd`), `PersistedSession` had no field for
+it, and `restore` used the session's folder. In bash, which reports the
+folder only at a prompt, `cd ~/proj && codex` in a session at `~/a`, then a
+quit and a launch (or an archived session restored), looked for the
+conversation in `~/a`, found none, and started Codex afresh, in `~/a`. Pi the
+same; Claude looks in every project folder, and zsh and fish report the
+folder on every change. It was so before this slice (the logic moved
+unchanged). Now the session file keeps `runningCwd`, `restore` looks there,
+and a fresh shell that is to bring an agent back starts there
+(`SavedAgent.shellFolder`), as one after a lost keeper already did.
+`incident-rules.py 2026-12-03` shows both tests fail without the change.
+
+With real Codex (0.172), from a session file as such a quit leaves it and no
+keeper: the build without the change started plain `codex` in `~/a`, a new
+empty conversation; the build with it started `codex resume <id>` in
+`~/proj`, and the conversation came back. The bash half (typing the `cd`)
+could not run here: macOS's own `/bin/bash` is 3.2, which does not read the
+`ENV` file the integration is injected through (`--posix`, checked outside
+Wortel too), so it gets no integration at all: no marker, no busy state, no
+resume. Ghostty documents `/bin/bash` as unsupported for the same reason.
+The bug needs a newer bash, from Homebrew or elsewhere.

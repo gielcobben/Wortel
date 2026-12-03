@@ -6123,6 +6123,7 @@ final class SessionManager {
             runningArgv: agent?.argv,
             runningConversationID: agent == nil ? nil : conversationID,
             runningStartedAt: agent == nil ? nil : agent?.startedAt,
+            runningCwd: agent?.cwd,
             lastConversationID: session.lastConversationID,
             portBase: session.portBase,
             remindAt: session.remindAt,

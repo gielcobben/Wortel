@@ -500,7 +500,10 @@ final class Session: Identifiable {
     @discardableResult
     func ensureSurfaceView(runtime: GhosttyRuntime) -> SurfaceView {
         if let surfaceView { return surfaceView }
-        let view = SurfaceView(runtime: runtime, workingDirectory: cwd,
+        let view = SurfaceView(runtime: runtime,
+                               workingDirectory: SavedAgent.shellFolder(
+                                   cwd: cwd, owed: pendingResumeInput == nil ? nil : owedResume,
+                                   asleep: sleep.agent),
                                sessionID: id, initialInput: pendingResumeInput ?? startupInput,
                                environment: shellEnvironment, isSessionTerminal: true,
                                // A session made with a line to run opens on an

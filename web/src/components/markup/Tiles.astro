@@ -151,6 +151,10 @@ const copied = MARKUP_PAGE.parts.find((p) => p.code)?.code;
   .hold { position: relative; flex: 1; align-self: stretch; display: flex; text-align: left; }
   .hold > :global([data-name="Note bar"]) { position: relative; inset: auto; flex: 1; margin: 0; max-width: none; }
   .hold :global([data-name="Placeholder"]) { display: none; }
+  /* The tile is narrower than the app's bar: Copy and the send-to-agent
+     button side by side ran out of it. The tile next to this one is what
+     Copy gives, so Copy stays and the other goes. */
+  .hold :global([data-name="Send to Claude"]) { display: none; }
   /* The sentence wraps as a text view's does, around its chips
      (data-note="flow", styles/app.css), and has the room the bar gains. */
   .hold :global([data-name="Note"]) { flex: 1 0 auto; }

@@ -103,6 +103,25 @@ enum SavedAgent {
         }
     }
 
+    /// Where a session's first shell starts: where the agent it is to bring
+    /// back ran, when it has one (a resume `owed` and not yet typed, or an
+    /// agent `asleep`, woken into this shell later); else the session's
+    /// folder. They differ after `cd ~/b && codex` in bash, which reports its
+    /// folder only at a prompt: started in `cwd`, the resume would look for
+    /// the conversation in the wrong folder, or work on the wrong files. A
+    /// folder that is gone is no place to start.
+    static func shellFolder(cwd: String?, owed: OwedResume?, asleep: SleepingAgent?,
+                            isFolder: (String) -> Bool = SavedAgent.isFolder) -> String? {
+        let agentFolder = owed.map { $0.agent.cwd } ?? asleep?.marker.cwd
+        if let agentFolder, isFolder(agentFolder) { return agentFolder }
+        return cwd
+    }
+
+    static func isFolder(_ path: String) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
+    }
+
     /// What a launch makes of a saved session's agent.
     struct Restored: Equatable {
         enum Resume: Equatable {
@@ -147,9 +166,10 @@ enum SavedAgent {
                         sleepAgents: Set<String> = AgentSleep.enabledAgents) -> Restored {
         // No pid: the shell that ran it died with the last launch. Liveness
         // was already checked when this was recorded at quit.
+        // Its own folder, which bash can leave other than the session's.
         let agent = marker ?? entry.runningAgent.map {
             AgentMarker(agent: $0, model: entry.runningModel,
-                        cwd: entry.cwd, argv: entry.runningArgv,
+                        cwd: entry.runningCwd ?? entry.cwd, argv: entry.runningArgv,
                         shellPID: nil, startedAt: nil)
         }
         // One look at the marker's agent, for both questions below.

@@ -140,11 +140,12 @@ final class SavedAgentTests: XCTestCase {
     // MARK: The restore
 
     private func persisted(agent: String? = "claude", conversation: String? = "c-saved",
-                           startedAt: Date? = nil, asleep: String? = nil) -> PersistedSession {
+                           startedAt: Date? = nil, asleep: String? = nil,
+                           runningCwd: String? = nil) -> PersistedSession {
         PersistedSession(id: UUID(), name: "s", title: "", cwd: "/work/repo", selected: false,
                          nameSource: "user", gitPanelVisible: nil,
                          runningAgent: agent, runningArgv: agent, runningConversationID: conversation,
-                         runningStartedAt: startedAt,
+                         runningStartedAt: startedAt, runningCwd: runningCwd,
                          // As the decoder fills it, so the entry is one the app could read.
                          lastConversationID: conversation, agentAsleep: asleep)
     }
@@ -271,6 +272,78 @@ final class SavedAgentTests: XCTestCase {
         let restored = SavedAgent.restore(persisted(), marker: marker(), locate: { _ in .running(4200) },
                                           records: records(on: ["c-said"], said: "c-said"))
         XCTAssertNil(restored.heldUntilItReports)
+    }
+
+    // MARK: The agent's own folder
+
+    /// `cd ~/b && codex` in bash, in a session at `~/a`: bash reports its
+    /// folder only at a prompt, so the session's is still `~/a`. The agent's
+    /// is what the save keeps.
+    func testAnAgentStartedElsewhereIsSavedWithItsOwnFolder() {
+        var now = running()
+        now.runningCwd = "/work/b"
+        let saved = SavedAgent.toSave(now, at: self.now, table: table(agentRunning: true))
+        XCTAssertEqual(saved.marker?.cwd, "/work/b")
+    }
+
+    /// Found by the review of slice 1 (`docs/quality.md`): the restore looked
+    /// for the conversation in the session's folder, found none, and Codex
+    /// and Pi started afresh. It is looked for where the agent ran, and the
+    /// resume is owed there.
+    func testAnAgentStartedElsewhereIsResumedFromItsOwnFolder() {
+        let saved = persisted(agent: "codex", conversation: "c-in-b", runningCwd: "/work/b")
+        let onlyInB = SavedAgent.Records(observe: { _, _, _, _, _, _ in nil },
+                                         exists: { _, id, cwd in id == "c-in-b" && cwd == "/work/b" })
+        let restored = SavedAgent.restore(saved, marker: nil, locate: { _ in .gone }, records: onlyInB)
+        XCTAssertEqual(restored.conversationID, "c-in-b")
+        guard case .owed(let owed) = restored.resume else { return XCTFail("expected an owed resume") }
+        XCTAssertEqual(owed.agent.cwd, "/work/b")
+        XCTAssertTrue(owed.input.contains("c-in-b"))
+    }
+
+    /// A file from before the field was kept: the session's folder, as then.
+    func testAFileWithoutTheAgentsFolderUsesTheSessions() {
+        let restored = SavedAgent.restore(persisted(), marker: nil, locate: { _ in .gone },
+                                          records: records(on: ["c-saved"]))
+        guard case .owed(let owed) = restored.resume else { return XCTFail("expected an owed resume") }
+        XCTAssertEqual(owed.agent.cwd, "/work/repo")
+    }
+
+    private func agentMarker(in folder: String?) -> AgentMarker {
+        AgentMarker(agent: "codex", model: nil, cwd: folder, argv: "codex", shellPID: nil, startedAt: nil)
+    }
+
+    /// A shell that is to type a resume starts where the agent ran.
+    func testAShellOwedAResumeStartsInTheAgentsFolder() {
+        let owed = OwedResume(agent: agentMarker(in: "/work/b"), conversationID: "c", input: "codex resume c\n")
+        XCTAssertEqual(SavedAgent.shellFolder(cwd: "/work/a", owed: owed, asleep: nil, isFolder: { _ in true }),
+                       "/work/b")
+    }
+
+    /// So does one an agent asleep will be woken into.
+    func testAShellWithAnAgentAsleepStartsInTheAgentsFolder() {
+        let sleeper = SleepingAgent(marker: agentMarker(in: "/work/b"), conversationID: "c",
+                                    input: "codex resume c\n", waiting: false)
+        XCTAssertEqual(SavedAgent.shellFolder(cwd: "/work/a", owed: nil, asleep: sleeper, isFolder: { _ in true }),
+                       "/work/b")
+    }
+
+    /// The agent's folder gone, or none known, or no agent: the session's.
+    func testOtherwiseAShellStartsInTheSessionsFolder() {
+        let owed = OwedResume(agent: agentMarker(in: "/work/gone"), conversationID: "c", input: "x\n")
+        XCTAssertEqual(SavedAgent.shellFolder(cwd: "/work/a", owed: owed, asleep: nil,
+                                              isFolder: { $0 != "/work/gone" }), "/work/a")
+        let nowhere = OwedResume(agent: agentMarker(in: nil), conversationID: "c", input: "x\n")
+        XCTAssertEqual(SavedAgent.shellFolder(cwd: "/work/a", owed: nowhere, asleep: nil, isFolder: { _ in true }),
+                       "/work/a")
+        XCTAssertEqual(SavedAgent.shellFolder(cwd: "/work/a", owed: nil, asleep: nil, isFolder: { _ in true }),
+                       "/work/a")
+    }
+
+    func testTheDefaultFolderCheckKnowsAFolderFromAFile() {
+        XCTAssertTrue(SavedAgent.isFolder(NSTemporaryDirectory()))
+        XCTAssertFalse(SavedAgent.isFolder("/etc/hosts"))
+        XCTAssertFalse(SavedAgent.isFolder("/no/such/folder"))
     }
 
     /// No agent saved and no marker: nothing.

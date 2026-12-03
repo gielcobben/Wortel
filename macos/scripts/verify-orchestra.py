@@ -55,14 +55,16 @@ the brief, keeps the brief beside that file, and follows those steps."""
 import base64, os, re, select, sys, termios, time, tty
 
 name = sys.argv[1]
-arg = " ".join(sys.argv[2:])
-if os.path.isfile(arg):
-    path = arg
+if len(sys.argv) > 2 and os.path.isfile(sys.argv[2]):
+    path = sys.argv[2]
 else:
-    found = re.search(r"steps:(\S+)", arg)
+    # A player: the brief is the last word, its flags the ones before it.
+    brief = sys.argv[-1]
+    found = re.search(r"steps:(\S+)", brief)
     if not found: raise SystemExit("no steps in the brief")
     path = found.group(1)
-    open(path + ".brief", "w").write(arg)
+    open(path + ".brief", "w").write(brief)
+    open(path + ".argv", "w").write(" ".join(sys.argv[2:-1]))
 steps = [line.rstrip("\n") for line in open(path) if line.strip() and not line.startswith("#")]
 out = sys.stdout
 app = {"claude": "claude-code"}.get(name, name)
@@ -234,11 +236,12 @@ def messages(log):
     parts = open(log).read().split("=== ")[1:]
     return [(float(p.split("\n", 1)[0]), p.split("\n", 1)[1].strip()) for p in parts]
 
-def conductor(name, busy=1.0, opening=()):
+def conductor(name, busy=1.0, opening=(), flags=()):
     """A conductor at rest: reports idle, then writes down what it is given."""
     log = f"{WORK}/out/{name}.messages"
     path = steps(name, ["tui", "r:idle", *opening, f"serve:{log}:600:{busy}"])
-    sid = wortel("new", "--cwd", REPO, "--name", "/" + name, "--", f"{WORK}/bin/claude", path).splitlines()[-1]
+    sid = wortel("new", "--cwd", REPO, "--name", "/" + name, "--", f"{WORK}/bin/claude", path,
+                 *flags).splitlines()[-1]
     ok = wait_for(lambda: listed().get(sid, {}).get("agent") == "claude", 15)
     time.sleep(1.5)
     return sid, log, ok
@@ -366,6 +369,26 @@ def main():
         itself = run("close", session=c5)
         check("a conductor with players can't close itself", "exit 1, names its players",
               itself.returncode == 1 and "conducts" in itself.stderr, itself.stderr)
+
+        # --- model and effort
+        c6, _, _ = conductor("conductor six", flags=("--model", "opus", "--effort", "high"))
+        shown = listed().get(c6, {})
+        check("list says what a session runs", "model and effort from its command line",
+              (shown.get("model"), shown.get("effort")) == ("opus", "high"), shown)
+        _, inherit = spawn(c6, "inherits", ["tui", "r:idle", "hold:120"], "--here")
+        _, chosen = spawn(c6, "chosen", ["tui", "r:idle", "hold:120"], "--here", "--model", "sonnet", "--effort", "low")
+        wait_for(lambda: os.path.exists(inherit + ".argv") and os.path.exists(chosen + ".argv"), 15)
+        read = lambda p: open(p + ".argv").read() if os.path.exists(p + ".argv") else None
+        check("a player runs its conductor's model and effort", "started with --model opus --effort high",
+              read(inherit) == "--model opus --effort high", read(inherit))
+        check("asked for, another model and effort", "started with --model sonnet --effort low instead",
+              read(chosen) == "--model sonnet --effort low", read(chosen))
+        tuned = run("spawn", "x", "--agent", "opencode", "--model", "x", session=c6)
+        check("an agent that takes no model is refused one", "exit 1, says why",
+              tuned.returncode == 1 and "can't be started with a model" in tuned.stderr, tuned.stderr)
+        effort = run("spawn", "x", "--effort", "extreme", session=c6)
+        check("an effort the agent doesn't take is refused", "exit 1, lists the ones it takes",
+              effort.returncode == 1 and "low, medium, high, xhigh, max" in effort.stderr, effort.stderr)
 
         # --- saved
         time.sleep(3)

@@ -353,10 +353,10 @@ The open sessions, in sidebar order:
 
 ```
 $ wortel list
-  ID       NAME                  STATE     AGENT  BRANCH          DIRECTORY
-* 3F2A91C0 Wortel/website        working   claude -               ~/Developer/wortel
-  9B1E07D2 Wortel/tests (you)    idle      -      -               ~/Developer/wortel
-  C04D11A8 fix login redirect    needs-you codex  fix/1482        ~/.wortel/worktrees/wortel/fix-1482
+  ID       NAME                  STATE     AGENT  MODEL                BRANCH   DIRECTORY
+* 3F2A91C0 Wortel/website        working   claude claude-opus-5-5:high -        ~/Developer/wortel
+  9B1E07D2 Wortel/tests (you)    idle      -      -                    -        ~/Developer/wortel
+  C04D11A8 fix login redirect    needs-you codex  gpt-6-luna:medium    fix/1482 ~/.wortel/worktrees/wortel/fix-1482
 ```
 
 `*` is the session selected in the sidebar, and `(you)` the one you ran the
@@ -378,7 +378,10 @@ an old version of one that does) reads as `idle` whatever it is doing.
 `--json` prints the same as an array of objects with the fields `id`, `name`,
 `folder`, `directory`, `branch`, `worktree`, `agent`, `state`, `selected`,
 `caller`, `startedBy` (the id of the session that ran `wortel new` or `wortel
-spawn` for it) and `player` (true for a player, see below). A field with nothing to say is left out rather than `null`. The field
+spawn` for it), `player` (true for a player, see below), and `model` and
+`effort`: what its agent runs, in the agent's own words, read from the
+agent's files after its last turn (Claude Code, Codex and Pi write both down),
+else as its command line set them. The table shows them as `model:effort`. A field with nothing to say is left out rather than `null`. The field
 names are a contract: new ones may be added, none will be renamed.
 
 ### Naming a session
@@ -533,7 +536,7 @@ it starts **players**, each an agent in a worktree of its own, and Wortel
 tells it when each one is done. The skill Wortel installs teaches Claude Code
 how; any agent that reports its state can be told the commands.
 
-### `wortel spawn <task> [--name <name>] [--agent <name>] [--here] [--stdin] [--json]`
+### `wortel spawn <task> [--name <name>] [--agent <name>] [--model <model>] [--effort <effort>] [--here] [--stdin] [--json]`
 
 ```sh
 wortel spawn "Fix the flaky login test in tests/auth. Run the suite before you finish." --name "flaky test"
@@ -546,7 +549,23 @@ conductor's `HEAD`, so it has the conductor's commits and its branch merges
 back into them; with `--here`, or outside a repository, it works in the
 conductor's directory. Its agent is started the way the conductor's was (the
 same launcher and the flags that set how it runs), or as `--agent` says:
-Claude Code, Codex, Pi or OpenCode. The task is given to it with a short
+Claude Code, Codex, Pi or OpenCode.
+
+**Model and effort.** A player of the conductor's own agent runs the model and
+effort the conductor runs now: read from the agent's own files as the player
+is started, so a `/model` since the conductor started counts, else as its
+command line set them. `--model` and `--effort` choose others, in the agent's
+own names, and Wortel passes them on as that agent takes them: `--model` and
+`--effort` for Claude Code (low, medium, high, xhigh, max), `-m` and
+`model_reasoning_effort` for Codex (none, minimal, low, medium, high, xhigh),
+`--model` and `--thinking` for Pi (off, minimal, low, medium, high, xhigh,
+max). An effort the agent doesn't take is refused before anything starts.
+OpenCode 2 chooses its model in its own window and takes neither. A player
+of another agent than the conductor's starts with that agent's own defaults.
+A smaller model at a low effort for a small, well described piece is the
+cheapest way to run an orchestra.
+
+The task is given to it with a short
 paragraph that says it is a player: commit on its own branch, don't merge,
 push or close, end with what changed and how it was checked.
 

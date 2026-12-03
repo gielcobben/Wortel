@@ -59,6 +59,11 @@ struct WortelSessionInfo: Codable, Equatable {
     var startedBy: String? = nil
     /// True for a player in an orchestra (`wortel spawn`); left out otherwise.
     var player: Bool? = nil
+    /// The model its agent runs, in the agent's own words, and how hard it
+    /// thinks: read from the agent's files after a turn, else as its
+    /// command line set them. Left out when neither says.
+    var model: String? = nil
+    var effort: String? = nil
 
     /// The first block of the id: what the table prints and what `<session>`
     /// accepts, the way a short commit hash stands in for a long one.
@@ -68,13 +73,15 @@ struct WortelSessionInfo: Codable, Equatable {
     /// a `*` on the selected row and "(you)" after the caller's name. A blank
     /// cell is `-` so the columns still split on whitespace.
     static func table(_ sessions: [WortelSessionInfo], home: String = NSHomeDirectory()) -> String {
-        let header = ["", "ID", "NAME", "STATE", "AGENT", "BRANCH", "DIRECTORY"]
+        let header = ["", "ID", "NAME", "STATE", "AGENT", "MODEL", "BRANCH", "DIRECTORY"]
         let rows = sessions.map { session -> [String] in
             [session.selected ? "*" : "",
              session.shortID,
              session.name + (session.caller ? " (you)" : ""),
              session.state.rawValue,
              session.agent ?? "-",
+             // Pi's own way of writing both: `model:effort`.
+             session.model.map { $0 + (session.effort.map { ":" + $0 } ?? "") } ?? session.effort ?? "-",
              session.branch ?? "-",
              session.directory.map { abbreviate($0, home: home) } ?? "-"]
         }

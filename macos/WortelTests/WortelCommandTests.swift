@@ -195,6 +195,14 @@ final class WortelCommandTests: XCTestCase {
                        .spawn(caller: session, task: "a long\ntask", name: nil, agent: nil, here: false))
     }
 
+    func testSpawnTakesAModelAndAnEffort() throws {
+        XCTAssertEqual(try parse(["spawn", "x", "--model", "claude-sonnet-5-5", "--effort", "Low"]),
+                       .spawn(caller: session, task: "x", name: nil, agent: nil, here: false,
+                              model: "claude-sonnet-5-5", effort: "low"))
+        XCTAssertThrowsError(try parse(["spawn", "x", "--model", ""]))
+        XCTAssertThrowsError(try parse(["spawn", "x", "--effort"]))
+    }
+
     func testSpawnRefusesWhatItCantStart() {
         XCTAssertThrowsError(try parse(["spawn"]))
         XCTAssertThrowsError(try parse(["spawn", "   "]))
@@ -520,6 +528,7 @@ final class WortelCommandTests: XCTestCase {
             .readAnswer(session: "flaky"),
             .spawn(caller: session, task: "a\nb", name: "x", agent: "codex", here: true),
             .spawn(caller: nil, task: "a", name: nil, agent: nil, here: false),
+            .spawn(caller: nil, task: "a", name: nil, agent: "pi", here: false, model: "anthropic/x", effort: "high"),
             .players(caller: session),
             .closePlayer(caller: session, session: "x"),
             .version,
@@ -562,7 +571,8 @@ final class WortelCommandTests: XCTestCase {
     func testUsageListsEveryCommand() {
         for verb in ["open", "new", "rename", "notify", "mark", "remind", "split [right|down|left|up]", "list",
                      "read <session>",
-                     "send <session>", "wait <session>", "spawn <task>", "players", "--answer",
+                     "send <session>", "wait <session>", "spawn <task>", "players", "--answer", "--model <model>",
+                     "--effort <effort>",
                      "close [--session <player>]", "--version"] {
             XCTAssertTrue(WortelCommandParser.usage.contains(verb), "usage omits \(verb)")
         }

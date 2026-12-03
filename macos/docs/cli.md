@@ -405,6 +405,13 @@ The wire decisions:
 - **The brief goes through a file**, in Wortel's cache folder (`Briefs/`,
   swept after a week), and the player's first line reads it with
   `"$(cat '<path>')"`: a typed line holds 1024 bytes, and a brief is longer.
+- **Model and effort are passed on, not known.** `spawn --model --effort`
+  are words in the player's agent's own names; Wortel keeps no list of
+  models, only each agent's efforts (from its `--help`, so a typo is refused
+  before an agent starts on it) and how each takes them on its command line.
+  What a session runs is read from the agent's own files after each turn
+  (`Orchestra.Tuning.claude`, `.codex`, `.pi`), off the main thread, and
+  kept on the session until the next; `list` costs no file read.
 - **`send` waits for a sleeping agent** for up to `WortelCLI.wakePatience`
   (30 s), so its deadline is that plus `answerTimeout`.
 

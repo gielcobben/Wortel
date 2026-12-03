@@ -97,7 +97,8 @@ hand:
 ```sh
 wortel spawn "Fix the flaky login test in tests/auth. Run the suite before you finish." --name "flaky test"
 wortel spawn "Write the migration for the new orders table." --agent codex
-wortel players                         # your players: id, name, state, branch
+wortel spawn "Rename getUser to fetchUser everywhere." --model haiku --effort low
+wortel players                         # your players: id, name, state, model, branch
 ```
 
 Each player is an agent in a worktree of its own, on a new branch from your
@@ -111,6 +112,14 @@ person; don't thank it or ask it things. A player that asks you something
 ends its turn with the question: answer it with
 `wortel send <player> "..." --enter`. A long answer is cut; read it whole
 with `wortel read <player> --answer`.
+
+A player runs the model and effort you run now, unless you say otherwise
+with `--model` and `--effort` (in the player's agent's own names: for Claude
+Code a model alias or id and low, medium, high, xhigh or max). Choose for the
+piece: a smaller, faster model and low effort for a small change that is
+fully described (a rename, a test to add, a config to update), your own for
+anything that needs judgement, design or a careful review. Don't change them
+without a reason, and say which you chose when you tell the person.
 
 When a player is done, review its branch and merge it into yours with plain
 git, then `wortel close --session <player>`. Tell the person what each player

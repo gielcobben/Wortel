@@ -255,6 +255,11 @@ final class Session: Identifiable {
     /// A player's turns its conductor has not been told about yet, oldest
     /// first (`SessionManager.deliverRelays`). Saved, so a quit keeps them.
     var owedRelays: [Orchestra.Relay] = []
+    /// The model and effort its agent was last read to run, from its own
+    /// files (`Orchestra.Tuning.claude` and the rest), with the start of the
+    /// agent it was read for: a later agent in the same session runs its
+    /// own. Not saved; read again at the next turn's end.
+    @ObservationIgnored var readTuning: (agentStartedAt: Date?, tuning: Orchestra.Tuning)?
     /// Convenience for the count-based Dock badge and close bookkeeping.
     var needsAttention: Bool { attention != nil }
     /// A foreground command is currently running in this session. Debounced by

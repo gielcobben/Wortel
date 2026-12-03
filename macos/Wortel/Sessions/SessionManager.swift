@@ -4798,11 +4798,16 @@ final class SessionManager {
         // A player's turn is relayed with its answer whole, for its conductor
         // to read (`deliverRelays`).
         let wantsWhole = session.isPlayer
+        let started = session.runningStartedAt
         DispatchQueue.global(qos: .userInitiated).async {
             let answer = reading.read { AgentAnswer.summary(ofMarkdown: $0) }
             let whole = wantsWhole ? reading.read(shape: AgentAnswer.whole) : nil
+            // The same file says which model answered, and how hard it
+            // thought, for `list` and for a player started from here.
+            let tuning = reading.tuning()
             DispatchQueue.main.async { [weak self, weak session] in
                 guard let self, let session else { return }
+                if let tuning, session.runningStartedAt == started { session.readTuning = (started, tuning) }
                 // Working again while the file was read: it carried on.
                 guard !session.isBusy, self.busyTimers[session.id] == nil else { return }
                 raise(answer, whole)
@@ -4863,6 +4868,64 @@ final class SessionManager {
                 return OpenCodeStore.lastAnswer(conversation: id, since: since).flatMap(shape)
             default:
                 return nil
+            }
+        }
+
+        /// The model and effort the agent runs now, from the same file.
+        /// OpenCode keeps them in its database, per message, and isn't read.
+        func tuning() -> Orchestra.Tuning? {
+            switch (agent, id) {
+            case ("claude", let id?):
+                return AgentResumeStore.claudeTranscript(id: id, cwd: cwd)
+                    .flatMap(ClaudeTranscriptTail.readTail(of:))
+                    .flatMap(Orchestra.Tuning.claude)
+            case ("codex", _):
+                if case .turn(let tail, _) = AgentConversation.Codex.turnReading(
+                    conversation: id, cwd: cwd, since: since, others: others) {
+                    return Orchestra.Tuning.codex(tail)
+                }
+                return nil
+            case ("pi", let id?):
+                // Its first model and thinking level are written once, at the
+                // top: the head as well as the tail.
+                guard let url = AgentConversation.Pi.file(id: id, cwd: cwd),
+                      let tail = ClaudeTranscriptTail.readTail(of: url) else { return nil }
+                let head = (try? FileHandle(forReadingFrom: url)).flatMap { handle in
+                    defer { try? handle.close() }
+                    return try? handle.read(upToCount: 64 * 1024)
+                } ?? Data()
+                return Orchestra.Tuning.pi(head + Data("\n".utf8) + tail)
+            default:
+                return nil
+            }
+        }
+    }
+
+    /// The model and effort `session`'s agent runs: as last read from its
+    /// files, else as its command line set them. nil for a session with no
+    /// agent, or one that says neither.
+    func tuning(of session: Session) -> Orchestra.Tuning? {
+        guard let agent = session.runningAgent ?? session.sleep.agent?.marker.agent else { return nil }
+        let typed = Orchestra.tuning(agent: agent, argv: session.runningArgv ?? session.sleep.agent?.marker.argv)
+        let read = session.readTuning.flatMap { $0.agentStartedAt == session.runningStartedAt ? $0.tuning : nil }
+        let tuning = (read ?? Orchestra.Tuning()).over(typed)
+        return tuning.isEmpty ? nil : tuning
+    }
+
+    /// Read `session`'s model and effort from its agent's files now, off the
+    /// main thread, and call `then` with `tuning(of:)` on the main thread.
+    func refreshTuning(of session: Session, then: @escaping (Orchestra.Tuning?) -> Void) {
+        // A Codex with no conversation known would look through every
+        // rollout there is: from its start, or the last day.
+        let since = session.runningStartedAt ?? Date().addingTimeInterval(-24 * 3600)
+        guard let reading = answerReading(of: session, since: since) else { return then(tuning(of: session)) }
+        let started = session.runningStartedAt
+        DispatchQueue.global(qos: .userInitiated).async {
+            let read = reading.tuning()
+            DispatchQueue.main.async { [weak self, weak session] in
+                guard let self, let session else { return then(nil) }
+                if let read, session.runningStartedAt == started { session.readTuning = (started, read) }
+                then(self.tuning(of: session))
             }
         }
     }

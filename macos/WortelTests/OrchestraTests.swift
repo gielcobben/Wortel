@@ -64,6 +64,116 @@ final class OrchestraTests: XCTestCase {
                        "opencode --prompt \"$(cat '/b.md')\"\n")
     }
 
+    // MARK: - Model and effort
+
+    /// Asked for, they replace what the conductor's line carried, in each
+    /// agent's own words.
+    func testAModelAndEffortReplaceTheInheritedOnes() {
+        XCTAssertEqual(Orchestra.startLine(
+            agent: "claude", conductorAgent: "claude",
+            conductorArgv: "claude --dangerously-skip-permissions --model opus --effort=high",
+            briefPath: "/b.md", tuning: .init(model: "sonnet", effort: "low")),
+            "claude --dangerously-skip-permissions --model sonnet --effort low \"$(cat '/b.md')\"\n")
+        XCTAssertEqual(Orchestra.startLine(
+            agent: "codex", conductorAgent: "codex",
+            conductorArgv: "codex -m gpt-6 -c model_reasoning_effort=high -c sandbox_mode=workspace-write",
+            briefPath: "/b.md", tuning: .init(model: nil, effort: "minimal")),
+            "codex -m gpt-6 -c sandbox_mode=workspace-write -c model_reasoning_effort=minimal \"$(cat '/b.md')\"\n")
+        XCTAssertEqual(Orchestra.startLine(
+            agent: "pi", conductorAgent: "claude", conductorArgv: "claude --model opus",
+            briefPath: "/b.md", tuning: .init(model: "anthropic/claude-haiku-5-5", effort: "off")),
+            "pi --model anthropic/claude-haiku-5-5 --thinking off \"$(cat '/b.md')\"\n")
+    }
+
+    /// Only the one that was asked for goes: an effort alone keeps the model.
+    func testOnlyWhatIsAskedForIsReplaced() {
+        XCTAssertEqual(Orchestra.withoutTuning(["--model", "opus", "--effort", "high", "--verbose"], agent: "claude",
+                                               model: false, effort: true),
+                       ["--model", "opus", "--verbose"])
+        XCTAssertEqual(Orchestra.withoutTuning(["--provider", "anthropic", "--model", "x", "--thinking", "high"],
+                                               agent: "pi", model: true, effort: false),
+                       ["--thinking", "high"])
+        XCTAssertEqual(Orchestra.withoutTuning(["-c", "model=gpt-6", "--config=model_reasoning_effort=high"],
+                                               agent: "codex", model: true, effort: true), [])
+    }
+
+    func testTheCommandLineSaysWhatItRuns() {
+        XCTAssertEqual(Orchestra.tuning(agent: "claude", argv: "claude --verbose --model opus --effort xhigh"),
+                       .init(model: "opus", effort: "xhigh"))
+        XCTAssertEqual(Orchestra.tuning(agent: "codex", argv: "codex --full-auto -m gpt-6 -c model_reasoning_effort=low"),
+                       .init(model: "gpt-6", effort: "low"))
+        XCTAssertEqual(Orchestra.tuning(agent: "pi", argv: "pi --provider anthropic --model claude-opus-4-8 --thinking high"),
+                       .init(model: "claude-opus-4-8", effort: "high"))
+        XCTAssertEqual(Orchestra.tuning(agent: "claude", argv: "claude"), .init())
+    }
+
+    func testWhatCantBeTunedIsRefused() {
+        func refusal(_ agent: String, _ tuning: Orchestra.Tuning) -> Orchestra.Refusal? {
+            Orchestra.refusal(callerIsPlayer: false, openPlayers: 0, conductorAgent: "claude", conductorReports: true,
+                              agent: agent, tuning: tuning)
+        }
+        XCTAssertNil(refusal("claude", .init(model: "claude-sonnet-5-5", effort: "max")))
+        XCTAssertNil(refusal("opencode", .init()))
+        XCTAssertEqual(refusal("opencode", .init(model: "x", effort: nil)), .cannotTune(agent: "opencode"))
+        XCTAssertEqual(refusal("codex", .init(model: nil, effort: "max")), .unknownEffort(agent: "codex", effort: "max"))
+        XCTAssertEqual(refusal("claude", .init(model: "opus; rm -rf ~", effort: nil)), .unsafeValue("opus; rm -rf ~"))
+        XCTAssertTrue(Orchestra.Refusal.unknownEffort(agent: "codex", effort: "max").message
+            .contains("none, minimal, low, medium, high, xhigh"))
+    }
+
+    /// A value read from a file is passed on only if a line can carry it and
+    /// the agent takes it; otherwise the player gets the agent's default.
+    func testAReadValueThatCantBePassedOnIsLeftOut() {
+        XCTAssertEqual(Orchestra.Tuning(model: "claude-opus-5-5", effort: "auto").passable(for: "claude"),
+                       .init(model: "claude-opus-5-5", effort: nil))
+        XCTAssertEqual(Orchestra.Tuning(model: "a b", effort: "high").passable(for: "claude"),
+                       .init(model: nil, effort: "high"))
+    }
+
+    // MARK: - What an agent runs, from its own files
+
+    private func jsonLines(_ objects: [[String: Any]]) -> Data {
+        Data(objects.map { String(decoding: try! JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+            .joined(separator: "\n").utf8)
+    }
+
+    /// Shapes from real files, 2026-12-03.
+    func testClaudeNamesTheModelOnEachAnswer() {
+        XCTAssertEqual(Orchestra.Tuning.claude(jsonLines([
+            ["type": "assistant", "effort": "high", "message": ["role": "assistant", "model": "claude-opus-5-5"]],
+            ["type": "user", "message": ["role": "user", "content": "/model sonnet"]],
+            ["type": "assistant", "effort": "medium", "message": ["role": "assistant", "model": "claude-sonnet-5-5"]],
+            ["type": "assistant", "message": ["role": "assistant", "model": "<synthetic>"]],
+            ["type": "system", "subtype": "turn_duration"],
+        ])), .init(model: "claude-sonnet-5-5", effort: "medium"))
+        XCTAssertNil(Orchestra.Tuning.claude(jsonLines([["type": "user", "message": ["content": "hi"]]])))
+    }
+
+    func testCodexNamesItAtEveryTurn() {
+        XCTAssertEqual(Orchestra.Tuning.codex(jsonLines([
+            ["type": "turn_context", "payload": ["model": "gpt-6", "effort": "high"]],
+            ["type": "turn_context", "payload": [
+                "model": "gpt-6-luna",
+                "collaboration_mode": ["mode": "default", "settings": ["model": "gpt-6-luna",
+                                                                       "reasoning_effort": "medium"]]]],
+            ["type": "event_msg", "payload": ["type": "task_complete"]],
+        ])), .init(model: "gpt-6-luna", effort: "medium"))
+        XCTAssertEqual(Orchestra.Tuning.codex(jsonLines([
+            ["type": "turn_context", "payload": ["model": "gpt-6-luna",
+                                                 "collaboration_mode": ["settings": ["reasoning_effort": NSNull()]]]],
+        ])), .init(model: "gpt-6-luna", effort: nil))
+    }
+
+    func testPiNamesItWhenItChanges() {
+        XCTAssertEqual(Orchestra.Tuning.pi(jsonLines([
+            ["type": "session", "version": "3"],
+            ["type": "model_change", "provider": "anthropic", "modelId": "claude-opus-4-8"],
+            ["type": "thinking_level_change", "thinkingLevel": "medium"],
+            ["type": "message", "message": ["role": "assistant", "provider": "anthropic", "model": "claude-opus-4-8"]],
+            ["type": "thinking_level_change", "thinkingLevel": "high"],
+        ])), .init(model: "anthropic/claude-opus-4-8", effort: "high"))
+    }
+
     /// The brief's file is read inside single quotes; a path with one in it
     /// would end them. Wortel's own paths have none, and one that did is
     /// refused rather than typed.

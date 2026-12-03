@@ -363,15 +363,16 @@ final class WortelReachTests: XCTestCase {
         let rows = [
             WortelSessionInfo(id: one.uuidString, name: "Wortel/agent one", folder: "Wortel",
                               directory: "/Users/x/Developer/wortel", branch: nil, worktree: nil,
-                              agent: "claude", state: .working, selected: true, caller: false),
+                              agent: "claude", state: .working, selected: true, caller: false,
+                              model: "claude-opus-5-5", effort: "high"),
             WortelSessionInfo(id: two.uuidString, name: "notes", folder: nil, directory: "/Users/x",
                               branch: "fix/1482", worktree: "/Users/x/.wortel/worktrees/w/fix-1482",
                               agent: nil, state: .needsYou, selected: false, caller: true),
         ]
         XCTAssertEqual(WortelSessionInfo.table(rows, home: "/Users/x"), """
-              ID       NAME             STATE     AGENT  BRANCH   DIRECTORY
-            * 3F2A91C0 Wortel/agent one working   claude -        ~/Developer/wortel
-              3F2B0000 notes (you)      needs-you -      fix/1482 ~
+              ID       NAME             STATE     AGENT  MODEL                BRANCH   DIRECTORY
+            * 3F2A91C0 Wortel/agent one working   claude claude-opus-5-5:high -        ~/Developer/wortel
+              3F2B0000 notes (you)      needs-you -      -                    fix/1482 ~
             """)
     }
 
@@ -401,6 +402,12 @@ final class WortelReachTests: XCTestCase {
         XCTAssertEqual(object["state"] as? String, "needs-you")
         XCTAssertEqual(Set(object.keys), ["id", "name", "state", "selected", "caller"],
                        "nil fields are left out, not written as null")
+        let full = WortelSessionInfo(id: "A", name: "n", folder: nil, directory: nil, branch: nil, worktree: nil,
+                                     agent: "claude", state: .idle, selected: false, caller: false,
+                                     startedBy: "B", player: true, model: "claude-opus-5-5", effort: "high")
+        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(full)) as? [String: Any])
+        XCTAssertEqual(Set(all.keys), ["id", "name", "agent", "state", "selected", "caller", "startedBy", "player",
+                                       "model", "effort"])
         XCTAssertEqual(WortelSessionInfo.State.allCases.map(\.rawValue),
                        ["working", "needs-you", "finished", "failed", "idle", "preparing"])
     }

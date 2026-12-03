@@ -183,11 +183,28 @@ final class WortelCLIService {
                 }
             })
 
-        case .spawn(let callerID, let task, let name, let agent, let here):
+        case .spawn(let callerID, let task, let name, let agent, let here, let model, let effort):
             let conductor = callerID.flatMap(UUID.init(uuidString:)).flatMap(manager.session(id:))
                 ?? callerSession(caller)
-            manager.inWindow(window(of: conductor)) {
-                spawn(task, name: name, agent: agent, here: here, conductor: conductor, reply: reply)
+            let asked = Orchestra.Tuning(model: model, effort: effort)
+            // A player of the conductor's own agent runs what the conductor
+            // runs now, read from its files (a `/model` since it started
+            // included), where nothing was asked for. Another agent's model
+            // means nothing to this one, and is left to it.
+            guard let conductor, agent == nil || agent == conductor.runningAgent,
+                  asked.model == nil || asked.effort == nil else {
+                return manager.inWindow(window(of: conductor)) {
+                    spawn(task, name: name, agent: agent, here: here, tuning: asked, conductor: conductor, reply: reply)
+                }
+            }
+            manager.refreshTuning(of: conductor) { [weak self] live in
+                guard let self else { return }
+                self.manager.inWindow(self.window(of: conductor)) {
+                    self.spawn(task, name: name, agent: agent, here: here,
+                               tuning: asked.over(conductor.runningAgent.flatMap { live?.passable(for: $0) }
+                                                 ?? Orchestra.Tuning()),
+                               conductor: conductor, reply: reply)
+                }
             }
 
         case .players(let callerID):
@@ -430,14 +447,15 @@ final class WortelCLIService {
     /// Nothing is selected and nothing comes forward: the person is typing
     /// to the conductor, and a player is the conductor's business until it
     /// needs them. Its row goes after the conductor's other players.
-    private func spawn(_ task: String, name: String?, agent: String?, here: Bool, conductor: Session?,
-                       reply: @escaping @Sendable (WortelResponse) -> Void) {
+    private func spawn(_ task: String, name: String?, agent: String?, here: Bool, tuning: Orchestra.Tuning,
+                       conductor: Session?, reply: @escaping @Sendable (WortelResponse) -> Void) {
         guard let conductor else {
             return reply(.failure("spawn is for an agent running in a Wortel session: that session conducts."))
         }
         if let refusal = Orchestra.refusal(
             callerIsPlayer: conductor.isPlayer, openPlayers: manager.players(of: conductor).count,
-            conductorAgent: conductor.runningAgent, conductorReports: manager.reports(conductor), agent: agent) {
+            conductorAgent: conductor.runningAgent, conductorReports: manager.reports(conductor), agent: agent,
+            tuning: tuning) {
             return reply(.failure(refusal.message))
         }
         guard let conductorAgent = conductor.runningAgent,
@@ -447,7 +465,8 @@ final class WortelCLIService {
         let agent = agent ?? conductorAgent
         guard let brief = Self.writeBrief(Orchestra.brief(task: task)),
               let line = Orchestra.startLine(agent: agent, conductorAgent: conductorAgent,
-                                             conductorArgv: conductor.runningArgv, briefPath: brief.path)
+                                             conductorArgv: conductor.runningArgv, briefPath: brief.path,
+                                             tuning: tuning)
         else { return reply(.failure("Couldn't write the player's brief to Wortel's cache folder.")) }
         // After the conductor's last player, so they read in the order made.
         let anchor = manager.players(of: conductor).last { $0.folderPath == conductor.folderPath } ?? conductor
@@ -682,7 +701,8 @@ final class WortelCLIService {
                 // Wortel's business, and a script should not have to know.
                 agent: session.runningAgent ?? session.sleep.agent?.marker.agent, state: state(of: session),
                 selected: manager.isFront(session), caller: session === you,
-                startedBy: session.startedBy?.uuidString, player: session.isPlayer ? true : nil)
+                startedBy: session.startedBy?.uuidString, player: session.isPlayer ? true : nil,
+                model: manager.tuning(of: session)?.model, effort: manager.tuning(of: session)?.effort)
         }
         guard let data = try? JSONEncoder().encode(described) else {
             return .failure("Couldn't describe the sessions.")

@@ -91,9 +91,12 @@ enum WortelCommand: Codable, Equatable {
     /// `wortel spawn`: a player for the caller's orchestra, an agent started
     /// with `task` in a worktree of its own (the caller's directory with
     /// `here`). `caller` is the asking shell's `$WORTEL_SESSION_ID`; `agent`
-    /// nil means the caller's own. Nothing is selected or brought forward.
-    /// See `macos/docs/orchestra-plan.md`.
-    case spawn(caller: String?, task: String, name: String?, agent: String?, here: Bool)
+    /// nil means the caller's own. `model` and `effort`, in the agent's own
+    /// words, replace what the player would inherit from its conductor.
+    /// Nothing is selected or brought forward. See
+    /// `macos/docs/orchestra-plan.md`.
+    case spawn(caller: String?, task: String, name: String?, agent: String?, here: Bool,
+               model: String? = nil, effort: String? = nil)
     /// `wortel players`: the caller's players, described as `list` describes.
     case players(caller: String?)
     /// `wortel close --session <player>`: a conductor closing one of its own
@@ -234,7 +237,7 @@ enum WortelCLI {
             // Room for an agent asleep to be brought back first. An older
             // app answers within `answerTimeout` anyway.
             return wakePatience + answerTimeout
-        case .spawn(_, _, _, _, let here):
+        case .spawn(_, _, _, _, let here, _, _):
             return here ? answerTimeout : worktreeAnswerTimeout
         default:
             return answerTimeout
@@ -381,11 +384,14 @@ enum WortelCommandParser {
                                    30s unless given (90s, 5m, 0 for none). Exits 0
                                    when met, \(WortelCLI.waitTimedOutStatus) on timeout, 1 on error
 
-          spawn <task> [--name <name>] [--agent <agent>] [--here] [--stdin] [--json]
+          spawn <task> [--name <name>] [--agent <agent>] [--model <model>]
+                [--effort <effort>] [--here] [--stdin] [--json]
                                    start a player: an agent in a worktree of its
                                    own, from this session's branch, given the
                                    task. Its finished turns are typed into this
-                                   session. Nothing is selected
+                                   session. Nothing is selected. It runs the
+                                   model and effort this session's agent runs,
+                                   unless --model or --effort say otherwise
           players [--json]         this session's players, as list shows them
 
           --version                this command's version, and the running app's
@@ -499,7 +505,8 @@ enum WortelCommandParser {
                                              idle: idle, exit: exit, timeout: timeout))
 
         case "spawn":
-            let words = try Words(rest, valued: ["--name", "--agent"], switches: ["--here", "--stdin", "--json"])
+            let words = try Words(rest, valued: ["--name", "--agent", "--model", "--effort"],
+                                  switches: ["--here", "--stdin", "--json"])
             var task = words.positionals.joined(separator: " ")
             if words.isOn("--stdin") {
                 guard words.positionals.isEmpty else { throw ParseError.conflict("--stdin", "a task on the command line") }
@@ -516,8 +523,11 @@ enum WortelCommandParser {
                 throw ParseError.missing("a name", "--name")
             }
             if let agent = words["--agent"], agent.isEmpty { throw ParseError.missing("an agent", "--agent") }
+            if let model = words["--model"], model.isEmpty { throw ParseError.missing("a model", "--model") }
+            if let effort = words["--effort"], effort.isEmpty { throw ParseError.missing("an effort", "--effort") }
             return Invocation(command: .spawn(caller: session, task: task, name: words["--name"],
-                                              agent: words["--agent"]?.lowercased(), here: words.isOn("--here")),
+                                              agent: words["--agent"]?.lowercased(), here: words.isOn("--here"),
+                                              model: words["--model"], effort: words["--effort"]?.lowercased()),
                               json: words.isOn("--json"))
 
         case "players":

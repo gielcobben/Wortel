@@ -256,7 +256,8 @@ told someone running Claude Code 2.1.335 it needed 2.1.295. So the
 version running is read first (`AgentVersion`), from where it runs from, and
 nothing is run to ask: Claude Code's own installer runs
 `~/.local/share/claude/versions/<version>`, Homebrew a folder named for the
-version, and npm, bun and pnpm a file in a package whose `package.json` says
+version under one named for the agent (any other number in a path is a
+toolchain's and says nothing), and npm, bun and pnpm a file in a package whose `package.json` says
 (for `node cli.js` the script is read, never node, whose Homebrew folder names
 node's version). Only a version found older than the one each needs is told
 to update. One new enough, or one whose version can't be read (a binary in

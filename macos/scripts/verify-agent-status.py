@@ -278,12 +278,13 @@ def report(name, expect, ok, ev, extra=""):
     if not ok: print("      events:", " ".join(fmt(e) for e in ev), extra, flush=True)
 
 def stand_in(agent):
-    """The stand-in's command. `codex@0.150.0` runs from a folder named for its
-    version, which is where Wortel reads a version from (`AgentVersion`); a
-    plain `codex` runs from one that names none, a version not known."""
+    """The stand-in's command. `codex@0.150.0` runs from
+    `codex/versions/0.150.0`, which is where Wortel reads a version from
+    (`AgentVersion`); a plain `codex` runs from one that names none, a version
+    not known."""
     name, _, version = agent.partition("@")
     if not version: return f"{WORK}/bin/{name}"
-    folder = f"{WORK}/versions/{version}"
+    folder = f"{WORK}/{name}/versions/{version}"
     path = f"{folder}/bin/{name}"
     if not os.path.exists(path):
         os.makedirs(folder + "/bin", exist_ok=True)

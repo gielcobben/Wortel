@@ -22,31 +22,36 @@ enum AgentVersion {
     static func running(agent: String, shellPID: pid_t?, table: [ProcessEntry]? = nil) -> String? {
         guard case .running(let pid) = AgentLiveness.locate(agent: agent, shellPID: shellPID, table: table),
               let executable = ProcessTable.executablePath(of: pid) else { return nil }
-        return version(executable: executable, arguments: ProcessTable.arguments(of: pid),
+        return version(agent: agent, executable: executable, arguments: ProcessTable.arguments(of: pid),
                        resolve: { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path },
                        read: { FileManager.default.contents(atPath: $0) })
     }
 
-    /// The version of the program running `executable` with `arguments`
+    /// The version of `agent`, running as `executable` with `arguments`
     /// (`ProcessTable.arguments`: the executable as started, then argv). For
     /// an interpreter (`node cli.js`), the script it runs is what says, never
-    /// the interpreter: Homebrew's node lives in `Cellar/node/25.2.1`.
-    static func version(executable: String, arguments: [String],
+    /// the interpreter: Homebrew's node lives in `Cellar/node/25.2.1`. The
+    /// script is the first path that names the agent, so that the value of an
+    /// option (`node -r dotenv/config.js …`) is not taken for it.
+    static func version(agent: String, executable: String, arguments: [String],
                         resolve: (String) -> String, read: (String) -> Data?) -> String? {
         var path = executable
         if isInterpreter((executable as NSString).lastPathComponent) {
-            // The first argument after argv[0] that is not an option.
-            guard let script = arguments.dropFirst(2).first(where: { !$0.hasPrefix("-") }),
-                  script.contains("/") else { return nil }
+            guard let script = arguments.dropFirst(2).first(where: {
+                !$0.hasPrefix("-") && $0.contains("/") && AgentLiveness.argumentNames(agent, $0)
+            }) else { return nil }
             path = resolve(script)
         }
-        return version(atPath: path, read: read)
+        return version(of: agent, atPath: path, read: read)
     }
 
     /// The version a file's path says it is from: its package's
-    /// `package.json` inside `node_modules`, else the component nearest the
-    /// file that is a version (`versions/2.1.335`, `Cellar/crush/0.101.0/bin`).
-    static func version(atPath path: String, read: (String) -> Data?) -> String? {
+    /// `package.json` inside `node_modules`, else a version folder that is
+    /// the agent's own, one named for it (`Cellar/crush/0.101.0`,
+    /// `Caskroom/claude-code/2.1.335`) or its `versions` (`claude/versions/2.1.335`).
+    /// Any other number in a path is somebody else's: a Go or Python
+    /// toolchain the agent happens to be installed under.
+    static func version(of agent: String, atPath path: String, read: (String) -> Data?) -> String? {
         let components = path.split(separator: "/").map(String.init)
         // The last `node_modules`, which is the one the file is in under
         // pnpm's `.pnpm/<name>@<version>/node_modules/<name>` too. The package
@@ -60,12 +65,21 @@ enum AgentVersion {
                   let version = object["version"] as? String, isVersion(version) else { return nil }
             return version
         }
-        return components.reversed().first(where: isVersion)
+        func isNamed(_ index: Int) -> Bool {
+            guard index >= 0 else { return false }
+            let name = components[index]
+            return name == agent || name.hasPrefix(agent + "-") || name.hasPrefix(agent + "@")
+        }
+        return components.indices.reversed().first {
+            isVersion(components[$0])
+                && (isNamed($0 - 1) || ($0 > 0 && components[$0 - 1] == "versions" && isNamed($0 - 2)))
+        }.map { components[$0] }
     }
 
     /// Whether `version` comes before `since`, by their numbers: `2.1.99` is
-    /// older than `2.1.295`. Anything after a `-` or `+` is not counted, so a
-    /// prerelease of the first version that reports counts as that version.
+    /// older than `2.1.295`. Anything after a `-`, `+` or `_` is not counted,
+    /// so a prerelease of the first version that reports counts as that
+    /// version, and a Homebrew revision (`0.100.0_1`) as the one it revises.
     static func isOlder(_ version: String, than since: String) -> Bool {
         let a = numbers(version), b = numbers(since)
         for index in 0..<max(a.count, b.count) {
@@ -77,13 +91,17 @@ enum AgentVersion {
 
     /// `2.1.335`, `0.164`, `2.0.29-beta.1`: two or more numbers, dotted.
     static func isVersion(_ text: String) -> Bool {
-        let core = text.prefix { $0 != "-" && $0 != "+" }
+        let core = self.core(text)
         let parts = core.split(separator: ".", omittingEmptySubsequences: false)
         return parts.count >= 2 && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }
     }
 
     private static func numbers(_ version: String) -> [Int] {
-        version.prefix { $0 != "-" && $0 != "+" }.split(separator: ".").map { Int($0) ?? 0 }
+        core(version).split(separator: ".").map { Int($0) ?? 0 }
+    }
+
+    private static func core(_ version: String) -> Substring {
+        version.prefix { !"-+_".contains($0) }
     }
 
     /// By the file's name, in any case: a framework Python runs as

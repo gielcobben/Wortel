@@ -2184,6 +2184,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   Checked in a test copy: a new session's shell had the variable, `/new`
   in OpenCode drew no tab strip, a command line turning tabs on drew one,
   and no `cli.json` appeared in `~/.config/opencode`.
+- **2026-12-03. Silence alone no longer says "update".** An agent that can
+  report and has said nothing for 20s is told to update only when the version
+  running is read and found older than the first that reports. Claude Code
+  2.1.335 was told it needed 2.1.295: a new version that takes its
+  question for unanswered is silent for its whole run too. The version
+  is read from the path the agent runs from (`AgentVersion`), never by running
+  `claude --version`, which starts a second copy. One new enough, or not
+  known, gets no word at all rather than another notice: the orange triangle
+  keeps meaning one thing, something to update, and a notice saying "start it
+  again" would ask the person to work around Wortel's own miss. From this day
+  `agent_outdated` counts only a version read as old.
 
 ## Agent resume
 

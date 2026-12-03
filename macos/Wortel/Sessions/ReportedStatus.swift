@@ -150,7 +150,8 @@ enum ReportedStatus {
     }
 
     /// Agents known to report their state, by the name their marker carries.
-    /// One of these running in silence is an old version of itself
+    /// One of these running in silence, in a version read as older than
+    /// `since` (`AgentVersion`), is told to update
     /// (`SessionManager.watchForSilence`). Not a list detection depends on:
     /// anything that reports is heard, named here or not.
     ///

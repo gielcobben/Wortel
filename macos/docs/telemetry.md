@@ -142,7 +142,9 @@ reminder is for says something about the person's day. `agent_started` is a run 
 started: the agents alive at launch and the resumes Wortel types itself are
 `agents_resumed` instead. `agent_outdated` is the warning triangle: an agent
 that can report its state ran in a version too old to, which one from the
-fixed list, once per run that stays silent (`SessionManager.watchForSilence`).
+fixed list, once per run that stays silent and whose version was read as older
+than the one that reports (`SessionManager.watchForSilence`). Until 2026-12-03
+it counted every run that stayed silent, new versions included.
 
 ## Launch cost
 

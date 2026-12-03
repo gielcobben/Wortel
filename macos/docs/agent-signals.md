@@ -249,8 +249,21 @@ since it says nothing new until its state changes.
 known to report (`ReportedStatus.knownReporters`, with the version each needs
 and where its release notes are). One of them seen starting, with its
 interface up (it turned on bracketed paste, so not `codex exec` or
-`claude -p`), that has said nothing after 20s is an old version
-(`SessionManager.watchForSilence`). With nothing guessed, such a session shows
+`claude -p`), that has said nothing after 20s, may be an old version
+(`SessionManager.watchForSilence`). May: a new one that took its question for
+unanswered says nothing for its whole run too, and on 2026-12-03 the triangle
+told someone running Claude Code 2.1.335 it needed 2.1.295. So the
+version running is read first (`AgentVersion`), from where it runs from, and
+nothing is run to ask: Claude Code's own installer runs
+`~/.local/share/claude/versions/<version>`, Homebrew a folder named for the
+version, and npm, bun and pnpm a file in a package whose `package.json` says
+(for `node cli.js` the script is read, never node, whose Homebrew folder names
+node's version). Only a version found older than the one each needs is told
+to update. One new enough, or one whose version can't be read (a binary in
+`~/go/bin`), gets nothing: the debug log says it said nothing and what was
+read, and the session shows no status, as an agent that never reports does.
+Only a version known to be old leaves the person something to do. With
+nothing guessed, such a session shows
 no spinner and no dot, so it says why, in two places while the agent runs. Its
 row has a small orange triangle in the slot where its status would be, the one
 a worktree that failed has. And the sidebar's bar shows an orange warning
@@ -279,7 +292,17 @@ Codex's own (openai/codex issues, read 2026-11-19):
 approvals inside background subagent threads are not reported (#61124), a
 stalled subagent can hold `working` (#60325), and startup dialogs are not
 covered (#61778). A crashed agent leaves `working` until the marker sweep
-finds it gone, within about two minutes. And Wortel's: Claude Code and Pi ask
+finds it gone, within about two minutes. A new Claude Code can still go
+unheard for its whole run: 2.1.335 sends its question and DA1 in one write,
+reports if the status answer comes first and never if DA1's does (measured
+2026-12-03, on a pty with a script answering in each order). The keeper answers
+both in the order asked, from one read and one queue (`KeeperServer`,
+`Session.replies`), and the app's copy answers nothing
+(`ghostty_surface_set_responds`), so where a DA1 answer that comes first could
+come from was not found. Which run it was is not known; every Claude Code
+running then had been started by one relaunch, which resumed eleven at
+once. Such a run is told nothing (above); quitting the
+agent and starting it again asks again. And Wortel's: Claude Code and Pi ask
 their question once, at startup. One that was already running when a Wortel
 that answers was installed asked a Wortel that did not, and says nothing
 until it is next started. It does not get the "out of date" triangle, which is

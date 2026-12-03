@@ -233,7 +233,9 @@ def events_for(sid):
     out = []
     for _, text in lines_for(sid):
         if text.startswith("status: "):
-            out.append(("H",))
+            # Silent past the wait: told to update (H), or of a version that
+            # is new enough or not known, and left alone (Q).
+            out.append(("Q",) if "not told to update" in text else ("H",))
         elif text.startswith("status "):
             state, _, child, replayed = parse_status(text)
             out.append(("S", ("child-" if child and state != "clearRecord" else "") + state, replayed))
@@ -275,11 +277,26 @@ def report(name, expect, ok, ev, extra=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name}  [{expect}]", flush=True)
     if not ok: print("      events:", " ".join(fmt(e) for e in ev), extra, flush=True)
 
+def stand_in(agent):
+    """The stand-in's command. `codex@0.150.0` runs from a folder named for its
+    version, which is where Wortel reads a version from (`AgentVersion`); a
+    plain `codex` runs from one that names none, a version not known."""
+    name, _, version = agent.partition("@")
+    if not version: return f"{WORK}/bin/{name}"
+    folder = f"{WORK}/versions/{version}"
+    path = f"{folder}/bin/{name}"
+    if not os.path.exists(path):
+        os.makedirs(folder + "/bin", exist_ok=True)
+        shutil.copy(WORK + "/agent.py", folder + "/agent.py")
+        open(path, "w").write(f'#!/bin/sh\nexec python3 -I {folder}/agent.py "$(basename "$0")" "$@"\n')
+        os.chmod(path, 0o755)
+    return path
+
 def start(name, agent, steps, cwd=None):
     """A session running a stand-in agent (or, with no agent, a plain script that reports)."""
     path = f"{WORK}/steps/{len(os.listdir(WORK + '/steps'))}.steps"
     open(path, "w").write("\n".join(steps) + "\n")
-    command = [f"{WORK}/bin/{agent}", path] if agent else ["python3", "-I", WORK + "/agent.py", "myprog", path]
+    command = [stand_in(agent), path] if agent else ["python3", "-I", WORK + "/agent.py", "myprog", path]
     # The leading slash keeps the row at the top level, where a new one goes on
     # top. Filed in a folder it goes at the end, past the 20 terminals a launch
     # brings back by itself, and relaunch() hears nothing from it.
@@ -456,8 +473,13 @@ scenario("unknown program learns to say done", None,
          "idle ends its first turn; after it has said done once, idle is only idle")
 
 # --- old versions and agents that do not report
-scenario("old codex: interface up, says nothing", "codex", ["tui", "hold:26"], 25,
+scenario("old codex: interface up, says nothing", "codex@0.150.0", ["tui", "hold:26"], 25,
          lambda ev, st: has(ev, "H") and kinds(ev) == [], "marked as out of date after 20s")
+scenario("current codex: interface up, says nothing", "codex@0.170.0", ["tui", "hold:26"], 25,
+         lambda ev, st: not has(ev, "H") and has(ev, "Q") and kinds(ev) == [],
+         "not marked: silence from a version new enough to report is not an old version")
+scenario("codex of a version not known: says nothing", "codex", ["tui", "hold:26"], 25,
+         lambda ev, st: not has(ev, "H") and has(ev, "Q"), "not marked: nothing says it is old")
 scenario("codex without an interface (like codex exec)", "codex", ["hold:26"], 25,
          lambda ev, st: not has(ev, "H"), "not marked")
 scenario("gemini: says nothing", "gemini", ["tui", "hold:26"], 25,

@@ -5036,10 +5036,11 @@ final class SessionManager {
     @ObservationIgnored private var silenceChecks: [Session.ID: DispatchWorkItem] = [:]
 
     /// An agent run began in `session` (`marker`), or ended (nil). If it is an
-    /// agent known to report its state and it says nothing, the sidebar's bar
-    /// and its row say so for as long as it runs: with nothing guessed, an
-    /// old Codex shows no spinner and no dot, and nothing else tells someone
-    /// why (`docs/decisions.md`, 2026-11-19).
+    /// agent known to report its state, it says nothing, and the version
+    /// running is older than the first that reports (`AgentVersion`), the
+    /// sidebar's bar and its row say so for as long as it runs: with nothing
+    /// guessed, an old Codex shows no spinner and no dot, and nothing else
+    /// tells someone why (`docs/decisions.md`, 2026-11-19 and 2026-12-03).
     ///
     /// Only an agent seen starting, because one that was already running may
     /// have asked its question of a Wortel that could not answer yet. And
@@ -5057,13 +5058,30 @@ final class SessionManager {
             guard session.runningAgent == agent, session.runningStartedAt == started,
                   !self.reports(session),
                   let terminal = session.surfaceView?.keeperSession,
-                  TerminalModeRecorder.shared.modes(for: terminal).bracketedPaste else { return }
+                  TerminalModeRecorder.shared.modes(for: terminal).bracketedPaste,
+                  let reporter = ReportedStatus.knownReporters[agent] else { return }
+            // Silence is not proof of an old version: a new one that took its
+            // question for unanswered says nothing for its whole run too. So
+            // "update" only for a version read and found older; a new one, or
+            // one whose version can't be read, is left without a word rather
+            // than told to update what is already up to date (2026-12-03).
+            let version = AgentVersion.running(agent: agent, shellPID: session.runningShellPID,
+                                               table: GhosttyRuntime.recentProcessTable())
+            guard let version, AgentVersion.isOlder(version, than: reporter.since) else {
+                AgentStatusLog.log.debug("""
+                    status: \(agent, privacy: .public) \(version ?? "of a version not known", privacy: .public) \
+                    said nothing in \(Int(Self.silencePatience))s, not told to update \
+                    id=\(id.uuidString, privacy: .public)
+                    """)
+                return
+            }
             session.silentAgent = agent
             // How often the triangle is really shown, per agent: what decides
             // whether helping with the update is worth building.
             Telemetry.capture(.agentOutdated(agent: AgentName(command: agent)))
             AgentStatusLog.log.debug("""
-                status: \(agent, privacy: .public) said nothing in \(Int(Self.silencePatience))s, saying so \
+                status: \(agent, privacy: .public) \(version, privacy: .public) said nothing in \
+                \(Int(Self.silencePatience))s, saying so \
                 id=\(id.uuidString, privacy: .public)
                 """)
         }

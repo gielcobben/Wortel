@@ -260,6 +260,16 @@ enum ProcessTable {
         return ports
     }
 
+    /// The file `pid` is running, with its links followed: Claude Code started
+    /// as `~/.local/bin/claude` reads `~/.local/share/claude/versions/2.1.335`
+    /// (`AgentVersion`). nil for a process that has gone or can't be asked.
+    static func executablePath(of pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(4 * MAXPATHLEN))
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return String(cString: buffer)
+    }
+
     /// The process's current working directory.
     ///
     /// This is the whole of orphan attribution. A dev server that outlived its

@@ -813,6 +813,10 @@ targets:
       - path: Wortel/Ghostty/ProgramStatusWatch.swift
       # What such a report comes to: a spinner, a dot, a banner, or nothing.
       - path: Wortel/Sessions/ReportedStatus.swift
+      # Which version of an agent is running, read from its path: whether a
+      # silent agent is told to update. A misread tells someone with a new
+      # enough version to update, as 2.1.335 was.
+      - path: Wortel/Sessions/AgentVersion.swift
       # How a shell is started when we own the pty rather than libghostty
       # (process survival). Pure description-in, description-out, and every
       # failure is silent: a shell that starts without the integration looks

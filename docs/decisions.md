@@ -3972,7 +3972,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   runs failed. So it is a keeper race that load exposes, possibly what a blank
   terminal after a reattach is, and it is open. CI skips the class through
   `XCODEBUILD_FLAGS` in `.github/workflows/macos.yml`; `./scripts/check.sh`
-  still runs it. Remove the skip with the fix.
+  still runs it. Remove the skip with the fix. On 2026-12-01 the other keeper failures
+  under load ("Bad file descriptor" on a fresh socket, a keeper said not to
+  be running) turned out to be a pty closed twice (`docs/incidents.md`) and
+  were fixed; this race is not that, and still fails under load with it.
 - **2026-11-23. CI runs only what a change touches.** The first day of CI
   used about 75 macOS minutes, which a private repository bills at ten times
   a Linux minute, and GitHub warned about the monthly limit. The one

@@ -6197,6 +6197,53 @@ final class SessionManager {
     private func typeRelays(_ owing: [Session], into conductor: Session) {
         guard let view = warmSurface(of: conductor), !view.shellHasExited else { return }
         relaying.insert(conductor.id)
+        // What each player's branch holds, read first: a fraction of a second
+        // of git, off the main thread, and the conductor learns what was done
+        // rather than only what was said.
+        let base = conductor.cwd ?? conductor.originCwd
+        let branches = owing.compactMap { player -> (Session.ID, String)? in
+            guard let dir = player.linkedCheckout?.root ?? player.cwd, dir != base else { return nil }
+            return (player.id, dir)
+        }
+        let id = conductor.id
+        Task { [weak self, weak view, weak conductor] in
+            let work = await Self.measureWork(of: branches, against: base)
+            guard let self else { return }
+            guard let view, let conductor else {
+                self.relaying.remove(id)
+                return
+            }
+            self.typeRelays(into: conductor, view: view, work: work)
+        }
+    }
+
+    /// Each player's branch measured against the conductor's `HEAD`.
+    nonisolated private static func measureWork(of branches: [(Session.ID, String)],
+                                                against base: String?) async -> [Session.ID: Orchestra.Work] {
+        guard let base, !branches.isEmpty else { return [:] }
+        let git = { (args: [String], dir: String) async -> String? in
+            let result = await GitService.run(args, in: dir, timeout: 5)
+            return result.ok ? result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        }
+        guard let head = await git(["rev-parse", "HEAD"], base), !head.isEmpty else { return [:] }
+        var found: [Session.ID: Orchestra.Work] = [:]
+        for (id, dir) in branches {
+            guard let count = await git(["rev-list", "--count", "\(head)..HEAD"], dir).flatMap({ Int($0) }) else {
+                continue
+            }
+            let subjects = await git(["log", "--format=%s", "-n", "\(Orchestra.workSubjects)", "\(head)..HEAD"], dir)
+            let changed = await git(["diff", "--shortstat", "\(head)...HEAD"], dir)
+            let status = await git(["status", "--porcelain"], dir)
+            found[id] = Orchestra.Work(
+                commits: count,
+                subjects: subjects?.split(separator: "\n").map(String.init) ?? [],
+                changed: changed.flatMap { $0.isEmpty ? nil : $0 },
+                uncommitted: status?.split(separator: "\n").count ?? 0)
+        }
+        return found
+    }
+
+    private func typeRelays(into conductor: Session, view: SurfaceView, work: [Session.ID: Orchestra.Work]) {
         view.whenPasteReachesProgram(within: WortelCLI.sendPatience) { [weak self, weak view, weak conductor] ready in
             guard let self, let conductor else { return }
             self.relaying.remove(conductor.id)
@@ -6204,7 +6251,11 @@ final class SessionManager {
             let owing = self.players(of: conductor).filter { !$0.owedRelays.isEmpty }
             guard !owing.isEmpty else { return }
             let relays = owing.flatMap { player in
-                player.owedRelays.map { (from: self.relaySender(player), relay: $0) }
+                player.owedRelays.map { relay in
+                    var from = self.relaySender(player)
+                    from.work = work[player.id]
+                    return (from: from, relay: relay)
+                }
             }
             view.sendText(Orchestra.message(relays), scripted: true)
             for player in owing { player.owedRelays = [] }

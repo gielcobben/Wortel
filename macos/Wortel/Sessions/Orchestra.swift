@@ -150,6 +150,47 @@ enum Orchestra {
         var name: String
         var id: String
         var branch: String?
+        /// What its branch holds that the conductor's doesn't, read from git
+        /// as the relay is typed. nil for a player working in the
+        /// conductor's own directory, or when git couldn't say.
+        var work: Work? = nil
+    }
+
+    /// A player's branch measured against its conductor's `HEAD`: what the
+    /// player did, which its answer only says it did.
+    struct Work: Equatable {
+        /// Commits on the player's branch and not on the conductor's.
+        var commits: Int
+        /// The first lines of the newest of them, newest first, at most
+        /// `workSubjects`.
+        var subjects: [String]
+        /// `git diff --shortstat` from where they parted: "3 files changed,
+        /// 40 insertions(+), 12 deletions(-)". nil when nothing differs.
+        var changed: String?
+        /// Files changed and not committed in the player's worktree.
+        var uncommitted: Int
+    }
+
+    static let workSubjects = 3
+
+    /// One line: the commits, what they change, and what is left
+    /// uncommitted, which the brief asked it to commit.
+    static func line(_ work: Work) -> String {
+        var line: String
+        if work.commits == 0 {
+            line = "Nothing committed on its branch yet."
+        } else {
+            let count = work.commits == 1 ? "1 commit" : "\(work.commits) commits"
+            let shown = work.subjects.prefix(workSubjects).map { "\u{201c}\($0)\u{201d}" }
+            let more = work.commits > shown.count ? ", \u{2026}" : ""
+            line = "Its branch: \(count) on top of yours (\(shown.joined(separator: ", "))\(more))"
+            if let changed = work.changed { line += ", " + changed }
+            line += "."
+        }
+        if work.uncommitted > 0 {
+            line += work.uncommitted == 1 ? " 1 file not committed." : " \(work.uncommitted) files not committed."
+        }
+        return line
     }
 
     /// The text typed into the conductor for everything owed to it: a line
@@ -163,6 +204,7 @@ enum Orchestra {
             if let branch = from.branch { head += " Branch \(branch)." }
             if relay.personSpoke { head += " The person spoke to this player since its last relay." }
             var part = head
+            if let work = from.work { part += "\n" + line(work) }
             if let answer = relay.answer {
                 part += "\n" + AgentAnswer.clipped(answer, to: relayAnswerLimit)
                 part += "\nWhole answer: wortel read \(short) --answer"

@@ -71,7 +71,9 @@ conductor can run Codex players.
 ## Phases
 
 Phases 1 to 5, and the skill's first section from 7, are built (2026-12-03),
-not yet tried by the owner. How they behave is in the user's guide
+not yet tried by the owner. Added on the way: a relay carries what the
+player's branch holds, from git, beside what it said.
+`scripts/verify-orchestra.py` checks them in a throwaway copy. How they behave is in the user's guide
 (`wortel-command.md`, "The orchestra") and `agent-signals.md` ("Routed"); what
 follows is the plan as it was, kept for the order and the reasons.
 

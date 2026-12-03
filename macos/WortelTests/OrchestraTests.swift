@@ -119,6 +119,29 @@ final class OrchestraTests: XCTestCase {
         XCTAssertEqual(message.components(separatedBy: "[From your players").count, 2)
     }
 
+    /// What the player did, beside what it said: read from git.
+    func testTheRelaySaysWhatTheBranchHolds() {
+        var from = Orchestra.From(name: "a", id: "AAAAAAAA-1", branch: "flaky-test")
+        from.work = Orchestra.Work(commits: 5, subjects: ["Fix the race", "Add a test", "Tidy"],
+                                   changed: "3 files changed, 40 insertions(+), 12 deletions(-)", uncommitted: 1)
+        let message = Orchestra.message([(from, relay())])
+        let expected = "finished. Branch flaky-test.\n"
+            + "Its branch: 5 commits on top of yours (\u{201c}Fix the race\u{201d}, \u{201c}Add a test\u{201d}, "
+            + "\u{201c}Tidy\u{201d}, \u{2026}), 3 files changed, 40 insertions(+), 12 deletions(-). "
+            + "1 file not committed.\nDone."
+        XCTAssertTrue(message.contains(expected), message)
+    }
+
+    func testABranchWithNothingCommittedSaysSo() {
+        XCTAssertEqual(Orchestra.line(.init(commits: 0, subjects: [], changed: nil, uncommitted: 0)),
+                       "Nothing committed on its branch yet.")
+        XCTAssertEqual(Orchestra.line(.init(commits: 0, subjects: [], changed: nil, uncommitted: 4)),
+                       "Nothing committed on its branch yet. 4 files not committed.")
+        XCTAssertEqual(Orchestra.line(.init(commits: 1, subjects: ["Fix it"], changed: "1 file changed, 2 insertions(+)",
+                                            uncommitted: 0)),
+                       "Its branch: 1 commit on top of yours (\u{201c}Fix it\u{201d}), 1 file changed, 2 insertions(+).")
+    }
+
     func testALongAnswerIsCut() {
         let long = String(repeating: "word ", count: 2_000)
         let message = Orchestra.message([(Orchestra.From(name: "a", id: "A", branch: nil), relay(answer: long))])

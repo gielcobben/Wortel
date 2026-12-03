@@ -105,7 +105,8 @@ Each player is an agent in a worktree of its own, on a new branch from your
 not seen this conversation. Then end your turn. Don't poll, wait or read
 their screens: when a player finishes or fails, Wortel types a message into
 this session that starts with `[From your players, through Wortel. Not from
-the person.]`, with the player's answer and branch. That message is not the
+the person.]`, with the player's branch, what that branch holds (its commits,
+the files they change, anything left uncommitted) and its answer. That message is not the
 person; don't thank it or ask it things. A player that asks you something
 ends its turn with the question: answer it with
 `wortel send <player> "..." --enter`. A long answer is cut; read it whole

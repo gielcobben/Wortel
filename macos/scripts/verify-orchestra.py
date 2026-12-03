@@ -105,6 +105,15 @@ try:
         elif verb == "r":
             state, _, extra = rest.partition(":")
             report(f"state={state}:app={app}" + (":" + extra if extra else ""))
+        elif verb == "commit":                    # commit:<subject>: a file of its own, committed
+            import subprocess
+            name_ = re.sub(r"[^a-z0-9]+", "-", rest.lower()) + ".txt"
+            open(name_, "w").write(rest + "\n")
+            subprocess.run(["git", "add", name_], capture_output=True)
+            subprocess.run(["git", "-c", "user.name=verify", "-c", "user.email=verify@localhost", "commit", "-q",
+                            "-m", rest], capture_output=True)
+        elif verb == "loose":                     # loose:<file>: a file left uncommitted
+            open(rest, "w").write("not committed\n")
         elif verb == "mark":                      # mark:<file>: the time, now
             open(rest, "w").write(f"{time.time():.2f}")
         elif verb == "serve":                     # serve:<log>:<seconds>:<busy seconds>
@@ -259,7 +268,8 @@ def main():
         # --- one player: a worktree, a relay, no banner
         c1, log1, up = conductor("conductor one")
         check("the stand-in conductor is seen as claude", "list names its agent", up, listed().get(c1))
-        result, path = spawn(c1, "flaky test", ["tui", "r:idle", "r:working", "s:3", "r:done", "hold:120"], "--json")
+        result, path = spawn(c1, "flaky test", ["tui", "r:idle", "r:working", "commit:Fix the flaky test",
+                                                "loose:notes.txt", "s:3", "r:done", "hold:120"], "--json")
         player = {}
         try: player = json.loads(result.stdout)
         except ValueError: pass
@@ -274,6 +284,9 @@ def main():
         check("a finished turn is typed into the conductor", "one message, from the players, naming the player",
               got and text.startswith("[From your players, through Wortel. Not from the person.]")
               and "“flaky test”" in text and p1[:8] in text and "finished." in text, text or "nothing typed")
+        check("the relay says what the branch holds", "its commit by name, one file not committed",
+              "Its branch: 1 commit on top of yours (\u201cFix the flaky test\u201d), 1 file changed, 1 insertion(+). "
+              "1 file not committed." in text, text)
         brief = open(path + ".brief").read() if os.path.exists(path + ".brief") else ""
         check("the player was given the brief", "the fixed paragraph, then the task",
               brief.startswith("You are a player in an orchestra in Wortel.") and "Do the flaky test part." in brief,

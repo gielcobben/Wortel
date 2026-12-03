@@ -565,8 +565,11 @@ The caller's open players, as `list` prints them.
 
 - **Relays.** When a player's turn finishes or fails, Wortel types it into the
   conductor as one message: a line saying it is from the players and not from
-  you, the player's name, id, branch and answer (cut at 4,000 characters, with
-  `wortel read <id> --answer` for the rest). Everything owed goes in one
+  you, the player's name, id and branch, what its branch holds that the
+  conductor's doesn't (its commits by name, the files and lines they change,
+  and files left uncommitted, read from git as the relay is typed), and its
+  answer (cut at 4,000 characters, with `wortel read <id> --answer` for the
+  rest). What it did, then what it said. Everything owed goes in one
   message. A relay is typed only when the conductor is at rest, awake, its
   agent reporting, not asking you anything, and you have typed nothing in it
   since your last Return. Otherwise it waits. Held behind what you were

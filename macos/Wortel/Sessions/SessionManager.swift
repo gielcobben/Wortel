@@ -6041,10 +6041,12 @@ final class SessionManager {
         conductor.runningAgent != nil || conductor.sleep.agent != nil || conductorComingBack(conductor)
     }
 
-    /// The first minute after a launch, while a resumed agent's marker may
-    /// not be back yet.
+    /// Its agent is being resumed (after a launch, or a recovery) and is not
+    /// back yet: relays wait for it rather than being dropped. Only while
+    /// that resume is owed; a conductor whose agent simply exited is not
+    /// coming back, however soon after a launch.
     private func conductorComingBack(_ conductor: Session) -> Bool {
-        conductor.runningAgent == nil && Date().timeIntervalSince(launchedAt) < 60
+        conductor.runningAgent == nil && (conductor.owedResume?.isOwed(at: Date()) ?? false)
     }
 
     /// The person typed text into `session`: a draft may be in its box, the

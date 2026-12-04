@@ -1,7 +1,7 @@
 ---
 title: Privacy
 description: What Wortel and wortel.sh record, what they never record, and how to turn the app's reporting off.
-updated: 2026-11-30
+updated: 2026-12-04
 nav: Privacy
 order: 10
 ---
@@ -70,8 +70,8 @@ about the thing it happened to:
   roughly how long it was stuck (as a range like "under an hour"), and roughly
   how much memory it was using (as a range like "2 to 8 GB")
 - the app quit, and roughly how long it ran
-- a session was created, and whether that was from the menu, the `wortel`
-  command, a worktree, opening a folder, the shortcut that starts one in
+- a session was created, and whether that was from the menu, the sidebar's
+  New Session, the `wortel` command, a worktree, opening a folder, the shortcut that starts one in
   your home directory, or New Terminal (never which folder, or where it was
   opened), and a yes or no for whether it started with the command you set in
   Settings (never the command itself)
@@ -88,7 +88,8 @@ about the thing it happened to:
   many marks it had (as a range) and a yes or no for whether any of them was a
   picked element (never what was marked, the address or the file, a word of
   the note, or anything in the pictures)
-- the command palette was used (⌘P, ⇧⌘P or ⌘Y), and whether it ended with a
+- the command palette was used (⌘P, ⇧⌘P or ⌘Y), whether it was opened from
+  the sidebar's Search, and whether it ended with a
   session picked, a command run, a file opened, a prompt picked, or none of
   them (never what was typed or which session, command, file or prompt it was)
 - a commit was made from the Changes pane, and whether its message was typed,

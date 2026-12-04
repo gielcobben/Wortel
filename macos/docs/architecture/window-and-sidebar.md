@@ -82,8 +82,13 @@ The reason for the own titlebar is
 that on macOS 26+ every toolbar item, custom views included, sits on a Liquid
 Glass capsule, and AppKit has no switch to stop that. The window's vibrancy is
 one behind-window material under everything (`BackdropController`); only the
-pages (each split's, under its row) are opaque. While the list runs past the window its
-bottom edge fades (`SidebarScrollView`, a layer mask), and the mask takes
+pages (each split's, under its row) are opaque. Over the list are two rows
+that don't scroll, New Session and Search (`SidebarActions`, since
+2026-12-04): ⌘N and the palette with the mouse, the + menu on New Session's
+"…" and right-click. They are AppKit (`SidebarActionRowView`), drawn as a
+session row and never taking the keyboard. While the list runs past the
+window its bottom edge fades (`SidebarScrollView`, a layer mask), and its top
+edge too while rows have gone up under those two; the mask takes
 vibrancy away from everything in the list: a grey there is an NSColor label
 colour, never SwiftUI's `.secondary`/`.tertiary`, or it draws dark on dark
 (the headers did, 2026-11-19). Sidebar selection is a custom neutral

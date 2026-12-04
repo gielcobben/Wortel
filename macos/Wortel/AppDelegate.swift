@@ -2408,6 +2408,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         sessionSwitcher.toggle(over: window)
     }
 
+    /// The sidebar's Search row: ⌘P with the mouse. A press that closed the
+    /// palette (it took the keyboard from it) only closes it, as a second
+    /// ⌘P does.
+    func showSessionSwitcher(fromSidebarPress press: NSEvent?) {
+        if sessionSwitcher.isShown { return sessionSwitcher.close() }
+        if let press, sessionSwitcher.wasClosed(by: press) { return }
+        focusMainWindow()
+        guard let window else { return }
+        sessionSwitcher.show(over: window, via: .sidebar)
+    }
+
     /// ⌘Y: the prompts typed to agents, from the agents' own history files.
     /// From any other mode of the panel it switches to this one; from this
     /// one it puts the panel away, as ⌘P does.

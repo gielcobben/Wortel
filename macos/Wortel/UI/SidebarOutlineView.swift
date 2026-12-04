@@ -21,7 +21,7 @@ final class SidebarPillRowView: NSTableRowView, ContextMenuHost {
     /// The selected row's fill, and the hover's, over the sidebar material. The
     /// hover has to stay visibly lighter than the selection it isn't.
     static let pillAlpha: CGFloat = 0.08
-    private static let hoverAlpha: CGFloat = 0.04
+    static let hoverAlpha: CGFloat = 0.04
     /// The rest of a selection of several: the lead's grey at three quarters.
     /// The git panel's grey selection draws its other rows at 0.6 of the
     /// lead, but here that would land on the hover (0.04), and a row you
@@ -667,9 +667,11 @@ final class SidebarOutline: NSOutlineView {
 }
 
 /// The sidebar's scroller. While rows go on below its bottom edge, that edge
-/// fades over 20pt into the bar under it (+ and ⓘ), as an overflowing tab row
+/// fades over 20pt into the bar under it (ⓘ), as an overflowing tab row
 /// fades (`SideTabStrip`): a row cut off hard there read as one drawn wrong,
 /// a faded one as "more below". A list that fits keeps a crisp last row.
+/// While rows have gone up under New Session and Search (`SidebarActions`),
+/// the top edge fades the same way.
 ///
 /// Kept current from the two places every change passes: `tile` (a resize,
 /// rows added, folded or grown) and `reflectScrolledClipView` (a scroll),
@@ -706,7 +708,12 @@ final class SidebarScrollView: NSScrollView {
         // The outline is flipped: rows go on below while the visible rect
         // ends short of the document's height.
         let more = visible.maxY < document.frame.height - 0.5
-        guard more, bounds.height > Self.fade * 2 else {
+        // And rows have gone up under New Session and Search, which stay
+        // put (SidebarActions): the same fade at the top edge. It replaced
+        // the line under the titlebar row, which marked where rows went
+        // under it while the list started there.
+        let above = visible.minY > 0.5
+        guard more || above, bounds.height > Self.fade * 2 else {
             if layer.mask != nil { layer.mask = nil }
             return
         }
@@ -721,8 +728,8 @@ final class SidebarScrollView: NSScrollView {
         let bottom: CGFloat = isFlipped ? 1 : 0
         mask.startPoint = CGPoint(x: 0.5, y: bottom)
         mask.endPoint = CGPoint(x: 0.5, y: 1 - bottom)
-        mask.colors = [clear, solid, solid]
-        mask.locations = [0, edge, 1]
+        mask.colors = [more ? clear : solid, solid, solid, above ? clear : solid]
+        mask.locations = [0, more ? edge : 0, NSNumber(value: 1 - (above ? edge.doubleValue : 0)), 1]
         mask.frame = layer.bounds
         layer.mask = mask
         CATransaction.commit()
@@ -864,18 +871,6 @@ struct SidebarOutlineView: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
-        // Tell the titlebar row whether rows are under it (SidebarBar).
-        scroll.contentView.postsBoundsChangedNotifications = true
-        context.coordinator.scrollObserver = NotificationCenter.default.addObserver(
-            forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
-        ) { [weak scroll] _ in
-            MainActor.assumeIsolated {
-                guard let scroll else { return }
-                NotificationCenter.default.post(
-                    name: SidebarBar.scrolledNotification, object: scroll.window,
-                    userInfo: ["scrolled": scroll.documentVisibleRect.minY > 0.5])
-            }
-        }
         context.coordinator.apply(snapshot, sortKeys: sortKeys)
         return scroll
     }
@@ -918,7 +913,6 @@ struct SidebarOutlineView: NSViewRepresentable {
         let manager: SessionManager
         let home: SessionWindow
         weak var outline: NSOutlineView?
-        var scrollObserver: NSObjectProtocol?
         weak var insertionLine: SidebarInsertionLine?
 
         private var snapshot: [SidebarSnapshotGroup] = []

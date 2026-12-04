@@ -54,6 +54,11 @@ its own. These are Wortel's.
 
 **Pane.** One of the three git and file views: Changes, History, Files.
 
+**Palette.** The panel ⌘P, ⇧⌘P and ⌘Y open, over the window: sessions,
+files, commands and the prompts typed to agents, found by typing. The
+sidebar's Search row opens it too. Its menu item is "Go to Session…". In code
+`SessionSwitcher`. Not "switcher", "command palette" or "quick open".
+
 **Workspace.** A session's whole arrangement: the tabs in each split's row,
 and how the main area is divided among the splits (`WorkspaceTabs`).
 

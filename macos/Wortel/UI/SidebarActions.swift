@@ -1,0 +1,282 @@
+import AppKit
+import SwiftUI
+
+/// The two rows over the session list: New Session and Search. As the Claude
+/// and Codex apps open their sidebars, for whoever looks there first; the
+/// keys stay what they were (`docs/decisions.md`, 2026-12-04).
+///
+/// Two and no more: the other apps' further rows go to places Wortel doesn't
+/// have. They stay put while the list scrolls under them, and the list fades
+/// at its top edge as it does at its bottom (`SidebarScrollView`).
+struct SidebarActions: View {
+    let manager: SessionManager
+    let home: SessionWindow
+
+    var body: some View {
+        // Read here rather than in SidebarPane, so holding ⌘ redraws these
+        // two rows and not the list's snapshot.
+        let keys = manager.showsShortcutHints
+        VStack(spacing: 0) {
+            SidebarActionRow(kind: .newSession, manager: manager, home: home, showsKey: keys)
+                .frame(height: SidebarPillRowView.oneLineRowHeight)
+            SidebarActionRow(kind: .search, manager: manager, home: home, showsKey: keys)
+                .frame(height: SidebarPillRowView.oneLineRowHeight)
+        }
+        // The room a section keeps under its last row, so the two read as a
+        // group of their own above Pinned and the folders.
+        .padding(.bottom, SidebarPillRowView.sectionGap)
+    }
+}
+
+struct SidebarActionRow: NSViewRepresentable {
+    enum Kind { case newSession, search }
+
+    let kind: Kind
+    let manager: SessionManager
+    let home: SessionWindow
+    let showsKey: Bool
+
+    func makeNSView(context: Context) -> SidebarActionRowView {
+        // The menus' and the palette's glyphs for the same commands, and the
+        // Session menu's name: "New Session" whatever Settings starts, as ⌘N
+        // is called.
+        let view = switch kind {
+        case .newSession:
+            SidebarActionRowView(symbol: "plus.square", title: "New Session", key: "\u{2318}N",
+                                 toolTip: "New Session (\u{2318}N)")
+        case .search:
+            SidebarActionRowView(symbol: "magnifyingglass", title: "Search", key: "\u{2318}P",
+                                 toolTip: "Search sessions, files and commands (\u{2318}P)")
+        }
+        configure(view)
+        return view
+    }
+
+    func updateNSView(_ view: SidebarActionRowView, context: Context) {
+        view.showsKey = showsKey
+        configure(view)
+    }
+
+    private func configure(_ view: SidebarActionRowView) {
+        let manager = manager
+        let home = home
+        switch kind {
+        case .newSession:
+            // Exactly ⌘N: what Settings says to start, in the selected
+            // session's folder. In this window, whichever is active.
+            view.onPress = { _ in
+                _ = manager.inWindow(home) { manager.newSession(via: .sidebar, starting: .preferred) }
+            }
+            // The rest of the ways in, which the bottom bar's + had.
+            view.makeMenu = { newSessionMenu(manager) }
+        case .search:
+            view.onPress = { press in
+                (NSApp.delegate as? AppDelegate)?.showSessionSwitcher(fromSidebarPress: press)
+            }
+            view.makeMenu = nil
+        }
+    }
+}
+
+/// One of the two rows. Drawn as a session row is, so it sits in the list's
+/// column: the same pill on hover, the same trailing slot, which shows the
+/// row's key on hover and while ⌘ is held (where a session row shows its
+/// ⌘1…⌘9), and, on New Session, a "…" with the menu right-click opens.
+///
+/// AppKit, as the rows' own buttons are: it never takes the keyboard, and a
+/// press works in a window that isn't key yet, as a row's does.
+@MainActor
+final class SidebarActionRowView: NSView {
+    /// The row was clicked, with the mouse-down that began the click (nil
+    /// from accessibility).
+    var onPress: (NSEvent?) -> Void = { _ in }
+    /// Right-click's menu, and the "…"'s. Nil: a row with neither.
+    var makeMenu: (() -> NSMenu)? {
+        didSet { updateTrailing() }
+    }
+    /// ⌘ is held: the key shows whether or not the pointer is here.
+    var showsKey = false {
+        didSet { if showsKey != oldValue { updateTrailing() } }
+    }
+
+    private let glyph = NSImageView()
+    private let label: NSTextField
+    private let keyLabel: NSTextField
+    private let moreButton = SidebarCloseButton(symbol: "ellipsis", label: "More", pointSize: 10)
+    private var trackingArea: NSTrackingArea?
+    /// The mouse-down of a click under way, while the pointer is still on
+    /// the row.
+    private var press: NSEvent?
+
+    private var hovering = false {
+        didSet { if hovering != oldValue { needsDisplay = true; updateTrailing() } }
+    }
+    private var pressed = false {
+        didSet { if pressed != oldValue { needsDisplay = true } }
+    }
+    /// Its menu is open: lit as under the pointer, as the + was.
+    private var menuOpen = false {
+        didSet { if menuOpen != oldValue { needsDisplay = true; updateTrailing() } }
+    }
+
+    init(symbol: String, title: String, key: String, toolTip: String) {
+        label = NSTextField(labelWithString: title)
+        keyLabel = NSTextField(labelWithString: key)
+        super.init(frame: .zero)
+        self.toolTip = toolTip
+
+        glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(SidebarBarButton.glyph)
+        glyph.contentTintColor = .secondaryLabelColor
+        glyph.imageScaling = .scaleNone
+        // The session list's name font and colour (MarqueeName).
+        label.font = .systemFont(ofSize: 13)
+        label.textColor = .labelColor
+        label.lineBreakMode = .byTruncatingTail
+        // A session row's ⌘1…⌘9 (SessionStatusIndicator).
+        keyLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        keyLabel.textColor = .secondaryLabelColor
+        keyLabel.alignment = .center
+        keyLabel.isHidden = true
+        moreButton.isHidden = true
+        moreButton.onClick = { [weak self] in self?.showMenu(from: nil) }
+        for view in [glyph, label, keyLabel, moreButton] as [NSView] { addSubview(view) }
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    /// A click in a window behind works on the first press, as a row's does.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    /// A press here is a click, never the start of moving the window.
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    /// The pill a session row draws, at the same inset.
+    private var pillRect: NSRect {
+        bounds.insetBy(dx: SidebarPillRowView.pillInset.width, dy: SidebarPillRowView.pillInset.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Pressed is the selected row's grey for as long as the button is
+        // down: these are buttons, so nothing stays selected after.
+        let alpha: CGFloat
+        if pressed { alpha = SidebarPillRowView.pillAlpha }
+        else if hovering || menuOpen { alpha = SidebarPillRowView.hoverAlpha }
+        else { return }
+        NSColor.labelColor.withAlphaComponent(alpha).setFill()
+        NSBezierPath(roundedRect: pillRect, xRadius: SidebarPillRowView.pillRadius,
+                     yRadius: SidebarPillRowView.pillRadius).fill()
+    }
+
+    override func layout() {
+        super.layout()
+        let pill = pillRect
+        let size = SidebarCloseButton.size
+        // The slot of a session row's dot, ×, "…" and ⌘-number
+        // (SidebarPillRowView.layout), measured the same way.
+        let gap = max(0, (SidebarPillRowView.oneLineRowHeight - 2 * SidebarPillRowView.pillInset.height
+                          - size) / 2)
+        let slot = backingAlignedRect(
+            NSRect(x: pill.maxX - gap - size, y: pill.midY - size / 2, width: size, height: size),
+            options: .alignAllEdgesNearest)
+        moreButton.frame = slot
+        // The key in the slot, or just before the "…" when that is there.
+        let keySize = keyLabel.intrinsicContentSize
+        let keyWidth = ceil(keySize.width)
+        let keyX = moreButton.isHidden ? slot.midX - keyWidth / 2 : slot.minX - 4 - keyWidth
+        keyLabel.frame = backingAlignedRect(
+            NSRect(x: keyX, y: bounds.midY - keySize.height / 2, width: keyWidth, height: keySize.height),
+            options: .alignAllEdgesNearest)
+        // The glyph where a session's name starts (SessionRow's 20pt), and
+        // the title after it, clear of whatever the slot is showing.
+        let leading: CGFloat = 20, glyphSize: CGFloat = 16
+        glyph.frame = NSRect(x: leading, y: bounds.midY - glyphSize / 2, width: glyphSize, height: glyphSize)
+        let titleX = leading + glyphSize + 8
+        let end = !moreButton.isHidden ? moreButton.frame.minX - 4
+            : !keyLabel.isHidden ? keyLabel.frame.minX - 8 : pill.maxX - 12
+        let titleHeight = label.intrinsicContentSize.height
+        label.frame = backingAlignedRect(
+            NSRect(x: titleX, y: bounds.midY - titleHeight / 2, width: max(0, end - titleX),
+                   height: titleHeight),
+            options: .alignAllEdgesNearest)
+    }
+
+    /// What the slot shows: the key on hover or while ⌘ is held, and the
+    /// "…" on hover for a row with a menu.
+    private func updateTrailing() {
+        let lit = hovering || menuOpen
+        moreButton.isHidden = !(lit && makeMenu != nil)
+        keyLabel.isHidden = !(lit || showsKey)
+        needsLayout = true
+    }
+
+    // MARK: - Pointer
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea { removeTrackingArea(trackingArea) }
+        let area = NSTrackingArea(rect: .zero,
+                                  options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    /// The pointer may have moved while a menu had it, and the row never
+    /// heard.
+    private func settleHover() {
+        guard let window else { return hovering = false }
+        hovering = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        press = event
+        pressed = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        pressed = press != nil && bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        let began = press
+        press = nil
+        pressed = false
+        guard inside, let began else { return }
+        onPress(began)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard makeMenu != nil else { return super.rightMouseDown(with: event) }
+        showMenu(from: event)
+    }
+
+    /// The menu, at the pointer for a right-click, or hanging from the "…"
+    /// as a session row's does: its right edge on the button's, never past
+    /// the row's leading edge.
+    private func showMenu(from event: NSEvent?) {
+        guard let menu = makeMenu?() else { return }
+        menuOpen = true
+        if let event {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        } else {
+            let leading = moreButton.convert(NSPoint(x: pillRect.minX, y: 0), from: self).x
+            let x = max(leading, moreButton.bounds.width - menu.size.width)
+            menu.popUp(positioning: nil, at: NSPoint(x: x, y: moreButton.bounds.maxY + 4), in: moreButton)
+        }
+        menuOpen = false
+        settleHover()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onPress(nil)
+        return true
+    }
+}

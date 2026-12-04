@@ -83,7 +83,9 @@ enum TelemetryEvent: Equatable {
 
     /// ⌘P or ⇧⌘P was opened and closed, and how. Says whether the palette is a
     /// habit, which half of it is used, and how often it's opened for nothing.
-    case paletteUsed(mode: PaletteMode, result: PaletteResult)
+    /// `via`: from the menus (⌘P and its siblings are menu items) or the
+    /// sidebar's Search row, which says whether that row earns its place.
+    case paletteUsed(mode: PaletteMode, result: PaletteResult, via: PaletteOpener)
 
     /// A commit from the Changes pane, and where its message came from. The
     /// on-device drafter has real upkeep; this says whether it's used, and
@@ -257,8 +259,8 @@ enum TelemetryEvent: Equatable {
             return ["where": place.rawValue]
         case let .markupCopied(place, marks, picked):
             return ["where": place.rawValue, "marks": marks.rawValue, "picked": picked ? "true" : "false"]
-        case let .paletteUsed(mode, result):
-            return ["mode": mode.rawValue, "result": result.rawValue]
+        case let .paletteUsed(mode, result, via):
+            return ["mode": mode.rawValue, "result": result.rawValue, "via": via.rawValue]
         case let .commitMade(message):
             return ["message": message.rawValue]
         case let .processesShown(jobs, orphans):
@@ -370,6 +372,9 @@ enum SessionOrigin: String {
     /// command Settings names. They exist only while there is one, so the
     /// count says how often the command was not what was wanted.
     case terminal
+    /// The sidebar's New Session row: ⌘N with the mouse. Counted apart from
+    /// the menu so the row can be judged on whether it is used.
+    case sidebar
 }
 
 /// How sessions got to another window.
@@ -449,6 +454,13 @@ enum PaletteMode: String, CaseIterable {
     case commands
     /// ⌘Y, the prompts typed to agents.
     case prompts
+}
+
+/// What opened the palette: a menu item or its keys, or the sidebar's Search
+/// row.
+enum PaletteOpener: String, CaseIterable {
+    case menu
+    case sidebar
 }
 
 /// How the palette closed: a session picked, a command run, a prompt typed

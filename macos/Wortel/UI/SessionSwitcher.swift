@@ -30,6 +30,14 @@ final class SessionSwitcher {
     /// Which palette is open, until it closes and is counted
     /// (`Telemetry` palette_used): nil once reported.
     private var openMode: PaletteMode?
+    /// What opened it: counted with how it closed.
+    private var openedVia: PaletteOpener = .menu
+    /// The press that took the keyboard from the palette, which closes it:
+    /// the timestamp of the event being handled when it resigned. The
+    /// sidebar's Search row asks about its own press, so a click on it while
+    /// the palette is open puts it away, as ⌘P does, rather than the press
+    /// closing it and the click opening it again.
+    private var closedByPress: TimeInterval?
     /// Where the card's top sits, in screen coordinates: what stays put as
     /// its height changes.
     private var top: CGFloat = 0
@@ -51,6 +59,11 @@ final class SessionSwitcher {
         if isShown { close() } else { show(over: window, commandsOnly: commandsOnly) }
     }
 
+    /// Whether `press` is the mouse-down that just closed the palette.
+    func wasClosed(by press: NSEvent) -> Bool {
+        closedByPress == press.timestamp
+    }
+
     /// ⌘Y: the prompts typed to agents, this project's (the one `directory`
     /// is in) first. The history is read off the main thread as it opens.
     func showPrompts(over window: NSWindow, from directory: String?) {
@@ -58,8 +71,10 @@ final class SessionSwitcher {
     }
 
     /// `commandsOnly`: ⇧⌘P, the menus' commands and no sessions.
-    func show(over window: NSWindow, commandsOnly: Bool = false, prompts: PromptHistoryModel? = nil) {
+    func show(over window: NSWindow, commandsOnly: Bool = false, prompts: PromptHistoryModel? = nil,
+              via opener: PaletteOpener = .menu) {
         close()
+        closedByPress = nil
         // Read now, while the window is key: validated for it, not the panel.
         // Not at all for a mode that lists no commands.
         let commands = prompts == nil ? PaletteCommands.all() : []
@@ -81,7 +96,12 @@ final class SessionSwitcher {
         panel.hasShadow = true
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
-        panel.onResign = { [weak self] in self?.close() }
+        panel.onResign = { [weak self] in
+            self?.closedByPress = NSApp.currentEvent.flatMap {
+                $0.type == .leftMouseDown ? $0.timestamp : nil
+            }
+            self?.close()
+        }
 
         // The material is the card: behind-window vibrancy, so the window and
         // the desktop show softly through, masked to the card's corners (which
@@ -154,6 +174,7 @@ final class SessionSwitcher {
         // off inside it.
         self.panel = panel
         openMode = prompts != nil ? .prompts : commandsOnly ? .commands : .sessions
+        openedVia = opener
         isShowingPrompts = prompts != nil
         window.addChildWindow(panel, ordered: .above)
 
@@ -185,7 +206,7 @@ final class SessionSwitcher {
     private func report(_ result: PaletteResult) {
         guard let mode = openMode else { return }
         openMode = nil
-        Telemetry.capture(.paletteUsed(mode: mode, result: result))
+        Telemetry.capture(.paletteUsed(mode: mode, result: result, via: openedVia))
     }
 
     func close() {

@@ -233,28 +233,17 @@ final class ChromeSplitView: NSSplitView {
 
 /// Over the sidebar: the traffic lights, and under the sidebar toggle and
 /// Back and Forward, which are not this row's but `WindowControls`', laid
-/// over every row. A new session is ⌘N or the sidebar's own "+".
+/// over every row. A new session is ⌘N or the sidebar's New Session row.
 @MainActor
 final class SidebarBar: ChromeBarView {
-    /// Posted by the sidebar's list as it scrolls, with the window as its
-    /// object and whether any of the list is under the row.
-    static let scrolledNotification = Notification.Name("WortelSidebarScrolled")
-
     override init() {
         super.init()
-        // No line under the row while the list sits at the top: the sidebar
-        // reads as one surface up to the traffic lights. It comes back once
-        // rows slide under the row, so they don't vanish at an invisible edge.
+        // No line under the row: the sidebar reads as one surface up to the
+        // traffic lights. New Session and Search sit under it and stay put,
+        // so rows never slide under this row; where they go under those two,
+        // the list fades (`SidebarScrollView`). The line that came on while
+        // the list was scrolled went with that (2026-12-04).
         showsBottomLine = false
-        NotificationCenter.default.addObserver(
-            forName: Self.scrolledNotification, object: nil, queue: .main
-        ) { [weak self] note in
-            let scrolled = note.userInfo?["scrolled"] as? Bool ?? false
-            MainActor.assumeIsolated {
-                guard let self, note.object as AnyObject? === self.window else { return }
-                self.showsBottomLine = scrolled
-            }
-        }
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 }

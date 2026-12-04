@@ -78,6 +78,11 @@ struct SidebarPane: View {
                     manager.sidebarSortKey(for: session).map { (session.id, $0) }
                 })
                 : nil)
+            // New Session and Search, above the list and not scrolling with
+            // it (SidebarActions).
+            .safeAreaInset(edge: .top, spacing: 0) {
+                SidebarActions(manager: manager, home: home)
+            }
             // The list runs on into the bar's own top padding, so it ends
             // (and fades out, `SidebarScrollView`) level with the tops of the
             // buttons rather than 20pt above them: SwiftUI's default spacing
@@ -85,11 +90,11 @@ struct SidebarPane: View {
             // nothing to hit, so a click there still reaches the row.
             .safeAreaInset(edge: .bottom, spacing: -12) {
                 HStack(spacing: 2) {
-                    // AppKit, as the ⓘ and the update icon are, so all three
-                    // light up under the pointer the same way (HoverFillButton,
-                    // the titlebar's). See NewSessionButton for the menu.
-                    NewSessionButton(manager: manager)
-                        .frame(width: 24, height: 24)
+                    // AppKit, as the update icon is, so they light up under
+                    // the pointer the same way (HoverFillButton, the
+                    // titlebar's). A new session is the New Session row at
+                    // the top now (SidebarActions): the + that was first
+                    // here went on 2026-12-04, its menu with it.
                     TelemetryInfoButton()
                         .frame(width: 24, height: 24)
                     UpdateIndicator()
@@ -101,7 +106,7 @@ struct SidebarPane: View {
                 // the window corner's diagonal rather than leaning into it —
                 // asymmetric padding (it was 10 / 6) puts the glyph nearer one
                 // edge than the other, which is the part that reads as crammed.
-                // 12 rather than the smallest value that lines the plus up with
+                // 12 rather than the smallest value that lines the first icon up with
                 // the session names: a source-list's bottom bar is a band of its
                 // own, and a control tucked into the rounded corner looks like it
                 // slid there. Puts the glyph's centre 24pt off each edge.
@@ -291,91 +296,56 @@ struct TelemetryInfoButton: NSViewRepresentable {
     func updateNSView(_ nsView: NSButton, context: Context) {}
 }
 
-/// The sidebar bottom bar's three icons share a size and weight.
+/// The sidebar bottom bar's icons share a size and weight, and the glyphs of
+/// New Session and Search above the list.
 enum SidebarBarButton {
     static let glyph = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
 }
 
-/// The bottom bar's "+": the Session menu's ways to start a session, under
-/// the same names bar one ("New Worktree…"), in three groups by where the
-/// session lands. Not the Session menu's order, on purpose
-/// (`docs/decisions.md`, 2026-11-23). A native menu from an
-/// AppKit button (as the rows' "…" do), so it lights up under the pointer like
-/// the ⓘ and the update icon beside it.
-struct NewSessionButton: NSViewRepresentable {
-    let manager: SessionManager
-
-    func makeCoordinator() -> Coordinator { Coordinator(manager: manager) }
-
-    func makeNSView(context: Context) -> NSButton {
-        let button = HoverFillButton()
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.showMenu(_:))
-        button.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "New Session")?
-            .withSymbolConfiguration(SidebarBarButton.glyph)
-        button.toolTip = "New Session"
-        return button
+/// The Session menu's ways to start a session, under the same names bar one
+/// ("New Worktree…"), in three groups by where the session lands. Not the
+/// Session menu's order, on purpose (`docs/decisions.md`, 2026-11-23). It was
+/// the bottom bar's "+" until 2026-12-04; it is the New Session row's "…" and
+/// right-click now (`SidebarActions`).
+@MainActor
+func newSessionMenu(_ manager: SessionManager) -> NSMenu {
+    let menu = NSMenu()
+    // Glyphs as every other menu here has them (`setGlyph`), the palette's
+    // for the same commands.
+    // No keys beside them: tried 2026-11-23 and taken out, the column made a
+    // short menu wide and busy. The Session menu has them.
+    func add(_ title: String, _ symbol: String, _ action: @escaping () -> Void) {
+        let item = ClosureMenuItem(title: title, handler: action)
+        item.setGlyph(symbol)
+        menu.addItem(item)
     }
-
-    func updateNSView(_ nsView: NSButton, context: Context) {
-        context.coordinator.manager = manager
+    // Three groups, by where the session lands: where you are, at home,
+    // somewhere you pick.
+    let plain = AppSettings.shared.startsSessionsWithCommand
+    add("New Session", "plus.square") { manager.newSession(via: .sidebar, starting: .preferred) }
+    // Only while Settings names a command for new sessions: the same session
+    // without it. Absent otherwise, as in the Session menu.
+    if plain {
+        add("New Terminal", "terminal") { manager.newSession(via: .terminal, starting: .plain) }
     }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var manager: SessionManager
-        init(manager: SessionManager) { self.manager = manager }
-
-        @objc func showMenu(_ sender: NSButton) {
-            let manager = self.manager
-            let menu = NSMenu()
-            // Glyphs as every other menu here has them (`setGlyph`), the
-            // palette's for the same commands.
-            // No keys beside them: tried 2026-11-23 and taken out, the
-            // column made a short menu wide and busy. The Session menu has
-            // them.
-            func add(_ title: String, _ symbol: String, _ action: @escaping () -> Void) {
-                let item = ClosureMenuItem(title: title, handler: action)
-                item.setGlyph(symbol)
-                menu.addItem(item)
-            }
-            // Three groups, by where the session lands: where you are, at
-            // home, somewhere you pick.
-            let plain = AppSettings.shared.startsSessionsWithCommand
-            add("New Session", "plus.square") { manager.newSession(starting: .preferred) }
-            // Only while Settings names a command for new sessions: the same
-            // session without it. Absent otherwise, as in the Session menu.
-            if plain {
-                add("New Terminal", "terminal") { manager.newSession(via: .terminal, starting: .plain) }
-            }
-            // "New Worktree…", as a folder's menu has it: among these,
-            // "Session" only made it the widest item.
-            add("New Worktree\u{2026}", "plus.square.dashed") { newWorktreeSessionFromSheet(manager) }
-            menu.addItem(.separator())
-            // "New Session" here looks global but isn't: it lands in whichever
-            // folder the selection is in. This is the way out of that.
-            add("New Session at Home", "house") { manager.newHomeSession(starting: .preferred) }
-            // And the same without the command, on the same condition.
-            if plain {
-                add("New Terminal at Home", "terminal") {
-                    manager.newHomeSession(via: .terminal, starting: .plain)
-                }
-            }
-            menu.addItem(.separator())
-            // The way to reach a project no session is standing in without
-            // typing `cd`, and how a folder gets made, with its directory.
-            add("Open Folder\u{2026}", "folder") { openFolderSession(manager) }
-            // Lit while open, then opening upward from the button, as a menu
-            // at the bottom of a window does.
-            // The point is the menu's top-left: one menu-height above the
-            // button (which is flipped, so up is smaller y).
-            let top = sender.isFlipped ? sender.bounds.minY - menu.size.height - 4
-                                       : sender.bounds.maxY + menu.size.height + 4
-            sender.highlight(true)
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: top), in: sender)
-            sender.highlight(false)
+    // "New Worktree…", as a folder's menu has it: among these, "Session" only
+    // made it the widest item.
+    add("New Worktree\u{2026}", "plus.square.dashed") { newWorktreeSessionFromSheet(manager) }
+    menu.addItem(.separator())
+    // "New Session" here looks global but isn't: it lands in whichever folder
+    // the selection is in. This is the way out of that.
+    add("New Session at Home", "house") { manager.newHomeSession(starting: .preferred) }
+    // And the same without the command, on the same condition.
+    if plain {
+        add("New Terminal at Home", "terminal") {
+            manager.newHomeSession(via: .terminal, starting: .plain)
         }
     }
+    menu.addItem(.separator())
+    // The way to reach a project no session is standing in without typing
+    // `cd`, and how a folder gets made, with its directory.
+    add("Open Folder\u{2026}", "folder") { openFolderSession(manager) }
+    return menu
 }
 
 /// One outline row's SwiftUI content: the session row on its selection pill,
@@ -727,7 +697,7 @@ enum SessionActions {
 }
 
 /// ⌘O: pick a directory and open a session in it. One funnel for the menu bar,
-/// the sidebar's + menu and anything else that grows one, so the panel and what
+/// the New Session row's menu and anything else that grows one, so the panel and what
 /// happens to the chosen path are described in exactly one place.
 @MainActor
 func openFolderSession(_ manager: SessionManager) {

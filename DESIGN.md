@@ -379,7 +379,9 @@ tab is the exception: a double-click keeps it, and zooms nothing.
 | Selection pill | 8pt corners |
 | Status | Centred in the last 34pt of the row. The dot and the close button share that slot, so nothing shifts on hover |
 | Session colour | A 3pt bar inside the pill's leading edge, in Finder's tag colours |
-| Bottom edge | The list ends level with the tops of the + and ⓘ. While rows go on below, it fades out over the last 20pt, as an overflowing tab row does |
+| New Session, Search | Two rows over the list, as tall as a session row, with its hover pill and never a selected one. The glyph where a session's name starts, the title 8pt after a 16pt glyph box. They don't scroll: the list goes under them, fading over 20pt. 14pt under Search, as under a section |
+| Their trailing slot | The row's key (⌘N, ⌘P) on hover and while ⌘ is held, where a session row shows ⌘1 to ⌘9. On New Session, a "…" with its menu on hover, the key before it |
+| Bottom edge | The list ends level with the top of ⓘ. While rows go on below, it fades out over the last 20pt, as an overflowing tab row does |
 
 A row is one line. Two things add a second, small and grey, under the name: a
 worktree's branch, with a small branch glyph, and a reminder's time

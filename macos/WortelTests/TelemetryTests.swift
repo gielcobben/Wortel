@@ -628,7 +628,7 @@ final class TelemetryTests: XCTestCase {
         for uptime in DurationBucket.allCases {
             events.append(.appQuit(uptime: uptime))
         }
-        let origins: [SessionOrigin] = [.menu, .cli, .worktree, .restore, .openFolder, .home, .terminal]
+        let origins: [SessionOrigin] = [.menu, .cli, .worktree, .restore, .openFolder, .home, .terminal, .sidebar]
         for origin in origins {
             events.append(.sessionCreated(via: origin, command: true))
             events.append(.sessionCreated(via: origin, command: false))
@@ -663,7 +663,9 @@ final class TelemetryTests: XCTestCase {
         }
         for mode in PaletteMode.allCases {
             for result in PaletteResult.allCases {
-                events.append(.paletteUsed(mode: mode, result: result))
+                for opener in PaletteOpener.allCases {
+                    events.append(.paletteUsed(mode: mode, result: result, via: opener))
+                }
             }
         }
         for source in CommitMessageSource.allCases {

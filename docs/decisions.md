@@ -72,7 +72,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   (session, terminal, worktree), at home, and Open Folder. Its items show
   no keys: that was tried the same day, to teach them, and taken out for
   making a short menu wide and busy. The Session menu has them. Its worktree item is "New Worktree…", as a folder's menu has
-  it; the Session menu keeps the full "New Worktree Session…".
+  it; the Session menu keeps the full "New Worktree Session…". Since
+  2026-12-04 the + is gone and this menu is the sidebar's New Session row's
+  "…" and right-click (under Sidebar, below).
 - **2026-09-29. "Wortel has no tabs" was reversed.** Tabs in three fixed places:
   the main area, a side column, a bottom strip. Still no splits and no free
   grid. The terminal engine's own tab and split actions still return
@@ -1933,6 +1935,40 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   asked, and a close never seeks it out. The cost is a ⌘W sweep, which walks
   back through where you were rather than down the list
   (`SidebarStep.afterClosing`, `SessionWindow.trail`).
+- **2026-12-04. Two rows over the list: New Session and Search.** The
+  Claude and Codex apps open their sidebars with rows like these, and people
+  coming from them look there first, where Wortel had a small + in the
+  bottom corner and nothing at all for ⌘P. Built on the branch
+  `sidebar-new-search` as an experiment, kept only once the owner has used
+  it. What was decided, one question at a time:
+  - **Two and no more.** Claude's has New, Search, Projects, Artifacts,
+    Scheduled and more; those go to places Wortel doesn't have. Scheduled
+    came closest (Remind Me) and was left out: a reminder is already on its
+    row.
+  - **New Session is ⌘N, exactly**: what Settings says to start, in the
+    selected session's folder, even from a row that looks global. Starting
+    the agent of the selected session was tried for ⌘N on 2026-11-18 and
+    dropped as unpredictable; one rule for New wherever it is pressed.
+  - **Named as the menus name them**, "New Session" (not Claude's "New")
+    and "Search" (not "Go to Session…", which undersells what ⌘P finds),
+    with the menus' glyphs.
+  - **They stay put** while the list scrolls, which fades at its top edge
+    under them. That replaced the line under the titlebar row, which came
+    on while the list was scrolled: rows no longer go under that row.
+  - **The key shows in the row's trailing slot on hover and while ⌘ is
+    held**, as a session row shows its ⌘1…⌘9. Keys were taken out of the +
+    menu (2026-11-23), but these are two rows, not a menu.
+  - **The bottom bar's + went.** One place to start a session. Its menu is
+    the New Session row's "…" (on hover) and right-click.
+  - **Search toggles**, as ⌘P does: a click with the palette open closes it
+    (the press that takes the keyboard from the palette is remembered, so
+    it doesn't reopen it, `SessionSwitcher.wasClosed(by:)`).
+  - **They take no drops.** Dropping a session on New Session to take it
+    out of its folder would be a hidden rule on a button; the top edge of
+    the list still does that.
+  - **Counted**: `session_created` has `via: sidebar`, and `palette_used` a
+    `via` of `menu` or `sidebar`, so whether the rows are used is a number
+    and not only a feeling.
 
 ## Sessions
 

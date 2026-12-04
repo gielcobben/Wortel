@@ -544,7 +544,10 @@ dimmed, as it never was: the cursor says where you are.
   thing the page is about standing on it as a card: the agents on this Mac,
   sidebar rows with the real dots, the skill, the folders. The site's pill
   buttons: ink for the main one (what Return presses), the quiet grey for
-  the rest, dots at the foot. The cursor's blue marks what is chosen and
+  the rest. At the foot, a dot a page: the one you are on a short ink
+  pill, the ones already reached darker and a click away (back, or forward
+  again), the rest faint. 48 to the window's edge, the photo and the foot.
+  The cursor's blue marks what is chosen and
   nothing else. Words and card move 24pt in with the app's motion tokens,
   the photo cross-fades; Reduce Motion keeps only the fades.
 

@@ -90,8 +90,9 @@ enum WelcomeMetrics {
     static let column: CGFloat = 432
     static let columnLeading: CGFloat = 48
     static let columnTrailing: CGFloat = 48
-    /// Where the heading starts: under the traffic lights, with room.
-    static let headingTop: CGFloat = 80
+    /// Where the heading starts: the same 48 as the sides and the foot,
+    /// clear of the traffic lights.
+    static let headingTop: CGFloat = 48
     static let footBottom: CGFloat = 48
     /// The photo's margin to the window's edges, and its corners.
     static let stageInset: CGFloat = 16
@@ -151,25 +152,54 @@ struct WelcomePageLayout<Controls: View, Stage: View, Buttons: View>: View {
     }
 }
 
-/// How far along: a dot a page, the current one in ink.
+/// How far along: a dot a page, the current one a short pill in ink. A page already
+/// reached is a click away, back or forward again: its dot darkens under
+/// the pointer. One not reached yet is fainter and does nothing.
 struct WelcomeDots: View {
     let model: WelcomeModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(model.pages, id: \.self) { page in
-                Circle()
-                    .fill(page == model.page ? WelcomeStyle.ink : WelcomeStyle.line2)
-                    .frame(width: 6, height: 6)
+        HStack(spacing: 0) {
+            ForEach(Array(model.pages.enumerated()), id: \.element) { index, page in
+                WelcomeDot(current: page == model.page,
+                           reachable: model.canJump(to: page)) {
+                    model.jump(to: page)
+                }
+                .accessibilityLabel("Page \(index + 1) of \(model.pages.count)")
+                .accessibilityAddTraits(page == model.page ? .isSelected : [])
             }
         }
-        .accessibilityElement()
-        .accessibilityLabel(progressLabel)
+        // The dots' own 8 between them is inside each one's 14pt target.
+        .padding(.horizontal, -4)
+    }
+}
+
+private struct WelcomeDot: View {
+    let current: Bool
+    let reachable: Bool
+    let pick: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: pick) {
+            // Where you are is a short pill, the rest are dots.
+            Capsule()
+                .fill(fill)
+                .frame(width: current ? 16 : 6, height: 6)
+                .frame(width: current ? 24 : 14, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Not `.disabled`: that greys the current page's pill too.
+        .allowsHitTesting(reachable)
+        .onHover { hovered = $0 && reachable }
+        .animation(.easeOut(duration: 0.12), value: hovered)
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: Motion.opening), value: current)
     }
 
-    private var progressLabel: String {
-        let index = (model.pages.firstIndex(of: model.page) ?? 0) + 1
-        return "Page \(index) of \(model.pages.count)"
+    private var fill: Color {
+        if current || hovered { return WelcomeStyle.ink }
+        return reachable ? WelcomeStyle.tone : WelcomeStyle.line2
     }
 }
 

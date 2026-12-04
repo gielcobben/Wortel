@@ -85,6 +85,7 @@ final class WelcomeModel {
         skill = Self.readSkill()
         skillWasThereAtStart = !AgentSkill.isOffered()
         page = Welcome.resume(at: mode == .replay ? nil : Welcome.savedPage(), in: pages)
+        furthest = page
     }
 
     // ---- pages -----------------------------------------------------------------
@@ -115,9 +116,29 @@ final class WelcomeModel {
         go(to: pages[index - 1], forward: false)
     }
 
+    /// The furthest page reached: the dots go back to any page before it,
+    /// and forward again as far as it.
+    private(set) var furthest: Welcome.Page = .welcome
+
+    func canJump(to target: Welcome.Page) -> Bool {
+        guard target != page, target <= furthest, pages.contains(target) else { return false }
+        // Forward past a command Continue would refuse: no.
+        return !(target > page && page == .agent && commandProblem != nil)
+    }
+
+    /// A click on a dot. Going forward leaves this page as Continue would
+    /// (its command is saved), so the pages between were answered already.
+    func jump(to target: Welcome.Page) {
+        guard canJump(to: target) else { return }
+        let forward = target > page
+        if forward { leave(page) }
+        go(to: target, forward: forward)
+    }
+
     private func go(to page: Welcome.Page, forward: Bool) {
         self.forward = forward
         self.page = page
+        furthest = max(furthest, page)
         if mode != .replay { Welcome.save(page: page) }
         arrived(at: page)
     }

@@ -390,6 +390,9 @@ struct WelcomeFolderPage: View {
                           tone: "Pick a folder to start in",
                           lead: "It gets a place in the sidebar, and its sessions start there.") {
             VStack(alignment: .leading, spacing: 16) {
+                Text(caption)
+                    .font(.system(size: 13))
+                    .foregroundStyle(WelcomeStyle.tone)
                 if let missing = model.missingFolder {
                     Text("\(WelcomeModel.place(missing).name) is not there any more.")
                         .font(.system(size: 13))
@@ -400,24 +403,36 @@ struct WelcomeFolderPage: View {
         } stage: {
             WelcomeCardBox {
                 VStack(alignment: .leading, spacing: 0) {
-                    WelcomeSidebarHeader(title: caption)
                     if model.folders == nil {
                         ProgressView().controlSize(.small)
                             .frame(maxWidth: .infinity)
                             .frame(height: 80)
                     } else {
+                        // Each folder as the sidebar shows one: a header,
+                        // folded. The chosen one opens on the session that
+                        // Open starts in it, with the agent from page 2.
                         ForEach(model.listedFolders, id: \.self) { path in
                             let place = WelcomeModel.place(path)
-                            WelcomeSidebarItem(symbol: "folder", title: place.name,
-                                               selected: path == model.selectedFolder,
-                                               pick: { model.selectedFolder = path }) {
-                                WelcomeSidebarNote(text: place.parent)
+                            let open = path == model.selectedFolder
+                            WelcomeSidebarFolder(name: place.name, place: place.parent, open: open) {
+                                withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.35)) {
+                                    model.selectedFolder = path
+                                }
+                            }
+                            if open {
+                                WelcomeSidebarItem(symbol: startsAgent ? "sparkle" : "terminal",
+                                                   title: startingName, selected: true) {
+                                    if startsAgent { WorkingIndicator() }
+                                }
+                                .transition(.opacity.combined(with: .offset(y: -6)))
                             }
                         }
                     }
-                    Rectangle().fill(Color(nsColor: Chrome.hairline)).frame(height: 1)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
+                    if !model.listedFolders.isEmpty {
+                        Rectangle().fill(Color(nsColor: Chrome.hairline)).frame(height: 1)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                    }
                     WelcomeSidebarItem(symbol: "folder.badge.plus", title: "Open Folder\u{2026}",
                                        pick: chooseFolder) { EmptyView() }
                 }
@@ -433,10 +448,17 @@ struct WelcomeFolderPage: View {
     }
 
     private var caption: String {
-        if model.folders == nil { return "Looking in your agents' history" }
-        if model.listedFolders.isEmpty { return "No folders in your agents' history yet" }
-        if model.listedFolders.first == model.picked && model.picked != nil { return "Chosen, and recent" }
-        return "Where your agents worked lately"
+        if model.folders == nil { return "Looking in your agents' history\u{2026}" }
+        if model.listedFolders.isEmpty { return "No folders in your agents' history yet." }
+        if model.listedFolders.first == model.picked && model.picked != nil { return "Chosen, and where your agents worked lately." }
+        return "Where your agents worked lately."
+    }
+
+    /// The command chosen on page 2, as the session's row will name it.
+    private var startsAgent: Bool { !model.trimmedCommand.isEmpty }
+    private var startingName: String {
+        guard let first = model.trimmedCommand.split(separator: " ").first else { return "Terminal" }
+        return WelcomeModel.displayName(String(first))
     }
 
     /// Only when git is missing: Changes, History and worktrees need it.

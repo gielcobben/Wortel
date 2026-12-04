@@ -144,6 +144,41 @@ struct WelcomeSidebarHeader: View {
     }
 }
 
+/// A folder as the sidebar shows one: its name as a section header, with
+/// the chevron that folds it, and where it is in faint grey at the end.
+/// A click opens it.
+struct WelcomeSidebarFolder: View {
+    let name: String
+    let place: String
+    let open: Bool
+    let pick: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: 4) {
+                Text(name)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(nsColor: open || hovered ? Chrome.textOnGlass : Chrome.sectionHeader))
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: Chrome.sectionHeader))
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                Spacer(minLength: 8)
+                WelcomeSidebarNote(text: place)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(open ? .isSelected : [])
+    }
+}
+
 /// A sidebar row: its glyph, its name, and at its end something grey (a
 /// command, a folder, a dot). The neutral pill under the one chosen, the
 /// hover fill under the pointer, as in the sidebar.

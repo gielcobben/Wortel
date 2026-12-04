@@ -37,7 +37,7 @@ enum WelcomeSnapshots {
             ("4-skill", { $0.stage(page: .skill, skill: .offered) }),
             ("4-skill-claude", { $0.stage(page: .skill, skill: .claudeHasIt) }),
             ("4-skill-installed", { $0.stage(page: .skill, skill: .installed) }),
-            ("5-folder", { $0.stage(page: .folder, folders: folders) }),
+            ("5-folder", { $0.stage(page: .folder, command: "claude", folders: folders) }),
             ("5-folder-none", { $0.stage(page: .folder, folders: []) }),
         ]
         for (name, stage) in states {

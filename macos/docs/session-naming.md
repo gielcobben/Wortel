@@ -105,19 +105,20 @@ title beats the prompt title, and a user rename is final. Nothing
 periodically renames an agent session: its name changes only when a new
 conversation starts.
 
-**A worktree session is named for its task and shows its branch underneath.**
+**A worktree session is named for its task, with a branch glyph in front.**
 The branch is where the work lives, not what the work is. A session started
 with a known agent (`AgentCommands.agent(in:)`) starts out called for the agent
-("Claude", a placeholder) with its branch already on a second line, the same
-glyph as the toolbar's branch chip, from the moment the row appears, while git
-is still preparing the worktree. When the agent's title arrives only the words
-change: named for its branch, the row was one line and grew a second under the
-pointer a few seconds in. A worktree session with no agent (a plain shell, a
-`wortel new --worktree -- npm run dev`) has no title coming, so it is called
-after its branch, one line, until the model or a rename gives it a real name.
-The row is two lines tall only in that state (`Session.showsBranchLine`), which is why the sidebar's identity
-snapshot carries the set of tall rows: height is the one visual fact the
-hosted SwiftUI row can't change on its own. Sessions persisted before the
+("Claude", a placeholder), with the same glyph as the toolbar's branch chip in
+front of the name from the moment the row appears, while git is still
+preparing the worktree. When the agent's title arrives only the words change.
+A worktree session with no agent (a plain shell, a `wortel new --worktree --
+npm run dev`) has no title coming, so it is called after its branch until the
+model or a rename gives it a real name. The branch itself is on the row's
+tooltip. Until 2026-12-04 it was a second line under a name that had moved
+on from it (`showsBranchLine`); now a row is two lines only for a reminder or
+a folder that's gone (`Session.hasSecondLine`), which is why the sidebar's
+identity snapshot carries the set of tall rows: height is the one visual fact
+the hosted SwiftUI row can't change on its own. Sessions persisted before the
 branch was recorded ask git for it once at restore.
 
 **The branch follows the name, once.** A worktree made without a branch name

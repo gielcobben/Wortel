@@ -999,10 +999,12 @@ struct SessionRow: View {
         // it's not edge-to-edge).
         HStack(spacing: 8) {
             // The same symbol the repo header's branch carries, so the two
-            // places that mean "branch" look like the same fact. Not while
-            // editing: the rename field should start where every other one does.
-            // And not once the branch has its own line below the name.
-            if isInWorktree && !isEditing && !session.showsBranchLine {
+            // places that mean "branch" look like the same fact. Every
+            // worktree row has it, and its branch on the tooltip: the line
+            // under the name that carried the branch mostly said the name
+            // again as a slug (2026-12-04). Not while editing: the rename
+            // field should start where every other one does.
+            if isInWorktree && !isEditing {
                 Image(systemName: "arrow.triangle.branch")
                     .font(.system(size: 11))
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
@@ -1035,33 +1037,6 @@ struct SessionRow: View {
                                         color: .tertiaryLabelColor)
                     }
                     .help("This session's folder no longer exists. Close the session when you're done with it.")
-                } else if session.showsBranchLine, let branch = session.worktreeLabel {
-                    // Where the work lives, under what the work is. Only for a
-                    // worktree session whose name has moved on from the branch;
-                    // the row height follows `hasSecondLine` (SidebarOutlineView).
-                    // With a reminder set, its time goes first, written
-                    // short ("Tue 09:00"): the time is the news, and the
-                    // branch is what gives way when the line is too long.
-                    // A line that doesn't fit slides on hover, as the name
-                    // does.
-                    // The words are made here, once: the marquee draws its
-                    // line again on every frame of a slide.
-                    let due = reminder.map(ReminderWords.init)
-                    Marquee(active: isHovered) {
-                        HStack(spacing: 3) {
-                            if let due {
-                                reminderLine(due, short: true)
-                                Text(verbatim: "\u{00B7}").font(.system(size: 11)).foregroundStyle(Self.secondLineColor)
-                            }
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(.system(size: 9))
-                                .foregroundStyle(Self.secondLineColor)
-                            Text(verbatim: branch)
-                                .font(.system(size: 11))
-                                .foregroundStyle(Self.secondLineColor)
-                                .lineLimit(1)
-                        }
-                    }
                 } else if let reminder {
                     reminderLine(ReminderWords(reminder))
                 }
@@ -1074,7 +1049,9 @@ struct SessionRow: View {
         // wants you and opening it shows the question itself; the line only
         // made rows grow and shrink each time an agent finished. The row
         // redraws when the pointer comes onto it, so "4m" is current.
-        .help(waiting.map { $0.text(at: .now) } ?? "")
+        // Otherwise a worktree row's branch, which had a line of its own
+        // under the name until 2026-12-04.
+        .help(waiting.map { $0.text(at: .now) } ?? session.worktreeLabel ?? "")
     }
 
     /// The second line's grey: the label colour itself, not SwiftUI's
@@ -1084,14 +1061,14 @@ struct SessionRow: View {
     /// on a 0.40 ground). This is the same in both.
     private static let secondLineColor = Color(nsColor: .tertiaryLabelColor)
 
-    /// "Tomorrow at 09:00", with the clock the menu's Remind Me has, in the
-    /// branch line's size and grey. `short` writes it "Tue 09:00".
-    private func reminderLine(_ due: ReminderWords, short: Bool = false) -> some View {
+    /// "Tomorrow at 09:00", with the clock the menu's Remind Me has, small
+    /// and grey under the name.
+    private func reminderLine(_ due: ReminderWords) -> some View {
         HStack(spacing: 3) {
             Image(systemName: ReminderMenu.glyph)
                 .font(.system(size: 9))
                 .foregroundStyle(Self.secondLineColor)
-            Text(verbatim: short ? due.short : due.full)
+            Text(verbatim: due.full)
                 .font(.system(size: 11))
                 .foregroundStyle(Self.secondLineColor)
                 .lineLimit(1)
@@ -1107,14 +1084,11 @@ struct SessionRow: View {
         let spoken: String
         /// "Tomorrow at 09:00".
         let full: String
-        /// "Tue 09:00".
-        let short: String
 
         init(_ due: Date) {
             let now = Date()
             spoken = ReminderTime.describe(due, now: now)
             full = spoken.prefix(1).uppercased() + spoken.dropFirst()
-            short = ReminderTime.brief(due, now: now)
         }
     }
 }

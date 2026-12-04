@@ -384,11 +384,12 @@ final class Session: Identifiable {
     /// The name with any folder prefix stripped — what the sidebar row shows.
     var leafName: String { SessionName.leaf(of: name) }
 
-    /// Whether the sidebar row is two lines tall: a worktree session named for
-    /// its task, with its branch under the name, or one with a reminder set,
-    /// with when under it. Waiting on you doesn't add one: the dot says it,
-    /// and what the session said is on the row's tooltip.
-    var hasSecondLine: Bool { showsBranchLine || folderIsGone || remindAt != nil }
+    /// Whether the sidebar row is two lines tall: one with a reminder set,
+    /// with when under it, or whose folder is gone. Waiting on you doesn't
+    /// add one: the dot says it, and what the session said is on the row's
+    /// tooltip. A worktree's branch doesn't either since 2026-12-04: the
+    /// branch glyph is in front of the name and the branch on the tooltip.
+    var hasSecondLine: Bool { folderIsGone || remindAt != nil }
 
     /// The agent running here is one that can say what it is doing, and this
     /// copy of it does not: an old version, by its marker's name ("codex").
@@ -427,8 +428,8 @@ final class Session: Identifiable {
     /// "macos" or "src" under its name said where the prompt was, not which
     /// checkout. nil outside a worktree.
     var worktreeLabel: String? {
-        // Still waiting on git: the branch it asked for, so a row that will
-        // be two lines is two lines while it prepares too.
+        // Still waiting on git: the branch it asked for, so the row's
+        // tooltip names it while it prepares too.
         if preparation != nil { return worktreeBranch }
         guard isInWorktree else { return nil }
         if let worktreeBranch { return worktreeBranch }
@@ -445,20 +446,6 @@ final class Session: Identifiable {
     /// In a linked worktree, whoever made it: what the row's glyph and branch
     /// line follow. Removing one is still `isInOwnWorktree`'s alone.
     var isInWorktree: Bool { isInOwnWorktree || linkedCheckout != nil }
-
-    /// A worktree session shows its branch under the name, unless the name
-    /// *is* the branch, which is what a fresh shell in one is called until the
-    /// model says what it's for (one started with an agent is called for the
-    /// agent instead, so it is two lines from the start). Drives the row's
-    /// two-line layout.
-    var showsBranchLine: Bool {
-        guard let label = worktreeLabel else { return false }
-        // Against the branch's leaf, because that is what the name is made of.
-        // Comparing the whole branch would print `worktree/brave-river-1a2f`
-        // under a row already reading `brave-river-1a2f`. A branch with no
-        // namespace is its own leaf, so the old check is still in here.
-        return GitWorktree.sessionLeaf(forBranch: label) != leafName
-    }
 
     /// Tilde-abbreviated working directory. Empty only when the cwd is unknown
     /// (before the shell's first prompt reports it).

@@ -1333,8 +1333,9 @@ struct SidebarOutlineView: NSViewRepresentable {
         }
 
         func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-            // A worktree session named for its task carries its branch on a
-            // second line (see `Session.showsBranchLine`).
+            // A session with a reminder, or whose folder is gone, has a
+            // second line (`Session.hasSecondLine`). A worktree's branch no
+            // longer makes one (2026-12-04).
             // Roomier than a Finder list, as the ChatGPT app's is: a session
             // row is something you read and pick all day, not scan past.
             // Sections apart, rows close, as the ChatGPT app's are: the gap

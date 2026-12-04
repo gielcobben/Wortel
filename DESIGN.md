@@ -373,7 +373,7 @@ tab is the exception: a double-click keeps it, and zooms nothing.
 
 | | |
 | --- | --- |
-| Row | 34pt, at the Claude app's scale. With a line under the name (a worktree's branch, a reminder's time), 48pt |
+| Row | 34pt, at the Claude app's scale. With a line under the name (a reminder's time, a folder that's gone), 48pt |
 | Name | 13pt, 18pt in from the sidebar's edge (10pt into the pill). Section headers start there too |
 | Section header | 34pt |
 | Between sections | 14pt under an open section's last row, part of that row. None under a folded section, so folded folders stack like rows |
@@ -384,11 +384,11 @@ tab is the exception: a double-click keeps it, and zooms nothing.
 | Their trailing slot | The row's key (⌥⌘N, ⌘P) on hover and while ⌘ is held, where a session row shows ⌘1 to ⌘9. On New Session, a "…" with its menu on hover, the key before it |
 | Bottom edge | The list ends level with the top of ⓘ. While rows go on below, it fades out over the last 20pt, as an overflowing tab row does |
 
-A row is one line. Two things add a second, small and grey, under the name: a
-worktree's branch, with a small branch glyph, and a reminder's time
-("Tomorrow at 09:00"), with a small clock. A row with both has them on the
-one line, the time first and written short ("Tue 09:00"). A line too long for
-the row slides on hover, as the name does.
+A row is one line. A worktree session has a small branch glyph in front of
+its name, and its branch on the row's tooltip. Two rare things add a second
+line, small and grey, under the name: a reminder's time ("Tomorrow at
+09:00"), with a small clock, and "Folder is gone". A line too long for the
+row slides on hover, as the name does.
 
 ### Tabs
 

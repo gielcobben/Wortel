@@ -1810,8 +1810,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   double-tap gesture holds every single click for the double-click interval.
   Use AppKit's `doubleAction` and the click catchers (`f4ea301`, `643fe42`).
 - **2026-07-28. A row is one line.** The path subtitle and the running-agent
-  subtitle were both dropped (`b14563c`, `4b70440`). The one exception since is
-  a worktree row, which carries its branch on a second line.
+  subtitle were both dropped (`b14563c`, `4b70440`). The one exception since was
+  a worktree row, which carried its branch on a second line, until
+  2026-12-04 (below).
 - **2026-09-08. A folder carries a directory, and a new session in it starts
   there.** Where there is none, it starts where the selected session was born,
   not where its shell has wandered (`e032078`).
@@ -1980,6 +1981,16 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     in its "…", so under Name or Manual the word fits less well.
     Everywhere else (docs, code, ⌘P's own "Sessions" group) the word is
     unchanged.
+  - **A worktree row is one line too**: the branch glyph in front of the
+    name, on every worktree row, and the branch on the row's tooltip. The
+    line under the name mostly said the name again as a slug
+    (`sidebar row behaviour review` over `sidebar-row-behaviour-review`)
+    and cost 14pt a row. The glyph pushes those names along, so the column
+    is ragged where it means something; a glyph column for every row was
+    turned down as busier, one in the pill's 10pt gutter kept as the
+    fallback. A reminder's time and "Folder is gone" keep their second
+    line: rare, and the reminder's place was chosen (2026-11-16). With the
+    branch gone, the time is always written in full.
   - **They stay put** while the list scrolls, which fades at its top edge
     under them. That replaced the line under the titlebar row, which came
     on while the list was scrolled: rows no longer go under that row.

@@ -40,7 +40,7 @@ folder was tried and dropped as clutter.
 
 **Any linked worktree is a worktree; only Wortel's are Wortel's to remove.**
 `GitWorktree.linked` reads the nearest `.git` file on every `cd` (no git): the
-row gets the glyph and branch line, ⌘O files it with its repository.
+row gets the branch glyph and its branch on the tooltip, ⌘O files it with its repository.
 Ownership is a **marker** in the worktree's git folder and
 `branch.<b>.wortelCreated` in git config (`GitWorktree.Ownership`), not a path;
 `~/.wortel/worktrees` and `worktree/` still count, for what was made before.

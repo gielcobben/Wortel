@@ -128,6 +128,28 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   follows the app's appearance (`macos/docs/appearance.md`), and it is
   applied before libghostty starts at launch. System, which is the Mac's,
   is the default (`macos/docs/architecture/settings.md`).
+- **2026-12-04. A first launch opens the welcome.** Five pages in a window
+  of their own (`macos/Wortel/Welcome/`): what Wortel is, which agent new
+  sessions start, notifications, the skill, and a folder to begin in. It
+  ends in that folder with the agent running. This reverses "asking once at
+  first launch was put off until it is shown to be needed" (2026-11-18): it
+  was shown. Of 13 installs that reported a first launch since 2026-11-13,
+  the 5 that never started an agent never came back, 7 of the 8 that did
+  came back, and 1 had set what new sessions start. Not taken from the app
+  that prompted it (Rex): a look-and-feel step, since Wortel's look is
+  decided once, and leaving every new tab a plain terminal. A window of its
+  own and not a page over the main window: it is composed for one size,
+  nothing has to be switched off while it is up, and a replay never covers
+  a running terminal. On a first run the main window is held back until a
+  session exists, so a first launch shows one thing. Closing it is Skip;
+  quitting half way opens it again on the same page. Only on the real data
+  folder: a test copy meets it only with `WORTEL_WELCOME=1`.
+- **2026-12-04. An existing install that never named a command meets the
+  welcome once.** After the update, over the running app, and never again
+  once closed. One with a command set never sees it by itself. The people
+  who tried Wortel and never found "New sessions start with" are who it is
+  for; everyone can replay it from the Help menu. In that case and in a
+  replay it starts nothing unless a folder is opened on its last page.
 
 ## Window, terminal and keys
 
@@ -2258,6 +2280,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   icon is in the sidebar with its Grant button, as it is for a no. Not
   checked: the Dock badge before the question has been put, which needs a
   signed build on a Mac that was never asked.
+- **2026-12-04. The welcome asks for notifications, on its third page.**
+  Amends the entry above: the question is still put next to what it is for,
+  and the welcome is where that is shown (three sidebar rows, one needing
+  you). After Allow one banner arrives at once, silently, so the person sees
+  what one looks like. Someone who skips the page is asked with the first
+  banner, as before.
 
 - **2026-12-02. OpenCode opens without its own tabs, unless you set
   them.** OpenCode V2 has tabs of its own, a conversation each, inside one
@@ -2424,6 +2452,19 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   file of Wortel's own in a folder made for them, not a change to the
   person's instructions or settings. Claude Code only; other agents that
   read the same format are not checked yet.
+- **2026-12-04. The skill is written when the person says yes, to two
+  folders.** The welcome's fourth page asks, and Install writes the same
+  file to `~/.claude/skills/wortel` and `~/.agents/skills/wortel`. Read from
+  each agent's own docs or source that day: Claude Code reads only
+  `~/.claude/skills`; Codex, Pi, OpenCode, Gemini CLI, Amp, Goose, Cline and
+  Crush read `~/.agents/skills`, and OpenCode, Amp, Goose and Crush read
+  both and keep one quietly. Aider reads neither. Both copies always, the
+  owner's choice over "only where an agent on this Mac reads it". The text
+  is written for any agent, and says which commands only work for Claude
+  Code (`wortel cd`). An install that already had the Claude Code copy
+  keeps it and its updates, and is asked for the shared one in the
+  popover's Setup section rather than given it silently. Amends the entry
+  above, whose "at launch, unasked" stands for those installs only.
 - **2026-12-02. An agent runs a dev server itself, in the background; a
   split is for when the person asks.** The skill said a dev server, a watcher
   or a log goes in a split (`wortel split`), and its description named "a dev
@@ -3712,6 +3753,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   No buffer on disk (`30606e7`).
 - **2026-08-10. The notice is a popover with a switch, not a consent dialog**
   (`e57d111`).
+- **2026-12-04. On a first launch the notice is a line on the welcome's
+  first page**, with the same switch, and the ⓘ popover is not opened as
+  well. The first event is still sent when it was (it says it is the first
+  launch), so the line describes something that has started, as the popover
+  did.
 - **2026-08-10. The site's analytics store nothing on the device.** Country
   only, no location from the IP (`4ea8d49`, `fbd7a9a`).
 - **2026-08-10. The privacy page lists every event**, and says that update

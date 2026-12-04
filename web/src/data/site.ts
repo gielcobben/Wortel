@@ -69,7 +69,7 @@ export const INSTALL_STEPS: [string, string][] = [
         ['Drag it to Applications', 'From there it can replace itself when a new version comes out.'],
         ['Open it', 'macOS asks once whether to open an app from the internet. Say yes, and you are in.'],
       ] as [string, string][])),
-  ['Start an agent', 'Wortel does not come with one. Install Claude Code, Codex or Pi, then type its name in a session.'],
+  ['Pick your agent', 'Wortel opens on a short welcome. Tell it which agent you use, and every new session starts it. No agent yet? It types the installer for you.'],
 ];
 
 // ---- the letter: an email when something big ships ------------------------

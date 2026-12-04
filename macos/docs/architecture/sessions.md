@@ -21,6 +21,18 @@ frame, then `warmRemainingSurfaces()` warms the rest one-per-runloop-turn so
 launch stays lean. `wire()` connects each surface's callbacks (title/pwd/bell/
 close) back to session state.
 
+**A first launch** (`Welcome.settle()` in `main.swift`, before the app
+delegate is made, decides it from the files and keys an earlier Wortel
+leaves) calls `restore(startsEmpty: true)`, so there is no plain session, and
+the main window is held off screen (`AppDelegate.holdsMainWindow`) while the
+welcome is up. It is let go below the welcome by the first thing that shows
+a session (`MainWindowController.onWillShowSession`, so the terminal is made
+at the window's real size), by `focusMainWindow()`, or by the welcome's end,
+which opens the folder chosen with the agent chosen, or that agent at home.
+Bringing Wortel forward while it is held (the hot key, a notification, the
+menu-bar item) raises the welcome instead. A Dock folder dropped at a first
+launch is held for the welcome's end too.
+
 **Where a new session starts** is `SessionManager.newSession`, and it is the one
 piece of session handling with a rule worth stating. A sidebar **folder carries a
 directory** (`folderRoots`, UserDefaults beside the other three folder keys) —

@@ -1,6 +1,6 @@
 ---
 name: wortel
-description: Use when running inside the Wortel terminal ($WORTEL_SESSION_ID is set) and the work calls for Wortel itself - moving this session and its conversation to another project folder (wortel cd), closing this session or removing, deleting or cleaning up its worktree (wortel close), opening a terminal in a split beside this session when the person asks for one (wortel split), starting another session or agent, reading, sending to or waiting on another session, raising attention, colouring or renaming a session, or setting a reminder.
+description: Use when running inside the Wortel terminal ($WORTEL_SESSION_ID is set) and the work calls for Wortel itself - moving this session and its conversation to another project folder (wortel cd, Claude Code only), closing this session or removing, deleting or cleaning up its worktree (wortel close), opening a terminal in a split beside this session when the person asks for one (wortel split), starting another session or agent, reading, sending to or waiting on another session, raising attention, colouring or renaming a session, or setting a reminder.
 ---
 
 <!-- Written by Wortel and kept up to date by it. Edit it and Wortel leaves it alone; delete it and it stays deleted. -->
@@ -14,6 +14,11 @@ talks to the app. Commands act on your own session unless given another one.
 
 ## Move this session to another project
 
+Only Claude Code can be moved: Wortel resumes its conversation in the new
+folder. Any other agent is told "Wortel can only move a Claude Code
+conversation so far": then say so, and offer to start a session there instead
+(`wortel new --cwd <folder> -- <your agent>`, below).
+
 When the work turns to a project in another folder than the one this session
 started in, offer to move. Once the person agrees, stop the background
 commands you started (Wortel doesn't move you while one runs), then:
@@ -24,8 +29,9 @@ wortel cd ~/Developer/opmaak
 
 Then finish your reply and start nothing else. When your turn ends, Wortel
 quits you, `cd`s the shell there and resumes this same conversation, so the
-person sees that project's git and you get its own CLAUDE.md and settings.
-Never suggest `/add-dir` or a new session instead of a move.
+person sees that project's git and you get its own instructions and
+settings. In Claude Code, never suggest `/add-dir` or a new session instead of
+a move.
 
 ## Close this session, and its worktree with it
 
@@ -54,7 +60,8 @@ your tool gives a background command a time limit, start it with the longest
 `timeout` it allows and tell the person when it will stop. It also stops when
 your conversation ends, and when Wortel puts you to sleep after hours out of
 sight. Not `wortel split`, unless the person asks for it in a split or wants it
-to outlive those. A split keeps running through all of them, until it or this
+to outlive those, or your tool has no way to run a command in the
+background. A split keeps running through all of them, until it or this
 session is closed.
 
 ## Open a terminal beside this session

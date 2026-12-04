@@ -84,7 +84,11 @@ struct PromptHistoryStore: Sendable {
     private var codexDirectories: [String: String?] = [:]
 
     /// Every prompt, newest first, each once, with its project. Blocking.
-    mutating func load(from locations: Locations = .current()) -> [PromptHistory.Entry] {
+    /// Without `resolvingProjects` no directory is looked at (the welcome's
+    /// folder list: a `stat` under Documents makes macOS ask for access), and
+    /// `project` is left nil.
+    mutating func load(from locations: Locations = .current(),
+                       resolvingProjects: Bool = true) -> [PromptHistory.Entry] {
         var lists: [[PromptHistory.Entry]] = []
         let claude = locations.claude
         lists.append(entries(of: claude.appendingPathComponent("history.jsonl"), maxBytes: Self.tailBytes) { line in
@@ -94,6 +98,7 @@ struct PromptHistoryStore: Sendable {
         lists.append(piEntries(in: locations.piSessions))
         lists.append(opencodeEntries(in: locations.opencode))
         var merged = PromptHistory.merged(lists, limit: Self.entryLimit)
+        guard resolvingProjects else { return merged }
         for index in merged.indices {
             if let directory = merged[index].directory { merged[index].project = project(of: directory) }
         }

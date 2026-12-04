@@ -197,6 +197,18 @@ enum TelemetryEvent: Equatable {
     /// sent it.
     case reportingDisabled
 
+    /// A page of the welcome came on screen, and which way the welcome was
+    /// opened. Where people stop is the drop-off between pages.
+    case welcomePage(page: WelcomePage, mode: WelcomeMode)
+
+    /// The welcome ended: finished or skipped, on which page, and what it left
+    /// set up. `agent` is what new sessions now start, from the fixed list
+    /// (`none` for a terminal). `notifications` is macOS's answer at the end,
+    /// and `asked` whether the welcome put the question.
+    case welcomeEnded(outcome: WelcomeOutcome, page: WelcomePage, mode: WelcomeMode, agent: AgentName,
+                      folderFrom: WelcomeFolderSource, notifications: NotificationState, asked: Bool,
+                      skill: WelcomeSkill)
+
     /// The event name in PostHog. Snake case, one vocabulary with the website
     /// and the updates Worker, so `app_downloaded` and `app_launched` sit
     /// beside each other and the drop-off between them is one query.
@@ -232,6 +244,8 @@ enum TelemetryEvent: Equatable {
         case .sessionMovedWindow: return "session_moved_window"
         case .commandRun: return "command_run"
         case .reportingDisabled: return "reporting_disabled"
+        case .welcomePage: return "welcome_page"
+        case .welcomeEnded: return "welcome_ended"
         }
     }
 
@@ -297,6 +311,13 @@ enum TelemetryEvent: Equatable {
             return ["windows": windows.rawValue]
         case let .sessionMovedWindow(via):
             return ["via": via.rawValue]
+        case let .welcomePage(page, mode):
+            return ["page": page.rawValue, "mode": mode.rawValue]
+        case let .welcomeEnded(outcome, page, mode, agent, folderFrom, notifications, asked, skill):
+            return ["outcome": outcome.rawValue, "page": page.rawValue, "mode": mode.rawValue,
+                    "agent": agent.rawValue, "folder_from": folderFrom.rawValue,
+                    "notifications": notifications.rawValue, "asked": asked ? "true" : "false",
+                    "skill": skill.rawValue]
         }
     }
 }
@@ -713,6 +734,48 @@ struct CalVer: Equatable {
     }
 
     var rawValue: String { "\(year).\(week).\(release)" + (beta.map { "b\($0)" } ?? "") }
+}
+
+/// The welcome's pages, in their order.
+enum WelcomePage: String, CaseIterable {
+    case welcome
+    case agent
+    /// Short: a value is twelve characters at most (`TelemetryTests`).
+    case notifications = "notify"
+    case skill
+    case folder
+}
+
+/// How the welcome was opened: a new install's first launch, once after an
+/// update for an install that never named a command, or from the Help menu.
+enum WelcomeMode: String, CaseIterable {
+    case firstRun = "first_run"
+    case update
+    case replay
+}
+
+enum WelcomeOutcome: String, CaseIterable {
+    case finished
+    case skipped
+}
+
+/// Where the folder the welcome ended in came from: one listed from an
+/// agent's history, Open Folder…, a folder dropped on the app, or none.
+enum WelcomeFolderSource: String, CaseIterable {
+    case recent
+    case opened
+    case dropped
+    case none
+}
+
+/// The skill page's answer.
+enum WelcomeSkill: String, CaseIterable {
+    case installed
+    case declined
+    /// The page was left out, or the welcome ended before it.
+    case notOffered = "not_offered"
+    /// Both copies were already there.
+    case already
 }
 
 /// Mirrors `Permissions.State` for notifications.

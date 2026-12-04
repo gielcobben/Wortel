@@ -13,6 +13,18 @@ PtyHost.readEnableFlag()
 _ = DataDirectory.url
 InstanceLock.acquireOrHandOff()
 
+// Whether this launch opens on the welcome, read from the files and keys an
+// earlier Wortel leaves before anything of this one writes them (Sparkle
+// writes its keys while the app delegate is made), and before the scrub
+// clears WORTEL_WELCOME. See Welcome.
+Welcome.settle()
+
+#if DEBUG
+// Pictures of the welcome's pages, drawn and written, then exit: for looking
+// at a change without driving the app. See WelcomeSnapshots.
+MainActor.assumeIsolated { WelcomeSnapshots.runIfAsked() }
+#endif
+
 // Same reason: WORTEL_HIBERNATE_AFTER shortens how long a terminal out of
 // sight keeps its surface, for a test.
 _ = HibernationPolicy.after

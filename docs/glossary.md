@@ -184,6 +184,23 @@ of every shell Wortel starts. It exists inside a session and nowhere else.
 **Reach.** The four verbs that act on another session: `list`, `read`, `send`,
 `wait`.
 
+**The skill.** The file that tells an agent what the `wortel` command can do
+(`SKILL.md`, in `~/.claude/skills/wortel` for Claude Code and in
+`~/.agents/skills/wortel` for the agents that read the shared folder). Written
+when the person says yes, and kept up to date while it is unchanged.
+
+## First launch
+
+**The welcome.** The five pages a new install opens on, in a window of their
+own, and Help ▸ Welcome to Wortel. It asks which agent new sessions start,
+asks for notifications and the skill, and ends in a folder with the agent
+running. Not "onboarding", "the tour" (that is `/learn`) or "wizard". In code
+`Welcome`, in events `welcome_*`.
+
+**Setup.** The section of the sidebar's permissions popover for what this Mac
+still lacks: git, an agent, the skill. Not a name for the welcome, whose way
+out is "Skip".
+
 ## Configuration and releases
 
 **Settings.** The one Settings window (⌘,) with the few switches that differ per
@@ -242,6 +259,8 @@ it said in places and no longer does.
 | a terminal, for what you see and for a tab; a shell, for what runs in it | the two used as one |
 | next to nothing to configure | zero-config, almost nothing, no configuration |
 | Apple silicon | Apple Silicon |
+| the welcome | onboarding, the tour, setup, wizard |
+| folder, for where someone's work is | project, as a label or a defined thing |
 
 "Folder" means two things, as it does in the app (Open Folder, and a folder
 of sessions). Where a sentence could be read either way, it says "a folder in

@@ -29,6 +29,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     /// Moved, resized or occluded.
     var onFrameChanged: (MainWindowController) -> Void = { _ in }
     var onVisibilityChanged: (MainWindowController, Bool) -> Void = { _, _ in }
+    /// A session is about to be shown in the window, before its terminal is
+    /// laid out: the moment a window held back at a first launch comes on
+    /// screen, so the terminal is made at the window's real size.
+    var onWillShowSession: (MainWindowController) -> Void = { _ in }
 
     init(home: SessionWindow, runtime: GhosttyRuntime, manager: SessionManager,
          processes: ProcessMonitor, previewTabs: PreviewTabs) {
@@ -83,7 +87,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             runtime: runtime, manager: manager, home: home, git: gitPanel, files: fileTree,
             titleBars: titleBars, previewTabs: previewTabs)
         super.init()
-        home.onSwitch = { [weak split] session in split?.show(session) }
+        home.onSwitch = { [weak self, weak split] session in
+            if let self { self.onWillShowSession(self) }
+            split?.show(session)
+        }
         window.contentViewController = BackdropController(child: split, overlay: titleBars.windowControls)
         movability = WindowMovability(window: window)
         titleBars.start()
@@ -111,8 +118,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         } else if let other {
             window.setFrame(other.frame, display: false)
             window.setFrameTopLeftPoint(window.cascadeTopLeft(from: NSPoint(x: other.frame.minX, y: other.frame.maxY)))
-        } else {
-            window.setFrameUsingName("main")
+        } else if !window.setFrameUsingName("main") {
+            // Nothing saved: a new Mac's first window. Centred, not left at
+            // the corner of the screen the content rect's origin puts it in.
+            window.center()
         }
         if window.frame.height < 320 {
             window.setContentSize(NSSize(width: 1100, height: 700))

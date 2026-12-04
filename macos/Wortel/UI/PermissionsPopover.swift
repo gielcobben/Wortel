@@ -127,12 +127,17 @@ final class PermissionsNotice: NSObject, NSPopoverDelegate {
 
 private struct PermissionsView: View {
     private var permissions: Permissions { .shared }
+    /// The skill, while a copy of it is missing that nobody said yes to
+    /// (`AgentSkill.isOffered`). Read once as the popover opens: the files
+    /// are not watched. Listed quietly: it never raises the icon's dot.
+    @State private var skillOffered = AgentSkill.applies && AgentSkill.isOffered()
+    @State private var skillInstalled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // What a new Mac lacks that is not a permission, each only while
             // it is missing: on a Mac that has both, this section is not here.
-            if permissions.needsSetup {
+            if permissions.needsSetup || skillOffered {
                 Text("Setup")
                     .font(.system(size: 13, weight: .semibold))
                 if permissions.agent == .denied {
@@ -168,6 +173,16 @@ private struct PermissionsView: View {
                             // After the popover has handed the keyboard back.
                             DispatchQueue.main.async { permissions.fixDeveloperTools() }
                         })
+                }
+                if skillOffered {
+                    PermissionRow(
+                        symbol: "doc.text",
+                        title: "The Wortel skill",
+                        detail: "Tells your agents what the wortel command can do. Claude Code\u{2019}s folder and the one others share.",
+                        optional: true,
+                        state: skillInstalled ? .granted : .denied,
+                        action: "Install",
+                        fix: { skillInstalled = AgentSkill.answer(true) })
                 }
                 Divider()
             }

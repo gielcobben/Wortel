@@ -243,6 +243,10 @@ the app.
   headings 32, 24, 20, 16, 14, 13.6 semibold, inline code at 85%.
 - **Weight is used sparingly.** Bold marks the tool an agent called and the
   scope before the colon in a commit subject. Little else.
+- **The welcome's title is the one large type in the app:** 28pt semibold,
+  with a 15pt line under it in the secondary grey, wrapped at 440pt. A page
+  that is read once, standing alone in its own window, can carry it. Nothing
+  else may borrow it (`WelcomeMetrics`).
 
 ## Metrics
 
@@ -533,6 +537,15 @@ dimmed, as it never was: the cursor says where you are.
   per question. None for the session you are looking at.
 - **An empty state is a few centred lines**, with a small grey glyph at most.
   Never an illustration.
+- **The welcome is a window of its own**, 640 by 560, opaque in the
+  content colour, dragged by its background. One idea and one main button a
+  page: the system's large prominent button, what Return presses, with a
+  quiet text button (Skip, Not Now) under it and small dots at the foot.
+  What a page shows is the real thing, never a picture of it: the app's own
+  icon, the command field, sidebar rows with the real dot, a skill row.
+  Pages move with the app's motion tokens, 24pt in from the side they come
+  from; Reduce Motion keeps only the fades. Titles stand at the same height
+  on every page after the first, so they do not jump.
 
 Wording rules for all of these are in `docs/voice.md`.
 

@@ -776,6 +776,8 @@ enum MainMenu {
         main.addItem(helpItem)
         let helpMenu = NSMenu(title: "Help")
         helpItem.submenu = helpMenu
+        // The welcome again: what a new install opens on (`Welcome`).
+        helpMenu.addItem(withTitle: "Welcome to Wortel", action: #selector(AppDelegate.showWelcome(_:)), keyEquivalent: "")
         helpMenu.addItem(withTitle: "Keyboard Shortcuts", action: #selector(AppDelegate.showKeyboardShortcuts(_:)), keyEquivalent: "/")
         helpMenu.addItem(.separator())
         helpMenu.addItem(withTitle: "Send Feedback\u{2026}", action: #selector(AppDelegate.sendFeedback(_:)), keyEquivalent: "")

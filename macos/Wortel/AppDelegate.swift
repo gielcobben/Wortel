@@ -57,6 +57,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let updater = Updater.shared
     /// The Settings window while it is open (`showSettings`).
     private var settingsWindow: SettingsWindowController?
+    /// The welcome's window while it is open (`openWelcome`).
+    private var welcomeWindow: WelcomeWindowController?
+    /// A first launch: the main window is kept off screen until a session is
+    /// about to be shown in it, so the welcome is the one thing on screen.
+    /// Ended by `releaseMainWindow`, and by anything else that shows it.
+    private var holdsMainWindow = false
+    /// The welcome's usage events, held until `app_launched` has gone: that
+    /// event says whether this is the first launch by whether an id exists,
+    /// and the first event sent is what makes the id. nil once it has gone.
+    private var heldWelcomeEvents: [TelemetryEvent]? = []
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Menu must exist before launch so key equivalents resolve immediately.
@@ -213,10 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 NSApp.activate(ignoringOtherApps: true)
                 self?.window?.makeKeyAndOrderFront(nil)
             },
-            showApp: { [weak self] in
-                NSApp.activate(ignoringOtherApps: true)
-                self?.window?.makeKeyAndOrderFront(nil)
-            })
+            showApp: { [weak self] in self?.bringForward(activating: true) })
         self.attentionItem = attentionItem
         manager.onAttentionChanged = { [weak attentionItem] in attentionItem?.refresh() }
         watchCommandHold()
@@ -454,10 +461,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // that impossible rather than merely unlikely.
         _ = GhosttyRuntime.keeper
 
-        manager.restore()
+        // A first run opens on the welcome, which starts the first session
+        // itself: in the folder it is given, with the agent it is told.
+        let welcomeMode = Welcome.launchMode
+        manager.restore(startsEmpty: welcomeMode == .firstRun)
         // Folders handed over before the sessions were back (a folder dropped
-        // on the Dock icon to launch the app).
-        pendingFolders.forEach { manager.openFolder($0, starting: .preferred) }
+        // on the Dock icon to launch the app). On a first run the welcome
+        // opens the first of them at its end, with the agent it was told.
+        let openedWithFolder = welcomeMode == .firstRun ? pendingFolders.first : nil
+        if openedWithFolder == nil { pendingFolders.forEach { manager.openFolder($0, starting: .preferred) } }
         pendingFolders = []
         RecentFoldersMenu.shared.open = { [weak self] path in self?.openRecentFolder(path) }
         // Point each window's panel at its restored selection: it's what
@@ -469,10 +481,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             controller.fileTree.focus(session: controller.home.selected)
         }
 
-        first.window.orderFront(nil)
-        active?.window.makeKeyAndOrderFront(nil)
+        holdsMainWindow = welcomeMode == .firstRun && manager.sessions.isEmpty
+        if !holdsMainWindow {
+            first.window.orderFront(nil)
+            active?.window.makeKeyAndOrderFront(nil)
+        }
         NSApp.activate(ignoringOtherApps: true)
         launched = true
+        if let welcomeMode { openWelcome(mode: welcomeMode, openedWithFolder: openedWithFolder) }
 
         // The window has to exist before the chord that raises it can be
         // claimed, and nothing after this point is something the hot key needs.
@@ -487,7 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 // tab. Every other file: its preview.
                 if BrowserAddress.isPage(url) { self?.openPage(url) } else { self?.openPreview(url) }
             },
-            orderFront: { [weak self] in self?.window?.makeKeyAndOrderFront(nil) },
+            orderFront: { [weak self] in self?.bringForward(activating: false) },
             splitMainArea: { [weak self] session, edge, tab in
                 self?.splitFromCommand(session, on: edge, placing: tab) ?? .notMade
             })
@@ -540,7 +556,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                                agentsResumed: CountBucket(resumed),
                                                first: first, previousExit: previousExit,
                                                notifications: notifications))
+                Task { @MainActor [weak self] in self?.sendHeldWelcomeEvents() }
             }
+            // While the welcome is up it says both of these itself, and they
+            // run when it ends (`welcomeEnded`).
+            guard self.welcomeWindow == nil else { return }
             // Hangs off the ⓘ in the sidebar, which is also where it lives
             // afterwards: shown once, reachable forever.
             TelemetryNotice.shared.presentFirstRunIfNeeded()
@@ -580,13 +600,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Telemetry.capture(.globalHotkeyUsed)
 
         let onScreen = controllers.contains { $0.window.isVisible && !$0.window.isMiniaturized }
+            || welcomeWindow?.window.isVisible == true
         if NSApp.isActive, !ScreenMarkup.shared.isBehindAnotherApp, !NSApp.isHidden, onScreen {
             NSApp.hide(nil)
             return
         }
 
         if NSApp.isHidden { NSApp.unhide(nil) }
-        if let window {
+        if holdsMainWindow {
+            welcomeWindow?.bringForward()
+        } else if let window {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
         }
@@ -825,7 +848,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                          at: point, picture: picture)
         }
         controller.onBecameKey = { [weak self] controller in
+            // Shown some way that didn't go through `releaseMainWindow`.
+            self?.holdsMainWindow = false
             self?.manager.activate(controller.home)
+        }
+        // A session about to be shown in a window held back at a first
+        // launch: on screen now, before its terminal is laid out, so the
+        // terminal is made at the window's real size.
+        controller.onWillShowSession = { [weak self] _ in
+            guard let self, self.holdsMainWindow else { return }
+            let welcome = self.welcomeWindow?.window
+            self.releaseMainWindow(below: welcome?.isVisible == true ? welcome : nil)
         }
         controller.onVisibilityChanged = { [weak self] controller, visible in
             // Occlusion drives "can the user actually see the window": an
@@ -871,6 +904,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // window, and the app would stay up with nothing in it.
             previewWindows.closeAll()
             settingsWindow?.close()
+            welcomeWindow?.close(fading: false)
             return
         }
         manager.removeWindow(controller.home)
@@ -991,6 +1025,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// something else. Not a fifth way to start a session
     /// (`docs/decisions.md`): it is ⌥⌘N, somewhere new.
     @objc func newWindow(_ sender: Any?) {
+        // The first window is still held back at a first launch: that one.
+        if holdsMainWindow {
+            releaseMainWindow()
+            manager.newHomeSession(starting: .preferred)
+            return
+        }
         let home = manager.addWindow()
         let controller = addController(for: home)
         controller.window.makeKeyAndOrderFront(nil)
@@ -1238,10 +1278,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     ) {
         MainActor.assumeIsolated {
             // "Wortel … is ready": come forward, where the update icon is.
-            // Restarting is still yours to click.
-            if response.notification.request.identifier == Updater.notificationID {
-                NSApp.activate(ignoringOtherApps: true)
-                window?.makeKeyAndOrderFront(nil)
+            // Restarting is still yours to click. The welcome's test banner:
+            // back to the welcome.
+            if [Updater.notificationID, "welcome.test"].contains(response.notification.request.identifier) {
+                bringForward(activating: true)
             }
             if let idString = response.notification.request.content.userInfo[Self.sessionKey] as? String,
                let id = UUID(uuidString: idString) {
@@ -1688,6 +1728,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// ⌘W is the exception and gets its own handling: it closes what you're
     /// looking at.
     private func focusMainWindow() {
+        if holdsMainWindow { releaseMainWindow() }
         guard let window, !window.isKeyWindow else { return }
         window.makeKeyAndOrderFront(nil)
     }
@@ -2132,6 +2173,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         controller.onClose = { [weak self] in self?.settingsWindow = nil }
         settingsWindow = controller
         controller.show()
+    }
+
+    // MARK: - The welcome
+
+    /// Help ▸ Welcome to Wortel: the welcome again, over the app. It changes
+    /// nothing about the sessions unless a folder is opened on its last page.
+    @objc func showWelcome(_ sender: Any?) {
+        if let welcomeWindow { return welcomeWindow.show() }
+        openWelcome(mode: .replay, openedWithFolder: nil)
+    }
+
+    private func openWelcome(mode: Welcome.Mode, openedWithFolder: String?) {
+        let model = WelcomeModel(mode: mode, openedWithFolder: openedWithFolder)
+        model.host = self
+        let controller = WelcomeWindowController(model: model)
+        controller.onClose = { [weak self] in self?.welcomeWindow = nil }
+        welcomeWindow = controller
+        controller.show()
+        model.arrived(at: model.page)
+        model.prepare()
+    }
+
+    /// The main window on screen, if a first launch held it back: centred
+    /// when it has no frame of its own, below `other` when given (the
+    /// welcome stays in front), else in front and key.
+    private func releaseMainWindow(below other: NSWindow? = nil) {
+        guard holdsMainWindow, let controller = controllers.first else { return }
+        holdsMainWindow = false
+        if let other {
+            controller.window.order(.below, relativeTo: other.windowNumber)
+        } else {
+            controller.window.makeKeyAndOrderFront(nil)
+        }
+        controller.window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    /// Wortel in front, from a menu-bar row, a notification or the `wortel`
+    /// command: the main window, or the welcome while it is all there is.
+    private func bringForward(activating: Bool) {
+        if activating { NSApp.activate(ignoringOtherApps: true) }
+        if holdsMainWindow, let welcomeWindow {
+            welcomeWindow.bringForward()
+        } else {
+            window?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func sendHeldWelcomeEvents() {
+        let held = heldWelcomeEvents ?? []
+        heldWelcomeEvents = nil
+        held.forEach(Telemetry.capture)
     }
 
     /// ⇧⌘C — open Changes, bring it forward, or close it, as ⇧⌘H does History.
@@ -2835,5 +2927,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return manager?.hasAttention ?? false
         }
         return true
+    }
+}
+
+// MARK: - What the welcome asks of the app
+
+extension AppDelegate: WelcomeHost {
+    func welcomeRevealMainWindow(below window: NSWindow?) {
+        releaseMainWindow(below: window)
+    }
+
+    /// The installer on a terminal's prompt, unsent, in the main window,
+    /// which comes forward and takes the keyboard.
+    func welcomeOfferInstall(_ line: String) -> Session? {
+        releaseMainWindow()
+        focusMainWindow()
+        return manager.offerCommand(line)
+    }
+
+    func welcomeInstallSettled(_ session: Session) -> Bool? {
+        guard manager.session(id: session.id) != nil else { return nil }
+        return session.runningAgent != nil || manager.isAtPrompt(session)
+    }
+
+    func welcomeAskForNotifications(_ answered: @escaping (Bool) -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async {
+                Self.notificationsAuthorized = granted
+                Self.notificationsDecided = true
+                Permissions.shared.refresh()
+                answered(granted)
+            }
+        }
+    }
+
+    /// What a notification from Wortel looks like, once, silently. Clicking
+    /// it does nothing more than bring Wortel forward.
+    func welcomeSendTestNotification() {
+        let content = UNMutableNotificationContent()
+        content.title = "Update the readme"
+        content.body = "An agent waiting on you looks like this."
+        content.sound = nil
+        let request = UNNotificationRequest(identifier: "welcome.test", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    func welcomeEnded(_ model: WelcomeModel, folder: String?, skipped: Bool) {
+        if model.mode != .replay { Welcome.markDone() }
+        welcomeCapture(model.endedEvent(skipped: skipped, folder: folder))
+        let welcome = welcomeWindow
+        // The main window first, below the welcome, so the app is never
+        // without a window on screen and the welcome fades over what it
+        // leads to.
+        releaseMainWindow(below: welcome?.window.isVisible == true ? welcome?.window : nil)
+        if let start = folder ?? (skipped ? model.openedWithFolder : nil) {
+            RecentFoldersMenu.note(start)
+            manager.openFolder(start, starting: .preferred)
+        } else if model.mode == .firstRun, manager.sessions.isEmpty {
+            // Skipped: a terminal, as any first launch had. Not Now on the
+            // folder page: the agent it was told, at home, in a folder of
+            // its own (as ⌥⌘N).
+            if skipped {
+                manager.newSession(starting: .plain)
+            } else {
+                manager.newHomeSession(via: .home, starting: .preferred)
+            }
+        }
+        let opened = folder != nil || model.mode == .firstRun
+        welcome?.close(fading: !skipped) { [weak self] in
+            guard let self else { return }
+            if opened { self.window?.makeKeyAndOrderFront(nil) }
+            // What launch leaves to the welcome while it is up.
+            TelemetryNotice.shared.presentFirstRunIfNeeded()
+            Permissions.shared.lookForAgent()
+        }
+    }
+
+    func welcomeCapture(_ event: TelemetryEvent) {
+        if heldWelcomeEvents != nil {
+            heldWelcomeEvents?.append(event)
+        } else {
+            Telemetry.capture(event)
+        }
     }
 }

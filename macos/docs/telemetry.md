@@ -146,6 +146,15 @@ fixed list, once per run that stays silent and whose version was read as older
 than the one that reports (`SessionManager.watchForSilence`). Until 2026-12-03
 it counted every run that stayed silent, new versions included.
 
+The welcome sends `welcome_page` as each page is shown (`page`, and `mode`:
+`first_run`, `update` or `replay`) and `welcome_ended` once (`outcome`, the
+`page` it ended on, `mode`, the `agent` chosen from the fixed list,
+`folder_from`: `recent`, `opened`, `dropped` or `none`, `notifications` as
+they stand at the end, `asked`, and `skill`). Never the folder or the
+command. On a first launch they are held until `app_launched` is sent, so
+that event still says `first`. Its page 1 carries the notice's line and
+switch, and marks the notice shown, so the ⓘ popover does not open as well.
+
 ## Launch cost
 
 Nothing runs at launch. The client is not constructed until the first event, and

@@ -125,6 +125,15 @@ about the thing it happened to:
 - a `wortel` command was run, and which one (`open`, `new`, `rename`, `notify`,
   `mark`, `remind`, `cd`, `close`, `split`, `list`, `read`, `send`, `wait`,
   `version`)
+- a page of the welcome Wortel opens on (what it is, your agent,
+  notifications, the skill, a folder) was shown, and whether the welcome
+  opened by itself on a first launch, once after an update, or from the Help
+  menu
+- the welcome ended: finished or skipped, on which page, which agent new
+  sessions now start (from the same fixed list, or none), whether the folder
+  it opened was one it listed, one you picked or one you dropped on it (never
+  which folder), whether it asked for notifications and what macOS answered,
+  and whether the skill was installed
 - one last message when you turn reporting off, and then silence
 
 Each carries the app version, your macOS version to one decimal place, and

@@ -1063,7 +1063,12 @@ final class SessionManager {
     /// Restore persisted sessions (or create the first). Only the selected
     /// session's shell spawns before the first frame; the rest warm up shortly
     /// after so launch stays lean.
-    func restore() {
+    ///
+    /// `startsEmpty`: with nothing to restore, make no session. A first run
+    /// opens on the welcome, which starts the first session itself (in the
+    /// folder and with the agent it was given), and the main window is held
+    /// back until one exists (`AppDelegate.holdsMainWindow`).
+    func restore(startsEmpty: Bool = false) {
         // Before the early return below: a first launch has nothing to restore but
         // still needs the watcher, or nothing would ever record a running agent and
         // the *next* launch would have nothing to resume.
@@ -1071,7 +1076,8 @@ final class SessionManager {
         // The agents' folder, made by an earlier build, has no guide yet, and
         // its sessions are resumed from it (a move, a wake): one stat.
         if FileManager.default.fileExists(atPath: ChatFolder.root) { ChatFolder.writeGuide(in: ChatFolder.root) }
-        // What an agent here can ask Wortel for, as a Claude Code skill.
+        // What an agent here can ask Wortel for, as a skill, where the person
+        // said yes to it (or, for Claude Code's copy, where it always was).
         DispatchQueue.global(qos: .utility).async { AgentSkill.sync() }
         // Every marker read until restore is done belongs to an agent that was
         // already running (it survived the last quit), so none is "started".
@@ -1102,7 +1108,7 @@ final class SessionManager {
         guard !persisted.isEmpty else {
             // Plain, whatever Settings says: a launch is not a request for
             // an agent.
-            newSession(starting: .plain)
+            if !startsEmpty { newSession(starting: .plain) }
             return
         }
         // Markers left by agents that were still running at quit — resume them.
@@ -5370,11 +5376,14 @@ final class SessionManager {
     /// new plain session, typed before the shell has read a byte, so it is
     /// waiting on the first prompt: a line pasted into whatever is running
     /// there (an editor, a build asking a question) would be typed into that.
-    func offerCommand(_ line: String) {
+    ///
+    /// Returns the session it was typed into, nil when it was a repeat.
+    @discardableResult
+    func offerCommand(_ line: String) -> Session? {
         // A second press on the heels of the first (a button that stays on
         // screen, a double click) would type the line onto itself.
         let now = Date()
-        if let last = lastOffer, last.line == line, now.timeIntervalSince(last.at) < 2 { return }
+        if let last = lastOffer, last.line == line, now.timeIntervalSince(last.at) < 2 { return nil }
         lastOffer = (line, now)
         // And only where it will be seen: with a file or a browser tab in
         // front of the terminal the line would be typed out of sight, and
@@ -5385,9 +5394,16 @@ final class SessionManager {
            shellIsAtPrompt(session, view) {
             view.sendText(line, scripted: true)
             view.window?.makeFirstResponder(view)
-            return
+            return session
         }
-        _ = newSession(starting: .line(line))
+        return newSession(starting: .line(line))
+    }
+
+    /// Whether `session`'s shell is at its prompt with nothing running under
+    /// it: the moment an installer typed by `offerCommand` has finished.
+    func isAtPrompt(_ session: Session) -> Bool {
+        guard let view = session.surfaceView else { return false }
+        return shellIsAtPrompt(session, view)
     }
 
     @ObservationIgnored private var lastOffer: (line: String, at: Date)?

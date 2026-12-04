@@ -162,7 +162,7 @@ targets:
         buildPhase: resources
       - path: Resources/wortel.conf
         buildPhase: resources
-      # The Claude Code skill installed at launch (`AgentSkill`).
+      # The skill, written to the agents' folders on a yes (`AgentSkill`).
       - path: Resources/wortel-skill.md
         buildPhase: resources
       # The licence and the third-party notices, shipped in Contents/Resources:
@@ -768,6 +768,11 @@ targets:
       - path: Wortel/Telemetry/CrashReport.swift
       # The same for a hang report, which is text and describes the whole Mac.
       - path: Wortel/Telemetry/HangReport.swift
+      # Who meets the welcome, which pages it shows, and the folders its last
+      # page offers. Read once at launch: a wrong answer hides the app from a
+      # new person, or puts five pages in front of someone who has used it.
+      - path: Wortel/Welcome/Welcome.swift
+      - path: Wortel/Welcome/RecentFolders.swift
       # Process survival. The keeper is the one part of Wortel that has to
       # outlive the app, so it is tested for real — a server on a temp socket,
       # a client over a socket pair, actual ptys with actual shells on them.

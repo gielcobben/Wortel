@@ -46,6 +46,7 @@ final class TelemetryTests: XCTestCase {
             "signal", "exception", "site", "signature", "crashed_version", "crashed_arch",
             "activity", "hung_version", "hung_arch", "lasted", "memory",
             "windows", "marks", "picked",
+            "page", "outcome", "folder_from", "asked", "skill",
         ]
         for event in Self.everyEvent {
             for key in event.properties.keys {
@@ -730,6 +731,20 @@ final class TelemetryTests: XCTestCase {
             events.append(.sessionMovedWindow(via: origin))
         }
         events.append(.reportingDisabled)
+        for page in WelcomePage.allCases {
+            for mode in WelcomeMode.allCases { events.append(.welcomePage(page: page, mode: mode)) }
+        }
+        for outcome in WelcomeOutcome.allCases {
+            for from in WelcomeFolderSource.allCases {
+                for skill in WelcomeSkill.allCases {
+                    for notifications in NotificationState.allCases {
+                        events.append(.welcomeEnded(outcome: outcome, page: .skill, mode: .firstRun, agent: .claude,
+                                                    folderFrom: from, notifications: notifications,
+                                                    asked: notifications == .granted, skill: skill))
+                    }
+                }
+            }
+        }
         return events
     }
 }

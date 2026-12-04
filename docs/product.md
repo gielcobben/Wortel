@@ -88,6 +88,17 @@ and most of the work is taking things out. Several features were built, shipped
 and removed. That is the process working, not churn. `docs/decisions.md` keeps
 the list so nobody builds them a third time.
 
+## The first minute
+
+A new install opens on the welcome: five pages in a window of their own, one
+idea each. It asks which agent you use and makes that what a new session
+starts with, asks for notifications, offers the skill, and asks where your
+work is. Two minutes after a first launch someone has their own agent running
+in their own folder. Skip and closing it leave a plain terminal, as before.
+An install that never named a command meets it once after the update; Help ▸
+Welcome to Wortel shows it again. Why, with the numbers: `decisions.md`,
+2026-12-04.
+
 ## What it does not do
 
 These are not gaps. Returning "unhandled" for them is how the design is
@@ -111,7 +122,8 @@ enforced.
   whole configuration is the read-only `macos/Resources/wortel.conf` inside
   the app. Font size is the one thing about the look a user changes.
 - **Nothing installed into an agent:** no hooks, no plugins, no config
-  written. And no AI chat box of its own.
+  written. The one file is the skill, and only on a yes: plain text in the
+  folders agents read skills from. And no AI chat box of its own.
 - **No search in the terminal's scrollback.** It was built and removed the same
   day: agents run in the alternate screen, so it only ever saw one screen.
 - **No setup or run scripts for worktrees.** Files only (`.worktreeinclude`).

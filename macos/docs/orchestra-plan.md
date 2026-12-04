@@ -7,6 +7,71 @@ down before it (below). When a phase lands, its behaviour moves to
 `architecture/` and `docs/decisions.md`, and its section here is deleted.
 When all are done, so is this file.
 
+## Status: parked (2026-12-04)
+
+Built, tried by the owner, and parked on the branch `orchestrate-wortel-sessions`
+until there is time to finish it. Nothing of it is on `main`.
+
+**On the branch.** Phases 1 to 5 below, and the skill's first section from
+phase 7. Added on the way: a relay says what the player's branch holds, from
+git, beside what it said (its commits by name, the files and lines they
+change, files left uncommitted); a player runs the model and effort its
+conductor runs now, read from the agent's own files, or the ones
+`spawn --model --effort` choose; `list` and `players` show them.
+
+**Verified.** `./scripts/check.sh macos` clean; `scripts/verify-orchestra.py`
+25 of 25 in a throwaway copy with stand-in agents; `verify-agent-status.py`
+53 of 53 (before the model and effort work). The owner ran the practice flow
+below with real Claude Code on 2026-12-04: "This all worked great."
+
+**Decided after the try, not yet built.** The owner's verdict was not asked
+for on two of these; they are the first questions when it is picked up.
+
+1. **The name.** The owner doesn't like "players". Recommended: **helpers**,
+   started with **`wortel delegate`**, listed with `wortel helpers`; the
+   relay's first line becomes "[From your helpers, through Wortel. Not from
+   the person.]"; the conductor needs no name of its own ("the session that
+   started it"), and "orchestra" and "conductor" go with "players". Rejected:
+   **subagents**, which is Claude Code's and Codex's word for the invisible
+   helpers inside one conversation (a conductor has both kinds, and would
+   mix them up), and **team**, Claude Code's agent teams. Also offered:
+   offshoots (fits the root, needs explaining), delegates (clear, formal).
+   Not yet chosen by the owner.
+2. **The skill starts them too readily.** "Split up, done in parallel, or
+   handed to other agents" lets Claude decide on its own that four sessions
+   is the answer, each a full agent on the person's allowance. To be: only
+   when the person asks for separate sessions in so many words, never on
+   the agent's own initiative; the agent's own subagents for reading and
+   research; ask the person before starting more than three. The app's
+   limit of 8 stays as the hard stop.
+3. **The sidebar (phase 6).** Players are plain rows next to the conductor.
+   Whether the owner missed seeing them nested was not asked.
+
+**Not verified.** A `/model` change in the conductor reaching a player, with
+real agents (the stand-ins keep no conversation files). Whether Claude Code
+records a long-context model as `opus[1m]` or without the suffix: without
+it, a player of such a conductor starts with the standard context window.
+OpenCode's model is not read (it keeps it in its database).
+
+**Before it ships.** Rebase on `main`; the rename and the skill change; the
+sidebar decision; `/code-review max` (it touches attention and saving) with
+its findings fixed; a beta first. The website's command list and
+`docs/decisions.md` (the rejected "nested child sessions" line) are updated
+with it. While the owner runs `main` again, an older build saves
+`sessions.json` without `startedBy`, `player` and `owedRelays`: an
+orchestra open then is forgotten, its rows kept.
+
+**The practice flow** the owner used: a scratch git repository with a small
+Python word counter (`textstats.py`, a `sample.txt`) and a `TODO.md` of four
+separate items: a word-count bug, case and punctuation in the top words, a
+`--json` option, and tests with a README. In a Claude session there: "Read
+TODO.md. Give each of the four items to its own player. The tests and README
+piece is simple, so give it a smaller model at low effort. Tell me who you
+started, then wait." Then: leave it alone and watch the relays arrive; type
+half a sentence in the conductor and see relays wait; type to one player;
+"Merge the finished branches into main, run the tests, and close the players
+you merged"; close the conductor with one player open to see the question.
+
 ## What it is for
 
 Talking to one session that gets the work done with others. You ask an agent

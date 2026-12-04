@@ -33,7 +33,7 @@ struct SidebarActions: View {
 struct SidebarActionRow: NSViewRepresentable {
     /// On trial past New and Search (2026-12-04): the owner asked to see
     /// how more rows look. Each is a menu command that exists already.
-    enum Kind: CaseIterable { case newSession, search, openFolder, prompts, settings }
+    enum Kind: CaseIterable { case newSession, search, openFolder, settings }
 
     let kind: Kind
     let manager: SessionManager
@@ -42,23 +42,22 @@ struct SidebarActionRow: NSViewRepresentable {
 
     func makeNSView(context: Context) -> SidebarActionRowView {
         // "New", as the Claude app says it: the row is the only thing it
-        // could make. The tooltip and VoiceOver say "New Session", the
-        // Session menu's name for ⌘N. A plain plus rather than the menus'
+        // could make. It is ⌥⌘N, New Session at Home, not ⌘N: a row at the
+        // top of the sidebar reads as global, so it starts outside every
+        // folder, as the Claude app's New starts outside every project. A
+        // folder's own "+" is "here", and so is ⌘N. A plain plus rather than the menus'
         // boxed one: at this size, in a row of its own, the box read as a
         // checkbox.
         let view = switch kind {
         case .newSession:
-            SidebarActionRowView(symbol: "plus", title: "New", spoken: "New Session", key: "\u{2318}N",
-                                 toolTip: "New Session (\u{2318}N)")
+            SidebarActionRowView(symbol: "plus", title: "New", spoken: "New Session at Home",
+                                 key: "\u{2325}\u{2318}N", toolTip: "New Session at Home (\u{2325}\u{2318}N)")
         case .search:
             SidebarActionRowView(symbol: "magnifyingglass", title: "Search", key: "\u{2318}P",
                                  toolTip: "Search sessions, files and commands (\u{2318}P)")
         case .openFolder:
             SidebarActionRowView(symbol: "folder", title: "Open Folder", key: "\u{2318}O",
                                  toolTip: "Open Folder (\u{2318}O)")
-        case .prompts:
-            SidebarActionRowView(symbol: "clock.arrow.circlepath", title: "Prompts", key: "\u{2318}Y",
-                                 toolTip: "Prompt History (\u{2318}Y)")
         case .settings:
             SidebarActionRowView(symbol: "gearshape", title: "Settings", key: "\u{2318},",
                                  toolTip: "Settings (\u{2318},)")
@@ -77,10 +76,11 @@ struct SidebarActionRow: NSViewRepresentable {
         let home = home
         switch kind {
         case .newSession:
-            // Exactly ⌘N: what Settings says to start, in the selected
-            // session's folder. In this window, whichever is active.
+            // Exactly ⌥⌘N: what Settings says to start, at home and in no
+            // folder (an agent gets a folder of its own under ~/Wortel). In
+            // this window, whichever is active.
             view.onPress = { _ in
-                _ = manager.inWindow(home) { manager.newSession(via: .sidebar, starting: .preferred) }
+                _ = manager.inWindow(home) { manager.newHomeSession(via: .sidebar, starting: .preferred) }
             }
             // The rest of the ways in, which the bottom bar's + had.
             view.makeMenu = { newSessionMenu(manager) }
@@ -91,9 +91,6 @@ struct SidebarActionRow: NSViewRepresentable {
             view.makeMenu = nil
         case .openFolder:
             view.onPress = { _ in openFolderSession(manager) }
-            view.makeMenu = nil
-        case .prompts:
-            view.onPress = { _ in (NSApp.delegate as? AppDelegate)?.showPromptHistory(nil) }
             view.makeMenu = nil
         case .settings:
             view.onPress = { _ in (NSApp.delegate as? AppDelegate)?.showSettings(nil) }

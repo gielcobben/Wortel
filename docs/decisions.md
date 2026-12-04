@@ -1949,6 +1949,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     selected session's folder, even from a row that looks global. Starting
     the agent of the selected session was tried for ⌘N on 2026-11-18 and
     dropped as unpredictable; one rule for New wherever it is pressed.
+    **Reversed the same day, once in use: New is ⌥⌘N**, New Session at
+    Home, in no folder (an agent in a folder of its own under `~/Wortel`).
+    A row at the very top of the sidebar reads as global, and the Claude
+    app's New starts outside every project too. "Here" has its own ways
+    in: a folder header's "+", ⌘N, and New Session first in New's "…".
   - **Named as the menus name them**, "New Session" (not Claude's "New")
     and "Search" (not "Go to Session…", which undersells what ⌘P finds).
     Drawn as the Claude app draws its rows, after the first look "didn't
@@ -1965,10 +1970,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   - **The first row says "New"**, as Claude's does, asked for once it was
     in use. Its tooltip and VoiceOver still say "New Session", the Session
     menu's name for the same thing.
-  - **On trial the same day: more rows** under Search: Open Folder,
-    Prompts and Settings, asked for "just to see how it looks". Each is a
-    menu command that exists. New Worktree was among them and taken out
-    after a look (it is still in New's "…"). Not decided: "two and no
+  - **On trial the same day: more rows** under Search: Open Folder and
+    Settings, asked for "just to see how it looks". Each is a menu command
+    that exists. New Worktree and Prompts (⌘Y) were among them and taken
+    out after a look (New Worktree is still in New's "…"). Not decided: "two and no
     more" above stands until the owner says otherwise.
   - **The folderless section is headed "Recents"**, as the Claude app's
     is; it said "Sessions". It sorts by Recent unless you choose otherwise

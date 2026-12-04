@@ -372,8 +372,9 @@ enum SessionOrigin: String {
     /// command Settings names. They exist only while there is one, so the
     /// count says how often the command was not what was wanted.
     case terminal
-    /// The sidebar's New Session row: ⌘N with the mouse. Counted apart from
-    /// the menu so the row can be judged on whether it is used.
+    /// The sidebar's New row (⌥⌘N with the mouse) and the "New Session" in
+    /// its menu. Counted apart from the menu so the row can be judged on
+    /// whether it is used.
     case sidebar
 }
 

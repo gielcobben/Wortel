@@ -165,6 +165,11 @@ targets:
       # The skill, written to the agents' folders on a yes (`AgentSkill`).
       - path: Resources/wortel-skill.md
         buildPhase: resources
+      # The site's photos, the four the welcome's pages stand on (`WelcomePhoto`).
+      # Read only while the welcome is open.
+      - path: Resources/welcome
+        type: folder
+        buildPhase: resources
       # The licence and the third-party notices, shipped in Contents/Resources:
       # the GPL and several of the MIT/BSD components ask for their notices to
       # travel with every copy of the binary. The files at the repository root

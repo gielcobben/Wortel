@@ -49,7 +49,7 @@ enum WelcomeSnapshots {
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
                 window.orderFrontRegardless()
-                settle(0.8)
+                settle(1.0)
                 write(window.contentView!, to: out.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
                 window.orderOut(nil)
             }

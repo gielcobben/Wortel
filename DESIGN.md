@@ -243,10 +243,10 @@ the app.
   headings 32, 24, 20, 16, 14, 13.6 semibold, inline code at 85%.
 - **Weight is used sparingly.** Bold marks the tool an agent called and the
   scope before the colon in a commit subject. Little else.
-- **The welcome's title is the one large type in the app:** 28pt semibold,
-  with a 15pt line under it in the secondary grey, wrapped at 440pt. A page
-  that is read once, standing alone in its own window, can carry it. Nothing
-  else may borrow it (`WelcomeMetrics`).
+- **The welcome's heading is the one large type in the app**, and it is the
+  site's: 28pt regular, two tones on two lines (the claim in ink, its other
+  half in grey), with a 15pt paragraph under it. Only the welcome uses it
+  (`WelcomeStyle`).
 
 ## Metrics
 
@@ -537,15 +537,16 @@ dimmed, as it never was: the cursor says where you are.
   per question. None for the session you are looking at.
 - **An empty state is a few centred lines**, with a small grey glyph at most.
   Never an illustration.
-- **The welcome is a window of its own**, 640 by 560, opaque in the
-  content colour, dragged by its background. One idea and one main button a
-  page: the system's large prominent button, what Return presses, with a
-  quiet text button (Skip, Not Now) under it and small dots at the foot.
-  What a page shows is the real thing, never a picture of it: the app's own
-  icon, the command field, sidebar rows with the real dot, a skill row.
-  Pages move with the app's motion tokens, 24pt in from the side they come
-  from; Reduce Motion keeps only the fades. Titles stand at the same height
-  on every page after the first, so they do not jump.
+- **The welcome is a window of its own, and it looks like the site**, not
+  like the rest of the app: it is where the site hands over. 880 by 560,
+  the site's fog and ink, the words at the left edge and the page's photo
+  at the right (the site's four, neighbours never the same), with the real
+  thing the page is about standing on it as a card: the agents on this Mac,
+  sidebar rows with the real dots, the skill, the folders. The site's pill
+  buttons: ink for the main one (what Return presses), the quiet grey for
+  the rest, dots at the foot. The cursor's blue marks what is chosen and
+  nothing else. Words and card move 24pt in with the app's motion tokens,
+  the photo cross-fades; Reduce Motion keeps only the fades.
 
 Wording rules for all of these are in `docs/voice.md`.
 

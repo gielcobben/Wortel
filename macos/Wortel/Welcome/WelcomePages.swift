@@ -1,58 +1,63 @@
 import AppKit
 import SwiftUI
 
-// The welcome's five pages. Each shows the real thing it is about, never a
-// picture of it: the app's own icon, the command field Settings has, sidebar
-// rows with the dots the sidebar draws, the skill's own folders, the folders
-// the agents worked in.
+// The welcome's five pages. Each shows the real thing it is about, standing
+// on its photo: the app's own icon, the agents on this Mac, sidebar rows with
+// the dots the sidebar draws, the skill and what it lets an agent do, the
+// folders the agents worked in.
 
 // MARK: - 1. Welcome
 
 struct WelcomeFirstPage: View {
     @Bindable var model: WelcomeModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The first appearance: the icon settles, then the words rise, 60 ms
-    /// apart. Under 0.6 s, and nothing waits for it.
+    /// The first appearance: the icon settles onto the lake. Nothing waits
+    /// for it.
     @State private var shown = false
 
     var body: some View {
-        WelcomePageLayout(title: "Welcome to Wortel",
-                    lead: "A terminal for your agents. Each one gets a row, and a dot says which one needs you.",
-                    centred: true) {
+        WelcomePageLayout(model: model,
+                          title: "Welcome to Wortel",
+                          tone: "A terminal for your agents",
+                          lead: "Each agent gets a row in the sidebar, and a dot says which one needs you. A few questions, and your agent is running in your folder.") {
+            if model.showsUsageData { usageData }
+        } stage: {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 128, height: 128)
+                .frame(width: 144, height: 144)
+                .shadow(color: .black.opacity(0.28), radius: 16, x: 0, y: 12)
                 .scaleEffect(shown || reduceMotion ? 1 : 0.92)
+                .offset(y: shown || reduceMotion ? 0 : 8)
                 .opacity(shown ? 1 : 0)
                 .accessibilityHidden(true)
-        } content: {
-            EmptyView()
+                // In the sky over the lake, not on the hills.
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 112)
         } buttons: {
             WelcomeMainButton(title: "Continue") { model.next() }
             WelcomeQuietButton(title: "Skip") { model.skip() }
-            if model.showsUsageData {
-                usageData.padding(.top, 8)
-            }
         }
         .onAppear {
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.4)) { shown = true }
+            withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.6)) { shown = true }
         }
     }
 
-    /// The usage-data notice, at the foot: what the ⓘ popover says on any
-    /// other first launch, with its switch.
+    /// The usage-data notice: what the ⓘ popover says on any other first
+    /// launch, with its switch.
     private var usageData: some View {
-        HStack(spacing: 8) {
-            Text("Wortel shares which features are used, never your work.")
-                .font(.system(size: 11))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            Link("What is sent", destination: URL(string: "https://wortel.sh/privacy")!)
-                .font(.system(size: 11))
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Toggle("Share usage data", isOn: $model.sharesUsageData)
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            (Text("Share which features are used, never your work. ")
+                .foregroundStyle(WelcomeStyle.ink2)
+             + Text("[What is sent](https://wortel.sh/privacy)"))
+                .font(.system(size: 12))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -66,19 +71,45 @@ struct WelcomeAgentPage: View {
     private var noAgent: Bool { model.agentsFound == [] }
 
     var body: some View {
-        WelcomePageLayout(title: noAgent ? "Wortel works beside an agent" : "Which agent do you use?",
-                    lead: noAgent
-                        ? "Pick one to install. Its own installer is typed into a terminal for you to read and run, and this page comes back when it is done."
-                        : "⌘N opens a session and starts it for you. ⌃⌘N is always a plain terminal.") {
-            EmptyView()
-        } content: {
-            VStack(spacing: 16) {
-                if model.agentsFound == nil {
-                    ProgressView().controlSize(.small).frame(height: 72)
-                } else {
-                    tiles
+        WelcomePageLayout(model: model,
+                          title: noAgent ? "First, an agent" : "Which agent do you use?",
+                          tone: noAgent ? "Pick one to install" : "Every new session starts it",
+                          lead: noAgent
+                            ? "Its own installer is typed into a terminal for you to read and run. This page comes back when it is done."
+                            : "⌘N opens a session with it running. ⌃⌘N is always a plain terminal.") {
+            if !noAgent { field }
+        } stage: {
+            WelcomeCardBox {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(noAgent ? "To install" : "On this Mac")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(WelcomeStyle.ink2)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32, alignment: .bottom)
+                        .padding(.bottom, 4)
+                    if model.agentsFound == nil {
+                        ProgressView().controlSize(.small)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 120)
+                    } else {
+                        ForEach(choices, id: \.command) { choice in
+                            WelcomeChoiceRow(selected: isSelected(choice.command)) {
+                                model.pick(choice.command)
+                            } label: {
+                                Text(choice.name)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(WelcomeStyle.ink)
+                                Spacer(minLength: 8)
+                                Text(choice.command.isEmpty ? "No command" : choice.command)
+                                    .font(.system(size: 12, design: choice.command.isEmpty ? .default : .monospaced))
+                                    .foregroundStyle(WelcomeStyle.ink2)
+                            }
+                            .accessibilityLabel(choice.name)
+                        }
+                    }
                 }
-                if !noAgent { field }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
             }
         } buttons: {
             if noAgent, let agent = installChoice {
@@ -106,19 +137,6 @@ struct WelcomeAgentPage: View {
         return Array(found) + [("", "Terminal")]
     }
 
-    private var tiles: some View {
-        HStack(spacing: 12) {
-            ForEach(choices, id: \.command) { choice in
-                WelcomeTile(name: choice.name,
-                            detail: choice.command.isEmpty ? "No command" : choice.command,
-                            selected: isSelected(choice.command)) {
-                    model.pick(choice.command)
-                }
-            }
-        }
-        .fixedSize()
-    }
-
     private func isSelected(_ command: String) -> Bool {
         if command.isEmpty { return model.trimmedCommand.isEmpty }
         return model.trimmedCommand == command
@@ -128,27 +146,25 @@ struct WelcomeAgentPage: View {
     /// The command field, as Settings has it: what is typed into a new
     /// session's shell, as written. `claude --model opus` works.
     private var field: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("New sessions start with")
-                .font(.system(size: 12))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            TextField("", text: $model.commandDraft, prompt: Text("Nothing: a terminal"))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WelcomeStyle.ink2)
+            TextField("", text: $model.commandDraft, prompt: Text("Nothing: a plain terminal"))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(WelcomeStyle.ink)
                 .focused($fieldFocused)
-                .padding(.horizontal, 8)
-                .frame(height: Chrome.controlSize)
-                .background(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
-                    .fill(Color(nsColor: .textBackgroundColor)))
-                .overlay(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
-                    .strokeBorder(fieldFocused ? Color.accentColor.opacity(0.5)
-                                  : Color(nsColor: Chrome.hairlineStrong)))
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(WelcomeStyle.quiet))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(fieldFocused ? WelcomeStyle.accent : .clear, lineWidth: 1.5))
                 .accessibilityLabel("New sessions start with")
             Text(problemText ?? "Change it any time in Settings.")
-                .font(.system(size: 11))
-                .foregroundStyle(Color(nsColor: problemText == nil ? .tertiaryLabelColor : .systemRed))
+                .font(.system(size: 12))
+                .foregroundStyle(problemText == nil ? WelcomeStyle.tone : Color(nsColor: .systemRed))
         }
-        .frame(width: 360)
     }
 
     private var problemText: String? {
@@ -160,68 +176,34 @@ struct WelcomeAgentPage: View {
     }
 }
 
-/// One agent to pick: its name, and the command that starts it. The accent
-/// ring around the one chosen, as Settings' Appearance draws it.
-struct WelcomeTile: View {
-    let name: String
-    let detail: String
-    let selected: Bool
-    let pick: () -> Void
-
-    private static let radius: CGFloat = 10
-    private static let ringGap: CGFloat = 3
-    private static let ringWidth: CGFloat = 2.5
-
-    var body: some View {
-        Button(action: pick) {
-            VStack(spacing: 4) {
-                Text(name)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(nsColor: .labelColor))
-                Text(detail)
-                    .font(.system(size: 11, design: detail == "No command" ? .default : .monospaced))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            }
-            .lineLimit(1)
-            .frame(width: 88, height: 56)
-            .background(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-                .fill(Color(nsColor: Chrome.stripBand)))
-            .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-                .strokeBorder(Color(nsColor: Chrome.hairlineStrong), lineWidth: 0.5))
-            .padding(Self.ringGap + Self.ringWidth)
-            .overlay {
-                if selected {
-                    RoundedRectangle(cornerRadius: Self.radius + Self.ringGap + Self.ringWidth, style: .continuous)
-                        .strokeBorder(Color.accentColor, lineWidth: Self.ringWidth)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
 // MARK: - 3. Notifications
 
 struct WelcomeNotificationsPage: View {
     @Bindable var model: WelcomeModel
 
     var body: some View {
-        WelcomePageLayout(title: "Know when one needs you",
-                    lead: "A dot in the sidebar, and a notification when you are somewhere else. Never for an answer you have already read.") {
-            EmptyView()
-        } content: {
-            VStack(spacing: 16) {
-                rows
-                if let line = stateLine {
-                    Text(line)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                        .multilineTextAlignment(.center)
-                }
+        WelcomePageLayout(model: model,
+                          title: "Know when one needs you",
+                          tone: "A dot, and then a banner",
+                          lead: "A dot in the sidebar, and a notification when you are somewhere else. Never for an answer you have already read.") {
+            if let line = stateLine {
+                Text(line)
+                    .font(.system(size: 13))
+                    .foregroundStyle(WelcomeStyle.ink)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+        } stage: {
+            WelcomeCardBox(width: 288) {
+                VStack(spacing: 0) {
+                    WelcomeSidebarRow(name: "Fix the login test", status: .working)
+                    WelcomeSidebarRow(name: "Update the readme", status: .attention(.needsInput), selected: true)
+                    WelcomeSidebarRow(name: "Rename the API", status: .attention(.turnDone))
+                }
+                .padding(8)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Three sessions: one working, one waiting on you, one done.")
         } buttons: {
             switch model.notifications {
             case .notAsked, .unknown:
@@ -229,11 +211,7 @@ struct WelcomeNotificationsPage: View {
                 WelcomeQuietButton(title: "Not Now") { model.next() }
             case .granted:
                 WelcomeMainButton(title: "Continue") { model.next() }
-                if !model.testSent {
-                    WelcomeQuietButton(title: "Send a Test") { model.sendTest() }
-                } else {
-                    WelcomeQuietButton(title: "Send Another") { model.sendTest() }
-                }
+                WelcomeQuietButton(title: model.testSent ? "Send Another" : "Send a Test") { model.sendTest() }
             case .denied:
                 WelcomeMainButton(title: "Continue") { model.next() }
                 WelcomeQuietButton(title: "Open System Settings") { model.allowNotifications() }
@@ -252,22 +230,6 @@ struct WelcomeNotificationsPage: View {
             return nil
         }
     }
-
-    /// Three rows as the sidebar draws them: one working, one that needs
-    /// you, one done.
-    private var rows: some View {
-        WelcomeBox {
-            VStack(spacing: 0) {
-                WelcomeSidebarRow(name: "Fix the login test", status: .working)
-                WelcomeSidebarRow(name: "Update the readme", status: .attention(.needsInput), selected: false)
-                WelcomeSidebarRow(name: "Rename the API", status: .attention(.turnDone))
-            }
-            .padding(6)
-        }
-        .frame(width: 280)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Three sessions: one working, one waiting on you, one done.")
-    }
 }
 
 /// A row as the sidebar draws it, with the sidebar's own dots.
@@ -285,7 +247,7 @@ struct WelcomeSidebarRow: View {
         HStack(spacing: 8) {
             Text(name)
                 .font(.system(size: 13))
-                .foregroundStyle(Color(nsColor: .labelColor))
+                .foregroundStyle(WelcomeStyle.ink)
                 .lineLimit(1)
             Spacer(minLength: 8)
             Group {
@@ -299,10 +261,10 @@ struct WelcomeSidebarRow: View {
             }
             .frame(width: 20)
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .frame(height: 32)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(selected ? Color(nsColor: Chrome.selectedFill) : .clear))
+            .fill(selected ? WelcomeStyle.quiet : .clear))
     }
 }
 
@@ -312,41 +274,51 @@ struct WelcomeSkillPage: View {
     @Bindable var model: WelcomeModel
 
     var body: some View {
-        WelcomePageLayout(title: "Let your agent use Wortel",
-                    lead: "With the `wortel` command an agent can open a terminal beside itself, start another agent, or tell you it is done. A skill tells it how.") {
-            EmptyView()
-        } content: {
-            WelcomeBox {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "doc.text")
-                        .font(.system(size: 20))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("The Wortel skill")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text(detail)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                            .fixedSize(horizontal: false, vertical: true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: "~/.claude/skills/wortel")
-                            Text(verbatim: "~/.agents/skills/wortel")
+        WelcomePageLayout(model: model,
+                          title: "Let your agent use Wortel",
+                          tone: "One skill teaches it how",
+                          lead: "Agents can drive Wortel with the `wortel` command. A skill is a short file that tells them how.") {
+            Text(detail)
+                .font(.system(size: 13))
+                .foregroundStyle(model.skill == .installed ? WelcomeStyle.ink : WelcomeStyle.ink2)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        } stage: {
+            WelcomeCardBox {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.text")
+                            .font(.system(size: 13))
+                            .foregroundStyle(WelcomeStyle.ink2)
+                        Text(verbatim: "wortel")
+                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        Spacer(minLength: 8)
+                        if model.skill == .installed {
+                            Label("Installed", systemImage: "checkmark")
+                                .labelStyle(.titleAndIcon)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(WelcomeStyle.accent)
                         }
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
-                        .padding(.top, 2)
                     }
-                    Spacer(minLength: 0)
-                    if model.skill == .installed {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color(nsColor: .systemGreen))
-                            .accessibilityLabel("Installed")
+                    .frame(height: 40)
+                    Rectangle().fill(WelcomeStyle.line).frame(height: 1)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ability("rectangle.split.2x1", "Open a terminal beside itself")
+                        ability("plus.square.on.square", "Start another agent")
+                        ability("bell", "Tell you it is done")
                     }
+                    .padding(.vertical, 8)
+                    Rectangle().fill(WelcomeStyle.line).frame(height: 1)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: "~/.claude/skills/wortel")
+                        Text(verbatim: "~/.agents/skills/wortel")
+                    }
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(WelcomeStyle.tone)
+                    .padding(.vertical, 16)
                 }
-                .padding(14)
+                .padding(.horizontal, 16)
             }
-            .frame(width: 400)
         } buttons: {
             switch model.skill {
             case .offered, .claudeHasIt, .declined:
@@ -361,10 +333,23 @@ struct WelcomeSkillPage: View {
         }
     }
 
+    private func ability(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 12))
+                .foregroundStyle(WelcomeStyle.ink2)
+                .frame(width: 16)
+            Text(text)
+                .font(.system(size: 13))
+                .foregroundStyle(WelcomeStyle.ink)
+        }
+        .frame(height: 32)
+    }
+
     private var detail: String {
         switch model.skill {
         case .offered, .declined:
-            return "One file, in the two folders agents read skills from: Claude Code's, and the one Codex, Pi, OpenCode and others share."
+            return "Written to the folder Claude Code reads, and the one Codex, Pi, OpenCode and others share."
         case .claudeHasIt:
             return "Claude Code has it already. Install adds it to the folder Codex, Pi, OpenCode and others share."
         case .installed:
@@ -382,69 +367,90 @@ struct WelcomeFolderPage: View {
     private var permissions: Permissions { .shared }
 
     var body: some View {
-        WelcomePageLayout(title: "Where is your work?",
-                    lead: "Pick a folder. It gets a place in the sidebar, and its sessions start there.") {
-            EmptyView()
-        } content: {
-            VStack(spacing: 12) {
-                if model.folders == nil {
-                    ProgressView().controlSize(.small).frame(height: 72)
-                } else if !model.listedFolders.isEmpty {
-                    list
-                }
+        WelcomePageLayout(model: model,
+                          title: "Where is your work?",
+                          tone: "Pick a folder to start in",
+                          lead: "It gets a place in the sidebar, and its sessions start there.") {
+            VStack(alignment: .leading, spacing: 16) {
                 if let missing = model.missingFolder {
                     Text("\(WelcomeModel.place(missing).name) is not there any more.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .font(.system(size: 13))
+                        .foregroundStyle(WelcomeStyle.ink)
                 }
                 if permissions.developerTools == .denied { git }
+            }
+        } stage: {
+            WelcomeCardBox {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(caption)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(WelcomeStyle.ink2)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32, alignment: .bottom)
+                        .padding(.bottom, 4)
+                    if model.folders == nil {
+                        ProgressView().controlSize(.small)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 80)
+                    } else {
+                        ForEach(model.listedFolders, id: \.self) { path in
+                            let place = WelcomeModel.place(path)
+                            WelcomeChoiceRow(selected: path == model.selectedFolder) {
+                                model.selectedFolder = path
+                            } label: {
+                                Text(place.name)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(WelcomeStyle.ink)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text(place.parent)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(WelcomeStyle.ink2)
+                                    .lineLimit(1)
+                                    .truncationMode(.head)
+                            }
+                            .accessibilityLabel(place.name)
+                        }
+                    }
+                    Rectangle().fill(WelcomeStyle.line).frame(height: 1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                    WelcomeChoiceRow(selected: false, pick: chooseFolder) {
+                        Text("Open Folder\u{2026}")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(WelcomeStyle.ink)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
             }
         } buttons: {
             if let selected = model.selectedFolder {
                 WelcomeMainButton(title: "Open \(WelcomeModel.place(selected).name)") { model.openSelected() }
-                HStack(spacing: 8) {
-                    WelcomeQuietButton(title: "Open Folder…") { chooseFolder() }
-                    WelcomeQuietButton(title: "Not Now") { model.notNow() }
-                }
             } else {
-                WelcomeMainButton(title: "Open Folder…") { chooseFolder() }
-                WelcomeQuietButton(title: "Not Now") { model.notNow() }
+                WelcomeMainButton(title: "Open Folder\u{2026}") { chooseFolder() }
             }
+            WelcomeQuietButton(title: "Not Now") { model.notNow() }
         }
     }
 
-    private var list: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            WelcomeBox {
-                VStack(spacing: 0) {
-                    ForEach(model.listedFolders, id: \.self) { path in
-                        WelcomeFolderRow(path: path, selected: path == model.selectedFolder) {
-                            model.selectedFolder = path
-                        }
-                    }
-                }
-                .padding(6)
-            }
-            Text(model.listedFolders.first == model.picked && model.picked != nil
-                 ? "Chosen, and where your agents have worked lately."
-                 : "Where your agents have worked lately, from their history on this Mac.")
-                .font(.system(size: 11))
-                .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
-                .padding(.leading, 4)
-        }
-        .frame(width: 400)
+    private var caption: String {
+        if model.folders == nil { return "Looking in your agents' history" }
+        if model.listedFolders.isEmpty { return "No folders in your agents' history yet" }
+        if model.listedFolders.first == model.picked && model.picked != nil { return "Chosen, and recent" }
+        return "Where your agents worked lately"
     }
 
     /// Only when git is missing: Changes, History and worktrees need it.
     private var git: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("Changes and worktrees need git, which comes with Apple's developer tools.")
-                .font(.system(size: 12))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            Button("Install") { permissions.fixDeveloperTools() }
-                .controlSize(.small)
+                .font(.system(size: 13))
+                .foregroundStyle(WelcomeStyle.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+            WelcomeQuietButton(title: "Install Git") { permissions.fixDeveloperTools() }
         }
-        .frame(width: 400)
     }
 
     private func chooseFolder() {
@@ -462,40 +468,5 @@ struct WelcomeFolderPage: View {
         panel.beginSheetModal(for: window) { response in
             if response == .OK, let url = panel.url { model.pickFolder(url.path) }
         }
-    }
-}
-
-struct WelcomeFolderRow: View {
-    let path: String
-    let selected: Bool
-    let pick: () -> Void
-
-    var body: some View {
-        let place = WelcomeModel.place(path)
-        Button(action: pick) {
-            HStack(spacing: 8) {
-                Image(systemName: "folder")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                Text(place.name)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(nsColor: .labelColor))
-                    .lineLimit(1)
-                Text(place.parent)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(selected ? Color(nsColor: Chrome.selectedFill) : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(place.name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

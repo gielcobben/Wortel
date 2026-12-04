@@ -211,35 +211,33 @@ private struct WelcomeCardView: View {
     let back: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 16) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: 32, height: 32)
+                .interpolation(.high)
+                .frame(width: 40, height: 40)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Press Return to install \(agent.name)")
-                    .font(.system(size: 13, weight: .semibold))
+                    .fixedSize()
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(WelcomeStyle.ink)
                 Text("The welcome comes back when it is done.")
+                    .fixedSize()
                     .font(.system(size: 12))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .foregroundStyle(WelcomeStyle.ink2)
             }
+            Spacer(minLength: 8)
             Button("Back to Welcome", action: back)
-                .controlSize(.small)
+                .buttonStyle(WelcomePillStyle(prominent: false))
         }
-        .padding(14)
-        .background(VisualEffect())
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.leading, 16)
+        .padding(.trailing, 16)
+        .frame(height: 72)
+        .fixedSize()
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(WelcomeStyle.fog))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(WelcomeStyle.line2, lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
-}
-
-private struct VisualEffect: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .popover
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }

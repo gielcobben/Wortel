@@ -33,7 +33,7 @@ struct SidebarActions: View {
 struct SidebarActionRow: NSViewRepresentable {
     /// On trial past New and Search (2026-12-04): the owner asked to see
     /// how more rows look. Each is a menu command that exists already.
-    enum Kind: CaseIterable { case newSession, search, worktree, openFolder, prompts, settings }
+    enum Kind: CaseIterable { case newSession, search, openFolder, prompts, settings }
 
     let kind: Kind
     let manager: SessionManager
@@ -53,9 +53,6 @@ struct SidebarActionRow: NSViewRepresentable {
         case .search:
             SidebarActionRowView(symbol: "magnifyingglass", title: "Search", key: "\u{2318}P",
                                  toolTip: "Search sessions, files and commands (\u{2318}P)")
-        case .worktree:
-            SidebarActionRowView(symbol: "arrow.triangle.branch", title: "New Worktree",
-                                 key: "\u{21E7}\u{2318}N", toolTip: "New Worktree Session (\u{21E7}\u{2318}N)")
         case .openFolder:
             SidebarActionRowView(symbol: "folder", title: "Open Folder", key: "\u{2318}O",
                                  toolTip: "Open Folder (\u{2318}O)")
@@ -91,9 +88,6 @@ struct SidebarActionRow: NSViewRepresentable {
             view.onPress = { press in
                 (NSApp.delegate as? AppDelegate)?.showSessionSwitcher(fromSidebarPress: press)
             }
-            view.makeMenu = nil
-        case .worktree:
-            view.onPress = { _ in newWorktreeSessionFromSheet(manager) }
             view.makeMenu = nil
         case .openFolder:
             view.onPress = { _ in openFolderSession(manager) }

@@ -84,13 +84,15 @@ extension Welcome.Page {
 enum WelcomeMetrics {
     /// The window's one size: every page is composed for it.
     static let size = CGSize(width: 880, height: 560)
-    /// The words' column, the photo beside it.
-    static let column: CGFloat = 416
+    /// The words' column, the photo beside it. The same 48 to the
+    /// window's edge, to the photo and to the foot, so the words sit in
+    /// the middle of their column.
+    static let column: CGFloat = 432
     static let columnLeading: CGFloat = 48
-    static let columnTrailing: CGFloat = 32
+    static let columnTrailing: CGFloat = 48
     /// Where the heading starts: under the traffic lights, with room.
     static let headingTop: CGFloat = 80
-    static let footBottom: CGFloat = 40
+    static let footBottom: CGFloat = 48
     /// The photo's margin to the window's edges, and its corners.
     static let stageInset: CGFloat = 16
     static let stageRadius: CGFloat = 12

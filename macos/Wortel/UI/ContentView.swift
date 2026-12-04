@@ -514,11 +514,12 @@ struct SidebarSectionHeaderContent: View {
     /// The window whose sidebar this is: a folded section speaks for its
     /// sessions only.
     let window: SessionWindow
-    /// Pinned, or the folderless "Sessions".
+    /// Pinned, or the folderless section, headed "Recents" as the Claude
+    /// app's is (2026-12-04; it said "Sessions"). In code still `loose`.
     let isPinned: Bool
 
     var body: some View {
-        SidebarSectionLabel(title: isPinned ? "Pinned" : "Sessions",
+        SidebarSectionLabel(title: isPinned ? "Pinned" : "Recents",
                             collapsed: isPinned ? manager.pinnedCollapsed : manager.looseCollapsed,
                             attention: manager.attention(inPinned: isPinned, of: window),
                             working: manager.isWorking(inPinned: isPinned, of: window))

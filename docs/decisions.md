@@ -1969,6 +1969,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     Open Folder, Prompts and Settings, asked for "just to see how it
     looks". Each is a menu command that exists. Not decided: "two and no
     more" above stands until the owner says otherwise.
+  - **The folderless section is headed "Recents"**, as the Claude app's
+    is; it said "Sessions". It sorts by Recent unless you choose otherwise
+    in its "…", so under Name or Manual the word fits less well.
+    Everywhere else (docs, code, ⌘P's own "Sessions" group) the word is
+    unchanged.
   - **They stay put** while the list scrolls, which fades at its top edge
     under them. That replaced the line under the titlebar row, which came
     on while the list was scrolled: rows no longer go under that row.

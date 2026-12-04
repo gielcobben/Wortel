@@ -17,10 +17,10 @@ struct SidebarActions: View {
         // two rows and not the list's snapshot.
         let keys = manager.showsShortcutHints
         VStack(spacing: 0) {
-            SidebarActionRow(kind: .newSession, manager: manager, home: home, showsKey: keys)
-                .frame(height: SidebarActionRowView.height)
-            SidebarActionRow(kind: .search, manager: manager, home: home, showsKey: keys)
-                .frame(height: SidebarActionRowView.height)
+            ForEach(SidebarActionRow.Kind.allCases, id: \.self) { kind in
+                SidebarActionRow(kind: kind, manager: manager, home: home, showsKey: keys)
+                    .frame(height: SidebarActionRowView.height)
+            }
         }
         // Air under the traffic lights, as the Claude app's first row has,
         // and the room a section keeps under its last row, so the two read
@@ -31,7 +31,9 @@ struct SidebarActions: View {
 }
 
 struct SidebarActionRow: NSViewRepresentable {
-    enum Kind { case newSession, search }
+    /// On trial past New and Search (2026-12-04): the owner asked to see
+    /// how more rows look. Each is a menu command that exists already.
+    enum Kind: CaseIterable { case newSession, search, worktree, openFolder, prompts, settings }
 
     let kind: Kind
     let manager: SessionManager
@@ -51,6 +53,18 @@ struct SidebarActionRow: NSViewRepresentable {
         case .search:
             SidebarActionRowView(symbol: "magnifyingglass", title: "Search", key: "\u{2318}P",
                                  toolTip: "Search sessions, files and commands (\u{2318}P)")
+        case .worktree:
+            SidebarActionRowView(symbol: "arrow.triangle.branch", title: "New Worktree",
+                                 key: "\u{21E7}\u{2318}N", toolTip: "New Worktree Session (\u{21E7}\u{2318}N)")
+        case .openFolder:
+            SidebarActionRowView(symbol: "folder", title: "Open Folder", key: "\u{2318}O",
+                                 toolTip: "Open Folder (\u{2318}O)")
+        case .prompts:
+            SidebarActionRowView(symbol: "clock.arrow.circlepath", title: "Prompts", key: "\u{2318}Y",
+                                 toolTip: "Prompt History (\u{2318}Y)")
+        case .settings:
+            SidebarActionRowView(symbol: "gearshape", title: "Settings", key: "\u{2318},",
+                                 toolTip: "Settings (\u{2318},)")
         }
         configure(view)
         return view
@@ -77,6 +91,18 @@ struct SidebarActionRow: NSViewRepresentable {
             view.onPress = { press in
                 (NSApp.delegate as? AppDelegate)?.showSessionSwitcher(fromSidebarPress: press)
             }
+            view.makeMenu = nil
+        case .worktree:
+            view.onPress = { _ in newWorktreeSessionFromSheet(manager) }
+            view.makeMenu = nil
+        case .openFolder:
+            view.onPress = { _ in openFolderSession(manager) }
+            view.makeMenu = nil
+        case .prompts:
+            view.onPress = { _ in (NSApp.delegate as? AppDelegate)?.showPromptHistory(nil) }
+            view.makeMenu = nil
+        case .settings:
+            view.onPress = { _ in (NSApp.delegate as? AppDelegate)?.showSettings(nil) }
             view.makeMenu = nil
         }
     }
@@ -196,7 +222,10 @@ final class SidebarActionRowView: NSView {
         // The key in the slot, or just before the "…" when that is there.
         let keySize = keyLabel.intrinsicContentSize
         let keyWidth = ceil(keySize.width)
-        let keyX = moreButton.isHidden ? slot.midX - keyWidth / 2 : slot.minX - 4 - keyWidth
+        // Centred on the slot as ⌘1…⌘9 are, but never closer than 6pt to the
+        // pill's end, which a wide one (⇧⌘N) would reach.
+        let keyX = moreButton.isHidden ? min(slot.midX - keyWidth / 2, pill.maxX - 6 - keyWidth)
+            : slot.minX - 4 - keyWidth
         keyLabel.frame = backingAlignedRect(
             NSRect(x: keyX, y: bounds.midY - keySize.height / 2, width: keyWidth, height: keySize.height),
             options: .alignAllEdgesNearest)

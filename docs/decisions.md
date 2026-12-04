@@ -1965,6 +1965,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   - **The first row says "New"**, as Claude's does, asked for once it was
     in use. Its tooltip and VoiceOver still say "New Session", the Session
     menu's name for the same thing.
+  - **On trial the same day: four more rows** under Search: New Worktree,
+    Open Folder, Prompts and Settings, asked for "just to see how it
+    looks". Each is a menu command that exists. Not decided: "two and no
+    more" above stands until the owner says otherwise.
   - **They stay put** while the list scrolls, which fades at its top edge
     under them. That replaced the line under the titlebar row, which came
     on while the list was scrolled: rows no longer go under that row.

@@ -18,12 +18,14 @@ struct SidebarActions: View {
         let keys = manager.showsShortcutHints
         VStack(spacing: 0) {
             SidebarActionRow(kind: .newSession, manager: manager, home: home, showsKey: keys)
-                .frame(height: SidebarPillRowView.oneLineRowHeight)
+                .frame(height: SidebarActionRowView.height)
             SidebarActionRow(kind: .search, manager: manager, home: home, showsKey: keys)
-                .frame(height: SidebarPillRowView.oneLineRowHeight)
+                .frame(height: SidebarActionRowView.height)
         }
-        // The room a section keeps under its last row, so the two read as a
-        // group of their own above Pinned and the folders.
+        // Air under the traffic lights, as the Claude app's first row has,
+        // and the room a section keeps under its last row, so the two read
+        // as a group of their own above Pinned and the folders.
+        .padding(.top, 8)
         .padding(.bottom, SidebarPillRowView.sectionGap)
     }
 }
@@ -37,12 +39,12 @@ struct SidebarActionRow: NSViewRepresentable {
     let showsKey: Bool
 
     func makeNSView(context: Context) -> SidebarActionRowView {
-        // The menus' and the palette's glyphs for the same commands, and the
-        // Session menu's name: "New Session" whatever Settings starts, as ⌘N
-        // is called.
+        // The Session menu's name: "New Session" whatever Settings starts, as
+        // ⌘N is called. A plain plus rather than the menus' boxed one: at
+        // this size, in a row of its own, the box read as a checkbox.
         let view = switch kind {
         case .newSession:
-            SidebarActionRowView(symbol: "plus.square", title: "New Session", key: "\u{2318}N",
+            SidebarActionRowView(symbol: "plus", title: "New Session", key: "\u{2318}N",
                                  toolTip: "New Session (\u{2318}N)")
         case .search:
             SidebarActionRowView(symbol: "magnifyingglass", title: "Search", key: "\u{2318}P",
@@ -87,6 +89,12 @@ struct SidebarActionRow: NSViewRepresentable {
 /// press works in a window that isn't key yet, as a row's does.
 @MainActor
 final class SidebarActionRowView: NSView {
+    /// Taller than a session row's 30pt, as the Claude app's rows over its
+    /// list are: these two are a menu of their own, not entries in the list.
+    static let height: CGFloat = 32
+    /// The glyph: larger than the bottom bar's, and as dark as the title, so
+    /// it reads as part of the row rather than a grey mark beside it.
+    private static let glyphConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
     /// The row was clicked, with the mouse-down that began the click (nil
     /// from accessibility).
     var onPress: (NSEvent?) -> Void = { _ in }
@@ -126,8 +134,8 @@ final class SidebarActionRowView: NSView {
         self.toolTip = toolTip
 
         glyph.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(SidebarBarButton.glyph)
-        glyph.contentTintColor = .secondaryLabelColor
+            .withSymbolConfiguration(Self.glyphConfig)
+        glyph.contentTintColor = .labelColor
         glyph.imageScaling = .scaleNone
         // The session list's name font and colour (MarqueeName).
         label.font = .systemFont(ofSize: 13)
@@ -190,11 +198,14 @@ final class SidebarActionRowView: NSView {
         keyLabel.frame = backingAlignedRect(
             NSRect(x: keyX, y: bounds.midY - keySize.height / 2, width: keyWidth, height: keySize.height),
             options: .alignAllEdgesNearest)
-        // The glyph where a session's name starts (SessionRow's 20pt), and
-        // the title after it, clear of whatever the slot is showing.
-        let leading: CGFloat = 20, glyphSize: CGFloat = 16
-        glyph.frame = NSRect(x: leading, y: bounds.midY - glyphSize / 2, width: glyphSize, height: glyphSize)
-        let titleX = leading + glyphSize + 8
+        // The glyph centred on a column 26pt in, so a plus and a magnifying
+        // glass of different widths share one axis, and the title at 44pt:
+        // where the Claude app has them.
+        let glyphBox: CGFloat = 20, glyphAxis: CGFloat = 26
+        glyph.frame = backingAlignedRect(
+            NSRect(x: glyphAxis - glyphBox / 2, y: bounds.midY - glyphBox / 2, width: glyphBox, height: glyphBox),
+            options: .alignAllEdgesNearest)
+        let titleX: CGFloat = 44
         let end = !moreButton.isHidden ? moreButton.frame.minX - 4
             : !keyLabel.isHidden ? keyLabel.frame.minX - 8 : pill.maxX - 12
         let titleHeight = label.intrinsicContentSize.height

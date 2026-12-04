@@ -1950,8 +1950,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     the agent of the selected session was tried for ⌘N on 2026-11-18 and
     dropped as unpredictable; one rule for New wherever it is pressed.
   - **Named as the menus name them**, "New Session" (not Claude's "New")
-    and "Search" (not "Go to Session…", which undersells what ⌘P finds),
-    with the menus' glyphs.
+    and "Search" (not "Go to Session…", which undersells what ⌘P finds).
+    Drawn as the Claude app draws its rows, after the first look "didn't
+    feel properly aligned": a plain plus (the menus' boxed one read as a
+    checkbox), glyphs as dark as the titles and larger than the bottom
+    bar's, rows 32pt rather than a session row's 30, and 8pt of air under
+    the titlebar row.
   - **They stay put** while the list scrolls, which fades at its top edge
     under them. That replaced the line under the titlebar row, which came
     on while the list was scrolled: rows no longer go under that row.

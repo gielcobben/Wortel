@@ -1004,10 +1004,14 @@ struct SessionRow: View {
             // under the name that carried the branch mostly said the name
             // again as a slug (2026-12-04). Not while editing: the rename
             // field should start where every other one does.
+            // In an 18pt box from where names start, so it is centred on the
+            // axis the glyphs of New, Open, Search and Settings share (27pt
+            // in), and the name after it starts where their titles do (44pt).
             if isInWorktree && !isEditing {
                 Image(systemName: "arrow.triangle.branch")
                     .font(.system(size: 11))
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .frame(width: 18)
             }
             VStack(alignment: .leading, spacing: 1) {
                 if isEditing {

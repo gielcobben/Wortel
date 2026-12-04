@@ -9,6 +9,9 @@ import SwiftUI
 /// have. They stay put while the list scrolls under them, and the list fades
 /// at its top edge as it does at its bottom (`SidebarScrollView`).
 struct SidebarActions: View {
+    /// What `NSOutlineView.Style.sourceList` leaves above the first row.
+    static let listTopPadding: CGFloat = 10
+
     let manager: SessionManager
     let home: SessionWindow
 
@@ -23,10 +26,13 @@ struct SidebarActions: View {
             }
         }
         // Air under the traffic lights, as the Claude app's first row has,
-        // and the room a section keeps under its last row, so the two read
-        // as a group of their own above Pinned and the folders.
+        // and the room a section keeps under its last row, so these read as
+        // a group of their own above Pinned and the folders. Less the 10pt
+        // the source-list style puts above the list's first row (measured
+        // 2026-12-04: row 0 at y = 10 with no content inset), or the gap
+        // here came out 24pt against 14 between sections.
         .padding(.top, 8)
-        .padding(.bottom, SidebarPillRowView.sectionGap)
+        .padding(.bottom, SidebarPillRowView.sectionGap - SidebarActions.listTopPadding)
     }
 }
 

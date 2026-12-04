@@ -7,38 +7,60 @@ import SwiftUI
 /// and one main button on each (`docs/decisions.md`, 2026-12-04). It looks
 /// like the site, not like the rest of the app (`WelcomeStyle`).
 ///
-/// Every key and click works from the first frame: no animation here delays
-/// one. Pages move with the app's own motion (`Motion`): the words and the
-/// card leave a little to the left and fade in the closing time, the next
-/// come from the right in the opening time, going back is the mirror, and
-/// the photo under them cross-fades. Reduce Motion keeps only the fades.
+/// Between pages only what changes moves, each part on its own
+/// (`WelcomeMotion`). The dots and the row of buttons stay where they are:
+/// the dots' pill glides to the next page and the buttons' words cross-fade.
+/// The words leave quickly, softening as they fade, and the new heading,
+/// its paragraph and what can be set under it come in one after another,
+/// rising a few points out of a slight blur (dropping, going back). The
+/// card on the photo settles in the same way, a little larger, and the
+/// photo under it cross-fades, the new one settling from a hair larger.
+/// Every key and click works from the first frame: no animation here
+/// delays one. Reduce Motion keeps only the fades.
 struct WelcomeView: View {
     @Bindable var model: WelcomeModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var motion: WelcomeMotion { WelcomeMotion(forward: model.forward, reduced: reduceMotion) }
+
     var body: some View {
-        ZStack {
-            HStack(spacing: 0) {
-                Color.clear.frame(width: WelcomeMetrics.column)
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                part(.heading)
+                part(.lead)
+                    .padding(.top, 16)
+                part(.controls)
+                    .padding(.top, 24)
+                Spacer(minLength: 16)
+                HStack(spacing: 8) {
+                    part(.buttons, alignment: .leading)
+                        .fixedSize()
+                    Spacer(minLength: 8)
+                    WelcomeDots(model: model)
+                }
+            }
+            .padding(.top, WelcomeMetrics.headingTop)
+            .padding(.bottom, WelcomeMetrics.footBottom)
+            .padding(.leading, WelcomeMetrics.columnLeading)
+            .padding(.trailing, WelcomeMetrics.columnTrailing)
+            .frame(width: WelcomeMetrics.column, alignment: .leading)
+            ZStack {
                 ZStack {
                     WelcomeStage(photo: model.page.photo)
                         .id(model.page.photo)
-                        .transition(.opacity)
+                        .transition(motion.photo)
                 }
-                .padding([.top, .bottom, .trailing], WelcomeMetrics.stageInset)
-                .animation(.timingCurve(0.23, 1, 0.32, 1, duration: Motion.opening), value: model.page.photo)
+                .clipShape(RoundedRectangle(cornerRadius: WelcomeMetrics.stageRadius, style: .continuous))
+                part(.stage, alignment: .center)
             }
-            ZStack {
-                page(model.page)
-                    .id(model.page)
-                    .transition(transition)
-            }
-            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: Motion.opening), value: model.page)
+            .padding([.top, .bottom, .trailing], WelcomeMetrics.stageInset)
         }
         .frame(width: WelcomeMetrics.size.width, height: WelcomeMetrics.size.height)
         .background(WelcomeStyle.fog)
         .foregroundStyle(WelcomeStyle.ink)
         .tint(WelcomeStyle.accent)
+        // The transaction the parts' own timings ride on.
+        .animation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.5), value: model.page)
         // ⌘[ goes back, as it does in every Mac app with pages.
         .background(Button("Back") { model.back() }
             .keyboardShortcut("[", modifiers: .command)
@@ -46,13 +68,15 @@ struct WelcomeView: View {
             .accessibilityHidden(true))
     }
 
-    private var transition: AnyTransition {
-        let insertion: AnyTransition = reduceMotion ? .opacity
-            : .opacity.combined(with: .offset(x: model.forward ? 24 : -24))
-        let removal: AnyTransition = reduceMotion ? .opacity
-            : .opacity.combined(with: .offset(x: model.forward ? -16 : 16))
-        return .asymmetric(insertion: insertion,
-                           removal: removal.animation(.timingCurve(0.23, 1, 0.32, 1, duration: Motion.closing)))
+    /// One part of the page, swapped on its own when the page changes.
+    private func part(_ part: WelcomePart, alignment: Alignment = .topLeading) -> some View {
+        ZStack(alignment: alignment) {
+            page(model.page)
+                .environment(\.welcomePart, part)
+                .id(model.page)
+                .transition(motion.transition(for: part))
+        }
+        .frame(maxWidth: .infinity, maxHeight: part == .stage ? .infinity : nil, alignment: alignment)
     }
 
     @ViewBuilder
@@ -64,6 +88,109 @@ struct WelcomeView: View {
         case .skill: WelcomeSkillPage(model: model)
         case .folder: WelcomeFolderPage(model: model)
         }
+    }
+}
+
+/// The parts of a page that move on their own between pages.
+enum WelcomePart {
+    case heading, lead, controls, stage, buttons
+}
+
+private struct WelcomePartKey: EnvironmentKey {
+    static let defaultValue = WelcomePart.heading
+}
+
+extension EnvironmentValues {
+    /// Which part of its page a page view draws (`WelcomePageLayout`).
+    var welcomePart: WelcomePart {
+        get { self[WelcomePartKey.self] }
+        set { self[WelcomePartKey.self] = newValue }
+    }
+}
+
+/// How each part changes between pages. What leaves goes quickly and the
+/// same way whichever way you go (it was drawn before the direction was
+/// known); what arrives waits for it, then settles with the site's
+/// `--ease-settle`, the words one after another.
+struct WelcomeMotion {
+    let forward: Bool
+    let reduced: Bool
+
+    /// The site's curve for things arriving: quick in, long to rest.
+    private static func settle(_ duration: Double) -> Animation {
+        .timingCurve(0.16, 1, 0.3, 1, duration: duration)
+    }
+
+    /// After the old has mostly gone, so two lines of words never sit on
+    /// top of each other half-faded.
+    private static let after = 0.1
+
+    func transition(for part: WelcomePart) -> AnyTransition {
+        let rise: CGFloat = forward ? 10 : -10
+        switch part {
+        case .heading: return words(rise: rise, delay: 0)
+        case .lead: return words(rise: rise, delay: 0.05)
+        case .controls: return words(rise: rise, delay: 0.1)
+        case .stage:
+            return reduced ? fade(delay: 0.05) : .asymmetric(
+                insertion: .modifier(active: WelcomeChange(opacity: 0, blur: 8, y: rise * 1.6, scale: 0.96),
+                                     identity: .rest)
+                    .animation(Self.settle(0.6).delay(Self.after + 0.04)),
+                removal: .modifier(active: WelcomeChange(opacity: 0, blur: 6, scale: 0.98, inert: true),
+                                   identity: .rest)
+                    .animation(.easeOut(duration: 0.16)))
+        case .buttons:
+            // Only the words on them change: no movement at the foot.
+            return fade(delay: 0.04)
+        }
+    }
+
+    /// The photo cross-fades; the new one settles from a hair larger.
+    var photo: AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: WelcomeChange(opacity: 0, scale: reduced ? 1 : 1.05), identity: .rest)
+                .animation(Self.settle(0.9)),
+            removal: .modifier(active: WelcomeChange(opacity: 0), identity: .rest)
+                .animation(.easeInOut(duration: 0.5)))
+    }
+
+    private func words(rise: CGFloat, delay: Double) -> AnyTransition {
+        if reduced { return fade(delay: delay) }
+        return .asymmetric(
+            insertion: .modifier(active: WelcomeChange(opacity: 0, blur: 6, y: rise), identity: .rest)
+                .animation(Self.settle(0.5).delay(Self.after + delay)),
+            removal: .modifier(active: WelcomeChange(opacity: 0, blur: 6, inert: true), identity: .rest)
+                .animation(.easeOut(duration: 0.14)))
+    }
+
+    private func fade(delay: Double) -> AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: WelcomeChange(opacity: 0), identity: .rest)
+                .animation(.easeOut(duration: 0.2).delay(Self.after + delay)),
+            removal: .modifier(active: WelcomeChange(opacity: 0, inert: true), identity: .rest)
+                .animation(.easeOut(duration: 0.12)))
+    }
+}
+
+/// One state of a part on its way in or out. A leaving part is `inert` at
+/// once: its buttons stop answering, so Return during the change presses
+/// the new page's button, never the old one's.
+struct WelcomeChange: ViewModifier {
+    var opacity: Double = 1
+    var blur: CGFloat = 0
+    var y: CGFloat = 0
+    var scale: CGFloat = 1
+    var inert = false
+
+    static let rest = WelcomeChange()
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(inert)
+            .scaleEffect(scale)
+            .blur(radius: blur)
+            .offset(y: y)
+            .opacity(opacity)
     }
 }
 
@@ -99,10 +226,11 @@ enum WelcomeMetrics {
     static let stageRadius: CGFloat = 12
 }
 
-/// A page: a two-tone heading and a short paragraph at the left, what can be
-/// set under it, and the buttons and dots at the foot; on the photo, the
-/// card the page is about. The heading is the site's: the claim in ink, its
-/// other half in grey on the line under it, light, never a full stop.
+/// A page, as the parts `WelcomeView` moves one by one: a two-tone heading,
+/// a short paragraph, what can be set under it, the buttons, and the card on
+/// the photo. Each is drawn on its own, as `welcomePart` asks. The heading
+/// is the site's: the claim in ink, its other half in grey on the line
+/// under it, light, never a full stop.
 struct WelcomePageLayout<Controls: View, Stage: View, Buttons: View>: View {
     let model: WelcomeModel
     let title: String
@@ -111,44 +239,33 @@ struct WelcomePageLayout<Controls: View, Stage: View, Buttons: View>: View {
     @ViewBuilder var controls: Controls
     @ViewBuilder var stage: Stage
     @ViewBuilder var buttons: Buttons
+    @Environment(\.welcomePart) private var part
 
     var body: some View {
-        HStack(spacing: 0) {
+        switch part {
+        case .heading:
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title).foregroundStyle(WelcomeStyle.ink)
-                    Text(tone).foregroundStyle(WelcomeStyle.tone)
-                }
-                .font(WelcomeStyle.heading)
-                .tracking(-0.5)
-                .lineSpacing(2)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                Text(lead)
-                    .font(WelcomeStyle.lead)
-                    .foregroundStyle(WelcomeStyle.ink2)
-                    .lineSpacing(5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 16)
-                controls
-                    .padding(.top, 24)
-                Spacer(minLength: 16)
-                HStack(spacing: 8) {
-                    buttons
-                    Spacer(minLength: 8)
-                    WelcomeDots(model: model)
-                }
+                Text(title).foregroundStyle(WelcomeStyle.ink)
+                Text(tone).foregroundStyle(WelcomeStyle.tone)
             }
-            .padding(.top, WelcomeMetrics.headingTop)
-            .padding(.bottom, WelcomeMetrics.footBottom)
-            .padding(.leading, WelcomeMetrics.columnLeading)
-            .padding(.trailing, WelcomeMetrics.columnTrailing)
-            .frame(width: WelcomeMetrics.column, alignment: .leading)
+            .font(WelcomeStyle.heading)
+            .tracking(-0.5)
+            .lineSpacing(2)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+        case .lead:
+            Text(lead)
+                .font(WelcomeStyle.lead)
+                .foregroundStyle(WelcomeStyle.ink2)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+        case .controls:
+            controls
+        case .stage:
             stage
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding([.top, .bottom, .trailing], WelcomeMetrics.stageInset)
+        case .buttons:
+            HStack(spacing: 8) { buttons }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

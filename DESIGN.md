@@ -548,8 +548,13 @@ dimmed, as it never was: the cursor says where you are.
   pill, the ones already reached darker and a click away (back, or forward
   again), the rest faint. 48 to the window's edge, the photo and the foot.
   The cursor's blue marks what is chosen and
-  nothing else. Words and card move 24pt in with the app's motion tokens,
-  the photo cross-fades; Reduce Motion keeps only the fades.
+  nothing else. Between pages only what changes moves: the buttons and the
+  dots stay put (their words cross-fade, the pill glides). The old words
+  leave in 0.14s, softening as they fade; the new heading, paragraph and
+  controls follow 50ms apart, rising 10pt out of a 6pt blur with the
+  site's settle curve (dropping, going back). The card settles in larger
+  from 0.96, the photo cross-fades and settles from 1.05. Reduce Motion
+  keeps only the fades.
 
 Wording rules for all of these are in `docs/voice.md`.
 

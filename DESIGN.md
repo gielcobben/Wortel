@@ -542,7 +542,8 @@ dimmed, as it never was: the cursor says where you are.
   the site's fog and ink, the words at the left edge and the page's photo
   at the right (the site's four, neighbours never the same), with the real
   thing the page is about standing on it as a card: the agents on this Mac,
-  sidebar rows with the real dots, the skill, the folders. The card is a
+  sidebar rows with the real dots and the banner they send, the skill,
+  the folders. Each card is about five rows high, so the pages match. The card is a
   piece of the app's sidebar, drawn as the sidebar is: its glass, grey
   section headers, 30pt rows with a 14pt glyph, the neutral pill for the
   one chosen, so a choice already looks like where it will live. The

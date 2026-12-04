@@ -39,12 +39,14 @@ struct SidebarActionRow: NSViewRepresentable {
     let showsKey: Bool
 
     func makeNSView(context: Context) -> SidebarActionRowView {
-        // The Session menu's name: "New Session" whatever Settings starts, as
-        // ⌘N is called. A plain plus rather than the menus' boxed one: at
-        // this size, in a row of its own, the box read as a checkbox.
+        // "New", as the Claude app says it: the row is the only thing it
+        // could make. The tooltip and VoiceOver say "New Session", the
+        // Session menu's name for ⌘N. A plain plus rather than the menus'
+        // boxed one: at this size, in a row of its own, the box read as a
+        // checkbox.
         let view = switch kind {
         case .newSession:
-            SidebarActionRowView(symbol: "plus", title: "New Session", key: "\u{2318}N",
+            SidebarActionRowView(symbol: "plus", title: "New", spoken: "New Session", key: "\u{2318}N",
                                  toolTip: "New Session (\u{2318}N)")
         case .search:
             SidebarActionRowView(symbol: "magnifyingglass", title: "Search", key: "\u{2318}P",
@@ -94,7 +96,7 @@ final class SidebarActionRowView: NSView {
     static let height: CGFloat = SidebarPillRowView.oneLineRowHeight
     /// The glyph: larger than the bottom bar's, and as dark as the title, so
     /// it reads as part of the row rather than a grey mark beside it.
-    static let glyphConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+    static let glyphConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
     /// The row was clicked, with the mouse-down that began the click (nil
     /// from accessibility).
     var onPress: (NSEvent?) -> Void = { _ in }
@@ -127,7 +129,7 @@ final class SidebarActionRowView: NSView {
         didSet { if menuOpen != oldValue { needsDisplay = true; updateTrailing() } }
     }
 
-    init(symbol: String, title: String, key: String, toolTip: String) {
+    init(symbol: String, title: String, spoken: String? = nil, key: String, toolTip: String) {
         label = NSTextField(labelWithString: title)
         keyLabel = NSTextField(labelWithString: key)
         super.init(frame: .zero)
@@ -152,7 +154,7 @@ final class SidebarActionRowView: NSView {
 
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(title)
+        setAccessibilityLabel(spoken ?? title)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 

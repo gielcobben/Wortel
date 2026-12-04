@@ -1958,10 +1958,13 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   - **The whole sidebar went to the Claude app's scale with them**, chosen
     over enlarging the two rows alone, which would have looked a size
     larger than the list under them. Measured off the two apps side by side
-    at 2x: rows 34pt (were 30; two-line rows 48, were 44), names 14pt (were
-    13), text 18pt in (was 20), the pill 8pt from the sidebar's edges (was
-    10). Section headers stay 13pt. The cost is about 12% fewer rows on
-    screen.
+    at 2x: rows 34pt (were 30; two-line rows 48, were 44), text 18pt in
+    (was 20), the pill 8pt from the sidebar's edges (was 10). The cost is
+    about 12% fewer rows on screen. Names went to Claude's 14pt too and
+    came back to 13 the same day, a point too big in use.
+  - **The first row says "New"**, as Claude's does, asked for once it was
+    in use. Its tooltip and VoiceOver still say "New Session", the Session
+    menu's name for the same thing.
   - **They stay put** while the list scrolls, which fades at its top edge
     under them. That replaced the line under the titlebar row, which came
     on while the list was scrolled: rows no longer go under that row.

@@ -23,8 +23,9 @@ final class SidebarPillRowView: NSTableRowView, ContextMenuHost {
     /// glyphs of New Session and Search stand on: 10pt into the pill, as the
     /// Claude app's list sits under its glyphs (it was 20, with a 10pt inset).
     static let textLeading: CGFloat = 18
-    /// A session's name, and its rename field (it was 13).
-    static let nameFont: CGFloat = 14
+    /// A session's name, and its rename field. 13: 14 was tried with the
+    /// Claude app's 34pt rows on 2026-12-04 and was a point too big.
+    static let nameFont: CGFloat = 13
     /// The room between two sections, under an open section's last row
     /// (`gapBelow`).
     static let sectionGap: CGFloat = 14

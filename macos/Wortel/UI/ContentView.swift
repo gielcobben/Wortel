@@ -409,9 +409,9 @@ struct SidebarRowContent: View {
             //   too close to the edge;
             // - down, 2pt past the name's ink at both ends (its tallest
             //   letters to its baseline), which is centred 0.25pt below the
-            //   row's middle: 8.5 above and 8 below in a 30pt row with a
-            //   13pt name, so 10 and 9.5 in a 34pt row with a 14pt one
-            //   (2026-12-04, worked out, not yet placed by eye).
+            //   row's middle: 8.5 above and 8 below in a 30pt row, so 10.5
+            //   and 10 in the 34pt row (2026-12-04, worked out, not yet
+            //   placed by eye).
             // The only coloured thing at that end of the row; the attention
             // dots are at the other.
             .overlay(alignment: .leading) {
@@ -419,8 +419,8 @@ struct SidebarRowContent: View {
                     Capsule()
                         .fill(Color(nsColor: colour.nsColor))
                         .frame(width: 3)
-                        .padding(.top, 10)
-                        .padding(.bottom, 9.5)
+                        .padding(.top, 10.5)
+                        .padding(.bottom, 10)
                         .padding(.leading, SidebarPillRowView.pillInset.width + 4.5)
                         .allowsHitTesting(false)
                 }

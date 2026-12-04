@@ -833,8 +833,28 @@ final class MarkupPDFTests: XCTestCase {
         let corner = pixels.at(x: 0, y: 0)
         XCTAssertTrue((236...247).contains(corner.r) && corner.r == corner.g && corner.g == corner.b && corner.a == 255,
                       "\(corner)")
-        XCTAssertEqual(pixels.at(x: image.width / 2, y: 0).a, 0, "a line along the edge")
-        XCTAssertEqual(pixels.at(x: image.width / 2, y: image.height / 2).a, 0)
+        let (w, h) = (image.width, image.height)
+        for (x, y, side) in [(w / 2, 0, "top"), (w / 2, h - 1, "bottom"), (0, h / 2, "left"), (w - 1, h / 2, "right")] {
+            XCTAssertEqual(pixels.at(x: x, y: y).a, 0, "a line along the \(side)")
+        }
+        XCTAssertEqual(pixels.at(x: w / 2, y: h / 2).a, 0)
+
+        // The shadow's picture at either density, whatever this Mac's
+        // screen is: the page cut out on a pixel's edge, so its first pixel
+        // in from each side has no shadow and the one outside it has. Cut in
+        // the middle of a pixel (a reach of 11.5 points at 1x), the shadow
+        // lay over every page's edge on a screen that is not Retina.
+        for scale in [CGFloat(1), 2] {
+            for dark in [false, true] {
+                let picture = try XCTUnwrap(Pixels(try XCTUnwrap(PageShadow.image(dark: dark, pixels: scale))))
+                let inner = Int(PageShadow.room * scale), outer = picture.width - 1 - inner, middle = picture.width / 2
+                for (x, y, side) in [(inner, middle, "left"), (outer, middle, "right"),
+                                     (middle, inner, "one end"), (middle, outer, "the other end")] {
+                    XCTAssertEqual(picture.at(x: x, y: y).a, 0, "\(scale)x \(dark ? "dark" : "light"): shadow on the page at its \(side)")
+                }
+                XCTAssertGreaterThan(picture.at(x: inner - 1, y: middle).a, 0, "\(scale)x: no shadow past the page")
+            }
+        }
 
         // The shadow's picture: nothing inside the page's round, shadow past
         // its edge, darkest near it.

@@ -61,16 +61,26 @@ final class BrowserPageWatchTests: XCTestCase {
         XCTAssertEqual(changes, 3)
     }
 
-    /// A burst of writes is one reload.
+    /// A burst of writes is one reload: one for every quiet spell longer
+    /// than `settle` between them, and on a machine this fast, none. A busy
+    /// CI runner once stretched a 20 ms sleep past 150 ms, which made two
+    /// bursts and rightly two reloads; the gaps are measured rather than
+    /// assumed, so that reads as what it is.
     func testABurstIsOneReload() async throws {
         try write("0", to: "index.html")
         watch.watch(page: path("index.html"), resources: [])
+        let clock = ContinuousClock()
+        var last: ContinuousClock.Instant?
+        var quietSpells = 0
         for round in 1...5 {
             try write(String(repeating: "x", count: round), to: "index.html")
+            let now = clock.now
+            if let last, now - last >= BrowserPageWatch.settle { quietSpells += 1 }
+            last = now
             try await Task.sleep(for: .milliseconds(20))
         }
         try await settle()
-        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(changes, 1 + quietSpells)
     }
 
     func testAFileThePageLoadedReloadsIt() async throws {

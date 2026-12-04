@@ -26,6 +26,9 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     /// Inside `windowShouldClose`: the window is closing already, and must
     /// not be closed again from in there.
     private var closingFromButton = false
+    /// ← and → between pages (`arrow(_:)`).
+    private var keyMonitor: Any?
+    private let dotsClicks = WelcomeDotsClickView()
 
     init(model: WelcomeModel) {
         self.model = model
@@ -61,9 +64,26 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         hosting.autoresizingMask = [.width, .height]
         hosting.frame = NSRect(origin: .zero, size: size)
         backdrop.addSubview(hosting)
+        // Over the page, where the dots are (`WelcomeDotsClickView`).
+        backdrop.addSubview(dotsClicks)
         window.contentView = backdrop
         window.setContentSize(size)
 
+        // Not `self?.arrow(event) ?? event`: that turns arrow's nil (taken)
+        // back into the event, which then reached nothing and every press
+        // played the system's error sound (2026-12-04).
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return event }
+                return self.arrow(event)
+            }
+        }
+        dotsClicks.pick = { [weak self] index in
+            guard let self, self.model.pages.indices.contains(index) else { return }
+            self.model.jump(to: self.model.pages[index])
+        }
+        dotsClicks.hover = { [weak self] index in self?.model.hoveredDot = index }
+        placeDots()
         model.onInstallFinished = { [weak self] in self?.comeBack() }
         model.onStepAside = { [weak self] agent in self?.stepAside(for: agent, beside: AppDelegate.mainWindow) }
     }
@@ -80,6 +100,45 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     func bringForward() {
         if card != nil { return card?.orderFront() ?? () }
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// ← goes back a page, → on to the next, with no modifier. Not while
+    /// someone is typing in the command field (the arrows move its caret
+    /// there), and not under the Open Folder sheet.
+    private func arrow(_ event: NSEvent) -> NSEvent? {
+        guard event.window === window, window.isKeyWindow, window.attachedSheet == nil,
+              !(window.firstResponder is NSText) else { return event }
+        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            .subtracting([.function, .numericPad])
+        guard modifiers.isEmpty else { return event }
+        switch event.keyCode {
+        case 123: model.back()
+        case 124: model.stepForward()
+        default: return event
+        }
+        return nil
+    }
+
+    /// The dots' click area over the dot row, kept to the pages there are
+    /// and the one you are on. The row is where `WelcomeView` puts it: its
+    /// right edge 4 past the column's margin (the dots' own spacing), its
+    /// middle on the buttons' row, 16 above the foot's margin.
+    private func placeDots() {
+        let pages = model.pages
+        let widths = pages.map { $0 == model.page ? WelcomeDot.currentWidth : WelcomeDot.width }
+        let total = widths.reduce(0, +)
+        let right = WelcomeMetrics.column - WelcomeMetrics.columnTrailing + 4
+        let middle = WelcomeMetrics.footBottom + 16
+        dotsClicks.frame = NSRect(x: right - total, y: middle - 12, width: total, height: 24)
+        dotsClicks.widths = widths
+        dotsClicks.reachable = pages.map { model.canJump(to: $0) }
+        withObservationTracking {
+            _ = model.pages
+            _ = model.page
+            _ = model.commandProblem
+        } onChange: { [weak self] in
+            DispatchQueue.main.async { self?.placeDots() }
+        }
     }
 
     // ---- stepping aside -------------------------------------------------------
@@ -142,6 +201,8 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
         card?.close()
         card = nil
         onClose?()

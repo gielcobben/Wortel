@@ -110,10 +110,21 @@ final class WelcomeModel {
         if index + 1 < pages.count { go(to: pages[index + 1], forward: true) } else { finish() }
     }
 
+    /// → : the next page, as its dot would take you there. Never the main
+    /// button's answer (it would ask for notifications, or install), and
+    /// never past the last page.
+    func stepForward() {
+        guard let index = pages.firstIndex(of: page), index + 1 < pages.count else { return }
+        jump(to: pages[index + 1])
+    }
+
     func back() {
         guard let index = pages.firstIndex(of: page), index > 0 else { return }
         go(to: pages[index - 1], forward: false)
     }
+
+    /// The dot under the pointer, by its place in `pages` (it darkens).
+    var hoveredDot: Int?
 
     /// Any page is a dot's click away, back or ahead. A page skipped is
     /// left unanswered: nothing asked, nothing written, and the command is

@@ -76,7 +76,7 @@ struct WelcomeAgentPage: View {
                           tone: noAgent ? "Pick one to install" : "Every new session starts it",
                           lead: noAgent
                             ? "Its own installer is typed into a terminal for you to read and run. This page comes back when it is done."
-                            : "⌘N opens a session with it running. ⌃⌘N is always a plain terminal.") {
+                            : "⌘N starts a session with it.\n⌃⌘N is always a plain terminal.") {
             if !noAgent { field }
         } stage: {
             WelcomeCardBox {
@@ -135,9 +135,6 @@ struct WelcomeAgentPage: View {
     /// session's shell, as written. `claude --model opus` works.
     private var field: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("New sessions start with")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(WelcomeStyle.ink2)
             TextField("", text: $model.commandDraft, prompt: Text("Nothing: a plain terminal"))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, design: .monospaced))
@@ -196,7 +193,7 @@ struct WelcomeNotificationsPage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topTrailing) {
-                WelcomeBanner(title: "Update the readme",
+                WelcomeBanner(model: model, title: "Update the readme",
                               message: "Should I also add the new flags to the changelog?")
                     .padding(12)
             }
@@ -257,52 +254,6 @@ struct WelcomeSidebarRow: View {
                 }
             }
             .frame(width: 14)
-        }
-    }
-}
-
-/// A notification as macOS shows one, at the photo's top right: the app's
-/// icon, the session's name, the start of the agent's answer. It comes in
-/// a moment after the page, as the real one follows the dot.
-struct WelcomeBanner: View {
-    let title: String
-    let message: String
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 8)
-                    Text("now")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                Text(message)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.primary.opacity(0.85))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(width: 304, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .strokeBorder(Color(nsColor: Chrome.hairlineStrong), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 16, x: 0, y: 8)
-        .opacity(shown ? 1 : 0)
-        .offset(x: shown || reduceMotion ? 0 : 24)
-        .onAppear {
-            withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.5).delay(0.8)) { shown = true }
         }
     }
 }

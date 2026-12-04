@@ -276,26 +276,31 @@ struct WelcomeDots: View {
     let model: WelcomeModel
 
     var body: some View {
+        let pages = model.pages
         HStack(spacing: 0) {
-            ForEach(Array(model.pages.enumerated()), id: \.element) { index, page in
+            ForEach(Array(pages.enumerated()), id: \.element) { index, page in
                 WelcomeDot(current: page == model.page,
-                           reachable: model.canJump(to: page)) {
+                           reachable: model.canJump(to: page),
+                           hovered: model.hoveredDot == index) {
                     model.jump(to: page)
                 }
-                .accessibilityLabel("Page \(index + 1) of \(model.pages.count)")
+                .accessibilityLabel("Page \(index + 1) of \(pages.count)")
                 .accessibilityAddTraits(page == model.page ? .isSelected : [])
             }
         }
-        // The dots' own 8 between them is inside each one's 14pt target.
+        // The dots' own 8 between them is inside each one's target.
         .padding(.horizontal, -4)
     }
 }
 
-private struct WelcomeDot: View {
+struct WelcomeDot: View {
+    static let width: CGFloat = 14
+    static let currentWidth: CGFloat = 24
+
     let current: Bool
     let reachable: Bool
+    let hovered: Bool
     let pick: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         Button(action: pick) {
@@ -303,21 +308,73 @@ private struct WelcomeDot: View {
             Capsule()
                 .fill(fill)
                 .frame(width: current ? 16 : 6, height: 6)
-                .frame(width: current ? 24 : 14, height: 24)
-                .contentShape(Rectangle())
+                .frame(width: current ? Self.currentWidth : Self.width, height: 24)
         }
         .buttonStyle(.plain)
-        // Not `.disabled`: that greys the current page's pill too.
-        .allowsHitTesting(reachable)
-        .onHover { hovered = $0 && reachable }
+        .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.12), value: hovered)
         .animation(.timingCurve(0.23, 1, 0.32, 1, duration: Motion.opening), value: current)
     }
 
     private var fill: Color {
-        if current || hovered { return WelcomeStyle.ink }
+        if current || (hovered && reachable) { return WelcomeStyle.ink }
         return reachable ? WelcomeStyle.tone.opacity(0.6) : WelcomeStyle.line2
     }
+}
+
+/// The dots' one click target, an AppKit view the window controller lays
+/// over the dot row, above everything SwiftUI draws: clicks never reached
+/// the dots inside the SwiftUI page (2026-12-04, measured: clicks landed
+/// on the row and not one reached a dot's button or a view inside it). A click picks the nearest dot that can be
+/// reached, never the page you are on, on mouse-up over the dot pressed.
+/// It never moves the window, and answers the first click.
+final class WelcomeDotsClickView: NSView {
+    var widths: [CGFloat] = []
+    var reachable: [Bool] = []
+    var pick: (Int) -> Void = { _ in }
+    var hover: (Int?) -> Void = { _ in }
+    private var pressed: Int?
+    private var tracking: NSTrackingArea?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The nearest dot that can be reached, by how far its centre is.
+    private func dot(at event: NSEvent) -> Int? {
+        let x = convert(event.locationInWindow, from: nil).x
+        var left: CGFloat = 0
+        var best: (index: Int, distance: CGFloat)?
+        for (index, width) in widths.enumerated() {
+            defer { left += width }
+            guard reachable.indices.contains(index), reachable[index] else { continue }
+            let distance = abs(x - (left + width / 2))
+            if best == nil || distance < best!.distance { best = (index, distance) }
+        }
+        return best?.index
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        pressed = dot(at: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let released = dot(at: event)
+        if let released, released == pressed { pick(released) }
+        pressed = nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) { hover(dot(at: event)) }
+    override func mouseEntered(with event: NSEvent) { hover(dot(at: event)) }
+    override func mouseExited(with event: NSEvent) { hover(nil) }
 }
 
 /// The page's main button: the ink pill, and what Return presses.

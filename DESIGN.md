@@ -550,7 +550,12 @@ dimmed, as it never was: the cursor says where you are.
   site's pill buttons: ink for the main one (what Return presses), the
   quiet grey for the rest. At the foot, a dot a page: the one you are on a
   short ink pill, every other one a click away, back or ahead, darkening
-  under the pointer. 40 to the window's edge, the photo, the top and the
+  under the pointer. A click on the row goes to the nearest dot it can,
+  never the one you are on. ← and → go a page back and on, as the dots do
+  (→ never presses the main button), except while typing in the command
+  field. Page 3's banner is a small window of its own over the photo, as
+  a real one is: the system's glass, lightly frosted, text drawn sharp by
+  AppKit, with the card's hairline and shadow. 40 to the window's edge, the photo, the top and the
   foot. Between pages only what changes moves: the buttons and the dots
   stay put (their words cross-fade, the pill glides). The old words
   leave in 0.14s, softening as they fade; the new heading, paragraph and

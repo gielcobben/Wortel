@@ -89,12 +89,12 @@ struct SidebarActionRow: NSViewRepresentable {
 /// press works in a window that isn't key yet, as a row's does.
 @MainActor
 final class SidebarActionRowView: NSView {
-    /// Taller than a session row's 30pt, as the Claude app's rows over its
-    /// list are: these two are a menu of their own, not entries in the list.
-    static let height: CGFloat = 32
+    /// A session row's height: the whole sidebar is at the Claude app's
+    /// scale (2026-12-04).
+    static let height: CGFloat = SidebarPillRowView.oneLineRowHeight
     /// The glyph: larger than the bottom bar's, and as dark as the title, so
     /// it reads as part of the row rather than a grey mark beside it.
-    private static let glyphConfig = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+    static let glyphConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
     /// The row was clicked, with the mouse-down that began the click (nil
     /// from accessibility).
     var onPress: (NSEvent?) -> Void = { _ in }
@@ -138,7 +138,7 @@ final class SidebarActionRowView: NSView {
         glyph.contentTintColor = .labelColor
         glyph.imageScaling = .scaleNone
         // The session list's name font and colour (MarqueeName).
-        label.font = .systemFont(ofSize: 13)
+        label.font = .systemFont(ofSize: SidebarPillRowView.nameFont)
         label.textColor = .labelColor
         label.lineBreakMode = .byTruncatingTail
         // A session row's ⌘1…⌘9 (SessionStatusIndicator).
@@ -198,14 +198,16 @@ final class SidebarActionRowView: NSView {
         keyLabel.frame = backingAlignedRect(
             NSRect(x: keyX, y: bounds.midY - keySize.height / 2, width: keyWidth, height: keySize.height),
             options: .alignAllEdgesNearest)
-        // The glyph centred on a column 26pt in, so a plus and a magnifying
-        // glass of different widths share one axis, and the title at 44pt:
-        // where the Claude app has them.
-        let glyphBox: CGFloat = 20, glyphAxis: CGFloat = 26
+        // The glyph's left edge on the column the list's text starts on, as
+        // the Claude app's list sits under its glyphs, and the title at 44pt,
+        // where it has them.
+        let glyphSize = glyph.image?.size ?? NSSize(width: 16, height: 16)
         glyph.frame = backingAlignedRect(
-            NSRect(x: glyphAxis - glyphBox / 2, y: bounds.midY - glyphBox / 2, width: glyphBox, height: glyphBox),
+            NSRect(x: SidebarPillRowView.textLeading, y: bounds.midY - glyphSize.height / 2,
+                   width: glyphSize.width, height: glyphSize.height),
             options: .alignAllEdgesNearest)
-        let titleX: CGFloat = 44
+        // 42, as a label draws its text 2pt into its frame: the text at 44.
+        let titleX: CGFloat = 42
         let end = !moreButton.isHidden ? moreButton.frame.minX - 4
             : !keyLabel.isHidden ? keyLabel.frame.minX - 8 : pill.maxX - 12
         let titleHeight = label.intrinsicContentSize.height

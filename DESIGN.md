@@ -229,8 +229,9 @@ the app.
 
 ## Type
 
-- **Interface:** the system font. Titles and rows 13pt regular. Folder headers
-  are the same 13pt in a grey of their own (`Chrome.sectionHeader`), not
+- **Interface:** the system font. Titles and rows 13pt regular, except the
+  sidebar's names, New Session and Search, which are 14pt, at the Claude
+  app's scale. Folder headers are 13pt in a grey of their own (`Chrome.sectionHeader`), not
   smaller and not bold. Between the tertiary, too faint on the glass (2.2:1
   in dark, 1.9:1 in light), and the secondary, too close to the rows (4.5:1,
   3.9:1). It measures 3.2:1 and 2.6:1, chosen by eye.
@@ -373,13 +374,14 @@ tab is the exception: a double-click keeps it, and zooms nothing.
 
 | | |
 | --- | --- |
-| Row | 30pt. With a line under the name (a worktree's branch, a reminder's time), 44pt |
-| Section header | 30pt |
+| Row | 34pt, at the Claude app's scale. With a line under the name (a worktree's branch, a reminder's time), 48pt |
+| Name | 14pt, 18pt in from the sidebar's edge (10pt into the pill). Section headers start there too |
+| Section header | 34pt |
 | Between sections | 14pt under an open section's last row, part of that row. None under a folded section, so folded folders stack like rows |
-| Selection pill | 8pt corners |
+| Selection pill | 8pt corners, 8pt in from each side of the sidebar |
 | Status | Centred in the last 34pt of the row. The dot and the close button share that slot, so nothing shifts on hover |
 | Session colour | A 3pt bar inside the pill's leading edge, in Finder's tag colours |
-| New Session, Search | Two rows over the list, 32pt (a session row's 30, plus air: they are a menu of their own), with the rows' hover pill and never a selected one. 8pt over them, under the titlebar row. The glyph at 14pt in the title's colour, centred on a column 26pt in; the title at 44pt, as the Claude app has them. They don't scroll: the list goes under them, fading over 20pt. 14pt under Search, as under a section |
+| New Session, Search | Two rows over the list, a session row's size, with the rows' hover pill and never a selected one. 8pt over them, under the titlebar row. The glyph at 15pt in the title's colour, its left edge on the names' column; the title 14pt at 44pt, as the Claude app has them. They don't scroll: the list goes under them, fading over 20pt. 14pt under Search, as under a section |
 | Their trailing slot | The row's key (⌘N, ⌘P) on hover and while ⌘ is held, where a session row shows ⌘1 to ⌘9. On New Session, a "…" with its menu on hover, the key before it |
 | Bottom edge | The list ends level with the top of ⓘ. While rows go on below, it fades out over the last 20pt, as an overflowing tab row does |
 

@@ -390,8 +390,8 @@ struct SidebarRowContent: View {
             returnKeyboard: { manager.returnKeyboardToSession() })
             // The selection pill is drawn by the row view (SidebarPillRowView),
             // full row width — this content just sits on top of it. 10pt into
-            // the pill, which is 10pt in from the row (its inset).
-            .padding(.leading, 20)
+            // the pill, which is 8pt in from the row (its inset).
+            .padding(.leading, SidebarPillRowView.textLeading)
             // Keeps a long name clear of the trailing slot the row view owns:
             // "…" and × while the row is hovered, the status dot at rest when
             // there is one, and otherwise only the pill's own edge. Room for
@@ -404,12 +404,14 @@ struct SidebarRowContent: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             // The colour you gave the session: a bar just inside the pill.
             // Placed off a screenshot at 2x, then by eye:
-            // - across, 4.5pt in from the pill's edge (10pt in), a device
+            // - across, 4.5pt in from the pill's edge, a device
             //   pixel nearer the name than the measured middle, which read as
             //   too close to the edge;
             // - down, 2pt past the name's ink at both ends (its tallest
             //   letters to its baseline), which is centred 0.25pt below the
-            //   row's middle: hence 8.5 above and 8 below in a 30pt row.
+            //   row's middle: 8.5 above and 8 below in a 30pt row with a
+            //   13pt name, so 10 and 9.5 in a 34pt row with a 14pt one
+            //   (2026-12-04, worked out, not yet placed by eye).
             // The only coloured thing at that end of the row; the attention
             // dots are at the other.
             .overlay(alignment: .leading) {
@@ -417,9 +419,9 @@ struct SidebarRowContent: View {
                     Capsule()
                         .fill(Color(nsColor: colour.nsColor))
                         .frame(width: 3)
-                        .padding(.top, 8.5)
-                        .padding(.bottom, 8)
-                        .padding(.leading, 14.5)
+                        .padding(.top, 10)
+                        .padding(.bottom, 9.5)
+                        .padding(.leading, SidebarPillRowView.pillInset.width + 4.5)
                         .allowsHitTesting(false)
                 }
             }
@@ -521,7 +523,7 @@ struct SidebarSectionHeaderContent: View {
                             attention: manager.attention(inPinned: isPinned, of: window),
                             working: manager.isWorking(inPinned: isPinned, of: window))
         // Placed exactly as a folder's title is.
-        .padding(.leading, 20)
+        .padding(.leading, SidebarPillRowView.textLeading)
         .padding(.trailing, 36)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -848,7 +850,7 @@ struct SidebarHeaderContent: View {
             // it too, and right-click sets or clears it.
             .help(root ?? "")
             // Where the rows' names start, so the two line up.
-            .padding(.leading, 20)
+            .padding(.leading, SidebarPillRowView.textLeading)
             // Clear of the "…" and "+" that appear on hover (SidebarPillRowView).
             .padding(.trailing, 56)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -1124,7 +1126,7 @@ private struct MarqueeName: View {
 
     var body: some View {
         Marquee(active: active) {
-            Text(text).font(.system(size: 13)).lineLimit(1)
+            Text(text).font(.system(size: SidebarPillRowView.nameFont)).lineLimit(1)
         }
         .accessibilityLabel(text)
     }
@@ -1909,7 +1911,7 @@ private struct SidebarRenameField: NSViewRepresentable {
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 13)
+        field.font = .systemFont(ofSize: SidebarPillRowView.nameFont)
         field.cell?.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.cell?.wraps = false

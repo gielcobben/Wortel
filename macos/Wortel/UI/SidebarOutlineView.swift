@@ -9,12 +9,22 @@ final class SidebarPillRowView: NSTableRowView, ContextMenuHost {
     /// How far the pill is inset from the row. Also what the close button keeps
     /// clear of the pill's edges, so its padding reads the same on all three
     /// sides it touches.
-    static let pillInset = NSSize(width: 10, height: 1)
+    /// 8pt across, the Claude app's (2026-12-04; it was 10).
+    static let pillInset = NSSize(width: 8, height: 1)
     /// The pill's corners: a tab's and a titlebar button's.
     static let pillRadius: CGFloat = 8
     /// A session row without a branch line (see `heightOfRowByItem`). The
     /// trailing slot's right clearance is measured on it, for every row.
-    static let oneLineRowHeight: CGFloat = 30
+    /// The Claude app's 34pt (2026-12-04; it was 30).
+    static let oneLineRowHeight: CGFloat = 34
+    /// A session row with a branch or a reminder under its name (it was 44).
+    static let twoLineRowHeight: CGFloat = 48
+    /// Where a row's text starts, a section header's too, and the column the
+    /// glyphs of New Session and Search stand on: 10pt into the pill, as the
+    /// Claude app's list sits under its glyphs (it was 20, with a 10pt inset).
+    static let textLeading: CGFloat = 18
+    /// A session's name, and its rename field (it was 13).
+    static let nameFont: CGFloat = 14
     /// The room between two sections, under an open section's last row
     /// (`gapBelow`).
     static let sectionGap: CGFloat = 14
@@ -511,8 +521,10 @@ final class SidebarCellView: NSTableCellView {
                                   respectFlipped: true, hints: nil)
                 } else {
                     let attrs: [NSAttributedString.Key: Any] = [
-                        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
-                    (title as NSString).draw(at: NSPoint(x: 20, y: rect.midY - 8), withAttributes: attrs)
+                        .font: NSFont.systemFont(ofSize: SidebarPillRowView.nameFont),
+                        .foregroundColor: NSColor.labelColor]
+                    (title as NSString).draw(at: NSPoint(x: SidebarPillRowView.textLeading, y: rect.midY - 8.5),
+                                             withAttributes: attrs)
                 }
             }
             return true
@@ -1328,7 +1340,9 @@ struct SidebarOutlineView: NSViewRepresentable {
             // goes under a section's last row, and a row's pill nearly
             // touches the next.
             let oneLine = SidebarPillRowView.oneLineRowHeight
-            if let session = (item as? SessionItem)?.session, session.hasSecondLine { return 44 + gapBelow(item) }
+            if let session = (item as? SessionItem)?.session, session.hasSecondLine {
+                return SidebarPillRowView.twoLineRowHeight + gapBelow(item)
+            }
             return oneLine + gapBelow(item)
         }
 

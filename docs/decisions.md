@@ -1954,8 +1954,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     Drawn as the Claude app draws its rows, after the first look "didn't
     feel properly aligned": a plain plus (the menus' boxed one read as a
     checkbox), glyphs as dark as the titles and larger than the bottom
-    bar's, rows 32pt rather than a session row's 30, and 8pt of air under
-    the titlebar row.
+    bar's, and 8pt of air under the titlebar row.
+  - **The whole sidebar went to the Claude app's scale with them**, chosen
+    over enlarging the two rows alone, which would have looked a size
+    larger than the list under them. Measured off the two apps side by side
+    at 2x: rows 34pt (were 30; two-line rows 48, were 44), names 14pt (were
+    13), text 18pt in (was 20), the pill 8pt from the sidebar's edges (was
+    10). Section headers stay 13pt. The cost is about 12% fewer rows on
+    screen.
   - **They stay put** while the list scrolls, which fades at its top edge
     under them. That replaced the line under the titlebar row, which came
     on while the list was scrolled: rows no longer go under that row.

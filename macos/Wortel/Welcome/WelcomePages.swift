@@ -81,35 +81,23 @@ struct WelcomeAgentPage: View {
         } stage: {
             WelcomeCardBox {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(noAgent ? "To install" : "On this Mac")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(WelcomeStyle.ink2)
-                        .padding(.horizontal, 16)
-                        .frame(height: 32, alignment: .bottom)
-                        .padding(.bottom, 4)
+                    WelcomeSidebarHeader(title: noAgent ? "To install" : "On this Mac")
                     if model.agentsFound == nil {
                         ProgressView().controlSize(.small)
                             .frame(maxWidth: .infinity)
                             .frame(height: 120)
                     } else {
                         ForEach(choices, id: \.command) { choice in
-                            WelcomeChoiceRow(selected: isSelected(choice.command)) {
-                                model.pick(choice.command)
-                            } label: {
-                                Text(choice.name)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(WelcomeStyle.ink)
-                                Spacer(minLength: 8)
-                                Text(choice.command.isEmpty ? "No command" : choice.command)
-                                    .font(.system(size: 12, design: choice.command.isEmpty ? .default : .monospaced))
-                                    .foregroundStyle(WelcomeStyle.ink2)
+                            WelcomeSidebarItem(symbol: choice.command.isEmpty ? "terminal" : "sparkle",
+                                               title: choice.name,
+                                               selected: isSelected(choice.command),
+                                               pick: { model.pick(choice.command) }) {
+                                WelcomeSidebarNote(text: choice.command.isEmpty ? "No command" : choice.command,
+                                                   mono: !choice.command.isEmpty)
                             }
-                            .accessibilityLabel(choice.name)
                         }
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
             }
         } buttons: {
             if noAgent, let agent = installChoice {
@@ -194,13 +182,13 @@ struct WelcomeNotificationsPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } stage: {
-            WelcomeCardBox(width: 288) {
-                VStack(spacing: 0) {
+            WelcomeCardBox {
+                VStack(alignment: .leading, spacing: 0) {
+                    WelcomeSidebarHeader(title: "my-app", chevron: true)
                     WelcomeSidebarRow(name: "Fix the login test", status: .working)
                     WelcomeSidebarRow(name: "Update the readme", status: .attention(.needsInput), selected: true)
                     WelcomeSidebarRow(name: "Rename the API", status: .attention(.turnDone))
                 }
-                .padding(8)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Three sessions: one working, one waiting on you, one done.")
@@ -232,7 +220,8 @@ struct WelcomeNotificationsPage: View {
     }
 }
 
-/// A row as the sidebar draws it, with the sidebar's own dots.
+/// A session's row as the sidebar draws it: the branch glyph a worktree
+/// has, and the sidebar's own dots in the status slot.
 struct WelcomeSidebarRow: View {
     enum Status {
         case working
@@ -244,12 +233,7 @@ struct WelcomeSidebarRow: View {
     var selected = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(name)
-                .font(.system(size: 13))
-                .foregroundStyle(WelcomeStyle.ink)
-                .lineLimit(1)
-            Spacer(minLength: 8)
+        WelcomeSidebarItem(symbol: "arrow.triangle.branch", title: name, selected: selected) {
             Group {
                 switch status {
                 case .working:
@@ -259,12 +243,8 @@ struct WelcomeSidebarRow: View {
                                  motion: kind.pulses ? .pulse : .still)
                 }
             }
-            .frame(width: 20)
+            .frame(width: 14)
         }
-        .padding(.horizontal, 12)
-        .frame(height: 32)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(selected ? WelcomeStyle.quiet : .clear))
     }
 }
 
@@ -286,38 +266,30 @@ struct WelcomeSkillPage: View {
         } stage: {
             WelcomeCardBox {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "doc.text")
-                            .font(.system(size: 13))
-                            .foregroundStyle(WelcomeStyle.ink2)
-                        Text(verbatim: "wortel")
-                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    HStack(spacing: 0) {
+                        WelcomeSidebarHeader(title: "The wortel skill")
                         Spacer(minLength: 8)
                         if model.skill == .installed {
-                            Label("Installed", systemImage: "checkmark")
-                                .labelStyle(.titleAndIcon)
-                                .font(.system(size: 12, weight: .medium))
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(WelcomeStyle.accent)
+                                .padding(.trailing, 10)
+                                .accessibilityLabel("Installed")
                         }
                     }
-                    .frame(height: 40)
-                    Rectangle().fill(WelcomeStyle.line).frame(height: 1)
-                    VStack(alignment: .leading, spacing: 0) {
-                        ability("rectangle.split.2x1", "Open a terminal beside itself")
-                        ability("plus.square.on.square", "Start another agent")
-                        ability("bell", "Tell you it is done")
-                    }
-                    .padding(.vertical, 8)
-                    Rectangle().fill(WelcomeStyle.line).frame(height: 1)
+                    WelcomeSidebarItem(symbol: "rectangle.split.2x1", title: "Open a terminal beside itself") { EmptyView() }
+                    WelcomeSidebarItem(symbol: "plus", title: "Start another agent") { EmptyView() }
+                    WelcomeSidebarItem(symbol: "bell", title: "Tell you it is done") { EmptyView() }
+                    Rectangle().fill(Color(nsColor: Chrome.hairline)).frame(height: 1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: "~/.claude/skills/wortel")
-                        Text(verbatim: "~/.agents/skills/wortel")
+                        WelcomeSidebarNote(text: "~/.claude/skills/wortel", mono: true)
+                        WelcomeSidebarNote(text: "~/.agents/skills/wortel", mono: true)
                     }
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(WelcomeStyle.tone)
-                    .padding(.vertical, 16)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
                 }
-                .padding(.horizontal, 16)
             }
         } buttons: {
             switch model.skill {
@@ -331,19 +303,6 @@ struct WelcomeSkillPage: View {
                 WelcomeMainButton(title: "Continue") { model.next() }
             }
         }
-    }
-
-    private func ability(_ symbol: String, _ text: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(WelcomeStyle.ink2)
-                .frame(width: 16)
-            Text(text)
-                .font(.system(size: 13))
-                .foregroundStyle(WelcomeStyle.ink)
-        }
-        .frame(height: 32)
     }
 
     private var detail: String {
@@ -382,12 +341,7 @@ struct WelcomeFolderPage: View {
         } stage: {
             WelcomeCardBox {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(caption)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(WelcomeStyle.ink2)
-                        .padding(.horizontal, 16)
-                        .frame(height: 32, alignment: .bottom)
-                        .padding(.bottom, 4)
+                    WelcomeSidebarHeader(title: caption)
                     if model.folders == nil {
                         ProgressView().controlSize(.small)
                             .frame(maxWidth: .infinity)
@@ -395,35 +349,19 @@ struct WelcomeFolderPage: View {
                     } else {
                         ForEach(model.listedFolders, id: \.self) { path in
                             let place = WelcomeModel.place(path)
-                            WelcomeChoiceRow(selected: path == model.selectedFolder) {
-                                model.selectedFolder = path
-                            } label: {
-                                Text(place.name)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(WelcomeStyle.ink)
-                                    .lineLimit(1)
-                                Spacer(minLength: 8)
-                                Text(place.parent)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(WelcomeStyle.ink2)
-                                    .lineLimit(1)
-                                    .truncationMode(.head)
+                            WelcomeSidebarItem(symbol: "folder", title: place.name,
+                                               selected: path == model.selectedFolder,
+                                               pick: { model.selectedFolder = path }) {
+                                WelcomeSidebarNote(text: place.parent)
                             }
-                            .accessibilityLabel(place.name)
                         }
                     }
-                    Rectangle().fill(WelcomeStyle.line).frame(height: 1)
-                        .padding(.horizontal, 8)
+                    Rectangle().fill(Color(nsColor: Chrome.hairline)).frame(height: 1)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                    WelcomeChoiceRow(selected: false, pick: chooseFolder) {
-                        Text("Open Folder\u{2026}")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(WelcomeStyle.ink)
-                        Spacer(minLength: 0)
-                    }
+                    WelcomeSidebarItem(symbol: "folder.badge.plus", title: "Open Folder\u{2026}",
+                                       pick: chooseFolder) { EmptyView() }
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
             }
         } buttons: {
             if let selected = model.selectedFolder {

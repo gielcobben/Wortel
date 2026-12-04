@@ -542,14 +542,16 @@ dimmed, as it never was: the cursor says where you are.
   the site's fog and ink, the words at the left edge and the page's photo
   at the right (the site's four, neighbours never the same), with the real
   thing the page is about standing on it as a card: the agents on this Mac,
-  sidebar rows with the real dots, the skill, the folders. The site's pill
-  buttons: ink for the main one (what Return presses), the quiet grey for
-  the rest. At the foot, a dot a page: the one you are on a short ink
-  pill, every other one a click away, back or ahead, darkening under the
-  pointer. 48 to the window's edge, the photo and the foot.
-  The cursor's blue marks what is chosen and
-  nothing else. Between pages only what changes moves: the buttons and the
-  dots stay put (their words cross-fade, the pill glides). The old words
+  sidebar rows with the real dots, the skill, the folders. The card is a
+  piece of the app's sidebar, drawn as the sidebar is: its glass, grey
+  section headers, 30pt rows with a 14pt glyph, the neutral pill for the
+  one chosen, so a choice already looks like where it will live. The
+  site's pill buttons: ink for the main one (what Return presses), the
+  quiet grey for the rest. At the foot, a dot a page: the one you are on a
+  short ink pill, every other one a click away, back or ahead, darkening
+  under the pointer. 40 to the window's edge, the photo, the top and the
+  foot. Between pages only what changes moves: the buttons and the dots
+  stay put (their words cross-fade, the pill glides). The old words
   leave in 0.14s, softening as they fade; the new heading, paragraph and
   controls follow 50ms apart, rising 10pt out of a 6pt blur with the
   site's settle curve (dropping, going back). The card settles in larger

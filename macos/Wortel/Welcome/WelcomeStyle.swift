@@ -96,19 +96,109 @@ struct WelcomeStage: View {
     }
 }
 
-/// What stands on the photo: a card in the page's fog, with the shadow the
-/// site's windows have on the lake.
+/// What stands on the photo: a piece of the app's own sidebar, drawn as the
+/// sidebar draws itself (`DESIGN.md`, Sidebar): the window's frosted glass
+/// washed as the session list is (`Chrome.sidebar`), grey section headers,
+/// 30pt rows with a 14pt glyph, and the neutral pill for the one chosen.
+/// So what someone picks here already looks like where it will live.
 struct WelcomeCardBox<Content: View>: View {
-    var width: CGFloat = 320
+    var width: CGFloat = 272
     @ViewBuilder var content: Content
 
     var body: some View {
         content
-            .frame(width: width)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(WelcomeStyle.card))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(WelcomeStyle.line2, lineWidth: 0.5))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .frame(width: width, alignment: .leading)
+            .background {
+                ZStack {
+                    Rectangle().fill(.regularMaterial)
+                    Color(nsColor: Chrome.sidebar)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color(nsColor: Chrome.hairlineStrong), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.22), radius: 24, x: 0, y: 16)
+    }
+}
+
+/// A section header, as the sidebar's folders are: 13pt in their own grey,
+/// lined up with the glyphs of the rows under it.
+struct WelcomeSidebarHeader: View {
+    let title: String
+    var chevron = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title)
+            if chevron {
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+            }
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(Color(nsColor: Chrome.sectionHeader))
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(height: 30, alignment: .leading)
+    }
+}
+
+/// A sidebar row: its glyph, its name, and at its end something grey (a
+/// command, a folder, a dot). The neutral pill under the one chosen, the
+/// hover fill under the pointer, as in the sidebar.
+struct WelcomeSidebarItem<Trailing: View>: View {
+    let symbol: String
+    let title: String
+    var selected = false
+    var pick: (() -> Void)?
+    @ViewBuilder var trailing: Trailing
+    @State private var hovered = false
+
+    var body: some View {
+        if let pick {
+            Button(action: pick) { row }
+                .buttonStyle(.plain)
+                .onHover { hovered = $0 }
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 14))
+                .foregroundStyle(Color(nsColor: Chrome.glyphOnGlass))
+                .frame(width: 20)
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundStyle(Color(nsColor: Chrome.textOnGlass))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            trailing
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color(nsColor: selected ? Chrome.selectedFill : (hovered ? Chrome.hoverFill : .clear))))
+        .contentShape(Rectangle())
+    }
+}
+
+/// The grey at a row's end: a command, a folder's place, a shortcut.
+struct WelcomeSidebarNote: View {
+    let text: String
+    var mono = false
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: mono ? 12 : 13, design: mono ? .monospaced : .default))
+            .foregroundStyle(Color(nsColor: Chrome.faintOnGlass))
+            .lineLimit(1)
+            .truncationMode(.head)
     }
 }
 
@@ -141,36 +231,5 @@ struct WelcomePillStyle: ButtonStyle {
                 .contentShape(Capsule())
                 .onHover { hovered = $0 }
         }
-    }
-}
-
-/// A row in a card that can be chosen: the accent's tint and a check on the
-/// one chosen, the quiet grey under the pointer.
-struct WelcomeChoiceRow<Label: View>: View {
-    let selected: Bool
-    let pick: () -> Void
-    @ViewBuilder var label: Label
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: pick) {
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(WelcomeStyle.accent)
-                    .frame(width: 16)
-                    .opacity(selected ? 1 : 0)
-                label
-            }
-            .padding(.leading, 8)
-            .padding(.trailing, 16)
-            .frame(height: 40)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(selected ? WelcomeStyle.accentSoft : (hovered ? WelcomeStyle.quiet : .clear)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

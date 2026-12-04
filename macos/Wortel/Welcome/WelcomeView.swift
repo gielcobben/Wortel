@@ -211,16 +211,16 @@ extension Welcome.Page {
 enum WelcomeMetrics {
     /// The window's one size: every page is composed for it.
     static let size = CGSize(width: 880, height: 560)
-    /// The words' column, the photo beside it. The same 48 to the
-    /// window's edge, to the photo and to the foot, so the words sit in
-    /// the middle of their column.
-    static let column: CGFloat = 432
-    static let columnLeading: CGFloat = 48
-    static let columnTrailing: CGFloat = 48
-    /// Where the heading starts: the same 48 as the sides and the foot,
+    /// The words' column, the photo beside it. The same 40 to the
+    /// window's edge, to the photo, to the top and to the foot, so the
+    /// words sit in the middle of their column.
+    static let column: CGFloat = 416
+    static let columnLeading: CGFloat = 40
+    static let columnTrailing: CGFloat = 40
+    /// Where the heading starts: the same 40 as the sides and the foot,
     /// clear of the traffic lights.
-    static let headingTop: CGFloat = 48
-    static let footBottom: CGFloat = 48
+    static let headingTop: CGFloat = 40
+    static let footBottom: CGFloat = 40
     /// The photo's margin to the window's edges, and its corners.
     static let stageInset: CGFloat = 16
     static let stageRadius: CGFloat = 12

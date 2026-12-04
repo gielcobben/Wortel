@@ -33,7 +33,7 @@ struct SidebarActions: View {
 struct SidebarActionRow: NSViewRepresentable {
     /// On trial past New and Search (2026-12-04): the owner asked to see
     /// how more rows look. Each is a menu command that exists already.
-    enum Kind: CaseIterable { case newSession, search, openFolder, settings }
+    enum Kind: CaseIterable { case newSession, openFolder, search, settings }
 
     let kind: Kind
     let manager: SessionManager
@@ -56,7 +56,7 @@ struct SidebarActionRow: NSViewRepresentable {
             SidebarActionRowView(symbol: "magnifyingglass", title: "Search", key: "\u{2318}P",
                                  toolTip: "Search sessions, files and commands (\u{2318}P)")
         case .openFolder:
-            SidebarActionRowView(symbol: "folder", title: "Open Folder", key: "\u{2318}O",
+            SidebarActionRowView(symbol: "folder", title: "Open", spoken: "Open Folder", key: "\u{2318}O",
                                  toolTip: "Open Folder (\u{2318}O)")
         case .settings:
             SidebarActionRowView(symbol: "gearshape", title: "Settings", key: "\u{2318},",

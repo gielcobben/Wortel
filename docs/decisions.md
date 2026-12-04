@@ -1970,8 +1970,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   - **The first row says "New"**, as Claude's does, asked for once it was
     in use. Its tooltip and VoiceOver still say "New Session", the Session
     menu's name for the same thing.
-  - **On trial the same day: more rows** under Search: Open Folder and
-    Settings, asked for "just to see how it looks". Each is a menu command
+  - **On trial the same day: more rows**, Open (Open Folder…, ⌘O) after
+    New and Settings after Search, asked for "just to see how it looks". Each is a menu command
     that exists. New Worktree and Prompts (⌘Y) were among them and taken
     out after a look (New Worktree is still in New's "…"). Not decided: "two and no
     more" above stands until the owner says otherwise.

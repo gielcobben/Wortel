@@ -220,14 +220,15 @@ final class SidebarActionRowView: NSView {
         keyLabel.frame = backingAlignedRect(
             NSRect(x: keyX, y: bounds.midY - keySize.height / 2, width: keyWidth, height: keySize.height),
             options: .alignAllEdgesNearest)
-        // The glyph's left edge on the column the list's text starts on, as
-        // the Claude app's list sits under its glyphs, and the title at 44pt,
-        // where it has them.
-        let glyphSize = glyph.image?.size ?? NSSize(width: 16, height: 16)
-        glyph.frame = backingAlignedRect(
-            NSRect(x: SidebarPillRowView.textLeading, y: bounds.midY - glyphSize.height / 2,
-                   width: glyphSize.width, height: glyphSize.height),
-            options: .alignAllEdgesNearest)
+        // Every row's glyph centred on one axis, so a plus (15pt wide) and a
+        // folder (19pt) stand in one column rather than starting at one
+        // edge. 27pt in keeps the widest, the folder, on the names' column
+        // (18pt), as the Claude app's list sits under its glyphs. The title
+        // at 44pt, where it has them.
+        let box = NSSize(width: 24, height: 24), axis = SidebarPillRowView.textLeading + 9
+        glyph.imageAlignment = .alignCenter
+        glyph.frame = NSRect(x: axis - box.width / 2, y: bounds.midY - box.height / 2,
+                             width: box.width, height: box.height)
         // 42, as a label draws its text 2pt into its frame: the text at 44.
         let titleX: CGFloat = 42
         let end = !moreButton.isHidden ? moreButton.frame.minX - 4

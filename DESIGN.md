@@ -380,7 +380,7 @@ tab is the exception: a double-click keeps it, and zooms nothing.
 | Selection pill | 8pt corners, 8pt in from each side of the sidebar |
 | Status | Centred in the last 34pt of the row. The dot and the close button share that slot, so nothing shifts on hover |
 | Session colour | A 3pt bar inside the pill's leading edge, in Finder's tag colours |
-| New, Search | Two rows over the list, a session row's size, with the rows' hover pill and never a selected one. 8pt over them, under the titlebar row. The glyph at 14pt in the title's colour, its left edge on the names' column; the title 13pt at 44pt, as the Claude app has them. The first says "New" and is New Session at Home (⌥⌘N), its tooltip says so. They don't scroll: the list goes under them, fading over 20pt. 14pt under Search, as under a section |
+| New, Search | Two rows over the list, a session row's size, with the rows' hover pill and never a selected one. 8pt over them, under the titlebar row. The glyph at 14pt in the title's colour, every row's centred on one axis 27pt in (the widest, the folder, then starts on the names' column); the title 13pt at 44pt, as the Claude app has them. The first says "New" and is New Session at Home (⌥⌘N), its tooltip says so. They don't scroll: the list goes under them, fading over 20pt. 14pt under Search, as under a section |
 | Their trailing slot | The row's key (⌥⌘N, ⌘P) on hover and while ⌘ is held, where a session row shows ⌘1 to ⌘9. On New Session, a "…" with its menu on hover, the key before it |
 | Bottom edge | The list ends level with the top of ⓘ. While rows go on below, it fades out over the last 20pt, as an overflowing tab row does |
 

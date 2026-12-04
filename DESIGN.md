@@ -545,8 +545,8 @@ dimmed, as it never was: the cursor says where you are.
   sidebar rows with the real dots, the skill, the folders. The site's pill
   buttons: ink for the main one (what Return presses), the quiet grey for
   the rest. At the foot, a dot a page: the one you are on a short ink
-  pill, the ones already reached darker and a click away (back, or forward
-  again), the rest faint. 48 to the window's edge, the photo and the foot.
+  pill, every other one a click away, back or ahead, darkening under the
+  pointer. 48 to the window's edge, the photo and the foot.
   The cursor's blue marks what is chosen and
   nothing else. Between pages only what changes moves: the buttons and the
   dots stay put (their words cross-fade, the pill glides). The old words

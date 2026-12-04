@@ -269,9 +269,9 @@ struct WelcomePageLayout<Controls: View, Stage: View, Buttons: View>: View {
     }
 }
 
-/// How far along: a dot a page, the current one a short pill in ink. A page already
-/// reached is a click away, back or forward again: its dot darkens under
-/// the pointer. One not reached yet is fainter and does nothing.
+/// How far along: a dot a page, the current one a short pill in ink. Every
+/// other page is a click away, back or ahead: its dot darkens under the
+/// pointer.
 struct WelcomeDots: View {
     let model: WelcomeModel
 
@@ -316,7 +316,7 @@ private struct WelcomeDot: View {
 
     private var fill: Color {
         if current || hovered { return WelcomeStyle.ink }
-        return reachable ? WelcomeStyle.tone : WelcomeStyle.line2
+        return reachable ? WelcomeStyle.tone.opacity(0.6) : WelcomeStyle.line2
     }
 }
 

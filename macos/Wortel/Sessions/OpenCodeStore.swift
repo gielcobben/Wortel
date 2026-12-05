@@ -98,7 +98,7 @@ enum OpenCodeStore {
             """
         guard let rows = db.rows(sql, [id, Int64(since.timeIntervalSince1970 * 1000)]) else { return nil }
         let text = rows.compactMap { $0.first.flatMap { $0 } }
-            .compactMap { text(ofJSON: $0) }
+            .compactMap { Self.text(ofJSON: $0) }
             .joined(separator: "\n\n")
         return text.isEmpty ? nil : text
     }

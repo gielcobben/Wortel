@@ -538,31 +538,50 @@ dimmed, as it never was: the cursor says where you are.
 - **An empty state is a few centred lines**, with a small grey glyph at most.
   Never an illustration.
 - **The welcome is a window of its own, and it looks like the site**, not
-  like the rest of the app: it is where the site hands over. 880 by 560,
-  the site's fog and ink, the words at the left edge and the page's photo
-  at the right (the site's four, neighbours never the same), with the real
-  thing the page is about standing on it as a card: the agents on this Mac,
-  sidebar rows with the real dots and the banner they send, the skill,
-  the folders. Each card is about five rows high, so the pages match. The card is a
-  piece of the app's sidebar, drawn as the sidebar is: its glass, grey
-  section headers, 30pt rows with a 14pt glyph, the neutral pill for the
-  one chosen, so a choice already looks like where it will live. The
-  site's pill buttons: ink for the main one (what Return presses), the
-  quiet grey for the rest. At the foot, a dot a page: the one you are on a
-  short ink pill, every other one a click away, back or ahead, darkening
-  under the pointer. A click on the row goes to the nearest dot it can,
-  never the one you are on. ← and → go a page back and on, as the dots do
-  (→ never presses the main button), except while typing in the command
-  field. Page 3's banner is a small window of its own over the photo, as
-  a real one is: the system's glass, lightly frosted, text drawn sharp by
-  AppKit, with the card's hairline and shadow. 40 to the window's edge, the photo, the top and the
-  foot. Between pages only what changes moves: the buttons and the dots
-  stay put (their words cross-fade, the pill glides). The old words
+  like the rest of the app: it is where the site hands over. 880 by 560, in
+  the middle of the screen, the site's fog and ink, the words at the left
+  edge and the page's photo at the right (the site's four, neighbours never
+  the same). 40 to the window's edge, the photo, the top and the foot.
+- **Each welcome page has one short paragraph** under its heading, whose
+  last two or three words are held together with no-break spaces so none
+  ends alone. Evening out every line was tried and was too much. A shortcut
+  in it is a keycap, as the site's `kbd` (21pt, 13pt type), in a paragraph
+  laid out word by word so the caps don't push lines apart.
+- **What a welcome page asks is asked in the words' column**, in a pop-up:
+  44pt, 10pt corners, the choice in 15pt medium, the command or the folder's
+  place in grey, the system's menu under it. Nobody saw that the card on the
+  photo could be clicked, so the question is not left to it. The whole box
+  takes the click, from an AppKit view over the page. Page 2's menu ends in
+  "Custom Command…", which turns the box into the command field.
+- **On the photo stands the real thing the page is about**, at the app's
+  own sizes, never scaled: the app's icon in the middle (1); the agents on
+  this Mac as a piece of the sidebar, which can also be clicked (2); the
+  app's window from its top-left corner, running off the photo's right and
+  bottom (3 and 5), with its titlebar row, New, Open, Search and Settings,
+  34pt rows with the sidebar's real dots, and the terminal's own type; the
+  skill and what it lets an agent do (4). Page 3 keeps to three sessions
+  and a prompt: five rows and three lines of output read as busy. A scene
+  per page that played the app was tried and turned down (2026-12-04).
+- **The welcome's buttons are the site's pills**: ink for the main one
+  (what Return presses), the quiet grey for the rest. A main button waiting
+  on the system (Allow Notifications, until the question is answered) shows
+  a small turning ring before its title and takes no second press.
+- **Its dots**: one a page, the one you are on a short ink pill, every other
+  one a click away, back or ahead, darkening under the pointer. A click on
+  the row goes to the nearest dot it can, never the one you are on. ← and →
+  go a page back and on, as the dots do (→ never presses the main button),
+  except while typing in the command field. The window does not move by its
+  background: clicks on rows were taken as drags.
+- **Page 3's banner is a small window of its own** over the photo, as a
+  real one is: the system's glass, lightly frosted, text drawn sharp by
+  AppKit, with the card's hairline and shadow.
+- **Between welcome pages only what changes moves**: the buttons and the
+  dots stay put (their words cross-fade, the pill glides). The old words
   leave in 0.14s, softening as they fade; the new heading, paragraph and
-  controls follow 50ms apart, rising 10pt out of a 6pt blur with the
-  site's settle curve (dropping, going back). The card settles in larger
-  from 0.96, the photo cross-fades and settles from 1.05. Reduce Motion
-  keeps only the fades.
+  controls follow 50ms apart, rising 10pt out of a 6pt blur with the site's
+  settle curve (dropping, going back). The card settles in larger from 0.96,
+  the photo cross-fades and settles from 1.05. Reduce Motion keeps only the
+  fades.
 
 Wording rules for all of these are in `docs/voice.md`.
 

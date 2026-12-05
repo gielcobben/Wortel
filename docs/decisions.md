@@ -144,6 +144,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   session exists, so a first launch shows one thing. Closing it is Skip;
   quitting half way opens it again on the same page. Only on the real data
   folder: a test copy meets it only with `WORTEL_WELCOME=1`.
+- **2026-12-05. The welcome asks in pop-ups, and its pictures are the
+  app's window.** The first build asked in the cards on the photos. Nobody
+  saw that they could be clicked, and the folder list there read as loose
+  pieces. Pages 2 and 5 now ask in a pop-up beside the words; pages 3 and 5
+  show the window the choice leads to. Tried and turned down on the way: the
+  choices in the column with a still picture of the app, and with a scene
+  per page that played it ("terrible"; kept on a local branch,
+  `welcome-film-experiment`). Do not redesign the pages around animation
+  without being asked.
 - **2026-12-04. An existing install that never named a command meets the
   welcome once.** After the update, over the running app, and never again
   once closed. One with a command set never sees it by itself. The people

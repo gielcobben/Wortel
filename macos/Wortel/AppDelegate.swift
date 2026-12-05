@@ -469,6 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // on the Dock icon to launch the app). On a first run the welcome
         // opens the first of them at its end, with the agent it was told.
         let openedWithFolder = welcomeMode == .firstRun ? pendingFolders.first : nil
+        if openedWithFolder != nil { alsoOpenedAtFirstLaunch = Array(pendingFolders.dropFirst()) }
         if openedWithFolder == nil { pendingFolders.forEach { manager.openFolder($0, starting: .preferred) } }
         pendingFolders = []
         RecentFoldersMenu.shared.open = { [weak self] path in self?.openRecentFolder(path) }
@@ -1280,7 +1281,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // "Wortel … is ready": come forward, where the update icon is.
             // Restarting is still yours to click. The welcome's test banner:
             // back to the welcome.
-            if [Updater.notificationID, "welcome.test"].contains(response.notification.request.identifier) {
+            if response.notification.request.identifier == "welcome.test", let welcomeWindow {
+                NSApp.activate(ignoringOtherApps: true)
+                welcomeWindow.bringForward()
+            } else if [Updater.notificationID, "welcome.test"].contains(response.notification.request.identifier) {
                 bringForward(activating: true)
             }
             if let idString = response.notification.request.content.userInfo[Self.sessionKey] as? String,
@@ -1308,6 +1312,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         window?.makeKeyAndOrderFront(nil)
     }
     private var pendingFolders: [String] = []
+    /// Folders dropped at a first launch after the first: opened when the
+    /// welcome ends, with it.
+    private var alsoOpenedAtFirstLaunch: [String] = []
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
@@ -2980,16 +2987,27 @@ extension AppDelegate: WelcomeHost {
         // without a window on screen and the welcome fades over what it
         // leads to.
         releaseMainWindow(below: welcome?.window.isVisible == true ? welcome?.window : nil)
+        // The others first, so the first one is what ends up selected.
+        for other in alsoOpenedAtFirstLaunch {
+            RecentFoldersMenu.note(other)
+            manager.openFolder(other, starting: .preferred)
+        }
+        alsoOpenedAtFirstLaunch = []
         if let start = folder ?? (skipped ? model.openedWithFolder : nil) {
             RecentFoldersMenu.note(start)
             manager.openFolder(start, starting: .preferred)
-        } else if model.mode == .firstRun, manager.sessions.isEmpty {
+        } else if model.mode == .firstRun {
             // Skipped: a terminal, as any first launch had. Not Now on the
             // folder page: the agent it was told, at home, in a folder of
-            // its own (as ⌥⌘N).
+            // its own (as ⌥⌘N). An installer's terminal is neither, unless
+            // the agent was started in it.
+            let onlyInstallers = manager.sessions.allSatisfy {
+                model.installSessions.contains($0.id) && $0.runningAgent == nil
+            }
             if skipped {
-                manager.newSession(starting: .plain)
-            } else {
+                if manager.sessions.isEmpty { manager.newSession(starting: .plain) }
+            } else if manager.sessions.isEmpty
+                        || (onlyInstallers && NewSessionCommand.line(for: AppSettings.shared.newSessionCommand) != nil) {
                 manager.newHomeSession(via: .home, starting: .preferred)
             }
         }

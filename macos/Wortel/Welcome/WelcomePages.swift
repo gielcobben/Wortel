@@ -112,10 +112,7 @@ struct WelcomeAgentPage: View {
             } else {
                 WelcomeMainButton(title: "Continue", enabled: model.commandProblem == nil) { model.next() }
             }
-            WelcomeQuietButton(title: "Not Now") {
-                if noAgent { model.pick("") }
-                model.next()
-            }
+            WelcomeQuietButton(title: "Not Now") { model.skipAgent() }
         }
     }
 
@@ -216,7 +213,8 @@ struct WelcomeAgentPage: View {
     /// The command field, the pop-up's size, with the menu at its end.
     private var field: some View {
         HStack(spacing: 0) {
-            TextField("", text: $model.commandDraft, prompt: Text("Leave empty for a plain terminal"))
+            TextField("", text: Binding(get: { model.commandDraft }, set: { model.typed($0) }),
+                      prompt: Text("Leave empty for a plain terminal"))
                 .textFieldStyle(.plain)
                 .font(.system(size: 15, design: .monospaced))
                 .foregroundStyle(WelcomeStyle.ink)

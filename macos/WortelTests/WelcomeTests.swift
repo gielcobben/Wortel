@@ -170,4 +170,19 @@ final class WelcomeTests: XCTestCase {
         XCTAssertNil(RecentFolders.agent(for: "gemini"))
         XCTAssertNil(RecentFolders.agent(for: nil))
     }
+
+    /// A worktree of a repository in Documents is told from its pointer, so
+    /// reading the list never reaches into Documents.
+    func testAGuardedRepositoryIsToldFromTheWorktreesPointer() {
+        let home = "/Users/someone"
+        let files = ["\(home)/.wortel/worktrees/app/x/.git": "gitdir: \(home)/Documents/app/.git/worktrees/x\n",
+                     "\(home)/.wortel/worktrees/site/y/.git": "gitdir: \(home)/Developer/site/.git/worktrees/y\n"]
+        func repository(_ path: String) -> String? {
+            RecentFolders.guardedRepository(of: path, home: home, pointer: { files[$0] })
+        }
+        XCTAssertEqual(repository("\(home)/.wortel/worktrees/app/x"), "\(home)/Documents/app")
+        XCTAssertEqual(repository("\(home)/.wortel/worktrees/app/x/src"), "\(home)/Documents/app")
+        XCTAssertNil(repository("\(home)/.wortel/worktrees/site/y"))
+        XCTAssertNil(repository("\(home)/Developer/plain"))
+    }
 }

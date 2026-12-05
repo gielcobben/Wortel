@@ -19,6 +19,31 @@ enum RecentFolders {
         guarded.contains { FolderRoot.root("\(home)/\($0)", contains: path) }
     }
 
+    /// The repository of a worktree (or of a folder in one) whose repository
+    /// is in a guarded folder, told from its `.git` pointer alone: following
+    /// the pointer, as `GitWorktree` does, would reach into that folder and
+    /// bring up macOS's question. nil for anything else, which is then
+    /// resolved as usual. `pointer` reads the `.git` file at a path, nil when
+    /// there is none or it is a folder.
+    static func guardedRepository(of path: String, home: String, pointer: (String) -> String?) -> String? {
+        var directory = path
+        while directory != "/", !directory.isEmpty {
+            if let text = pointer((directory as NSString).appendingPathComponent(".git")),
+               text.hasPrefix("gitdir:") {
+                var gitDir = text.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !gitDir.hasPrefix("/") { gitDir = (directory as NSString).appendingPathComponent(gitDir) }
+                gitDir = (gitDir as NSString).standardizingPath
+                guard isGuarded(gitDir, home: home) else { return nil }
+                // `<repo>/.git/worktrees/<name>`, or a bare one in `.bare`.
+                let common = ((gitDir as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
+                let leaf = (common as NSString).lastPathComponent
+                return leaf == ".git" || leaf == ".bare" ? (common as NSString).deletingLastPathComponent : common
+            }
+            directory = (directory as NSString).deletingLastPathComponent
+        }
+        return nil
+    }
+
     /// Whether `path` is no place to begin: the home folder or anything above
     /// it, the agents' own folders, a temporary folder, or the Library.
     static func isExcluded(_ path: String, home: String, chatRoot: String) -> Bool {

@@ -114,13 +114,17 @@ enum AgentSkill {
         FileManager.default.fileExists(atPath: file(destination, home: home).path)
     }
 
-    /// True when a copy is neither on disk nor said yes to: what the welcome's
-    /// skill page and the popover's Setup row offer.
+    /// True when a copy is not on disk and was either not said yes to, or was
+    /// and the write failed (nothing recorded as written): what the welcome's
+    /// skill page and the popover's Setup row offer. A copy written and then
+    /// deleted stays deleted.
     static func isOffered(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                           defaults: UserDefaults = .standard) -> Bool {
         guard applies else { return false }
         return Destination.allCases.contains { destination in
-            allowed(destination, defaults: defaults) != true && !isInstalled(destination, home: home)
+            !isInstalled(destination, home: home)
+                && (allowed(destination, defaults: defaults) != true
+                    || defaults.string(forKey: destination.writtenKey) == nil)
         }
     }
 

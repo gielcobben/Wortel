@@ -56,6 +56,22 @@ final class AgentSkillTests: XCTestCase {
 
     /// The record of Claude Code's copy keeps the key it always had, so an
     /// install from before the shared folder is not written over.
+    /// A yes whose file could not be written is offered again; one written
+    /// and then deleted stays deleted.
+    func testAFailedWriteIsStillOffered() {
+        let defaults = UserDefaults(suiteName: "skill-\(UUID().uuidString)")!
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        for destination in AgentSkill.Destination.allCases {
+            defaults.set(true, forKey: destination.allowedKey)
+        }
+        guard AgentSkill.applies else { return }
+        XCTAssertTrue(AgentSkill.isOffered(home: home, defaults: defaults))
+        for destination in AgentSkill.Destination.allCases {
+            defaults.set("digest", forKey: destination.writtenKey)
+        }
+        XCTAssertFalse(AgentSkill.isOffered(home: home, defaults: defaults))
+    }
+
     func testClaudeCodesRecordKeepsItsKey() {
         XCTAssertEqual(AgentSkill.Destination.claude.writtenKey, "agentSkill.writtenDigest")
         XCTAssertNotEqual(AgentSkill.Destination.agents.writtenKey, AgentSkill.Destination.claude.writtenKey)

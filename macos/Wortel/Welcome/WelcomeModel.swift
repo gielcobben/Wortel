@@ -55,6 +55,15 @@ final class WelcomeModel {
     var commandDraft: String
     /// An installer typed on a prompt, while the welcome waits beside it.
     private(set) var installing: AgentInstall.Agent?
+    /// The sessions installers were typed into: they are not the session a
+    /// first run ends in.
+    private(set) var installSessions: Set<UUID> = []
+
+    /// The person picked or typed a command here, and it is not saved yet.
+    @ObservationIgnored private var commandTouched = false
+    /// The agent page was answered (Continue, or Not Now): nothing chooses
+    /// for them after that.
+    @ObservationIgnored private var commandSettled = false
 
     private(set) var askedNotifications = false
     private(set) var testSent = false
@@ -92,10 +101,14 @@ final class WelcomeModel {
     /// The pages shown, in order. Worked out again as answers come in: the
     /// skill page goes for someone who chose a terminal on a Mac with no
     /// agent.
+    /// The page on screen is always among them: it can stop applying while
+    /// it is up (the agent search comes back empty), and without its place
+    /// in the list no button would move.
     var pages: [Welcome.Page] {
-        Welcome.pages(openedWithFolder: openedWithFolder != nil,
-                      skillInstalled: skillWasThereAtStart,
-                      terminalWithoutAgent: agentsFound == [] && trimmedCommand.isEmpty)
+        let shown = Welcome.pages(openedWithFolder: openedWithFolder != nil,
+                                  skillInstalled: skillWasThereAtStart,
+                                  terminalWithoutAgent: agentsFound == [] && trimmedCommand.isEmpty)
+        return shown.contains(page) ? shown : (shown + [page]).sorted()
     }
 
     /// Read once: the page should not vanish under the person after they
@@ -190,7 +203,7 @@ final class WelcomeModel {
     /// Leaving a page forward: what it was told is kept.
     private func leave(_ page: Welcome.Page) {
         switch page {
-        case .agent: saveCommand()
+        case .agent: confirmCommand()
         case .skill: if !skillAnswered, skill == .offered || skill == .claudeHasIt { answerSkill(false) }
         default: break
         }
@@ -233,9 +246,12 @@ final class WelcomeModel {
     @ObservationIgnored private var newestAgent: String?
 
     /// The most recently used agent, chosen already: only while nothing is
-    /// set in Settings and the person has not reached the page yet.
+    /// set in Settings and the person has not chosen or answered. The page
+    /// may be up when the agents are found (a quit on it, or a shell slow to
+    /// answer). Never on a replay: there an empty setting is their choice.
     private func choosePreferred() {
-        guard AppSettings.shared.newSessionCommand.isEmpty, page < .agent,
+        guard mode != .replay, AppSettings.shared.newSessionCommand.isEmpty,
+              !commandTouched, !commandSettled,
               let found = agentsFound, let first = found.first else { return }
         if let newestAgent, found.contains(newestAgent) {
             commandDraft = newestAgent
@@ -255,7 +271,39 @@ final class WelcomeModel {
         return nil
     }
 
-    func pick(_ command: String) { commandDraft = command }
+    func pick(_ command: String) {
+        commandDraft = command
+        commandTouched = true
+    }
+
+    /// Typed into the field.
+    func typed(_ command: String) {
+        guard command != commandDraft else { return }
+        pick(command)
+    }
+
+    /// Leaving the agent page forward: what it shows is the answer. An agent
+    /// that is only on offer to install is no answer: saved, every new
+    /// session would type a command the Mac does not have.
+    private func confirmCommand() {
+        if agentsFound == [], AgentInstall.offered.contains(where: { $0.command == trimmedCommand }) {
+            commandDraft = AppSettings.shared.newSessionCommand
+        } else {
+            saveCommand()
+        }
+        commandTouched = false
+        commandSettled = true
+    }
+
+    /// Not Now on the agent page: new sessions keep starting what they did.
+    func skipAgent() {
+        commandDraft = AppSettings.shared.newSessionCommand
+        typesCommand = false
+        commandTouched = false
+        commandSettled = true
+        guard let index = pages.firstIndex(of: page), index + 1 < pages.count else { return }
+        go(to: pages[index + 1], forward: true)
+    }
 
     private func saveCommand() {
         guard commandProblem == nil else { return }
@@ -267,6 +315,7 @@ final class WelcomeModel {
     /// the welcome aside until it has run.
     func install(_ agent: AgentInstall.Agent) {
         guard let session = host?.welcomeOfferInstall(agent.line) else { return }
+        installSessions.insert(session.id)
         installing = agent
         commandDraft = agent.command
         onStepAside(agent)
@@ -305,7 +354,7 @@ final class WelcomeModel {
         if found || !AgentDiscovery.scan(names: [agent.command]).isEmpty {
             Permissions.shared.noteAgent()
             agentsFound = (agentsFound ?? []).filter { $0 != agent.command } + [agent.command]
-            commandDraft = agent.command
+            pick(agent.command)
         }
         onInstallFinished()
     }
@@ -383,6 +432,12 @@ final class WelcomeModel {
                     var isDirectory: ObjCBool = false
                     guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
                           isDirectory.boolValue else { return nil }
+                    if let guarded = RecentFolders.guardedRepository(of: path, home: home, pointer: { file in
+                        var isFolder: ObjCBool = false
+                        guard FileManager.default.fileExists(atPath: file, isDirectory: &isFolder),
+                              !isFolder.boolValue else { return nil }
+                        return try? String(contentsOfFile: file, encoding: .utf8)
+                    }) { return guarded }
                     return GitWorktree.repositoryHome(containing: path) ?? path
                 })
             await MainActor.run {
@@ -458,7 +513,10 @@ final class WelcomeModel {
     func finish(folder: String? = nil) {
         guard !ended else { return }
         ended = true
-        saveCommand()
+        // Only what was chosen: a pick not confirmed yet, or, on a first run,
+        // the agent the folder page showed starting when its button opened
+        // the folder. A replay with nothing picked changes nothing.
+        if commandTouched || (mode == .firstRun && folder != nil && !commandSettled) { confirmCommand() }
         host?.welcomeEnded(self, folder: folder ?? openedWithFolder, skipped: false)
     }
 
@@ -479,8 +537,9 @@ final class WelcomeModel {
         case .declined, .failed: skillAnswer = .declined
         case .offered, .claudeHasIt: skillAnswer = .notOffered
         }
-        let agent = NewSessionCommand.line(for: AppSettings.shared.newSessionCommand) == nil
-            ? AgentName.noAgent : AgentName(command: chosenAgent)
+        let command = AppSettings.shared.newSessionCommand
+        let agent: AgentName = NewSessionCommand.line(for: command) == nil
+            ? .noAgent : AgentCommands.agent(in: command).map { AgentName(command: $0) } ?? .other
         let notificationState: NotificationState
         switch notifications {
         case .granted: notificationState = .granted

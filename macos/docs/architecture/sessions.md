@@ -41,11 +41,13 @@ Session in “Acme”" filed a session under Acme and started it wherever the
 *selected* session was standing, which looked exactly like it had worked. The
 resolution order is: an explicit `cwd` (the CLI, a worktree, ⌘O), then the named
 folder's directory, then the selected session's **`originCwd`**, then that
-session's folder's directory, then nil so `wortel.conf`'s `working-directory =
-home` answers. An agent started by Settings' command that would land at home
+session's folder's directory, then the start folder if Settings names one
+(`StartFolder`), then nil so `wortel.conf`'s `working-directory = home`
+answers. An agent started by Settings' command that would land at home
 (or in another agent's folder under `~/Wortel`) gets a folder of its own
-instead (`ChatFolder`, see `settings.md`). Two things about it are
-load-bearing:
+instead (`ChatFolder`, see `settings.md`), or starts in the start folder
+when one is set. `newHomeSession` (⌥⌘N, New, a new window) goes straight to
+the start folder, else home. Two things about it are load-bearing:
 
 - **`originCwd`, not `cwd`.** `cwd` tracks the shell's pwd reports, so
   inheriting it meant a session opened beside one you had taken three levels

@@ -30,6 +30,11 @@ the side column and the bottom strip. In code a split you made is
 not the pane defined below. Splits date from 2026-11-26. They are on
 `main` and not in a release yet.
 
+**Start folder.** Where a session at Home starts: the Mac's home folder, or
+the folder chosen in Settings. It stands in for home (New, ⌥⌘N, a new
+window, the session made at launch) and changes nothing about ⌘N in a
+folder. In code `StartFolder`. Not "working directory" or "default folder".
+
 **Start cover.** The empty page over a new session's terminal while the line
 it was made with is still starting. What is typed under it is held.
 
@@ -194,7 +199,7 @@ when the person says yes, and kept up to date while it is unchanged.
 **The welcome.** The five pages a new install opens on, in a window of their
 own, and Help ▸ Welcome to Wortel. It asks which agent new sessions start,
 asks for notifications and the skill, and ends in a folder with the agent
-running. Not "onboarding", "the tour" (that is `/learn`) or "wizard". In code
+running (its last page also offers the start folder). Not "onboarding", "the tour" (that is `/learn`) or "wizard". In code
 `Welcome`, in events `welcome_*`.
 
 **Setup.** The section of the sidebar's permissions popover for what this Mac

@@ -442,6 +442,7 @@ struct WelcomeFolderPage: View {
                         .font(.system(size: 12))
                         .foregroundStyle(WelcomeStyle.tone)
                 }
+                if let start = model.offeredStartFolder { startFolder(start) }
                 if let missing = model.missingFolder {
                     Text("\(WelcomeModel.place(missing).name) is not there any more.")
                         .font(.system(size: 13))
@@ -489,6 +490,28 @@ struct WelcomeFolderPage: View {
                 WelcomeMainButton(title: "Open Folder\u{2026}") { chooseFolder() }
             }
             WelcomeQuietButton(title: "Not Now") { model.notNow() }
+        }
+    }
+
+    /// The start folder, offered beside the folder chosen: the folder it is
+    /// kept in, with a switch, drawn as page 1's usage-data line is. Off
+    /// until switched on. The words flip the switch too.
+    private func startFolder(_ path: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Toggle("Make \(StartFolder.display(path)) your start folder", isOn: $model.makesStartFolder)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            (Text("Make \(StartFolder.display(path)) your start folder. ")
+                .foregroundStyle(WelcomeStyle.ink)
+             + Text("Sessions you start outside a folder open there, not in your home\u{00A0}folder.")
+                .foregroundStyle(WelcomeStyle.ink2))
+                .font(.system(size: 12))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+                .onTapGesture { model.makesStartFolder.toggle() }
         }
     }
 

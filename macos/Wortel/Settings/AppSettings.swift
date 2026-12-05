@@ -98,6 +98,25 @@ final class AppSettings {
         }
     }
 
+    /// Where a session at Home starts, as chosen in Settings (Start folder):
+    /// a folder's path, or empty for the Mac's home folder, which is how it
+    /// starts out. Read through `StartFolder`, which also answers for a
+    /// folder that has gone. Set with `setStartFolder`, so what is kept is
+    /// always a tidy path, and choosing the home folder itself keeps nothing.
+    private(set) var startFolder: String
+
+    /// Choose the start folder: a path, or nil (or the home folder) for home.
+    func setStartFolder(_ path: String?) {
+        let stored = path.map { StartFolder.stored(for: $0) } ?? ""
+        guard stored != startFolder else { return }
+        startFolder = stored
+        if stored.isEmpty {
+            defaults.removeObject(forKey: Self.startFolderKey)
+        } else {
+            defaults.set(stored, forKey: Self.startFolderKey)
+        }
+    }
+
     /// Whether new sessions start with a command at all, which is when New
     /// Terminal exists.
     var startsSessionsWithCommand: Bool { NewSessionCommand.line(for: newSessionCommand) != nil }
@@ -114,6 +133,7 @@ final class AppSettings {
     /// the choice made there carries over.
     static let serversKey = "browser.opensServersInDefaultBrowser"
     static let newSessionCommandKey = "sessions.newSessionCommand"
+    static let startFolderKey = "sessions.startFolder"
     static let appearanceKey = "app.appearance"
     static let hiddenSidebarRowsKey = "sidebar.hiddenTopRows"
 
@@ -134,6 +154,7 @@ final class AppSettings {
             .trimmingCharacters(in: .whitespaces)
         savedCommand = command
         newSessionCommand = command
+        startFolder = StartFolder.stored(for: defaults.string(forKey: Self.startFolderKey) ?? "")
     }
 }
 

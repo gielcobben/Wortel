@@ -159,6 +159,46 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   who tried Wortel and never found "New sessions start with" are who it is
   for; everyone can replay it from the Help menu. In that case and in a
   replay it starts nothing unless a folder is opened on its last page.
+- **2026-12-05. Settings has Start folder: where a session at Home
+  starts.** Asked for by a user whose first command in every terminal was
+  `cd sites`. Who differs: where someone keeps their work (`~/Sites`,
+  `~/Developer`, `~/code`), which is decided once and which the app cannot
+  know. Home unless chosen. Built on the branch `start-folder`, not merged
+  yet. What was decided, with the owner, one question at a time:
+  - **It stands in for home and nothing else.** The session made at launch,
+    New and ⌥⌘N, ⌃⌥⌘N, a new window, ⌘N with nothing to inherit, and ⌘N
+    beside a session that was born at home (or the session from before the
+    setting would make the row look broken). ⌘N in a
+    folder still starts in that folder: the row that every terminal has
+    ("working directory for new sessions": home, the previous session's, or
+    a path) would have undone the four ways in, which already answer "the
+    previous session's".
+  - **An agent starts in it, with no folder of its own.** The folders under
+    `~/Wortel` (2026-11-19) exist because Claude forgets its trust answer
+    for the home folder only. Chosen over keeping them for agents and using
+    the start folder for plain terminals alone, which would have made the
+    row do nothing visible for someone whose New starts Claude. The cost:
+    conversations started there share one folder, and its `CLAUDE.md` is
+    the person's, so nothing tells the agent to offer `wortel cd` (the
+    skill still knows the command).
+  - **The menus keep "at Home".** "New Session in Sites" (the item naming
+    the folder) and "in Start Folder" were offered and not chosen: the
+    names stay as they are, and Home means where you start.
+  - **Named "Start folder"**, the asker's own word, over "Home folder"
+    (reads as the Mac's) and "New sessions start in" (promises more than it
+    covers: ⌘N in a folder).
+  - **A Settings row, not a menu item**: decided once. A pop-up like
+    Finder's "New Finder windows show", so nothing is typed and what is
+    stored always was a folder.
+  - **The welcome offers it on its last page, as a switch**, off until
+    switched on: the folder the chosen one is kept in. A sixth page was
+    turned down (a question for everyone, about something few change), and
+    so was leaving it to Settings alone. Other terminals keep this in their
+    settings and ask nobody at first launch.
+  - **A folder that is gone falls back to home and is kept**, as a folder's
+    root is.
+  - **Not counted**: no event (it would add a property to the privacy
+    page). How it works: `macos/docs/architecture/settings.md`.
 
 ## Window, terminal and keys
 

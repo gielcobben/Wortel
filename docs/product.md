@@ -93,7 +93,8 @@ the list so nobody builds them a third time.
 A new install opens on the welcome: five pages in a window of their own, one
 idea each. It asks which agent you use and makes that what a new session
 starts with, asks for notifications, offers the skill, and asks where your
-work is. Two minutes after a first launch someone has their own agent running
+work is (and, with a switch, whether the folder that is kept in is where new
+sessions start: Start folder in Settings). Two minutes after a first launch someone has their own agent running
 in their own folder. Skip and closing it leave a plain terminal, as before.
 An install that never named a command meets it once after the update; Help ▸
 Welcome to Wortel shows it again. Why, with the numbers: `decisions.md`,

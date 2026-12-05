@@ -1697,7 +1697,8 @@ final class SessionManager {
                                  lostAt: Date, keeper: pid_t) {
         lostKeepers[keeper]?.restarted += 1
         if let tab {
-            view.restartShell(workingDirectory: ChatFolder.terminalDirectory(session.cwd ?? session.originCwd),
+            view.restartShell(workingDirectory: ChatFolder.terminalDirectory(session.cwd ?? session.originCwd,
+                                                                             home: StartFolder.home),
                               sessionID: tab,
                               initialInput: nil)
             return
@@ -1900,12 +1901,21 @@ final class SessionManager {
         // Beside an agent in its folder under `~/Wortel`, a plain terminal
         // starts at home, where that agent was really started from
         // (`ChatFolder.terminalDirectory`); an agent still gets a new folder.
+        // With nothing to inherit, for that terminal, and beside a session
+        // born at home, home is the start folder when Settings names one
+        // (`StartFolder.standingIn`). Left at Home nothing changes: nil stays
+        // nil, and `wortel.conf` answers as it always has.
+        let custom = StartFolder.current
         let directory = cwd
             ?? existingDirectory(root(ofFolder: folder))
             ?? existingDirectory(root(ofFolder: selected?.folderPath))
-            ?? ChatFolder.terminalDirectory(existingDirectory(selected?.originCwd))
+            ?? StartFolder.standingIn(
+                for: ChatFolder.terminalDirectory(existingDirectory(selected?.originCwd),
+                                                  home: custom ?? NSHomeDirectory()),
+                custom: custom)
         // An agent headed for the home folder, or for another agent's own
-        // folder, gets one of its own. Not where the caller named the place.
+        // folder, gets one of its own, or the start folder when one is set.
+        // Not where the caller named the place.
         if cwd == nil, let own = agentFolder(for: directory, starting: start) {
             return makeSession(cwd: own.path, inFolder: dir, beside: beside, via: origin,
                                starting: start) { [weak self] session in
@@ -1936,9 +1946,20 @@ final class SessionManager {
     /// folder (`ChatFolder`), and what it is called until the agent names it.
     /// Only for Settings' command: a plain terminal still opens at home, and
     /// `wortel new -- <command>` starts where it was asked to.
+    ///
+    /// With a start folder set (`StartFolder`) that folder is the answer and
+    /// none is made: only the home folder has the trouble the folders under
+    /// `~/Wortel` are for. An agent there is still called for itself, since
+    /// every session in the start folder would share the folder's name.
     private func agentFolder(for directory: String?,
                              starting start: SessionStart) -> (path: String, name: String)? {
         let command = AppSettings.shared.newSessionCommand
+        if let custom = StartFolder.current {
+            guard start.usesPreferredCommand(stored: command),
+                  directory.map({ SessionMove.samePath($0, custom) }) ?? true
+                    || ChatFolder.wantsOwnFolder(directory) else { return nil }
+            return (custom, ChatFolder.sessionName(for: command))
+        }
         let rootInUse = sessions.contains { $0.originCwd.map { SessionMove.samePath($0, ChatFolder.root) } ?? false }
         guard start.usesPreferredCommand(stored: command), ChatFolder.wantsOwnFolder(directory),
               let path = ChatFolder.make(for: command, rootInUse: rootInUse) else { return nil }
@@ -1951,16 +1972,21 @@ final class SessionManager {
     /// to be looking at would put a `~` row inside "Wortel". This is the escape
     /// hatch from inheritance: one keystroke back to the top, from anywhere,
     /// without a `cd` and without a folder to point at first.
+    ///
+    /// "Home" is the start folder when Settings names one (`StartFolder`):
+    /// the same way out, to the place the person said they start from.
     @discardableResult
     func newHomeSession(via origin: SessionOrigin = .home, starting start: SessionStart) -> Session {
-        // Outside every folder either way; an agent in a folder of its own.
-        if let own = agentFolder(for: NSHomeDirectory(), starting: start) {
+        let home = StartFolder.home
+        // Outside every folder either way; an agent in a folder of its own,
+        // or in the start folder.
+        if let own = agentFolder(for: home, starting: start) {
             return makeSession(cwd: own.path, inFolder: nil, via: origin, starting: start) { [weak self] session in
                 guard let self else { return }
                 session.name = self.uniqueLeaf(own.name, in: nil)
             }
         }
-        return makeSession(cwd: NSHomeDirectory(), inFolder: nil, via: origin, starting: start)
+        return makeSession(cwd: home, inFolder: nil, via: origin, starting: start)
     }
 
     /// The shared tail of every way a session is made, taking a directory and

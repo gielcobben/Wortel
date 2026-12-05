@@ -534,10 +534,11 @@ final class Session: Identifiable {
         // The session's ports, not a block of its own: a terminal beside an
         // agent is for the thing the agent is working on.
         // A plain one beside an agent in its folder under `~/Wortel` starts at
-        // home (`ChatFolder.terminalDirectory`). A command (`wortel split --`)
-        // stays in the folder: it is the agent's, for the files it made there.
+        // home (`ChatFolder.terminalDirectory`), which is the start folder
+        // when Settings names one. A command (`wortel split --`) stays in the
+        // folder: it is the agent's, for the files it made there.
         let here = cwd ?? originCwd
-        let directory = initialInput == nil ? ChatFolder.terminalDirectory(here) : here
+        let directory = initialInput == nil ? ChatFolder.terminalDirectory(here, home: StartFolder.home) : here
         let view = SurfaceView(runtime: runtime, workingDirectory: directory, sessionID: id,
                                initialInput: initialInput, environment: shellEnvironment)
         sideSurfaces[id] = view

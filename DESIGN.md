@@ -517,7 +517,9 @@ dimmed, as it never was: the cursor says where you are.
   page: 13pt
   names, a 12pt grey line under each saying what it does, rows that belong
   together in a box (a faint band, 10pt corners), small switches, a 28pt
-  field with 8pt corners for what is typed, and a picture where the choice
+  field with 8pt corners for what is typed, a pop-up of the same shape for
+  what is picked (Start folder: a glyph, the folder's name, the field's
+  arrow at its end, the system's menu under it), and a picture where the choice
   is something to see (Appearance: System, Light, Dark in the app's pill
   switch, over a picture of the top of the window that shows the choice,
   with a switch on each of the sidebar's top rows; the sidebar fades into
@@ -552,7 +554,10 @@ dimmed, as it never was: the cursor says where you are.
   place in grey, the system's menu under it. Nobody saw that the card on the
   photo could be clicked, so the question is not left to it. The whole box
   takes the click, from an AppKit view over the page. Page 2's menu ends in
-  "Custom Command…", which turns the box into the command field.
+  "Custom Command…", which turns the box into the command field. A yes or
+  no that goes with a page is a mini switch and a 12pt line under the
+  pop-up, never a second pop-up: usage data on page 1, the start folder on
+  page 5.
 - **On the photo stands the real thing the page is about**, at the app's
   own sizes, never scaled: the app's icon in the middle (1); the agents on
   this Mac as a piece of the sidebar, which can also be clicked (2); the

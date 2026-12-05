@@ -30,6 +30,7 @@ A row that survives gets a dated line in `docs/decisions.md`.
 | Row | Stored in | Read by |
 | --- | --- | --- |
 | New sessions start with | `AppSettings.newSessionCommand`, `sessions.newSessionCommand`, empty unless set | `SessionManager.makeSession`, through `SessionStart` |
+| Start folder | `AppSettings.startFolder`, `sessions.startFolder`: a folder's path, absent for the home folder | `StartFolder.current` and `.home`, which `SessionManager.newSession`, `newHomeSession` and a terminal beside an agent under `~/Wortel` ask |
 | Appearance | `AppSettings.appearance`, `app.appearance`: `system`, `light` or `dark`, System unless set | `AppAppearance.apply`, which sets `NSApp.appearance` at launch and at each choice (`AppDelegate`) |
 | Appearance, the switches in its picture | `AppSettings.hiddenSidebarRows`, `sidebar.hiddenTopRows`: the names of the rows hidden (`SidebarTopRow`), none unless set | `SidebarActions`, which leaves a hidden row out, and all of its air when every row is hidden. The menus keep each command and its key |
 | Commit box in Source Control | `AppSettings.showsCommitBox`, `git.showsCommitBox`, on unless turned off | `SourceControlPanel` |
@@ -151,7 +152,9 @@ plain terminal.
   (Sessions, 2026-11-24).
 - **An agent headed for the home folder gets a folder of its own**
   (`ChatFolder`): `~/Wortel/<day>/<n>`, numbered from 1 each day, made when
-  the row is made. Only for `.preferred` with a command set, and only when
+  the row is made. Only while Start folder is left at Home (with one set,
+  the agent starts in that folder: "Start folder", below). Only for
+  `.preferred` with a command set, and only when
   the session would otherwise start in `~`, in `~/Wortel` or in a folder
   under it (so ⌘N beside one makes another); ⌥⌘N included. A plain terminal,
   `wortel new` and anything given a directory are untouched. The reason is
@@ -198,6 +201,59 @@ plain terminal.
   answer is left as no answer, and the folders are not taken for one.
   Otherwise nothing runs while the window is closed. The names are `AgentCommands`, which a test holds
   against the shell integration's six copies of the same list.
+
+## Start folder
+
+Where a session at Home starts (`Sessions/StartFolder.swift`). Left alone it
+is the Mac's home folder, as it always was. The reason, and what was turned
+down, is in `../../../docs/decisions.md` (2026-12-05).
+
+- **It stands in for home, and for nothing else.** The session made at
+  launch, New and ⌥⌘N (New Session at Home), ⌃⌥⌘N, a new window, ⌘N with
+  nothing to inherit, and a terminal opened beside an agent in its folder
+  under `~/Wortel` all start in it. So does ⌘N beside a session that was
+  born in the home folder (`StartFolder.standingIn`): the session from
+  before the setting is the one most people are standing on when they try
+  it, and a new one at `~` there would look as if the row did nothing. With
+  a start folder set, a session starts at `~` only when a path says so (⌘O,
+  `wortel new --cwd`). ⌘N in a folder of the sidebar, or beside a session
+  with a directory of its own, starts where it always did. The menu items
+  keep their names: "at Home" is wherever you said you start.
+- **An agent starts in it too, with no folder of its own.** The folders
+  under `~/Wortel` are for Claude's trust question, which it forgets only
+  for the home folder (below). Any other folder keeps the answer, so
+  `agentFolder` returns the start folder instead of making one, also for ⌘N
+  beside an agent already in `~/Wortel`. The session is still called for
+  its agent ("Claude") until the agent names it, since every session there
+  would share the folder's name; a plain terminal is called for the folder.
+- **Filed at the top level, like home.** A session started there is in no
+  folder of the sidebar, whether or not a folder's directory covers it: New
+  reads as global, and the start folder is a place to start from, not a
+  project.
+- **A folder that is gone is kept.** `StartFolder.custom` is nil while the
+  path is no folder on disk (an unmounted disk, a rename), so sessions start
+  at home meanwhile, and the row says so in the label colour: "This folder
+  is not there now. Sessions start at home." The key is not
+  cleared: a mounting problem must not look like a lost choice, as with a
+  folder's root.
+- **Picked, never typed.** The row is a pop-up the shape of the command's
+  field over it, with the same arrow in the same place (as Finder's "New
+  Finder windows show"): Home, the folder chosen, Choose Folder…, which
+  puts the system's panel on the Settings window. So what is stored is
+  always a folder that existed. The pop-up shows the folder's name; its
+  tooltip has the path. Choosing the home folder itself stores nothing.
+- **The welcome offers it on its last page** (`WelcomeModel
+  .offeredStartFolder`, `StartFolder.offer`): under the folder to begin in,
+  a switch for the folder that one is kept in (`~/Sites` for
+  `~/Sites/shop`), off until switched on, saved only when the page's button
+  opens the folder. Never offered: the home folder or anything above it,
+  Documents, Desktop and Downloads (every new session would stand in a
+  folder macOS asks about), a hidden or temporary folder, another disk, the
+  folders under `~/Wortel`, and the folder that is the start folder
+  already.
+- **Not counted.** No event says whether a start folder is set: that would
+  be a new property on the privacy page for a row whose use shows in
+  nothing else. Add one if the question comes up.
 
 ## How it is built
 

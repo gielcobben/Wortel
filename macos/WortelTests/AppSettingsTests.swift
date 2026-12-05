@@ -124,4 +124,38 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(told, 2)
         XCTAssertFalse(settings.startsSessionsWithCommand)
     }
+
+    // MARK: - Start folder
+
+    func testSessionsStartAtHomeUntilSomeoneSaysOtherwise() {
+        XCTAssertEqual(AppSettings(defaults: defaults).startFolder, "")
+        XCTAssertNil(defaults.object(forKey: AppSettings.startFolderKey))
+    }
+
+    func testAStartFolderIsKeptTidyAndRemembered() {
+        let settings = AppSettings(defaults: defaults)
+        settings.setStartFolder("/Volumes/Work/code/")
+        XCTAssertEqual(settings.startFolder, "/Volumes/Work/code")
+        XCTAssertEqual(AppSettings(defaults: defaults).startFolder, "/Volumes/Work/code")
+    }
+
+    /// Back to Home leaves nothing behind, as if it was never set.
+    func testHomeAgainRemovesTheKey() {
+        let settings = AppSettings(defaults: defaults)
+        settings.setStartFolder("/Volumes/Work/code")
+        settings.setStartFolder(nil)
+        XCTAssertEqual(settings.startFolder, "")
+        XCTAssertNil(defaults.object(forKey: AppSettings.startFolderKey))
+
+        settings.setStartFolder("/Volumes/Work/code")
+        settings.setStartFolder(NSHomeDirectory())
+        XCTAssertEqual(settings.startFolder, "", "choosing the home folder is choosing Home")
+        XCTAssertNil(defaults.object(forKey: AppSettings.startFolderKey))
+    }
+
+    /// A value written by hand, or by a build that kept it differently.
+    func testAStoredValueThatIsNoPathReadsAsHome() {
+        defaults.set("Sites", forKey: AppSettings.startFolderKey)
+        XCTAssertEqual(AppSettings(defaults: defaults).startFolder, "")
+    }
 }

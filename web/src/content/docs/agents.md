@@ -23,6 +23,8 @@ Claude Code asks whether to trust a folder the first time it runs in it, and nev
 
 When a conversation there turns to a project somewhere else, Claude offers to move the session to it, and once you agree, the same conversation carries on in that folder, with its git. Claude Code learns what it can ask Wortel for from a skill Wortel puts in `~/.claude/skills/wortel`. Edit it and Wortel leaves it alone; delete it and it stays deleted.
 
+Choose a Start folder in [Settings](/docs/settings), like `~/Sites`, and the agent starts there instead: no folder is made in `~/Wortel`, and Claude Code asks about your folder once.
+
 ## Memory given back
 
 A Claude Code agent that has finished its turn, in a session that has not been on screen for an hour, is ended to give its memory back (130 to 400 MB each), and the shell stays. Select the session and the same conversation is resumed.

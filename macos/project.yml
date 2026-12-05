@@ -695,6 +695,9 @@ targets:
       # Where an agent session that would start in the home folder starts
       # instead, and when Claude already trusts it. Foundation only.
       - path: Wortel/Sessions/ChatFolder.swift
+      # Settings ▸ Start folder: what is stored for a chosen folder, what a
+      # folder that is gone falls back to, and which one the welcome offers.
+      - path: Wortel/Sessions/StartFolder.swift
       # What `wortel cd` types and tells the agent that asked.
       - path: Wortel/Sessions/SessionMove.swift
       # What `wortel close` waits for and tells the agent that asked.

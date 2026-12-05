@@ -197,8 +197,11 @@ private struct GeneralRows: View {
     @Bindable var settings: AppSettings
 
     var body: some View {
+        // What a new session starts, and where it starts when no folder says.
         SettingsBox {
             CommandRow(state: state, command: settings.newSessionCommand)
+            Hairline()
+            StartFolderRow(settings: settings)
         }
         // Light or dark, and the rows over the sidebar's list: one row, one
         // picture of the window (`AppearanceRow`).
@@ -430,6 +433,117 @@ private struct CommandRow: View {
         terminal.state = command.isEmpty ? .on : .off
         menu.addItem(terminal)
         menuAnchor.pop(menu)
+    }
+}
+
+/// Start folder: where a session at Home starts (`StartFolder`). A pop-up
+/// the shape of the command's field above it, as Finder's "New Finder
+/// windows show" is one: Home, the folder chosen, and Choose Folder…, which
+/// asks with the system's panel on this window. Nothing is typed here, so a
+/// path that is no folder can't be saved.
+private struct StartFolderRow: View {
+    let settings: AppSettings
+
+    @State private var menuAnchor = MenuAnchor()
+
+    private var stored: String { settings.startFolder }
+    private var isMissing: Bool { StartFolder.isMissing(stored: stored) }
+
+    /// Two short lines beside the pop-up, each broken where it reads, as the
+    /// command's are. Left to wrap, the first ended a line on "at".
+    private var note: String {
+        isMissing
+            ? "This folder is not there now.\nSessions start at home."
+            : "Where a session\nat Home starts."
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            RowLabel(title: "Start folder", note: note, isProblem: isMissing)
+                // The name of a pop-up opens it.
+                .onTapGesture { showFolders() }
+            Button(action: showFolders) {
+                HStack(spacing: 0) {
+                    Image(systemName: stored.isEmpty ? "house" : "folder")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .frame(width: 16, height: 16)
+                        .padding(.leading, 10)
+                    Text(StartFolder.name(stored: stored))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, 8)
+                    Spacer(minLength: 8)
+                    // The command field's own arrow, in the same place.
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .frame(width: Chrome.controlSize, height: Chrome.controlSize)
+                }
+                .frame(height: Chrome.controlSize)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor)))
+            // The pop-up itself, for the menu to hang from.
+            .background(MenuAnchorView(anchor: menuAnchor))
+            .overlay(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
+                .strokeBorder(Color(nsColor: Chrome.hairlineStrong)))
+            .frame(width: SettingsMetrics.controlWidth)
+            // The name alone is shown: where the folder is, on the tooltip.
+            .help(stored.isEmpty ? "" : StartFolder.display(stored))
+            .accessibilityLabel("Start folder")
+            .accessibilityValue(stored.isEmpty ? "Home" : StartFolder.display(stored))
+        }
+        .padding(.vertical, SettingRow.padding)
+    }
+
+    /// Home, the folder chosen if there is one, and the way to another, under
+    /// the pop-up and as wide as it.
+    private func showFolders() {
+        let settings = self.settings
+        let menu = NSMenu()
+        let home = ClosureMenuItem(title: "Home") { settings.setStartFolder(nil) }
+        home.image = NSImage(systemSymbolName: "house", accessibilityDescription: nil)
+        home.state = stored.isEmpty ? .on : .off
+        menu.addItem(home)
+        if !stored.isEmpty {
+            let chosen = ClosureMenuItem(title: StartFolder.name(stored: stored)) {}
+            chosen.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+            chosen.toolTip = StartFolder.display(stored)
+            chosen.state = .on
+            menu.addItem(chosen)
+        }
+        menu.addItem(.separator())
+        let window = menuAnchor.view?.window
+        menu.addItem(ClosureMenuItem(title: "Choose Folder\u{2026}") {
+            Self.chooseFolder(from: settings, on: window)
+        })
+        menuAnchor.pop(menu)
+    }
+
+    /// The system's panel, on the Settings window, opening where the start
+    /// folder is now. Folders only; one may be made there.
+    private static func chooseFolder(from settings: AppSettings, on window: NSWindow?) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the folder a session at Home starts in."
+        panel.directoryURL = URL(fileURLWithPath: StartFolder.home)
+        let chosen: (NSApplication.ModalResponse) -> Void = { response in
+            if response == .OK, let url = panel.url { settings.setStartFolder(url.path) }
+        }
+        if let window {
+            panel.beginSheetModal(for: window, completionHandler: chosen)
+        } else {
+            chosen(panel.runModal())
+        }
     }
 }
 

@@ -80,6 +80,10 @@ final class WelcomeModel {
     var selectedFolder: String?
     /// A folder that was clicked and turned out to be gone.
     private(set) var missingFolder: String?
+    /// The folder page's switch: the folder the chosen one is kept in
+    /// becomes the start folder (`offeredStartFolder`). Off until switched
+    /// on, and saved only when the page's button opens the folder.
+    var makesStartFolder = false
 
     @ObservationIgnored weak var host: WelcomeHost?
     @ObservationIgnored private var history = PromptHistoryStore()
@@ -508,11 +512,29 @@ final class WelcomeModel {
         }
     }
 
+    /// The start folder on offer beside the folder chosen: the folder it is
+    /// kept in (`~/Sites` for `~/Sites/shop`), where someone who typed `cd
+    /// sites` first thing in every terminal keeps their work. nil when that
+    /// is no place to start (`StartFolder.offer`), or is the start folder
+    /// already: then there is nothing to ask.
+    var offeredStartFolder: String? {
+        guard let selectedFolder,
+              let offer = StartFolder.offer(forProject: selectedFolder, chatRoot: ChatFolder.root),
+              offer != AppSettings.shared.startFolder else { return nil }
+        return offer
+    }
+
     // ---- the end -----------------------------------------------------------------
 
     func finish(folder: String? = nil) {
         guard !ended else { return }
         ended = true
+        // The start folder, only with the switch on and the folder it was
+        // offered beside opened: Not Now and Skip change nothing.
+        if makesStartFolder, let folder,
+           let start = StartFolder.offer(forProject: folder, chatRoot: ChatFolder.root) {
+            AppSettings.shared.setStartFolder(start)
+        }
         // Only what was chosen: a pick not confirmed yet, or, on a first run,
         // the agent the folder page showed starting when its button opened
         // the folder. A replay with nothing picked changes nothing.

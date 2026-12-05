@@ -3,6 +3,45 @@
     <channel>
         <title>Wortel</title>
         <item>
+            <title>2026.49.1 beta 3</title>
+            <pubDate>Sat, 05 Dec 2026 10:36:35 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2026.49.1b3</sparkle:version>
+            <sparkle:shortVersionString>2026.49.1 beta 3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    margin: 0; padding: 12px 14px;
+    color: #16171b; background: transparent;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0 0 10px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  strong { font-weight: 600; }
+  code {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  a { color: #0070f5; }
+</style>
+<h1>A welcome for new users, and a sidebar with New, Open, Search and Settings</h1>
+<p class="date">Wortel 2026.49.1 beta 3 &middot; 2026-12-05</p>
+<p><strong>The welcome.</strong> Five pages in a window of their own: which agent new sessions start, notifications, the Wortel skill, and a folder to begin in. It ends in that folder with your agent running. If you have never set what new sessions start, it opens once after this update. Help ▸ Welcome to Wortel shows it any time, and starts nothing unless you open a folder.</p>
+<p><strong>The skill, for more agents.</strong> The file that tells an agent what the <code>wortel</code> command can do can now also go in <code>~/.agents/skills</code>, which Codex, Pi, OpenCode and others read. It is written there only when you say yes, in the welcome or under Setup in the sidebar. Claude Code’s copy stays as it was. Moving a conversation to another folder still works for Claude Code only.</p>
+<p><strong>New, Open, Search, Settings.</strong> Four rows now sit above your sessions. New starts a session at home (⌥⌘N), and its ”…” has the other ways to start one, so the + at the bottom has gone. Settings ▸ Appearance hides any of the four.</p>
+<p><strong>The list.</strong> Rows are taller. A worktree session is one line with a small branch glyph, and its branch is on the tooltip. Sessions in no folder are now headed Recents.</p>
+<p><strong>Settings.</strong> The window is wider, and Appearance is a System, Light, Dark switch over a picture of the sidebar.</p>
+<p><strong>Fixes.</strong> A current Claude Code or other agent is no longer told to update when it is only quiet. A PDF page on a screen that isn’t Retina has no faint line at its edge.</p>
+<p><strong>Usage data</strong> now says which pages of the welcome were shown, how it ended, which agent you picked from a fixed list, whether it asked for notifications and what macOS answered, and whether the skill was installed. Never a folder’s name or a command you typed.</p>]]></description>
+            <enclosure url="https://updates.wortel.sh/Wortel-2026.49.1b3.zip" length="31609186" type="application/octet-stream" sparkle:edSignature="sbh4h6bAch3OMozygnAcmxEagRei423VUF069rmrDNDuo98gXSqEjLkX/G3eo2yfsnB8cVEnIfDN3YmdJw9RBw=="/>
+        </item>
+        <item>
             <title>2026.49.1 beta 2</title>
             <pubDate>Thu, 03 Dec 2026 11:08:39 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -77,43 +116,6 @@
 <p><strong>Agents.</strong> <code>wortel new</code> and <code>wortel rename</code> now keep a session in its project’s folder. An agent asked to run a dev server runs it itself, where it can read the errors.</p>
 <p><strong>Smaller things.</strong> A new terminal beside an agent working in its own folder under <code>~/Wortel</code> now opens in your home folder. A finished turn’s ring no longer sits beside the working dots. Paste works in the mark-up note. A <code>~/.claude/settings.json</code> that is a link is now read. Usage data now says when mark-up is used on a PDF, as for other previews, and never what you marked or wrote. Screen mark-up isn’t counted.</p>]]></description>
             <enclosure url="https://updates.wortel.sh/Wortel-2026.49.1b1.zip" length="30587495" type="application/octet-stream" sparkle:edSignature="O/UuhMx2LlswG+oNJcII1wdfGKgvXf7Uv7l8jeumgOT02KZZOF+6Pfhyii044rfBrN6TP+2AW4Fm45KZX89vBg=="/>
-        </item>
-        <item>
-            <title>2026.48.4 beta 1</title>
-            <pubDate>Fri, 27 Nov 2026 15:15:02 -0500</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>2026.48.4b1</sparkle:version>
-            <sparkle:shortVersionString>2026.48.4 beta 1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    margin: 0; padding: 12px 14px;
-    color: #16171b; background: transparent;
-  }
-  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
-  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
-  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
-  p { margin: 0 0 10px; }
-  ul { margin: 0 0 10px; padding-left: 18px; }
-  li { margin-bottom: 5px; }
-  strong { font-weight: 600; }
-  code {
-    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
-    padding: 1px 4px; border-radius: 4px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  a { color: #0070f5; }
-</style>
-<h1>Mark-up holds through a reload, and a hidden sidebar still shows who's waiting</h1>
-<p class="date">Wortel 2026.48.4 beta 1 &middot; 2026-11-27</p>
-<p><strong>Mark-up holds through a reload.</strong> When an agent changed a file while you marked up its page, the dev server reloaded the page and your marks and note were gone. A page’s own reload, or a jump it makes by itself, now waits while you mark up and until the note is copied. The reload button in the tab’s header shows a dot while one waits, and the note bar says “The page changed. It loads when you copy.” It happens once you copy or press Esc. A link you click, and Back and Forward, still go through at once.</p>
-<p><strong>Your typing stays in the note.</strong> Clicking the session in the sidebar, picking the tab or ⌘] could hand the keyboard to the page during mark-up, so a space scrolled it and a page shortcut could act. The note keeps the keyboard now.</p>
-<p><strong>A long note scrolls.</strong> Past six lines the note bar cut its first and last lines in half and the caret went out of sight. It scrolls now, keeps the line you are typing in view, and a note you come back to opens where you left the caret.</p>
-<p><strong>A dot on the sidebar button.</strong> With the sidebar hidden (⌘B), nothing in the window said a session was waiting. The sidebar button in the title bar now carries the dot of the most urgent one, in its colour, and its tooltip says what kind it is.</p>
-<p><strong>Smaller things.</strong> A beta now names the release it leads up to: this is 2026.48.4 beta 1, and 2026.48.4 replaces it when it comes out, whether or not you still take betas. Send Feedback names the version as About does.</p>]]></description>
-            <enclosure url="https://updates.wortel.sh/Wortel-2026.48.4b1.zip" length="29897532" type="application/octet-stream" sparkle:edSignature="mmsrMGA6B5tCGJkoVveyDbU9qPsdndTWdCBALMWlwu0VdLYzEEdO1x0NDdlMtDcghrVTZbzcDg8P69vA8qQSDQ=="/>
         </item>
         <item>
             <title>2026.48.1</title>

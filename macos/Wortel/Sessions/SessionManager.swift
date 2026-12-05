@@ -2169,11 +2169,9 @@ final class SessionManager {
         completion: WorktreeCompletion?
     ) -> Session {
         let dir = folder ?? self.folder(forRepositoryAt: from)
-        // Started with an agent, it's called for the agent ("Claude") with its
-        // branch underneath from the start, as it will be once named: named
-        // for its branch, the row was one line until the agent's title came
-        // and then grew a second one under the pointer. A shell has no title
-        // coming, so it keeps the branch as its name.
+        // Started with an agent, it's called for the agent ("Claude") until
+        // the agent's title comes, as any agent session is. A shell has no
+        // title coming, so it keeps the branch as its name.
         let name = start.input(preferred: AppSettings.shared.newSessionCommand)
             .flatMap(AgentCommands.agent(in:))
             .map { uniqueLeaf(ChatFolder.sessionName(for: $0), in: dir) } ?? leaf

@@ -422,7 +422,7 @@ final class Session: Identifiable {
         linkedCheckout?.isOwned == true || cwd?.hasPrefix(GitWorktree.root.path + "/") == true
     }
 
-    /// What the row's second line says for a worktree session: the branch, or
+    /// What the row's tooltip says for a worktree session: the branch, or
     /// until that's known (or with no branch checked out), the checkout's own
     /// directory. Never the shell's: that follows `cd`, and a row reading
     /// "macos" or "src" under its name said where the prompt was, not which
@@ -443,8 +443,8 @@ final class Session: Identifiable {
     /// to tell two of them something. Never saved.
     var isSidebarRowHovered = false
 
-    /// In a linked worktree, whoever made it: what the row's glyph and branch
-    /// line follow. Removing one is still `isInOwnWorktree`'s alone.
+    /// In a linked worktree, whoever made it: what the row's glyph and its
+    /// tooltip's branch follow. Removing one is still `isInOwnWorktree`'s alone.
     var isInWorktree: Bool { isInOwnWorktree || linkedCheckout != nil }
 
     /// Tilde-abbreviated working directory. Empty only when the cwd is unknown

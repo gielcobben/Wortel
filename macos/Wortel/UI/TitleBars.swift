@@ -233,7 +233,7 @@ final class ChromeSplitView: NSSplitView {
 
 /// Over the sidebar: the traffic lights, and under the sidebar toggle and
 /// Back and Forward, which are not this row's but `WindowControls`', laid
-/// over every row. A new session is ⌘N or the sidebar's New Session row.
+/// over every row. A new session is ⌘N, or the sidebar's New row.
 @MainActor
 final class SidebarBar: ChromeBarView {
     override init() {

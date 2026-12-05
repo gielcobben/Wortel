@@ -1,7 +1,7 @@
 import AppKit
 
-/// The usage-data disclosure: an `NSPopover` hanging off the ⓘ that sits beside
-/// the + in the sidebar's bottom bar.
+/// The usage-data disclosure: an `NSPopover` hanging off the ⓘ that sits in
+/// the sidebar's bottom bar.
 ///
 /// **It is a popover because it is attached to a control that stays.** The first
 /// version was a floating rounded box in the corner of the terminal — a thing

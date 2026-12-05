@@ -173,26 +173,6 @@ enum ReminderTime {
         return value * unit
     }
 
-    /// A pending reminder written short, for a line it shares with a
-    /// worktree's branch: the time if it's today ("23:17"), the day and the
-    /// time within the week ("Tue 09:00"), the date and the time beyond it
-    /// ("24 Nov 09:00").
-    static func brief(_ date: Date, now: Date, calendar: Calendar = .current,
-                      locale: Locale = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = locale
-        formatter.dateStyle = .none
-        formatter.timeStyle = .short
-        let time = formatter.string(from: date)
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
-                                           to: calendar.startOfDay(for: date)).day ?? 0
-        guard days > 0 else { return time }
-        formatter.setLocalizedDateFormatFromTemplate(days < 7 ? "EEE" : "dMMM")
-        return "\(formatter.string(from: date)) \(time)"
-    }
-
     /// A pending reminder in words, for the line under a session's name or "set
     /// for" in the command's answer: "today at 15:00", "tomorrow at 9:00",
     /// "Monday at 9:00" within the week, "17 Nov at 9:00" beyond it. The

@@ -13,11 +13,12 @@ final class SidebarPillRowView: NSTableRowView, ContextMenuHost {
     static let pillInset = NSSize(width: 8, height: 1)
     /// The pill's corners: a tab's and a titlebar button's.
     static let pillRadius: CGFloat = 8
-    /// A session row without a branch line (see `heightOfRowByItem`). The
+    /// A session row without a second line (see `heightOfRowByItem`). The
     /// trailing slot's right clearance is measured on it, for every row.
     /// The Claude app's 34pt (2026-12-04; it was 30).
     static let oneLineRowHeight: CGFloat = 34
-    /// A session row with a branch or a reminder under its name (it was 44).
+    /// A session row with a reminder or "Folder is gone" under its name
+    /// (it was 44).
     static let twoLineRowHeight: CGFloat = 48
     /// Where a row's text starts, a section header's too, and the column the
     /// glyphs of New Session and Search stand on: 10pt into the pill, as the
@@ -230,7 +231,7 @@ final class SidebarPillRowView: NSTableRowView, ContextMenuHost {
         // Equal clearance top, bottom and right on a one-line row, so the glyph
         // reads as inset from the pill rather than floating in the row. The
         // right clearance is that one-line row's whatever the row's height: a
-        // two-line (worktree) row's taller pill would otherwise push its glyph
+        // two-line row's taller pill would otherwise push its glyph
         // 7pt further in, out of the column every other row's sits in.
         let gap = max(0, (Self.oneLineRowHeight - 2 * Self.pillInset.height - size) / 2)
         // Backing-aligned: the sidebar's width isn't always integral, and a
@@ -757,7 +758,7 @@ final class SidebarScrollView: NSScrollView {
 ///
 /// Height is the one visual fact that *can't* stay in the hosted view: the
 /// outline asks for it per row and only re-asks on a reload. So the set of tall
-/// rows is part of identity, and a session growing its branch line is a
+/// rows is part of identity, and a session growing a second line is a
 /// structural change as far as the outline is concerned.
 struct SidebarSnapshotGroup: Equatable {
     let folder: String?

@@ -23,7 +23,7 @@ struct PersistedSession: Codable {
     /// `inspectorPane` is: what an unrecognised value should mean is
     /// `SessionManager.restore`'s call.
     let nameSource: String
-    /// The branch a worktree session was opened on, for the row's second line.
+    /// The branch a worktree session was opened on, for the row's tooltip.
     /// nil for a session outside one of Wortel's worktrees. A var, like
     /// `name`, for an archived session: its folder can be renamed and its
     /// branch can be, while it waits.

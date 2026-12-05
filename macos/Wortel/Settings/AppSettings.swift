@@ -65,7 +65,7 @@ final class AppSettings {
         set { opensServersInDefaultBrowser = !newValue }
     }
 
-    /// The rows over the session list that are hidden (Settings ▸ Sidebar).
+    /// The rows over the session list that are hidden (Settings ▸ Appearance).
     /// None unless hidden: someone who works from the keyboard has no use
     /// for a row that only repeats a key, someone coming from the Claude app
     /// looks there first. A hidden row's command and key stay where they
@@ -156,7 +156,7 @@ enum AppAppearance: String, CaseIterable {
 }
 
 /// The rows over the session list, in their order there (`SidebarActions`).
-/// Each is a menu command that exists already; Settings ▸ Sidebar can hide
+/// Each is a menu command that exists already; Settings ▸ Appearance can hide
 /// any of them.
 enum SidebarTopRow: String, CaseIterable {
     case newSession

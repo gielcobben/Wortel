@@ -113,20 +113,6 @@ final class ReminderTimeTests: XCTestCase {
         XCTAssertEqual(describe(at(2027, 1, 4, 9)), "4 Jan 2027 at 09:00")
     }
 
-    /// Short, for a line shared with a branch: the time today, the day
-    /// and the time this week, the date and the time after that.
-    func testBrief() {
-        let now = mondayAfternoon
-        func brief(_ date: Date) -> String {
-            ReminderTime.brief(date, now: now, calendar: calendar, locale: locale)
-        }
-        XCTAssertEqual(brief(at(2026, 11, 16, 23, 17)), "23:17")
-        XCTAssertEqual(brief(at(2026, 11, 17, 9)), "Tue 09:00")
-        XCTAssertEqual(brief(at(2026, 11, 22, 9)), "Sun 09:00")
-        XCTAssertEqual(brief(at(2026, 11, 23, 9)), "23 Nov 09:00")
-        XCTAssertEqual(brief(at(2027, 1, 4, 9)), "4 Jan 09:00")
-    }
-
     /// Every preset is ahead of now, so none can go off the moment it's set.
     func testPresetsAreAhead() {
         for preset in ReminderTime.Preset.allCases {

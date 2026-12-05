@@ -176,10 +176,10 @@ plain terminal.
   changes.
 - **New Terminal** (⌃⌘N) is hidden unless the field holds a command, in the
   Session menu (shown and hidden from `AppSettings.onNewSessionCommandChange`,
-  as Restart to Update is by the updater), the New Session row's menu in
-  the sidebar (its "…" and right-click) and a folder's menu. **New Terminal
+  as Restart to Update is by the updater), the sidebar's New row's menu
+   (its "…" and right-click) and a folder's menu. **New Terminal
   at Home** (⌃⌥⌘N) is the same for ⌥⌘N, in the Session menu and the New
-  Session row's menu.
+  row's menu.
 - **The menu at the field's end** holds the known agents this Mac has, and
   Terminal, which empties the field. It opens under the field at the field's
   width (`MenuAnchor`), and is absent until there is an agent to offer

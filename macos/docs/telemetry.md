@@ -54,7 +54,7 @@ makes opt-out defensible is everything else here: the event list is readable in
 one screen, none of it describes you or your work, the app says so on first
 launch without blocking the terminal, and turning it off is one switch.
 
-The disclosure is an `NSPopover` off the ⓘ beside the + in the sidebar's bottom
+The disclosure is an `NSPopover` off the ⓘ in the sidebar's bottom
 bar — the same popover on first launch and every time after, so the notice comes
 from a control you can point at again rather than appearing out of the middle of
 the window. It holds the switch itself; the row in Settings is the same preference

@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// The two rows over the session list: New Session and Search. As the Claude
-/// and Codex apps open their sidebars, for whoever looks there first; the
-/// keys stay what they were (`docs/decisions.md`, 2026-12-04).
-///
-/// Two and no more: the other apps' further rows go to places Wortel doesn't
-/// have. They stay put while the list scrolls under them, and the list fades
-/// at its top edge as it does at its bottom (`SidebarScrollView`).
+/// The rows over the session list: New, Open, Search and Settings. As the
+/// Claude and Codex apps open their sidebars, for whoever looks there first;
+/// each is a menu command that exists already (`docs/decisions.md`,
+/// 2026-12-04). They stay put while the list scrolls under them, and the
+/// list fades at its top edge as it does at its bottom (`SidebarScrollView`).
 struct SidebarActions: View {
     /// What `NSOutlineView.Style.sourceList` leaves above the first row.
     static let listTopPadding: CGFloat = 10
@@ -17,9 +15,9 @@ struct SidebarActions: View {
 
     var body: some View {
         // Read here rather than in SidebarPane, so holding ⌘ redraws these
-        // two rows and not the list's snapshot.
+        // rows and not the list's snapshot.
         let keys = manager.showsShortcutHints
-        // Settings ▸ Sidebar hides any of them. With all four hidden there
+        // Settings ▸ Appearance hides any of them. With all four hidden there
         // is nothing here, not even the air around them: the list starts
         // under the titlebar row as it did before they came.
         let hidden = AppSettings.shared.hiddenSidebarRows
@@ -48,9 +46,8 @@ struct SidebarActions: View {
 }
 
 struct SidebarActionRow: NSViewRepresentable {
-    /// On trial past New and Search (2026-12-04): the owner asked to see
-    /// how more rows look. Each is a menu command that exists already, and
-    /// Settings ▸ Sidebar can hide any of them.
+    /// Open and Settings are on trial (`docs/decisions.md`). Settings ▸
+    /// Appearance can hide any of the four.
     typealias Kind = SidebarTopRow
 
     let kind: Kind
@@ -101,7 +98,12 @@ struct SidebarActionRow: NSViewRepresentable {
                 _ = manager.inWindow(home) { manager.newHomeSession(via: .sidebar, starting: .preferred) }
             }
             // The rest of the ways in, which the bottom bar's + had.
-            view.makeMenu = { newSessionMenu(manager) }
+            view.makeMenu = { [weak view] in
+                newSessionMenu(manager) {
+                    view?.window?.makeKeyAndOrderFront(nil)
+                    manager.activate(home)
+                }
+            }
         case .search:
             view.onPress = { press in
                 (NSApp.delegate as? AppDelegate)?.showSessionSwitcher(fromSidebarPress: press)
@@ -117,10 +119,10 @@ struct SidebarActionRow: NSViewRepresentable {
     }
 }
 
-/// One of the two rows. Drawn as a session row is, so it sits in the list's
+/// One of the rows. Drawn as a session row is, so it sits in the list's
 /// column: the same pill on hover, the same trailing slot, which shows the
 /// row's key on hover and while ⌘ is held (where a session row shows its
-/// ⌘1…⌘9), and, on New Session, a "…" with the menu right-click opens.
+/// ⌘1…⌘9), and, on New, a "…" with the menu right-click opens.
 ///
 /// AppKit, as the rows' own buttons are: it never takes the keyboard, and a
 /// press works in a window that isn't key yet, as a row's does.
@@ -290,6 +292,10 @@ final class SidebarActionRowView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // A control-click is a right-click, never the row's own action.
+        if event.modifierFlags.contains(.control), makeMenu != nil {
+            return showMenu(from: event)
+        }
         press = event
         pressed = true
     }
@@ -305,6 +311,8 @@ final class SidebarActionRowView: NSView {
         pressed = false
         guard inside, let began else { return }
         onPress(began)
+        // Open's panel had the pointer, as a menu would have.
+        settleHover()
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -331,6 +339,14 @@ final class SidebarActionRowView: NSView {
 
     override func accessibilityPerformPress() -> Bool {
         onPress(nil)
+        return true
+    }
+
+    /// New's menu for VoiceOver, which can't hover for the "…".
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard makeMenu != nil else { return false }
+        // After this returns: the menu holds the run loop while it is open.
+        DispatchQueue.main.async { [weak self] in self?.showMenu(from: nil) }
         return true
     }
 }

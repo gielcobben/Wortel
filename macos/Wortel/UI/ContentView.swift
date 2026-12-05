@@ -92,8 +92,8 @@ struct SidebarPane: View {
                 HStack(spacing: 2) {
                     // AppKit, as the update icon is, so they light up under
                     // the pointer the same way (HoverFillButton, the
-                    // titlebar's). A new session is the New Session row at
-                    // the top now (SidebarActions): the + that was first
+                    // titlebar's). A new session is the New row at the
+                    // top now (SidebarActions): the + that was first
                     // here went on 2026-12-04, its menu with it.
                     TelemetryInfoButton()
                         .frame(width: 24, height: 24)
@@ -297,7 +297,7 @@ struct TelemetryInfoButton: NSViewRepresentable {
 }
 
 /// The sidebar bottom bar's icons share a size and weight, and the glyphs of
-/// New Session and Search above the list.
+/// The bottom bar's glyphs.
 enum SidebarBarButton {
     static let glyph = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
 }
@@ -305,17 +305,22 @@ enum SidebarBarButton {
 /// The Session menu's ways to start a session, under the same names bar one
 /// ("New Worktree…"), in three groups by where the session lands. Not the
 /// Session menu's order, on purpose (`docs/decisions.md`, 2026-11-23). It was
-/// the bottom bar's "+" until 2026-12-04; it is the New Session row's "…" and
-/// right-click now (`SidebarActions`).
+/// the bottom bar's "+" until 2026-12-04; it is the New row's "…" and
+/// right-click now (`SidebarActions`). `before` runs ahead of whichever is
+/// picked: a right-click doesn't make a window key, and these act on the
+/// active one.
 @MainActor
-func newSessionMenu(_ manager: SessionManager) -> NSMenu {
+func newSessionMenu(_ manager: SessionManager, before: @escaping @MainActor () -> Void) -> NSMenu {
     let menu = NSMenu()
     // Glyphs as every other menu here has them (`setGlyph`), the palette's
     // for the same commands.
     // No keys beside them: tried 2026-11-23 and taken out, the column made a
     // short menu wide and busy. The Session menu has them.
     func add(_ title: String, _ symbol: String, _ action: @escaping () -> Void) {
-        let item = ClosureMenuItem(title: title, handler: action)
+        let item = ClosureMenuItem(title: title) {
+            before()
+            action()
+        }
         item.setGlyph(symbol)
         menu.addItem(item)
     }
@@ -372,7 +377,9 @@ struct SidebarRowContent: View {
             session: session,
             isSelected: manager.isFront(session.id),
             isEditing: manager.editingID == session.id,
-            isInWorktree: session.isInWorktree,
+            // Preparing, or failed to: no checkout to read yet, and the row
+            // is a worktree's all the same.
+            isInWorktree: session.isInWorktree || session.preparation != nil,
             isHovered: session.isSidebarRowHovered,
             waiting: session.attention.map { kind in
                 let note = manager.attentionNote(for: session)
@@ -475,8 +482,8 @@ struct SidebarSectionLabel: View {
             // under SidebarScrollView's fade mask (on while the list runs past
             // the window), which left the headers dark grey on dark. The same
             // holds for every grey inside the list: use NSColor's label
-            // colours there, never `.secondary`/`.tertiary`. The branch line
-            // learned this first (`SessionRow.secondLineColor`).
+            // colours there, never `.secondary`/`.tertiary`. A row's second
+            // line learned this first (`SessionRow.secondLineColor`).
             Text(title)
                 .font(.system(size: 13))
                 .foregroundStyle(Color(nsColor: Chrome.sectionHeader))
@@ -700,7 +707,7 @@ enum SessionActions {
 }
 
 /// ⌘O: pick a directory and open a session in it. One funnel for the menu bar,
-/// the New Session row's menu and anything else that grows one, so the panel and what
+/// the sidebar's Open and New rows and anything else that grows one, so the panel and what
 /// happens to the chosen path are described in exactly one place.
 @MainActor
 func openFolderSession(_ manager: SessionManager) {
@@ -967,10 +974,9 @@ struct SessionRow: View {
     let session: Session
     let isSelected: Bool
     let isEditing: Bool
-    /// A worktree session shows its branch: as a second line under the name
-    /// once the session is named for its task, and until then, when the name
-    /// still *is* the branch, as a leading glyph — without which it sits in the
-    /// list looking exactly like a session that's just a shell in a directory.
+    /// A worktree session has the branch glyph in front of its name, without
+    /// which it sits in the list looking exactly like a session that's just a
+    /// shell in a directory. The branch itself is on the row's tooltip.
     let isInWorktree: Bool
     /// The pointer is on the row: a name too long for it slides to show the
     /// rest (MarqueeName).
@@ -978,8 +984,7 @@ struct SessionRow: View {
     /// What the session is waiting on you for, while it is: the row's tooltip.
     let waiting: Waiting?
     /// When the session's reminder is due, while one is set: said under the
-    /// name, where a worktree's branch is, and after the branch if there is
-    /// one. Not at the row's end: that slot is the dots', and a time there
+    /// name. Not at the row's end: that slot is the dots', and a time there
     /// had to hide whenever one showed.
     let reminder: Date?
     let commit: (String) -> Void
@@ -1055,7 +1060,7 @@ struct SessionRow: View {
         // redraws when the pointer comes onto it, so "4m" is current.
         // Otherwise a worktree row's branch, which had a line of its own
         // under the name until 2026-12-04.
-        .help(waiting.map { $0.text(at: .now) } ?? session.worktreeLabel ?? "")
+        .help([session.worktreeLabel, waiting?.text(at: .now)].compactMap { $0 }.joined(separator: "\n"))
     }
 
     /// The second line's grey: the label colour itself, not SwiftUI's

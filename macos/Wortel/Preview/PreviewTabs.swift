@@ -254,10 +254,21 @@ private struct PreviewTabHeader: View {
 /// chrome, and it said "control" louder than anything around it. A preview
 /// window's titlebar row uses it too (PreviewWindowBar), and a browser tab on
 /// a file for Page · Source, which is why it takes any kind of mode.
+///
+/// Settings ▸ Appearance uses it for System · Light · Dark, as a control on
+/// the page rather than in a tab row: there each part has a glyph, the parts
+/// share the width they are given, and it is a control's 28pt high.
 struct ModeSwitch<Mode: Hashable>: View {
     let modes: [Mode]
     @Binding var selection: Mode
     let title: (Mode) -> String
+    /// A glyph before each name. Nil: names only.
+    var symbol: ((Mode) -> String)?
+    /// The parts share the switch's width equally, instead of each being as
+    /// wide as its name.
+    var fillsWidth = false
+    /// A part's height; the switch is 4pt more.
+    var partHeight: CGFloat = 22
 
     var body: some View {
         HStack(spacing: 2) {
@@ -266,23 +277,31 @@ struct ModeSwitch<Mode: Hashable>: View {
                 Button {
                     selection = mode
                 } label: {
-                    Text(title(mode))
-                        .font(.system(size: 12, weight: selected ? .medium : .regular))
-                        .foregroundStyle(selected ? .primary : .secondary)
-                        .padding(.horizontal, 10)
-                        .frame(height: 22)
-                        .background {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color(nsColor: Chrome.raised))
-                                    .shadow(color: .black.opacity(0.06), radius: 1, y: 0.5)
-                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(Color(nsColor: Chrome.hairlineStrong), lineWidth: 0.5))
-                            }
+                    HStack(spacing: 5) {
+                        if let symbol {
+                            Image(systemName: symbol(mode))
+                                .font(.system(size: 11.5, weight: selected ? .medium : .regular))
                         }
-                        .contentShape(Rectangle())
+                        Text(title(mode))
+                            .font(.system(size: 12, weight: selected ? .medium : .regular))
+                    }
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: fillsWidth ? .infinity : nil)
+                    .frame(height: partHeight)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color(nsColor: Chrome.raised))
+                                .shadow(color: .black.opacity(0.06), radius: 1, y: 0.5)
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(Color(nsColor: Chrome.hairlineStrong), lineWidth: 0.5))
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(2)

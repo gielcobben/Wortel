@@ -200,11 +200,10 @@ private struct GeneralRows: View {
         SettingsBox {
             CommandRow(state: state, command: settings.newSessionCommand)
         }
-        // The two rows that are pictures, one over the other on the column.
+        // Light or dark, and the rows over the sidebar's list: one row, one
+        // picture of the window (`AppearanceRow`).
         SettingsBox {
             AppearanceRow(settings: settings)
-            Hairline()
-            SidebarRow(settings: settings)
         }
         SettingsBox {
             SwitchRow(title: "Commit box", note: "The message field in Source Control.",
@@ -265,20 +264,6 @@ private struct UpdatesRows: View {
     }
 }
 
-/// Settings ▸ Sidebar: its name and line, and the picture whose rows are
-/// clicked to show or hide them (`SidebarRowsPicture`).
-private struct SidebarRow: View {
-    @Bindable var settings: AppSettings
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            RowLabel(title: "Sidebar", note: "Click a row to show or hide it. Its key always works.")
-            SidebarRowsPicture(settings: settings)
-        }
-        .padding(.vertical, SettingRow.pictureRowPadding)
-    }
-}
-
 enum SettingRow {
     /// Above and under each row's two lines.
     static let padding: CGFloat = 10
@@ -289,7 +274,7 @@ enum SettingRow {
 /// A row's name and the one grey line under it: the app's 13pt in the label
 /// colour, and 12pt in the secondary one. Fills the row's width so all of it
 /// can be clicked.
-private struct RowLabel: View {
+struct RowLabel: View {
     let title: String
     let note: String
     var isProblem = false
@@ -376,10 +361,11 @@ private struct CommandRow: View {
         case .controlCharacter: return "A tab or a line break can't be typed into a shell."
         case .tooLong: return "Too long. A shell takes 1,024 bytes at once."
         case nil:
-            // Short enough for one line beside the field.
+            // Two short lines beside the field, each broken where its
+            // sentence ends.
             return command.isEmpty
-                ? "Any command. Empty is a terminal."
-                : "⌃⌘N starts one without it."
+                ? "Any command, like claude.\nEmpty is a terminal."
+                : "Any command.\n⌃⌘N starts a terminal."
         }
     }
 

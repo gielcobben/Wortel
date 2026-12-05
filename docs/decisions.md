@@ -2008,24 +2008,28 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   - **Counted**: `session_created` has `via: sidebar`, and `palette_used` a
     `via` of `menu` or `sidebar`, so whether the rows are used is a number
     and not only a feeling.
-  - **Each row can be hidden, in Settings ▸ Sidebar** (on the branch, to
-    try). The row passes the test a Settings row has to: decided once, and
-    it differs per person, since someone who works from the keyboard has
-    no use for a row that repeats a key, and someone coming from the Claude
-    app looks there first. A hidden row's command and key stay in the
-    menus. Hiding from a right-click on the row, with a View menu
+  - **Each row can be hidden, in Settings ▸ Appearance** (on the branch, to
+    try). It passes the test a Settings row has to: decided once, and it
+    differs per person, since someone who works from the keyboard has no
+    use for a row that repeats a shortcut, and someone coming from the
+    Claude app looks there first. A hidden row's command and shortcut stay
+    in the menus. Hiding from a right-click on the row, with a View menu
     checkmark, was offered and not chosen. The control is a picture of the
-    top of the window with an eye on each row, clicked to show or hide it,
-    sketched off screenshots over about twenty versions first. Four
-    switches in a list read as a form about the sidebar; a picture reads
-    as the sidebar. It came with a new Settings layout, as System
-    Settings lays its rows out: the name on the left and the control on a
-    280pt column on the right, the window 520pt wide (was 380) so the
-    picture is a 244pt sidebar at 100% (at 85% it read as zoomed out), and three
-    boxes: the command; Appearance and Sidebar, the two pictures; the commit
-    box and local servers. A whole tab for the sidebar, one long page, a
-    two-column page and section headings were each sketched and turned
-    down.
+    top of the window at 100% with a switch on each row, sketched off
+    screenshots over about thirty versions. What was tried on the way, in
+    order: four switches in a list (a form about the sidebar, where a
+    picture reads as the sidebar); a tab of its own; one long page; two
+    columns; section headings; the picture at 85% (read as zoomed out);
+    eyes on the rows (less plainly a setting than a switch); a row of its
+    own under Appearance's three small pictures (the big picture already
+    shows light or dark, so they went, and System, Light, Dark became a
+    switch over it).
+  - **Settings is laid out as System Settings lays its rows out**, with
+    that picture: the name on the left and the control on a 280pt column
+    on the right, the window 520pt wide (was 380), and three boxes: the
+    command; Appearance; the commit box and local servers. The sidebar in
+    the picture fades into the box on the right so its switches end on the
+    column's edge with the page's others.
 
 ## Sessions
 

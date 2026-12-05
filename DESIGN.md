@@ -513,12 +513,13 @@ dimmed, as it never was: the cursor says where you are.
   page: 13pt
   names, a 12pt grey line under each saying what it does, rows that belong
   together in a box (a faint band, 10pt corners), small switches, a 28pt
-  field with 8pt corners for what is typed, and pictures to pick from where
-  the choice is something to see (Appearance: System, Light, Dark, with the
-  accent's ring around the one chosen, as System Settings draws its own;
-  Sidebar: the top of the window, a row clicked to show or hide it). The
-  name is on the left and the control on one 280pt column on the right,
-  which every control shares, so they end on one edge.
+  field with 8pt corners for what is typed, and a picture where the choice
+  is something to see (Appearance: System, Light, Dark in the app's pill
+  switch, over a picture of the top of the window that shows the choice,
+  with a switch on each of the sidebar's top rows; the sidebar fades into
+  the box so those switches line up with the page's others). The name is
+  on the left and the control on one 280pt column on the right, which
+  every control shares, so they end on one edge.
   The whole of a row's text is the switch's to click. A row that can do
   nothing on this build is absent. The system's preferences window was
   built and used first (`macos/docs/architecture/settings.md` has why it

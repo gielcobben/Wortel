@@ -31,7 +31,7 @@ A row that survives gets a dated line in `docs/decisions.md`.
 | --- | --- | --- |
 | New sessions start with | `AppSettings.newSessionCommand`, `sessions.newSessionCommand`, empty unless set | `SessionManager.makeSession`, through `SessionStart` |
 | Appearance | `AppSettings.appearance`, `app.appearance`: `system`, `light` or `dark`, System unless set | `AppAppearance.apply`, which sets `NSApp.appearance` at launch and at each choice (`AppDelegate`) |
-| Sidebar | `AppSettings.hiddenSidebarRows`, `sidebar.hiddenTopRows`: the names of the rows hidden (`SidebarTopRow`), none unless set | `SidebarActions`, which leaves a hidden row out, and all of its air when every row is hidden. The menus keep each command and its key |
+| Appearance, the switches in its picture | `AppSettings.hiddenSidebarRows`, `sidebar.hiddenTopRows`: the names of the rows hidden (`SidebarTopRow`), none unless set | `SidebarActions`, which leaves a hidden row out, and all of its air when every row is hidden. The menus keep each command and its key |
 | Commit box in Source Control | `AppSettings.showsCommitBox`, `git.showsCommitBox`, on unless turned off | `SourceControlPanel` |
 | Open local servers in Wortel | `AppSettings.opensServersInDefaultBrowser`, `browser.opensServersInDefaultBrowser`, off unless set; the row binds `opensServersInApp`, its inverse, so the switch is on by default and a choice made under the old wording carries over | `RunningJobsPopover`, and a ⌘-clicked `localhost` link (`AppDelegate`, `onOpenLocalServer`; with no session to hold a tab it opens in the browser either way). A server's right-click menu has the same choice from the other side, Always Open in Browser, checked when the switch is off: there it is an action on one server, and the browser is what it does |
 | Update automatically | Sparkle's own preferences, through `Updater.updatesAutomatically` and `setUpdatesAutomatically` | Sparkle |
@@ -52,9 +52,11 @@ the privacy page point.
 
 ## Appearance
 
-System, Light or Dark, as three pictures of a Wortel window with the name
-under each (`AppearancePicker.swift`), the way the Mac's System Settings ▸
-Appearance offers its own. System is the Mac's light or dark, and is what
+One row for how the window looks: System, Light or Dark in a switch, and
+under it a picture of the top of a Wortel window on the lake that shows the
+choice, with a switch on each of the rows over the session list (New, Open,
+Search, Settings) to show or hide it (`AppearancePicker.swift`,
+`SidebarRowsPicture.swift`). System is the Mac's light or dark, and is what
 every Mac had before the row.
 
 - **It sets `NSApp.appearance` and nothing else** (`nil` for System).
@@ -67,38 +69,41 @@ every Mac had before the row.
   light terminal first. Checked 2026-12-01 with a copy launched with each
   value saved and a probe in its first session: on a light Mac, Dark
   started dark and Light light.
-- **The pictures are drawn, in fixed colours**: a window on a foggy lake,
-  the sidebar on its glass with a selected session, the page with a few lines
-  and the theme's cursor. System is the light one with the dark one over its
-  right half, as the Mac draws Auto. Fixed, so Light is light in a dark app.
-  The one chosen has the accent's ring around it and its name in semibold;
-  the ring sits outside the picture and takes no room, so the three line
-  up with the column's edges and picking moves nothing.
+- **The switch is the app's own** (`ModeSwitch`, the pill of Diff · Source ·
+  Rendered), with a glyph before each name (the Mac's half circle, a sun, a
+  moon), its three parts sharing the column's width, and a control's 28pt
+  high: the field's shape, so the column reads field, switch, picture on
+  the same two edges. The row's name sits on the switch's centre line.
+- **The picture is the preview.** It follows the app's appearance as
+  everything does, so a choice shows in it at once. Three small pictures of
+  a window to pick from came first (System as light with dark over its right
+  half); with the big picture under them they said the same thing twice, and
+  went (2026-12-04). The cost: Light and Dark are no longer seen side by
+  side before choosing, and System shows what the Mac is set to now.
 - **Named System, not Auto.** The Mac's Auto is its own schedule; this
-  follows the Mac whatever it is set to.
+  follows the Mac whatever it is set to. The line under the name says so.
 
-## Sidebar
+### The picture and its switches
 
-The rows over the session list (New, Open, Search, Settings) as a picture
-of the top of a Wortel window on the lake (`SidebarRowsPicture.swift`), with
-an eye on each row; a click on a row shows or hides it, and a hidden row is
-faint. It shares Appearance's box: the two rows that are pictures.
-
-- **Drawn from the sidebar's own numbers**: the row height, the pill and its
-  hover fill, the glyphs' axis and the names' column are
-  `SidebarPillRowView`'s and `SidebarActionRowView`'s, so the picture
-  follows the sidebar when they change. It is drawn at 100%, never scaled
-  (85% was built first and read as zoomed out), with 20pt of lake left of
-  the window and above it, a 16pt sliver of the page past a 244pt sidebar,
-  and the window running off the right and the bottom. The sidebar is
-  whatever the column leaves, and the eye and the arrows keep their
-  distance from its edge.
+- **Drawn from the sidebar's own numbers**: the row height, the glyphs'
+  axis and the names' column are `SidebarPillRowView`'s and
+  `SidebarActionRowView`'s, so the picture follows the sidebar when they
+  change. It is drawn at 100%, never scaled (85% was built first and read
+  as zoomed out), with 20pt of lake left of the window and above it. Its
+  traffic lights and the sidebar's button are where the window has them.
+- **The sidebar runs off the right and fades into the box**, and the four
+  switches stand on the faded end with their right edge on the column's, in
+  line with the page's other switches. Eyes on the rows came first and were
+  less plainly a setting. Against the fade, the picture running on to the
+  box's edge (it stuck out past the switch above) and the switches beside a
+  narrower picture (no longer on their rows) were sketched and turned down.
+- **A click on a row flips its switch**, as on every row of the page; a
+  hidden row is faint in the picture and gone from the sidebar at once.
 - **The glass is a fixed colour** per appearance (light measured off the
   real sidebar at 2x): the material shows the desktop, which a picture in
-  another window can't. The lake is the Appearance pictures' (`MiniPalette`).
-- **A hidden row's key still works**, and the line under the name says so.
-- Sketched off screenshots over about twenty versions before it was built
-  (`docs/decisions.md`, Sidebar, 2026-12-04).
+  another window can't.
+- **A hidden row's shortcut still works**, and the line under the name says
+  so: "Hide a row, keep its shortcut."
 
 ## New sessions start with
 
@@ -205,7 +210,7 @@ plain terminal.
   opaque page under its hairline (`BackdropController`,
   `ChromePaneController`, as the main and preview windows). The row holds
   the two tabs in its middle, **General** (what a new session starts,
-  light or dark, the sidebar's rows, the commit box, where servers open) and **Updates** (automatic
+  light or dark with the sidebar's rows, the commit box, where servers open) and **Updates** (automatic
   updates, usage data), drawn as every tab in the app is (`SettingsTabStrip`,
   to `SideTabStrip`'s numbers: 28pt, 8pt corners, a glyph and the name, the
   one in front on the band's selection fill). A pill switch like the
@@ -230,8 +235,8 @@ plain terminal.
   alone was tried and the boxes were missed. The window is 520pt wide (380
   until 2026-12-04): a row's name and line on the left, its control on a
   280pt column on the right (`SettingsMetrics.controlWidth`) that the field,
-  the appearance pictures, the sidebar's picture and the switches share, as
-  System Settings lays its rows out. Each row is a name and one
+  the appearance switch, the picture and the switches share, as System
+  Settings lays its rows out. Each row is a name and one
   grey line saying what it does, and a click on either flips the switch
   (`SwitchRow`: the gesture is on the label only, since the switch takes its
   own clicks). A click on the command's name puts the cursor in its field.

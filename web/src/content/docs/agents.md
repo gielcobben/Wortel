@@ -21,7 +21,7 @@ An agent session that would start in your home folder gets a folder of its own i
 
 Claude Code asks whether to trust a folder the first time it runs in it, and never remembers the answer for your home folder, so the first one starts in `~/Wortel` itself and asks once. Every one after that is covered by that answer.
 
-When a conversation there turns to a project somewhere else, Claude offers to move the session to it, and once you agree, the same conversation carries on in that folder, with its git. Your agent learns what it can ask Wortel for from a skill. The welcome offers it, and so does the Setup section of the permissions popover; once you say yes it is written to `~/.claude/skills/wortel`, for Claude Code, and `~/.agents/skills/wortel`, which Codex, Pi, OpenCode and others share. Edit either and Wortel leaves it alone; delete one and it stays deleted. Moving a conversation to another folder works for Claude Code only.
+When a conversation there turns to a project somewhere else, Claude offers to move the session to it, and once you agree, the same conversation carries on in that folder, with its git. Claude Code learns what it can ask Wortel for from a skill Wortel puts in `~/.claude/skills/wortel`. Edit it and Wortel leaves it alone; delete it and it stays deleted.
 
 ## Memory given back
 

@@ -126,6 +126,25 @@ final class WelcomeModel {
     /// The dot under the pointer, by its place in `pages` (it darkens).
     var hoveredDot: Int?
 
+    /// Where each page's pop-up is, from the page's top-left corner, for
+    /// the click area the window lays over it (`WelcomeMenuAreaView`).
+    var menuPlaces: [Welcome.Page: CGRect] = [:]
+    /// The pointer is over the pop-up (it darkens).
+    var menuHovered = false
+    /// Custom Command… was picked on page 2: the pop-up gives way to the
+    /// field, which takes the keyboard once (`focusesField`).
+    var typesCommand = false
+    var focusesField = false
+
+    /// The menu of the page you are on, if it has one.
+    var menu: WelcomeMenu? {
+        switch page {
+        case .agent: return WelcomeAgentPage(model: self).popUpMenu
+        case .folder: return WelcomeFolderPage(model: self).popUpMenu
+        default: return nil
+        }
+    }
+
     /// Any page is a dot's click away, back or ahead. A page skipped is
     /// left unanswered: nothing asked, nothing written, and the command is
     /// saved at the end all the same (`finish`).
@@ -297,13 +316,18 @@ final class WelcomeModel {
     /// A state set for a picture of the page (`WelcomeSnapshots`).
     @ObservationIgnored var stagedNotifications: Permissions.State?
 
+    /// The system's question is up and not answered yet: the button waits.
+    private(set) var askingNotifications = false
+
     func allowNotifications() {
         switch notifications {
         case .notAsked, .unknown:
             askedNotifications = true
+            askingNotifications = true
             host?.welcomeAskForNotifications { [weak self] granted in
-                guard let self, granted else { return }
-                self.sendTest()
+                guard let self else { return }
+                self.askingNotifications = false
+                if granted { self.sendTest() }
             }
         case .denied:
             Permissions.shared.fixNotifications()

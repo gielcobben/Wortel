@@ -128,7 +128,17 @@ final class WelcomeTests: XCTestCase {
             entry("/tmp", .claude, 5),
             entry(nil, .codex, 6),
             entry("/Users/a/Library/Mobile Documents/x", .claude, 7),
+            entry("/Users/a/.config/rex", .claude, 8),
+            entry("/Users/a/Developer/.hidden/x", .claude, 9),
         ])
+        XCTAssertEqual(folders, [])
+    }
+
+    /// ~/Wortel is left out even when the chats are elsewhere (a copy's).
+    func testWortelsOwnFolderIsLeftOutWhereverTheChatsAre() {
+        let folders = RecentFolders.pick(from: [entry("/Users/a/Wortel/2026-12-04/1", .claude, 1)],
+                                         preferring: nil, home: home, chatRoot: "/tmp/copy/chats",
+                                         resolve: { $0 })
         XCTAssertEqual(folders, [])
     }
 

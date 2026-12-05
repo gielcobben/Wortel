@@ -23,12 +23,25 @@ enum RecentFolders {
     /// it, the agents' own folders, a temporary folder, or the Library.
     static func isExcluded(_ path: String, home: String, chatRoot: String) -> Bool {
         if path == "/" || path == home || FolderRoot.root(path, contains: home) { return true }
-        if FolderRoot.root(chatRoot, contains: path) { return true }
+        // The chat folders, and ~/Wortel always: a copy keeps its chats in
+        // its own data folder, and a real ~/Wortel is still no project.
+        if FolderRoot.root(chatRoot, contains: path) || FolderRoot.root("\(home)/Wortel", contains: path) {
+            return true
+        }
         for prefix in ["/tmp", "/private", "/var", "/Volumes", "\(home)/Library", "\(home)/.Trash"]
         where FolderRoot.root(prefix, contains: path) {
             return true
         }
         return false
+    }
+
+    /// Whether `path` is in a hidden folder under the home folder (a
+    /// `~/.config/…`): settings, not work. Asked of the folder that would be
+    /// listed, after `resolve`, so a worktree under `~/.wortel` still counts
+    /// as its repository.
+    static func isHidden(_ path: String, home: String) -> Bool {
+        guard FolderRoot.root(home, contains: path), path != home else { return false }
+        return path.dropFirst(home.count).split(separator: "/").contains { $0.hasPrefix(".") }
     }
 
     /// Up to `limit` folders, newest first, with `preferring`'s (the agent
@@ -60,6 +73,7 @@ enum RecentFolders {
                 folder = (resolved as NSString).standardizingPath
                 if isExcluded(folder, home: home, chatRoot: chatRoot) { continue }
             }
+            guard !isHidden(folder, home: home) else { continue }
             if seen.insert(folder).inserted { folders.append(folder) }
         }
         return folders

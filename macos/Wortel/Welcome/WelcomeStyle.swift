@@ -99,7 +99,7 @@ struct WelcomeStage: View {
 /// What stands on the photo: a piece of the app's own sidebar, drawn as the
 /// sidebar draws itself (`DESIGN.md`, Sidebar): the window's frosted glass
 /// washed as the session list is (`Chrome.sidebar`), grey section headers,
-/// 30pt rows with a 14pt glyph, and the neutral pill for the one chosen.
+/// 34pt rows with a 14pt glyph, and the neutral pill for the one chosen.
 /// So what someone picks here already looks like where it will live.
 struct WelcomeCardBox<Content: View>: View {
     var width: CGFloat = 272
@@ -140,42 +140,7 @@ struct WelcomeSidebarHeader: View {
         .foregroundStyle(Color(nsColor: Chrome.sectionHeader))
         .lineLimit(1)
         .padding(.horizontal, 10)
-        .frame(height: 30, alignment: .leading)
-    }
-}
-
-/// A folder as the sidebar shows one: its name as a section header, with
-/// the chevron that folds it, and where it is in faint grey at the end.
-/// A click opens it.
-struct WelcomeSidebarFolder: View {
-    let name: String
-    let place: String
-    let open: Bool
-    let pick: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: pick) {
-            HStack(spacing: 4) {
-                Text(name)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(nsColor: open || hovered ? Chrome.textOnGlass : Chrome.sectionHeader))
-                    .lineLimit(1)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(nsColor: Chrome.sectionHeader))
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                Spacer(minLength: 8)
-                WelcomeSidebarNote(text: place)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(open ? .isSelected : [])
+        .frame(height: 34, alignment: .leading)
     }
 }
 
@@ -186,6 +151,12 @@ struct WelcomeSidebarItem<Trailing: View>: View {
     let symbol: String
     let title: String
     var selected = false
+    /// A session's branch glyph is small; a top row's is in the title's
+    /// colour (`DESIGN.md`, Sidebar).
+    var glyphSize: CGFloat = 14
+    var strongGlyph = false
+    /// Given, the chosen row's pill is one shape that glides between rows.
+    var pill: Namespace.ID?
     var pick: (() -> Void)?
     @ViewBuilder var trailing: Trailing
     @State private var hovered = false
@@ -195,6 +166,7 @@ struct WelcomeSidebarItem<Trailing: View>: View {
             Button(action: pick) { row }
                 .buttonStyle(.plain)
                 .onHover { hovered = $0 }
+                .welcomeClickable()
                 .accessibilityLabel(title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
         } else {
@@ -204,10 +176,12 @@ struct WelcomeSidebarItem<Trailing: View>: View {
 
     private var row: some View {
         HStack(spacing: 8) {
+            // The glyph centred 27pt in, the name at 44, as the sidebar has
+            // them (8 to the pill, 10 into it).
             Image(systemName: symbol)
-                .font(.system(size: 14))
-                .foregroundStyle(Color(nsColor: Chrome.glyphOnGlass))
-                .frame(width: 20)
+                .font(.system(size: glyphSize))
+                .foregroundStyle(Color(nsColor: strongGlyph ? Chrome.textOnGlass : Chrome.glyphOnGlass))
+                .frame(width: 18)
             Text(title)
                 .font(.system(size: 13))
                 .foregroundStyle(Color(nsColor: Chrome.textOnGlass))
@@ -216,10 +190,65 @@ struct WelcomeSidebarItem<Trailing: View>: View {
             trailing
         }
         .padding(.horizontal, 10)
-        .frame(height: 30)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color(nsColor: selected ? Chrome.selectedFill : (hovered ? Chrome.hoverFill : .clear))))
+        .frame(height: 34)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            if selected, let pill {
+                shape.fill(Color(nsColor: Chrome.selectedFill))
+                    .matchedGeometryEffect(id: "pill", in: pill)
+            } else {
+                shape.fill(Color(nsColor: selected ? Chrome.selectedFill : (hovered ? Chrome.hoverFill : .clear)))
+            }
+        }
         .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// The pointing hand over something on the photo that can be clicked:
+    /// the cards there look like the sidebar, and nobody saw that their
+    /// rows could be picked (2026-12-04).
+    @ViewBuilder
+    func welcomeClickable() -> some View {
+        if #available(macOS 15.0, *) {
+            pointerStyle(.link)
+        } else {
+            self
+        }
+    }
+}
+
+/// The four rows over the session list: New, Open, Search and Settings
+/// (`SidebarActions`), and the 14pt a section keeps under its last row.
+struct WelcomeSidebarTopRows: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WelcomeSidebarItem(symbol: "plus", title: "New", strongGlyph: true) { EmptyView() }
+            WelcomeSidebarItem(symbol: "folder", title: "Open", strongGlyph: true) { EmptyView() }
+            WelcomeSidebarItem(symbol: "magnifyingglass", title: "Search", strongGlyph: true) { EmptyView() }
+            WelcomeSidebarItem(symbol: "gearshape", title: "Settings", strongGlyph: true) { EmptyView() }
+        }
+        .padding(.bottom, 14)
+    }
+}
+
+/// Recents, under the folders: the chats that belong to no folder, a name
+/// each and no glyph.
+struct WelcomeSidebarRecents: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            WelcomeSidebarHeader(title: "Recents", chevron: true)
+            ForEach(["Explain this stack trace", "Draft the release note", "Compare two libraries",
+                     "Ideas for the icon"], id: \.self) { name in
+                Text(name)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(nsColor: Chrome.textOnGlass))
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .frame(height: 34, alignment: .leading)
+            }
+        }
+        .padding(.top, 14)
     }
 }
 
@@ -234,6 +263,149 @@ struct WelcomeSidebarNote: View {
             .foregroundStyle(Color(nsColor: Chrome.faintOnGlass))
             .lineLimit(1)
             .truncationMode(.head)
+    }
+}
+
+/// A piece of a paragraph that has keys in it.
+enum WelcomeLeadPart {
+    case words(String)
+    /// One cap a key, and what VoiceOver says for them ("Command N").
+    case keys([String], spoken: String)
+}
+
+/// A paragraph with shortcuts in it as keycaps. Laid out word by word, so
+/// every line is the same distance from the next whether it has caps on it
+/// or not: as pictures inside one `Text`, the caps pushed their lines apart
+/// (2026-12-05). The words are the lead's own type, so it reads as the
+/// other pages' paragraphs do.
+struct WelcomeFlowText: View {
+    let parts: [WelcomeLeadPart]
+    @Environment(\.colorScheme) private var scheme
+
+    private enum Token {
+        case word(String)
+        case keys([String])
+    }
+
+    private var tokens: [Token] {
+        parts.flatMap { part -> [Token] in
+            switch part {
+            // A no-break space is no place to wrap: it stays inside its word.
+            case .words(let words): return words.split(separator: " ").map { .word(String($0)) }
+            case .keys(let keys, _): return [.keys(keys)]
+            }
+        }
+    }
+
+    private var spoken: String {
+        parts.map { part in
+            switch part {
+            case .words(let words): return words
+            case .keys(_, let spoken): return spoken
+            }
+        }.joined(separator: " ")
+    }
+
+    var body: some View {
+        let font = NSFont.systemFont(ofSize: 15)
+        WelcomeFlow(space: (" " as NSString).size(withAttributes: [.font: font]).width,
+                    lineHeight: ceil(font.ascender - font.descender + font.leading),
+                    lineSpacing: 5, ascent: font.ascender) {
+            ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
+                switch token {
+                case .word(let word):
+                    Text(word)
+                        .font(WelcomeStyle.lead)
+                        .foregroundStyle(WelcomeStyle.ink2)
+                        .fixedSize()
+                case .keys(let keys):
+                    WelcomeKeycaps(keys: keys, dark: scheme == .dark)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+}
+
+/// Words in lines: each on the line's baseline, a space apart, wrapping at
+/// the width given. Lines are `lineHeight` tall with `lineSpacing` between,
+/// as a `Text` with that line spacing is, whatever stands on them.
+struct WelcomeFlow: Layout {
+    let space: CGFloat
+    let lineHeight: CGFloat
+    let lineSpacing: CGFloat
+    let ascent: CGFloat
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [(x: CGFloat, line: Int)] {
+        var x: CGFloat = 0
+        var line = 0
+        return subviews.map { subview in
+            let wide = subview.sizeThatFits(.unspecified).width
+            if x > 0, x + wide > width + 0.5 {
+                line += 1
+                x = 0
+            }
+            defer { x += wide + space }
+            return (x, line)
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let placed = arrange(subviews, width: width)
+        let lines = CGFloat((placed.last?.line ?? 0) + 1)
+        let widest = zip(placed, subviews).map { $0.x + $1.sizeThatFits(.unspecified).width }.max() ?? 0
+        return CGSize(width: width.isFinite ? width : widest,
+                      height: lines * lineHeight + (lines - 1) * lineSpacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (place, subview) in zip(arrange(subviews, width: bounds.width), subviews) {
+            let baseline = subview.dimensions(in: .unspecified)[VerticalAlignment.firstTextBaseline]
+            let top = bounds.minY + CGFloat(place.line) * (lineHeight + lineSpacing)
+            subview.place(at: CGPoint(x: bounds.minX + place.x, y: top + ascent - baseline),
+                          anchor: .topLeading, proposal: .unspecified)
+        }
+    }
+}
+
+/// A shortcut as the site's `kbd`: a cap a key, a little under the site's
+/// 23pt so it sits in a 15pt line (`web/src/styles/site.css`). 17pt caps
+/// with 11pt type were too small (2026-12-05).
+struct WelcomeKeycaps: View {
+    let keys: [String]
+    let dark: Bool
+
+    var body: some View {
+        // The site's `--cap-*` colours.
+        let top = dark ? Self.grey(0x2e2e2a) : Self.grey(0xffffff)
+        let bottom = dark ? Self.grey(0x242421) : Self.grey(0xf5f4f0)
+        let ink = dark ? Self.grey(0xecebe6) : Self.grey(0x1b1b17)
+        let ring = dark ? Self.grey(0xecebe6).opacity(0.10) : Self.grey(0x1b1b17).opacity(0.12)
+        let edge = dark ? Color.black.opacity(0.6) : Self.grey(0x1b1b17).opacity(0.16)
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        HStack(spacing: 3) {
+            ForEach(keys, id: \.self) { key in
+                Text(key)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(ink)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 21)
+                    .frame(height: 21)
+                    .background(shape.fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)))
+                    .overlay(shape.strokeBorder(ring, lineWidth: 0.5))
+                    // The edge under a cap.
+                    .background(shape.fill(edge).offset(y: 1))
+            }
+        }
+        .padding(.bottom, 1)
+        .padding(.horizontal, 1)
+    }
+
+    private static func grey(_ hex: Int) -> Color {
+        Color(red: Double((hex >> 16) & 0xff) / 255, green: Double((hex >> 8) & 0xff) / 255,
+              blue: Double(hex & 0xff) / 255)
     }
 }
 

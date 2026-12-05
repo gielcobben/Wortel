@@ -236,6 +236,8 @@ struct WelcomePageLayout<Controls: View, Stage: View, Buttons: View>: View {
     let title: String
     let tone: String
     let lead: LocalizedStringKey
+    /// Given, the paragraph in place of `lead`: one with keys in it.
+    var leadParts: [WelcomeLeadPart]?
     @ViewBuilder var controls: Controls
     @ViewBuilder var stage: Stage
     @ViewBuilder var buttons: Buttons
@@ -254,11 +256,20 @@ struct WelcomePageLayout<Controls: View, Stage: View, Buttons: View>: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
         case .lead:
-            Text(lead)
-                .font(WelcomeStyle.lead)
-                .foregroundStyle(WelcomeStyle.ink2)
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
+            // No paragraph ends on one word of its own: each one's last
+            // words are held together with no-break spaces where it is
+            // written (`WelcomePages`). Evening out every line, as the
+            // site's `text-wrap: balance`, was tried and was too much
+            // (2026-12-05).
+            if let leadParts {
+                WelcomeFlowText(parts: leadParts)
+            } else {
+                Text(lead)
+                    .font(WelcomeStyle.lead)
+                    .foregroundStyle(WelcomeStyle.ink2)
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .controls:
             controls
         case .stage:
@@ -381,13 +392,40 @@ final class WelcomeDotsClickView: NSView {
 struct WelcomeMainButton: View {
     let title: String
     var enabled = true
+    /// Waiting on something outside the welcome (the system's question):
+    /// a small spinner before the title, and a second press does nothing.
+    var busy = false
     let action: () -> Void
 
     var body: some View {
-        Button(title, action: action)
-            .buttonStyle(WelcomePillStyle(prominent: true))
-            .keyboardShortcut(.defaultAction)
-            .disabled(!enabled)
+        Button {
+            if !busy { action() }
+        } label: {
+            HStack(spacing: 8) {
+                if busy { WelcomeSpinner() }
+                Text(title)
+            }
+        }
+        .buttonStyle(WelcomePillStyle(prominent: true))
+        .keyboardShortcut(.defaultAction)
+        .disabled(!enabled)
+    }
+}
+
+/// The spinner on the ink pill: an open ring in the pill's own text colour,
+/// turning.
+struct WelcomeSpinner: View {
+    @State private var turning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0.2, to: 1)
+            .stroke(WelcomeStyle.fog, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            .frame(width: 12, height: 12)
+            .rotationEffect(.degrees(turning ? 360 : 0))
+            .animation(.linear(duration: 0.8).repeatForever(autoreverses: false), value: turning)
+            .onAppear { turning = true }
+            .accessibilityLabel("Waiting")
     }
 }
 

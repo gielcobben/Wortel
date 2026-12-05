@@ -29,6 +29,8 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     /// ← and → between pages (`arrow(_:)`).
     private var keyMonitor: Any?
     private let dotsClicks = WelcomeDotsClickView()
+    /// Over the page's pop-up, where there is one (`placeMenu()`).
+    private let menuClicks = WelcomeMenuAreaView()
 
     init(model: WelcomeModel) {
         self.model = model
@@ -41,7 +43,11 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
-        window.isMovableByWindowBackground = true
+        // Not movable by its background: the page's plain-style rows (and
+        // the dots before them) count as background, so a click on one
+        // dragged the window and never reached it (2026-12-04). It moves by
+        // its top edge, as any window does.
+        window.isMovableByWindowBackground = false
         window.isRestorable = false
         // Where you are, and over a full-screen terminal on a replay.
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
@@ -66,6 +72,8 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         backdrop.addSubview(hosting)
         // Over the page, where the dots are (`WelcomeDotsClickView`).
         backdrop.addSubview(dotsClicks)
+        // And where the page's pop-up is (`WelcomeMenuAreaView`).
+        backdrop.addSubview(menuClicks)
         window.contentView = backdrop
         window.setContentSize(size)
 
@@ -84,16 +92,33 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         }
         dotsClicks.hover = { [weak self] index in self?.model.hoveredDot = index }
         placeDots()
+        menuClicks.provide = { [weak self] in self?.model.menu }
+        menuClicks.hover = { [weak self] over in self?.model.menuHovered = over }
+        placeMenu()
         model.onInstallFinished = { [weak self] in self?.comeBack() }
         model.onStepAside = { [weak self] agent in self?.stepAside(for: agent, beside: AppDelegate.mainWindow) }
     }
 
     /// On screen, centred, in front.
     func show() {
-        if !window.isVisible { window.center() }
+        if !window.isVisible { centre() }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         if card != nil { comeBack() }
+    }
+
+    /// In the middle of the screen, both ways. `NSWindow.center()` puts a
+    /// window above the middle (131 down on a 982pt screen where the middle
+    /// is 211), and the owner asked for the centre (2026-12-05). The screen
+    /// is the one the main window is on, or the one with the menu bar.
+    private func centre() {
+        guard let screen = AppDelegate.mainWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first else {
+            return window.center()
+        }
+        let area = screen.visibleFrame
+        let size = window.frame.size
+        window.setFrameOrigin(NSPoint(x: (area.midX - size.width / 2).rounded(),
+                                      y: (area.midY - size.height / 2).rounded()))
     }
 
     /// Brought forward by the app (the hot key, the Dock) while it is up.
@@ -141,6 +166,25 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// The pop-up's click area over the pop-up, the whole box: where the
+    /// page says it is (`welcomeMenuPlace`), turned to this view's
+    /// coordinates, which count from the bottom. Gone on a page with none.
+    private func placeMenu() {
+        withObservationTracking {
+            if let place = model.menuPlaces[model.page], model.menu != nil {
+                let height = menuClicks.superview?.bounds.height ?? WelcomeMetrics.size.height
+                menuClicks.frame = NSRect(x: place.minX, y: height - place.maxY,
+                                          width: place.width, height: place.height)
+                menuClicks.isHidden = false
+            } else {
+                menuClicks.isHidden = true
+            }
+        } onChange: { [weak self] in
+            DispatchQueue.main.async { self?.placeMenu() }
+        }
+        if menuClicks.isHidden, model.menuHovered { model.menuHovered = false }
+    }
+
     // ---- stepping aside -------------------------------------------------------
 
     /// An installer was typed into a terminal: the welcome goes, a card stays
@@ -157,7 +201,7 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     private func comeBack() {
         card?.close()
         card = nil
-        window.center()
+        centre()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

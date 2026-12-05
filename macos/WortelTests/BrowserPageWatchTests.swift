@@ -65,12 +65,21 @@ final class BrowserPageWatchTests: XCTestCase {
     func testABurstIsOneReload() async throws {
         try write("0", to: "index.html")
         watch.watch(page: path("index.html"), resources: [])
-        for round in 1...5 {
-            try write(String(repeating: "x", count: round), to: "index.html")
-            try await Task.sleep(for: .milliseconds(20))
+        // On a busy machine a 20ms pause can outlast the watch's settle
+        // delay, and then the burst was two and two reloads are right (CI,
+        // 2026-12-05). So a few goes, one of which has to be one reload: a
+        // watch that joined nothing would reload for each write every time.
+        var reloads: [Int] = []
+        for _ in 1...3 where !reloads.contains(1) {
+            changes = 0
+            for round in 1...5 {
+                try write(String(repeating: "x", count: round), to: "index.html")
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try await settle()
+            reloads.append(changes)
         }
-        try await settle()
-        XCTAssertEqual(changes, 1)
+        XCTAssertTrue(reloads.contains(1), "reloads for each burst of five writes: \(reloads)")
     }
 
     func testAFileThePageLoadedReloadsIt() async throws {

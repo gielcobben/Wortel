@@ -290,8 +290,11 @@ enum PageShadow {
     /// Its blur, and how far down it falls, on screen.
     static let blur: CGFloat = 5
     static let drop: CGFloat = 1.5
-    /// How far it reaches past the page's edge.
-    static var room: CGFloat { blur * 2 + drop }
+    /// How far it reaches past the page's edge. A whole number: the page is
+    /// cut out of the picture this far in, and at 1x a half point put the
+    /// cut on a half pixel, which left shadow on the page's outermost pixels
+    /// (33 of 255; 2026-12-05).
+    static var room: CGFloat { (blur * 2 + drop).rounded(.up) }
     /// The picture's side, in points: the room either side, the corners'
     /// round either side, and one point between to stretch.
     static var side: CGFloat { (room + PageEdge.radius) * 2 + 1 }

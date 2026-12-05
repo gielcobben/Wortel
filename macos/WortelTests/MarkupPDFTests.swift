@@ -832,10 +832,6 @@ final class MarkupPDFTests: XCTestCase {
         let alone = PageEdge(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
         alone.appearance = NSAppearance(named: .aqua)
         let rep = try XCTUnwrap(alone.bitmapImageRepForCachingDisplay(in: alone.bounds))
-        // Empty first: the bitmap comes as the memory was, and a pixel the
-        // view leaves alone keeps it. CI read 33 along the edge, where
-        // nothing is drawn (2026-12-05).
-        memset(try XCTUnwrap(rep.bitmapData), 0, rep.bytesPerRow * rep.pixelsHigh)
         alone.cacheDisplay(in: alone.bounds, to: rep)
         let image = try XCTUnwrap(rep.cgImage)
         let pixels = try XCTUnwrap(Pixels(image))
@@ -853,6 +849,18 @@ final class MarkupPDFTests: XCTestCase {
         let edgeAt = Int(PageShadow.room * 2)
         XCTAssertEqual(drawn.at(x: middle, y: middle).a, 0, "shadow on the page")
         XCTAssertGreaterThan(drawn.at(x: middle, y: drawn.height - edgeAt + 1).a, drawn.at(x: middle, y: drawn.height - 2).a)
+
+        // None on the page's outermost pixels either, at either density. At
+        // 1x the cut-out fell on a half pixel and left a faint line there,
+        // which only CI's screen showed (2026-12-05).
+        for pixels: CGFloat in [1, 2] {
+            let picture = try XCTUnwrap(Pixels(try XCTUnwrap(PageShadow.image(dark: false, pixels: pixels))))
+            let first = Int(PageShadow.room * pixels), last = picture.width - 1 - first
+            let half = picture.width / 2
+            for (x, y) in [(half, first), (half, last), (first, half), (last, half)] {
+                XCTAssertEqual(picture.at(x: x, y: y).a, 0, "shadow on the page's edge at \(pixels)x")
+            }
+        }
     }
 
     /// A first read caught mid-build waits for the build, and is not

@@ -2020,7 +2020,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     switches in a list read as a form about the sidebar; a picture reads
     as the sidebar. It came with a new Settings layout, as System
     Settings lays its rows out: the name on the left and the control on a
-    240pt column on the right, the window 480pt wide (was 380), and three
+    280pt column on the right, the window 520pt wide (was 380) so the
+    picture is a 244pt sidebar at 100% (at 85% it read as zoomed out), and three
     boxes: the command; Appearance and Sidebar, the two pictures; the commit
     box and local servers. A whole tab for the sidebar, one long page, a
     two-column page and section headings were each sketched and turned

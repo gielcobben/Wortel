@@ -79,12 +79,13 @@ final class SettingsTabState {
 enum SettingsMetrics {
     /// The window's one width. It changes only its height between tabs. Wide
     /// enough for a row's name and line on the left and its control on the
-    /// right, as System Settings lays its rows out.
-    static let width: CGFloat = 480
+    /// right, as System Settings lays its rows out. 520, so the sidebar's
+    /// picture is a sidebar of the usual 244pt at 100% (480 left it 204).
+    static let width: CGFloat = 520
     /// The column on the right every control shares, so the field, the
     /// appearance pictures, the sidebar's picture and the switches all end
     /// on one edge, and those that fill it start on one too.
-    static let controlWidth: CGFloat = 240
+    static let controlWidth: CGFloat = 280
     /// The page's inset from the window's edges, and the gap between boxes.
     static let inset: CGFloat = 16
     static let boxGap: CGFloat = 12

@@ -87,10 +87,12 @@ faint. It shares Appearance's box: the two rows that are pictures.
 - **Drawn from the sidebar's own numbers**: the row height, the pill and its
   hover fill, the glyphs' axis and the names' column are
   `SidebarPillRowView`'s and `SidebarActionRowView`'s, so the picture
-  follows the sidebar when they change. It is drawn at the sidebar's size
-  and scaled to 85%, with 20pt of lake left of the window and above it, a
-  sliver of the page past a 244pt sidebar, and the window running off the
-  right and the bottom.
+  follows the sidebar when they change. It is drawn at 100%, never scaled
+  (85% was built first and read as zoomed out), with 20pt of lake left of
+  the window and above it, a 16pt sliver of the page past a 244pt sidebar,
+  and the window running off the right and the bottom. The sidebar is
+  whatever the column leaves, and the eye and the arrows keep their
+  distance from its edge.
 - **The glass is a fixed colour** per appearance (light measured off the
   real sidebar at 2x): the material shows the desktop, which a picture in
   another window can't. The lake is the Appearance pictures' (`MiniPalette`).
@@ -225,9 +227,9 @@ plain terminal.
   with 8pt corners, with the rows that belong together in a box
   (`SettingsBox`: the bottom strip's faint band, 10pt corners, a hairline
   between its rows), as the system groups its own. The page with hairlines
-  alone was tried and the boxes were missed. The window is 480pt wide (380
+  alone was tried and the boxes were missed. The window is 520pt wide (380
   until 2026-12-04): a row's name and line on the left, its control on a
-  240pt column on the right (`SettingsMetrics.controlWidth`) that the field,
+  280pt column on the right (`SettingsMetrics.controlWidth`) that the field,
   the appearance pictures, the sidebar's picture and the switches share, as
   System Settings lays its rows out. Each row is a name and one
   grey line saying what it does, and a click on either flips the switch

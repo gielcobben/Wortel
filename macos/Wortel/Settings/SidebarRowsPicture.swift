@@ -5,37 +5,38 @@ import SwiftUI
 // where each of the rows over the session list is clicked to show or hide it.
 // An eye stands where a row's "…" stands on hover; a hidden row is faint.
 //
-// Drawn at the sidebar's own size from its own numbers (`SidebarPillRowView`,
-// `SidebarActionRowView`), then scaled to 85%, so it is the sidebar a little
-// smaller rather than a drawing of one. The window runs off the right, with a
-// sliver of the page past the sidebar, and off the bottom under the last row.
+// Drawn from the sidebar's own numbers (`SidebarPillRowView`,
+// `SidebarActionRowView`) and at its size, never scaled: it is the sidebar,
+// not a drawing of one. 85% was tried first and read as zoomed out. The
+// window runs off the right, with a sliver of the page past the sidebar, and
+// off the bottom under the last row.
 // Sketched off a screenshot of the real sidebar at 2x and approved as that
 // (2026-12-04), then built from these numbers.
 
 struct SidebarRowsPicture: View {
     @Bindable var settings: AppSettings
 
-    /// The sidebar, a little smaller than in the window.
-    static let scale: CGFloat = 0.85
-    /// The lake left of the window and above it: 20pt once scaled.
-    private static let lake: CGFloat = 20 / scale
-    /// A sidebar of a usual width (the owner's, measured).
-    private static let sidebarWidth: CGFloat = 244
+    /// The lake left of the window and above it.
+    private static let lake: CGFloat = 20
+    /// The page's sliver past the sidebar, enough to show the window goes on.
+    private static let pageSliver: CGFloat = 16
+    /// The sidebar: what the column leaves. 244pt at a 280pt column, the
+    /// owner's sidebar, measured.
+    private static var sidebarWidth: CGFloat { SettingsMetrics.controlWidth - lake - pageSliver }
     /// The titlebar row over the sidebar, and the air under it before the
     /// first row (`SidebarActions`).
     private static let titlebar: CGFloat = 40
     private static let firstRowTop: CGFloat = titlebar + 8
-    /// Where the eye sits, as the slot of a row's "…" does.
-    private static let eyeX: CGFloat = 220
+    /// Where the eye sits, as the slot of a row's "…" does: 24pt in from
+    /// the sidebar's edge.
+    private static var eyeX: CGFloat { sidebarWidth - 24 }
 
     var body: some View {
-        let width = SettingsMetrics.controlWidth / Self.scale
+        let width = SettingsMetrics.controlWidth
         let height = Self.lake + Self.firstRowTop
             + CGFloat(SidebarTopRow.allCases.count) * SidebarActionRowView.height + 8
         scene(width: width, height: height)
             .frame(width: width, height: height, alignment: .topLeading)
-            .scaleEffect(Self.scale, anchor: .topLeading)
-            .frame(width: width * Self.scale, height: height * Self.scale, alignment: .topLeading)
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Sidebar rows")
@@ -111,8 +112,9 @@ struct SidebarRowsPicture: View {
                     .position(x: 18.75 + 23 * CGFloat(index), y: 19.75)
             }
             glyph("sidebar.left", size: 15).position(x: 91.5, y: 19.75)
-            glyph("chevron.left", size: 15).position(x: 189, y: 19.75)
-            glyph("chevron.right", size: 15).opacity(0.4).position(x: 222, y: 19.75)
+            // Back and forward keep their distance from the sidebar's edge.
+            glyph("chevron.left", size: 15).position(x: Self.sidebarWidth - 55, y: 19.75)
+            glyph("chevron.right", size: 15).opacity(0.4).position(x: Self.sidebarWidth - 22, y: 19.75)
         }
         .frame(width: Self.sidebarWidth, height: Self.titlebar, alignment: .topLeading)
     }

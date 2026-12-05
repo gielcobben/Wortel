@@ -1,7 +1,7 @@
 ---
 title: Privacy
 description: What Wortel and wortel.sh record, what they never record, and how to turn the app's reporting off.
-updated: 2026-12-04
+updated: 2026-12-05
 nav: Privacy
 order: 10
 ---

@@ -2008,6 +2008,23 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   - **Counted**: `session_created` has `via: sidebar`, and `palette_used` a
     `via` of `menu` or `sidebar`, so whether the rows are used is a number
     and not only a feeling.
+  - **Each row can be hidden, in Settings ▸ Sidebar** (on the branch, to
+    try). The row passes the test a Settings row has to: decided once, and
+    it differs per person, since someone who works from the keyboard has
+    no use for a row that repeats a key, and someone coming from the Claude
+    app looks there first. A hidden row's command and key stay in the
+    menus. Hiding from a right-click on the row, with a View menu
+    checkmark, was offered and not chosen. The control is a picture of the
+    top of the window with an eye on each row, clicked to show or hide it,
+    sketched off screenshots over about twenty versions first. Four
+    switches in a list read as a form about the sidebar; a picture reads
+    as the sidebar. It came with a new Settings layout, as System
+    Settings lays its rows out: the name on the left and the control on a
+    240pt column on the right, the window 480pt wide (was 380), and three
+    boxes: the command; Appearance and Sidebar, the two pictures; the commit
+    box and local servers. A whole tab for the sidebar, one long page, a
+    two-column page and section headings were each sketched and turned
+    down.
 
 ## Sessions
 

@@ -65,6 +65,18 @@ final class AppSettings {
         set { opensServersInDefaultBrowser = !newValue }
     }
 
+    /// The rows over the session list that are hidden (Settings ▸ Sidebar).
+    /// None unless hidden: someone who works from the keyboard has no use
+    /// for a row that only repeats a key, someone coming from the Claude app
+    /// looks there first. A hidden row's command and key stay where they
+    /// were, in the menus.
+    var hiddenSidebarRows: Set<SidebarTopRow> {
+        didSet {
+            guard hiddenSidebarRows != oldValue else { return }
+            defaults.set(hiddenSidebarRows.map(\.rawValue).sorted(), forKey: Self.hiddenSidebarRowsKey)
+        }
+    }
+
     /// What a new session's shell is given to run, as written in Settings
     /// (New sessions start with): `claude`, `claude --model opus`, any
     /// command. Empty for a plain terminal, which is how it starts out. Kept
@@ -103,6 +115,7 @@ final class AppSettings {
     static let serversKey = "browser.opensServersInDefaultBrowser"
     static let newSessionCommandKey = "sessions.newSessionCommand"
     static let appearanceKey = "app.appearance"
+    static let hiddenSidebarRowsKey = "sidebar.hiddenTopRows"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -113,6 +126,10 @@ final class AppSettings {
         // Absent, or a value some later build wrote and this one doesn't
         // know, is the Mac's.
         appearance = defaults.string(forKey: Self.appearanceKey).flatMap(AppAppearance.init(rawValue:)) ?? .system
+        // A name some later build wrote and this one doesn't know is left
+        // out, as if shown.
+        hiddenSidebarRows = Set((defaults.stringArray(forKey: Self.hiddenSidebarRowsKey) ?? [])
+            .compactMap(SidebarTopRow.init(rawValue:)))
         let command = (defaults.string(forKey: Self.newSessionCommandKey) ?? "")
             .trimmingCharacters(in: .whitespaces)
         savedCommand = command
@@ -134,6 +151,36 @@ enum AppAppearance: String, CaseIterable {
         case .system: return "System"
         case .light: return "Light"
         case .dark: return "Dark"
+        }
+    }
+}
+
+/// The rows over the session list, in their order there (`SidebarActions`).
+/// Each is a menu command that exists already; Settings ▸ Sidebar can hide
+/// any of them.
+enum SidebarTopRow: String, CaseIterable {
+    case newSession
+    case openFolder
+    case search
+    case settings
+
+    /// The row's name, as the sidebar says it.
+    var title: String {
+        switch self {
+        case .newSession: return "New"
+        case .openFolder: return "Open"
+        case .search: return "Search"
+        case .settings: return "Settings"
+        }
+    }
+
+    /// Its glyph, the sidebar's.
+    var symbol: String {
+        switch self {
+        case .newSession: return "plus"
+        case .openFolder: return "folder"
+        case .search: return "magnifyingglass"
+        case .settings: return "gearshape"
         }
     }
 }

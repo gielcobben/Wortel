@@ -19,8 +19,19 @@ struct SidebarActions: View {
         // Read here rather than in SidebarPane, so holding ⌘ redraws these
         // two rows and not the list's snapshot.
         let keys = manager.showsShortcutHints
+        // Settings ▸ Sidebar hides any of them. With all four hidden there
+        // is nothing here, not even the air around them: the list starts
+        // under the titlebar row as it did before they came.
+        let hidden = AppSettings.shared.hiddenSidebarRows
+        let shown = SidebarTopRow.allCases.filter { !hidden.contains($0) }
+        if !shown.isEmpty {
+            rows(shown, keys: keys)
+        }
+    }
+
+    private func rows(_ shown: [SidebarTopRow], keys: Bool) -> some View {
         VStack(spacing: 0) {
-            ForEach(SidebarActionRow.Kind.allCases, id: \.self) { kind in
+            ForEach(shown, id: \.self) { kind in
                 SidebarActionRow(kind: kind, manager: manager, home: home, showsKey: keys)
                     .frame(height: SidebarActionRowView.height)
             }
@@ -38,8 +49,9 @@ struct SidebarActions: View {
 
 struct SidebarActionRow: NSViewRepresentable {
     /// On trial past New and Search (2026-12-04): the owner asked to see
-    /// how more rows look. Each is a menu command that exists already.
-    enum Kind: CaseIterable { case newSession, openFolder, search, settings }
+    /// how more rows look. Each is a menu command that exists already, and
+    /// Settings ▸ Sidebar can hide any of them.
+    typealias Kind = SidebarTopRow
 
     let kind: Kind
     let manager: SessionManager

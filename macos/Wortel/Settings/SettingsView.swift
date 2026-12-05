@@ -77,9 +77,14 @@ final class SettingsTabState {
 }
 
 enum SettingsMetrics {
-    /// The window's one width. It changes only its height between tabs. As
-    /// narrow as the longest line under a row allows without wrapping.
-    static let width: CGFloat = 380
+    /// The window's one width. It changes only its height between tabs. Wide
+    /// enough for a row's name and line on the left and its control on the
+    /// right, as System Settings lays its rows out.
+    static let width: CGFloat = 480
+    /// The column on the right every control shares, so the field, the
+    /// appearance pictures, the sidebar's picture and the switches all end
+    /// on one edge, and those that fill it start on one too.
+    static let controlWidth: CGFloat = 240
     /// The page's inset from the window's edges, and the gap between boxes.
     static let inset: CGFloat = 16
     static let boxGap: CGFloat = 12
@@ -184,8 +189,8 @@ private struct SettingsTabButton: View {
     }
 }
 
-/// General: what a new session starts, light or dark, and what the window
-/// shows.
+/// General: what a new session starts, what the window looks like (light
+/// or dark, the rows over the sidebar's list), and the rest.
 private struct GeneralRows: View {
     let state: SettingsTabState
     @Bindable var settings: AppSettings
@@ -194,8 +199,11 @@ private struct GeneralRows: View {
         SettingsBox {
             CommandRow(state: state, command: settings.newSessionCommand)
         }
+        // The two rows that are pictures, one over the other on the column.
         SettingsBox {
             AppearanceRow(settings: settings)
+            Hairline()
+            SidebarRow(settings: settings)
         }
         SettingsBox {
             SwitchRow(title: "Commit box", note: "The message field in Source Control.",
@@ -256,9 +264,25 @@ private struct UpdatesRows: View {
     }
 }
 
-private enum SettingRow {
+/// Settings ▸ Sidebar: its name and line, and the picture whose rows are
+/// clicked to show or hide them (`SidebarRowsPicture`).
+private struct SidebarRow: View {
+    @Bindable var settings: AppSettings
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            RowLabel(title: "Sidebar", note: "Click a row to show or hide it. Its key always works.")
+            SidebarRowsPicture(settings: settings)
+        }
+        .padding(.vertical, SettingRow.pictureRowPadding)
+    }
+}
+
+enum SettingRow {
     /// Above and under each row's two lines.
     static let padding: CGFloat = 10
+    /// Above and under a row whose control is a picture.
+    static let pictureRowPadding: CGFloat = 12
 }
 
 /// A row's name and the one grey line under it: the app's 13pt in the label
@@ -351,15 +375,16 @@ private struct CommandRow: View {
         case .controlCharacter: return "A tab or a line break can't be typed into a shell."
         case .tooLong: return "Too long. A shell takes 1,024 bytes at once."
         case nil:
-            // Short enough for one line at the window's width.
+            // Short enough for one line beside the field.
             return command.isEmpty
-                ? "Any command, like claude. Empty is a terminal."
-                : "Any command. ⌃⌘N starts a session without it."
+                ? "Any command. Empty is a terminal."
+                : "⌃⌘N starts one without it."
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // The name on the left, the field on the column at the right.
+        HStack(alignment: .center, spacing: 12) {
             RowLabel(title: "New sessions start with", note: note, isProblem: state.commandProblem != nil)
                 // The name of a field puts the cursor in it.
                 .onTapGesture { editing = true }
@@ -394,6 +419,7 @@ private struct CommandRow: View {
             // it has the keyboard.
             .overlay(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
                 .strokeBorder(editing ? Color.accentColor.opacity(0.5) : Color(nsColor: Chrome.hairlineStrong)))
+            .frame(width: SettingsMetrics.controlWidth)
         }
         .padding(.vertical, SettingRow.padding)
         // Leaving the field is being done with it.

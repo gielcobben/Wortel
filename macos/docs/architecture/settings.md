@@ -31,6 +31,7 @@ A row that survives gets a dated line in `docs/decisions.md`.
 | --- | --- | --- |
 | New sessions start with | `AppSettings.newSessionCommand`, `sessions.newSessionCommand`, empty unless set | `SessionManager.makeSession`, through `SessionStart` |
 | Appearance | `AppSettings.appearance`, `app.appearance`: `system`, `light` or `dark`, System unless set | `AppAppearance.apply`, which sets `NSApp.appearance` at launch and at each choice (`AppDelegate`) |
+| Sidebar | `AppSettings.hiddenSidebarRows`, `sidebar.hiddenTopRows`: the names of the rows hidden (`SidebarTopRow`), none unless set | `SidebarActions`, which leaves a hidden row out, and all of its air when every row is hidden. The menus keep each command and its key |
 | Commit box in Source Control | `AppSettings.showsCommitBox`, `git.showsCommitBox`, on unless turned off | `SourceControlPanel` |
 | Open local servers in Wortel | `AppSettings.opensServersInDefaultBrowser`, `browser.opensServersInDefaultBrowser`, off unless set; the row binds `opensServersInApp`, its inverse, so the switch is on by default and a choice made under the old wording carries over | `RunningJobsPopover`, and a ⌘-clicked `localhost` link (`AppDelegate`, `onOpenLocalServer`; with no session to hold a tab it opens in the browser either way). A server's right-click menu has the same choice from the other side, Always Open in Browser, checked when the switch is off: there it is an action on one server, and the browser is what it does |
 | Update automatically | Sparkle's own preferences, through `Updater.updatesAutomatically` and `setUpdatesAutomatically` | Sparkle |
@@ -71,9 +72,31 @@ every Mac had before the row.
   and the theme's cursor. System is the light one with the dark one over its
   right half, as the Mac draws Auto. Fixed, so Light is light in a dark app.
   The one chosen has the accent's ring around it and its name in semibold;
-  room for the ring is kept on all three, so picking moves nothing.
+  the ring sits outside the picture and takes no room, so the three line
+  up with the column's edges and picking moves nothing.
 - **Named System, not Auto.** The Mac's Auto is its own schedule; this
   follows the Mac whatever it is set to.
+
+## Sidebar
+
+The rows over the session list (New, Open, Search, Settings) as a picture
+of the top of a Wortel window on the lake (`SidebarRowsPicture.swift`), with
+an eye on each row; a click on a row shows or hides it, and a hidden row is
+faint. It shares Appearance's box: the two rows that are pictures.
+
+- **Drawn from the sidebar's own numbers**: the row height, the pill and its
+  hover fill, the glyphs' axis and the names' column are
+  `SidebarPillRowView`'s and `SidebarActionRowView`'s, so the picture
+  follows the sidebar when they change. It is drawn at the sidebar's size
+  and scaled to 85%, with 20pt of lake left of the window and above it, a
+  sliver of the page past a 244pt sidebar, and the window running off the
+  right and the bottom.
+- **The glass is a fixed colour** per appearance (light measured off the
+  real sidebar at 2x): the material shows the desktop, which a picture in
+  another window can't. The lake is the Appearance pictures' (`MiniPalette`).
+- **A hidden row's key still works**, and the line under the name says so.
+- Sketched off screenshots over about twenty versions before it was built
+  (`docs/decisions.md`, Sidebar, 2026-12-04).
 
 ## New sessions start with
 
@@ -179,8 +202,8 @@ plain terminal.
   (`SettingsWindowController`): the titlebar row on the window's glass, an
   opaque page under its hairline (`BackdropController`,
   `ChromePaneController`, as the main and preview windows). The row holds
-  the two tabs in its middle, **General** (light or dark, what a new
-  session starts, the commit box, where servers open) and **Updates** (automatic
+  the two tabs in its middle, **General** (what a new session starts,
+  light or dark, the sidebar's rows, the commit box, where servers open) and **Updates** (automatic
   updates, usage data), drawn as every tab in the app is (`SettingsTabStrip`,
   to `SideTabStrip`'s numbers: 28pt, 8pt corners, a glyph and the name, the
   one in front on the band's selection fill). A pill switch like the
@@ -202,8 +225,11 @@ plain terminal.
   with 8pt corners, with the rows that belong together in a box
   (`SettingsBox`: the bottom strip's faint band, 10pt corners, a hairline
   between its rows), as the system groups its own. The page with hairlines
-  alone was tried and the boxes were missed. The window is 380pt wide, which
-  is as narrow as the longest grey line allows without wrapping. Each row is a name and one
+  alone was tried and the boxes were missed. The window is 480pt wide (380
+  until 2026-12-04): a row's name and line on the left, its control on a
+  240pt column on the right (`SettingsMetrics.controlWidth`) that the field,
+  the appearance pictures, the sidebar's picture and the switches share, as
+  System Settings lays its rows out. Each row is a name and one
   grey line saying what it does, and a click on either flips the switch
   (`SwitchRow`: the gesture is on the label only, since the switch takes its
   own clicks). A click on the command's name puts the cursor in its field.

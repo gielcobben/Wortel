@@ -515,7 +515,10 @@ dimmed, as it never was: the cursor says where you are.
   together in a box (a faint band, 10pt corners), small switches, a 28pt
   field with 8pt corners for what is typed, and pictures to pick from where
   the choice is something to see (Appearance: System, Light, Dark, with the
-  accent's ring around the one chosen, as System Settings draws its own).
+  accent's ring around the one chosen, as System Settings draws its own;
+  Sidebar: the top of the window, a row clicked to show or hide it). The
+  name is on the left and the control on one 240pt column on the right,
+  which every control shares, so they end on one edge.
   The whole of a row's text is the switch's to click. A row that can do
   nothing on this build is absent. The system's preferences window was
   built and used first (`macos/docs/architecture/settings.md` has why it

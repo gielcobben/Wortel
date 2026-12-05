@@ -27,22 +27,22 @@ extension AppAppearance {
     }
 }
 
-/// The row: its name and line, then the three pictures across the box, each
-/// with its name under it. A click on a picture or its name picks it.
+/// The row: its name on the left, and the three pictures across the column
+/// on the right, each with its name under it. A click on a picture or its
+/// name picks it.
 struct AppearanceRow: View {
     @Bindable var settings: AppSettings
 
+    /// Between two pictures. The three fill the column edge to edge.
+    private static let gap: CGFloat = 11
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Appearance")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(nsColor: .labelColor))
-                Text("System follows the Mac's light or dark.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            }
-            HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
+            Text("Appearance")
+                .font(.system(size: 13))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .top, spacing: Self.gap) {
                 ForEach(AppAppearance.allCases, id: \.self) { choice in
                     AppearanceOption(choice: choice, isSelected: settings.appearance == choice) {
                         settings.appearance = choice
@@ -50,12 +50,13 @@ struct AppearanceRow: View {
                     .frame(maxWidth: .infinity)
                 }
             }
+            .frame(width: SettingsMetrics.controlWidth)
             // One group of three, so VoiceOver says which of them is chosen
             // and not three unrelated buttons.
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Appearance")
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, SettingRow.pictureRowPadding)
     }
 }
 
@@ -78,14 +79,15 @@ private struct AppearanceOption: View {
                     .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
                         .strokeBorder(Color(nsColor: Chrome.hairlineStrong), lineWidth: 0.5))
-                    .padding(Self.ringGap + Self.ringWidth)
-                    // Room for the ring is kept whether it is drawn or not,
-                    // so picking one moves nothing.
+                    // The ring sits outside the picture, as System Settings
+                    // draws it, so the pictures line up with the column's
+                    // edges. It takes no room, so picking moves nothing.
                     .overlay {
                         if isSelected {
                             RoundedRectangle(cornerRadius: Self.radius + Self.ringGap + Self.ringWidth,
                                              style: .continuous)
                                 .strokeBorder(Color.accentColor, lineWidth: Self.ringWidth)
+                                .padding(-(Self.ringGap + Self.ringWidth))
                         }
                     }
                 Text(choice.title)
@@ -130,7 +132,8 @@ private struct AppearanceThumbnail: View {
 }
 
 /// One appearance's colours, from `Chrome` and the bundled themes, fixed.
-private struct MiniPalette {
+/// The sidebar's picture stands on the same lake (`SidebarRowsPicture`).
+struct MiniPalette {
     let skyTop: Color
     let skyBottom: Color
     let glass: Color

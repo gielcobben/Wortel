@@ -20,6 +20,20 @@ final class AppSettingsTests: XCTestCase {
         super.tearDown()
     }
 
+    func testEverySidebarRowShowsUntilHidden() {
+        XCTAssertTrue(AppSettings(defaults: defaults).hiddenSidebarRows.isEmpty)
+    }
+
+    func testAHiddenSidebarRowStaysHiddenAndAnUnknownOneIsLeftOut() {
+        let settings = AppSettings(defaults: defaults)
+        settings.hiddenSidebarRows = [.openFolder, .settings]
+        XCTAssertEqual(AppSettings(defaults: defaults).hiddenSidebarRows, [.openFolder, .settings])
+
+        // A row some later build added, which this one doesn't have.
+        defaults.set(["search", "projects"], forKey: AppSettings.hiddenSidebarRowsKey)
+        XCTAssertEqual(AppSettings(defaults: defaults).hiddenSidebarRows, [.search])
+    }
+
     func testNothingWrittenIsTheAppAsItWas() {
         let settings = AppSettings(defaults: defaults)
         XCTAssertTrue(settings.showsCommitBox, "the commit box was always there")

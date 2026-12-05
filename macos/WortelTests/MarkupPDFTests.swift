@@ -148,10 +148,15 @@ final class MarkupPDFTests: XCTestCase {
         return layer.convert(view.convert(CGPoint(x: x, y: 792 - y), from: page), from: view)
     }
 
+    /// `y` points on down the document, so the pages move up the view.
     private func scroll(_ view: PDFView, by y: CGFloat) {
         let scroll = view.documentView!.enclosingScrollView!
         let clip = scroll.contentView
-        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + y))
+        // Which way that is in the clip's own count differs: PDFKit's
+        // document view is flipped on macOS 27 and, on CI's macOS 26, is not
+        // (the page moved 150 down where up was expected, 2026-12-05).
+        let down = clip.isFlipped ? y : -y
+        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: clip.bounds.minY + down))
         scroll.reflectScrolledClipView(clip)
     }
 
@@ -827,6 +832,10 @@ final class MarkupPDFTests: XCTestCase {
         let alone = PageEdge(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
         alone.appearance = NSAppearance(named: .aqua)
         let rep = try XCTUnwrap(alone.bitmapImageRepForCachingDisplay(in: alone.bounds))
+        // Empty first: the bitmap comes as the memory was, and a pixel the
+        // view leaves alone keeps it. CI read 33 along the edge, where
+        // nothing is drawn (2026-12-05).
+        memset(try XCTUnwrap(rep.bitmapData), 0, rep.bytesPerRow * rep.pixelsHigh)
         alone.cacheDisplay(in: alone.bounds, to: rep)
         let image = try XCTUnwrap(rep.cgImage)
         let pixels = try XCTUnwrap(Pixels(image))

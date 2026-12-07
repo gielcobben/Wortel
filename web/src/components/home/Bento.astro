@@ -274,7 +274,7 @@ const SMALL = ['send', 'looks', 'quit'];
      rounded ones (app.css gives only a window's glass its 18). */
   .rows > :first-child { border-radius: inherit; }
   .rows { position: relative; display: flex; width: 234px; margin-block: auto; overflow: hidden; border-radius: 14px; box-shadow: 0 16px 40px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.3); }
-  .rows :global([data-name="Sidebar bar"]), .rows :global([data-name="Sidebar footer"]) { display: none; }
+  .rows :global(:is([data-name="Sidebar bar"], [data-name="Top rows"], [data-name="Sidebar footer"])) { display: none; }
   .rows :global([data-name="Sessions"]) { overflow: hidden; padding-block: 6px; }
   .rows :global([data-name="Working"] > div) { animation: wave 1.4s ease-in-out infinite; }
   .rows :global([data-name="Working"] > div:nth-child(2)) { animation-delay: 0.18s; }

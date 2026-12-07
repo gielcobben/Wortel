@@ -86,14 +86,24 @@ thumbnails) were checked against captures of a build of main, in both
 themes. The zoomed split's row keeps its two split buttons, hidden: the
 site's scripts show them again where it is not zoomed.
 
+Since about 2026-12-04 the frames are sorted onto twelve canvases of the
+project ("Panes", "Sessions", "Splits", "Git and files", "Browser",
+"Mark-up", "Other windows", "Marketing" with `Foggy Lake`, and others);
+`regen.sh` names each frame's canvas in its table. On 2026-12-07 the sidebar
+was redrawn in all 94 frames that have one, from main a3383e11 and a capture
+of it: New, Open, Search and Settings over the list, 34pt rows and headers
+(48 after an open section), text 18 in, worktree rows on one line behind the
+branch glyph, Recents, and only About in the footer. Settings' new
+Appearance row and the welcome were not drawn then.
+
 Not drawn yet: the reminder picker, menus, sheets and hover cards. The one
 popover drawn is the downloads list, and its corner, arrow and shadow are
 assumed.
 Keep this paragraph true.
 
-**A sidebar is one flat list** of section headers and rows. The gap between
-sections is written as the header's height: 30 at the top or after a folded
-section, 44 after an open one. A change to order or spacing is a rewrite of
+**A sidebar is one flat list** of section headers and rows, under the four
+top rows (`Top rows`). The gap between sections is written as the header's
+height: 34 at the top or after a folded section, 48 after an open one. A change to order or spacing is a rewrite of
 each `nav "Sessions"` with `opmaak set`, which keeps every node's id when the
 markup carries them (`opmaak tree --ids`). There were 53 on 2026-11-19, and the
 site's `fitSidebar` works the same rule out again after it cuts rows.

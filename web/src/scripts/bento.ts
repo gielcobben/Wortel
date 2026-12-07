@@ -81,22 +81,23 @@ function rows(poster: HTMLElement) {
   const working = named(nav, 'Working')!.parentElement!.cloneNode(true) as HTMLElement;
   const pill = named(nav, 'Pill')!;
 
-  const row = (name: string, branch: string, status: 'working' | 'chart-1' | 'chart-2') => {
+  // A worktree row is one line since 2026-12-04: the branch glyph, then the
+  // name. The branch itself is on the row's tooltip only.
+  const row = (name: string, status: 'working' | 'chart-1' | 'chart-2') => {
     const r = mould.cloneNode(true) as HTMLElement;
     r.dataset.name = name;
-    r.children[0].textContent = name;
-    r.children[1].lastElementChild!.textContent = branch;
+    r.querySelector(':scope > span')!.textContent = name;
     const dot = r.querySelector<HTMLElement>('[data-name="Status"]')!;
     if (status === 'working') dot.replaceWith(working.cloneNode(true));
     else { dot.firstElementChild!.classList.remove('bg-chart-1', 'bg-chart-2'); dot.firstElementChild!.classList.add(`bg-${status}`); }
     return r;
   };
   const list = [
-    row('Sparkle appcast cleanup', 'appcast-cleanup', 'working'),
-    row('Keeper holds the terminal', 'keeper-terminal', 'chart-1'),
-    row('Sort By in the sidebar', 'section-sort', 'working'),
+    row('Sparkle appcast cleanup', 'working'),
+    row('Keeper holds the terminal', 'chart-1'),
+    row('Sort By in the sidebar', 'working'),
   ];
-  head.style.height = '30px';
+  head.style.height = '34px';
   nav.replaceChildren(head, ...list);
   list[0].prepend(pill);
 }

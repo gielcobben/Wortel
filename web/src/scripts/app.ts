@@ -133,7 +133,7 @@ export function fitSidebar(nav: HTMLElement, also?: HTMLElement) {
     let prev: HTMLElement | null = null;
     for (const r of all) {
       if (!shown(r)) continue;
-      if (head(r)) r.style.height = `${prev && !head(prev) ? 44 : 30}px`;
+      if (head(r)) r.style.height = `${prev && !head(prev) ? 48 : 34}px`;
       prev = r;
     }
   };
@@ -411,13 +411,13 @@ export class Sidebar {
     // The canvas has one of each status; they are the moulds for the rest.
     this.working = named(root, 'Working')!.parentElement!.cloneNode(true) as HTMLElement;
     this.attention = named(root, 'Attention')!.parentElement!.cloneNode(true) as HTMLElement;
-    // Other work: each row says its name there (and a branch row its branch).
+    // Other work: each row says its name there. A worktree row is one line
+    // since 2026-12-04, so its branch is not shown.
     this.ex = example(root);
     for (const [name, r] of Object.entries(this.ex?.rows ?? {})) {
       const spans = named(this.nav, name)?.querySelectorAll('span');
       if (!spans?.length) continue;
       spans[0].textContent = r.name;
-      if (r.branch && spans[1]) spans[1].textContent = r.branch;
     }
   }
   private ex: Example | null;

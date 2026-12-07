@@ -103,7 +103,8 @@ export const LETTER = {
 export type LetterState = keyof typeof LETTER.states;
 
 // ---- the beta -------------------------------------------------------------
-// While a beta is out (2026.48.2, to a few testers, since 2026-11-27), what
+// No beta is out now: the betas 2026.48.2 to 2026.49.1b3 became 2026.50.1,
+// and their flags came off. While the next beta is out, what
 // only the beta has carries `beta: true` here: a homepage heading in HOME, a
 // section in SECTIONS, a page of the docs (its frontmatter), a question in
 // the FAQ, or a table row as its third item. The
@@ -112,13 +113,18 @@ export type LetterState = keyof typeof LETTER.states;
 // data's feature list) says "(beta)" after it through betaNote(), and never
 // puts the word in a title. The splits and mark-up lines in data/schema.ts
 // and pages/llms.txt.ts read the flags on HOME.window and HOME.markup.
+// In the docs' Markdown, a sentence, list item or table cell that ends in
+// "(beta)" gets the label too (rehypeDocs in astro.config.mjs).
 // WHEN THE BETA BECOMES A REGULAR RELEASE THE FLAGS COME OFF: delete every
-// `beta: true` in this file, and that is all. The rest stays for the next beta.
+// `beta: true` in this file and in the docs' frontmatter, and every "(beta)"
+// in the docs, and that is all. The rest stays for the next beta.
 export const BETA = { label: 'Beta', text: '(beta)' } as const;
 /** What only the beta has. */
 export type Beta = { beta?: true };
-/** " (beta)" after what only the beta has, for plain text; nothing otherwise. */
-export const betaNote = (b?: Beta): string => (b?.beta ? ` ${BETA.text}` : '');
+/** " (beta)" after what only the beta has, for plain text; nothing otherwise.
+ *  It takes a Head too, so a heading in HOME or LEARN with no flag on it
+ *  still type-checks once a beta's flags come off. */
+export const betaNote = (b?: Beta | Head): string => (b?.beta ? ` ${BETA.text}` : '');
 
 // ---- the prose below the fold ---------------------------------------------
 // A block is one of: a paragraph, a bullet list, or a two-column table. Keeping
@@ -220,21 +226,18 @@ export const HOME = {
     link: ['How the agents report', '/docs/attention'],
   },
   // This entry, the section that reads it (components/home/Review.astro) and
-  // its line in pages/index.astro go together. The keys it names are the
-  // beta's, so it carries the flag.
+  // its line in pages/index.astro go together.
   review: {
     title: 'See what it did',
     tone: 'The diff, the commits, the files',
     body: 'When an agent says it is done, its work is one key away. `⇧⌘C` opens Changes beside the terminal, `⇧⌘H` the commits with their graph and `⇧⌘F` the project as a tree. Pick a file and it opens in a preview tab: its source, its diff or rendered Markdown.',
     link: ['Changes, History and Files', '/docs/review'],
-    beta: true,
   },
   window: {
     title: 'Split it anywhere',
     tone: 'Every split has its own tabs',
     body: '`⌘D` splits where you are to the right and `⇧⌘D` splits it down. Drag a tab to the edge of any split and it makes a new one there. A tab is a terminal, a browser, a file or your changes, and `⇧⌘↩` gives one split the whole window.',
     link: ['Everything a layout does', '/layouts'],
-    beta: true,
   },
   // This entry, the section that reads it (components/home/Markup.astro) and
   // its line in pages/index.astro go together.
@@ -243,7 +246,6 @@ export const HOME = {
     tone: 'Point at it, say it, paste it',
     body: 'Mark Up `⇧⌘M` works on a page, a diff, source, rendered Markdown, an image or a PDF. Click an element or draw around anything, write one sentence around the marks, and Return copies it as text an agent can read. Nothing is sent for you.',
     link: ['Everything mark-up does', '/mark-up'],
-    beta: true,
   },
   glance: {
     title: 'Everything around the terminal',
@@ -407,7 +409,6 @@ export const MARKUP_PAGE: FeaturePage = {
   tone: 'Then paste it to an agent',
   lead: 'Mark Up `⇧⌘M` draws on what a preview shows: a page, a file, its diff, an image. You write one sentence around the marks, and Return copies it as text any agent can read.',
   docs: ['Mark-up in the docs', '/docs/mark-up'],
-  beta: true,
   parts: [
     {
       id: 'surfaces',
@@ -479,7 +480,6 @@ export const LAYOUTS_PAGE: FeaturePage = {
   tone: 'Splits, tabs, zoom and windows',
   lead: 'Everything beside the sidebar is made of splits. `⌘D` splits where you are to the right and `⇧⌘D` splits it down, a dragged tab makes a split where you let it go, and `⇧⌘↩` gives one the whole window.',
   docs: ['Splits in the docs', '/docs/splits'],
-  beta: true,
   parts: [
     {
       id: 'tabs',
@@ -665,7 +665,6 @@ export const LEARN = {
       tone: 'The diff, the commits, the files',
       body: 'When the dot says done, the work is one key away, in a split beside the terminal: the diff, the commits with their graph, and the project as a tree.',
       link: ['Changes, History and Files', '/docs/review'],
-      beta: true,
       steps: [
         { name: 'Changes', keys: ['⇧⌘C'], text: 'The working tree file by file, each with its diff, and a place to write the commit.' },
         { name: 'History', keys: ['⇧⌘H'], text: 'The commits, with their branch graph, beside the terminal.' },
@@ -679,7 +678,6 @@ export const LEARN = {
       tone: 'Point at it, say it, paste it',
       body: '“This one, a bit higher” is hard to type. Mark Up draws on a page, a diff, source or an image, and copies your sentence with its marks as text any agent can read.',
       link: ['Everything mark-up does', '/mark-up'],
-      beta: true,
       steps: [
         { name: 'Point', keys: ['⇧⌘M'], text: 'Mark Up, over the page. Click an element, or drag around anything.' },
         { name: 'Say it', text: 'Write one sentence around the marks. Each sits in it as a chip with its number.' },
@@ -693,7 +691,6 @@ export const LEARN = {
       tone: 'Split it, drag it, zoom it',
       body: 'Everything beside the sidebar is made of splits, and each has its own tabs. Split where you are, drag a tab where you want it, and give one split the whole window for as long as you need it.',
       link: ['Everything a layout does', '/layouts'],
-      beta: true,
       steps: [
         { name: 'Split', keys: ['⇧⌘D'], text: 'Splits the terminal down, with a new terminal for the dev server. `⌘D` splits to the right.' },
         { name: 'Drag a tab', text: 'A ⌘-click on the address opens the page beside the terminal. Drag its tab onto the middle of a split to join it, or to an edge to make a new one.' },
@@ -935,7 +932,7 @@ export const SHORTCUTS: Shortcut[] = [
   ]),
   ...S('Tabs and splits', [
     ['⌘T', 'New terminal tab where you are'],
-    ['⌥⌘T', 'New tab that asks what it should be', B],
+    ['⌥⌘T', 'New tab that asks what it should be'],
     ['⌘W', 'Close tab'],
     ['⇧⌘T', 'Reopen closed tab'],
     ['⇧⌘]', 'Next tab'],
@@ -943,49 +940,49 @@ export const SHORTCUTS: Shortcut[] = [
     ['⌥⌘1…9', 'A tab of the row you are in, by its place'],
     ['⌃Tab', 'Next tab'],
     ['⌃⇧Tab', 'Previous tab'],
-    ['⌘D', 'Split right, with a new terminal', B],
-    ['⇧⌘D', 'Split down, with a new terminal', B],
+    ['⌘D', 'Split right, with a new terminal'],
+    ['⇧⌘D', 'Split down, with a new terminal'],
     ['⌘J', 'The terminal below, making one if there is none, and back'],
     ['⌃`', 'The terminal below, making one if there is none, and back'],
     ['⌃⇧`', 'New terminal tab under the main terminal'],
     ['⌘]', 'Focus the next split'],
     ['⌘[', 'Focus the previous split'],
-    ['⌃⌥⌘←', 'Focus the split on the left', B],
-    ['⌃⌥⌘→', 'Focus the split on the right', B],
-    ['⌃⌥⌘↑', 'Focus the split above', B],
-    ['⌃⌥⌘↓', 'Focus the split below', B],
-    ['⌃⌘←', 'Move the tab to the split on the left', B],
-    ['⌃⌘→', 'Move the tab to the split on the right', B],
-    ['⌃⌘↑', 'Move the tab to the split above', B],
-    ['⌃⌘↓', 'Move the tab to the split below', B],
-    ['⇧⌘Return', 'Zoom the split you are in, and back', B],
-    ['⌃⌘=', 'Make the splits equal', B],
+    ['⌃⌥⌘←', 'Focus the split on the left'],
+    ['⌃⌥⌘→', 'Focus the split on the right'],
+    ['⌃⌥⌘↑', 'Focus the split above'],
+    ['⌃⌥⌘↓', 'Focus the split below'],
+    ['⌃⌘←', 'Move the tab to the split on the left'],
+    ['⌃⌘→', 'Move the tab to the split on the right'],
+    ['⌃⌘↑', 'Move the tab to the split above'],
+    ['⌃⌘↓', 'Move the tab to the split below'],
+    ['⇧⌘Return', 'Zoom the split you are in, and back'],
+    ['⌃⌘=', 'Make the splits equal'],
   ]),
   ...S('Changes, History and Files', [
     ['⌥⌘B', 'Changes and Files beside the terminal, or close them'],
-    ['⇧⌘C', 'Show Changes', B],
-    ['⇧⌘H', 'Show History', B],
-    ['⇧⌘F', 'Show Files', B],
+    ['⇧⌘C', 'Show Changes'],
+    ['⇧⌘H', 'Show History'],
+    ['⇧⌘F', 'Show Files'],
     ['⌃⇧G', 'Changes or History, whichever you used last, or close it'],
     ['⌥⌘L', 'Focus the list in Changes, History or Files'],
   ]),
   ...S('Browser and mark-up', [
-    ['⇧⌘B', 'New browser tab', B],
+    ['⇧⌘B', 'New browser tab'],
     ['⌘L', 'Browser: address field'],
     ['⌘R', 'Browser: reload'],
     ['⇧⌘R', 'Reload, skipping the cache', { where: 'In a browser tab' }],
     ['⌥⌘I', 'Show the web inspector', { where: 'In a browser tab' }],
     ['⌘[', 'Back', { where: 'In a browser tab' }],
     ['⌘]', 'Forward', { where: 'In a browser tab' }],
-    ['⌥⌘U', 'Browser: a page from a file, its source and back', B],
+    ['⌥⌘U', 'Browser: a page from a file, its source and back'],
     ['⌘F', 'Find in a file or a page'],
     ['⌘G', 'Next match'],
     ['⇧⌘G', 'Previous match'],
     ['⌘E', 'Find what is selected in a page', { where: 'In a browser tab' }],
-    ['⇧⌘M', 'Mark up the page or file in front, and stop', B],
-    ['Return', 'Copy the note, and stop', { where: 'While marking up', beta: true }],
-    ['⌘Return', 'Put the note in the agent’s prompt, and stop', { where: 'While marking up', beta: true }],
-    ['Esc', 'Stop, and keep the note', { where: 'While marking up', beta: true }],
+    ['⇧⌘M', 'Mark up the page or file in front, and stop'],
+    ['Return', 'Copy the note, and stop', { where: 'While marking up' }],
+    ['⌘Return', 'Put the note in the agent’s prompt, and stop', { where: 'While marking up' }],
+    ['Esc', 'Stop, and keep the note', { where: 'While marking up' }],
   ]),
   ...S('The terminal', [
     ['⌘↑', 'Jump to the previous prompt'],
@@ -1180,7 +1177,6 @@ const FAQ_AUTHORED: (Beta & { q: string; a: string })[] = [
   {
     q: 'Does Wortel have tabs or split panes?',
     a: 'Both. Everything beside the sidebar is made of splits, each with its own row of tabs, and a tab is a terminal, a browser, a file, or Changes, History or Files. `⌘D` splits where you are to the right and `⇧⌘D` down, and a tab dragged to the edge of a split makes a new one there. Wortel opens two for you where they have always been, Changes and Files beside the terminal on `⌥⌘B` and a second terminal under it on `⌘J`, so there is no layout to build first. A file tab can also be dragged out of the window into a preview window of its own, and back. Switching work is still the sidebar’s job: a split holds tabs, never another session, and `⌘P` finds any session by name.',
-    beta: true,
   },
   {
     q: 'Can I configure Wortel’s fonts, colours and keybinds?',

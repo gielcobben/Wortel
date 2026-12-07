@@ -4,7 +4,6 @@ description: The site an agent builds, beside your work
 group: The window
 order: 4
 cover: browser
-beta: true
 ---
 
 `⇧⌘B` opens a browser tab in the split beside your work, for the site an agent is building. Change something, press `⌘R`, look. `⌘L`, `⌘R` and `⌘F` reach the browser in front from anywhere, the terminal included.

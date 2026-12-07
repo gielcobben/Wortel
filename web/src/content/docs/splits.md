@@ -4,7 +4,6 @@ description: Every split has its own row of tabs
 group: The window
 order: 1
 cover: split
-beta: true
 tour: arrange
 page: [Everything a layout does, /layouts]
 ---

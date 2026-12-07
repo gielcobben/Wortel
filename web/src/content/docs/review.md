@@ -4,7 +4,6 @@ description: Changes, History and Files, one key away
 group: The window
 order: 3
 cover: review
-beta: true
 tour: review
 ---
 

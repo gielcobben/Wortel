@@ -15,7 +15,7 @@ Settings `⌘,` holds what differs from one person to the next, and it is short 
 | Commit box | Shows or hides the message field in Changes |
 | Open local servers in Wortel | A local server’s address opens in a tab in the app. Off, it opens in your browser. Other links always open in your browser |
 | Update automatically | New versions install when you quit |
-| Beta updates | New versions a few days before everyone else (beta) |
+| Beta updates | New versions a few days before everyone else |
 | Share anonymous usage data | Which features are used, never your work |
 
 ## What is not a setting

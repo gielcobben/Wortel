@@ -4,7 +4,6 @@ description: Point at it, say it, paste it
 group: The window
 order: 5
 cover: markup
-beta: true
 tour: mark-up
 page: [Everything mark-up does, /mark-up]
 ---

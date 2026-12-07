@@ -24,8 +24,8 @@ It is inside the app, asks for no admin prompt, speaks to the running app over a
 | `wortel remind <when>` | Brings the session back to you later. [What it takes](/docs/reminders) |
 | `wortel cd <dir>` | Moves the session, and its Claude Code conversation, to another folder. Claude Code only |
 | `wortel close` | Closes the session when the agent is done, and its worktree with it |
-| `wortel split` | A new terminal in a split beside the session’s own. The keyboard stays where it is (beta) |
-| `wortel split down -- <command>` | The same under it, running a command: a dev server, a log (beta) |
+| `wortel split` | A new terminal in a split beside the session’s own. The keyboard stays where it is |
+| `wortel split down -- <command>` | The same under it, running a command: a dev server, a log |
 | `wortel list` | The open sessions, in sidebar order |
 | `wortel read <session>` | Prints the text on a session’s screen |
 | `wortel send <session> <text>` | Types text into a session as a paste |

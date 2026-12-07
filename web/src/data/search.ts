@@ -6,7 +6,7 @@
 // /search.json and fetched the first time search opens.
 import { getCollection } from 'astro:content';
 import { publicRelease, compareVersions } from '../content.config';
-import { SITE, HOME, LEARN, FEATURE_PAGES, DOCS, FAQ, SEARCH, SHORTCUTS, INSTALL_STEPS, faqId } from './site';
+import { SITE, HOME, LEARN, FEATURE_PAGES, DOCS, FAQ, SEARCH, SHORTCUTS, INSTALL_STEPS, faqId, type LearnPart } from './site';
 import { COMPARE } from './compare';
 import { plain as inline } from './inline';
 import { docSearch } from './docs';
@@ -46,7 +46,7 @@ export async function siteIndex(): Promise<Hit[]> {
   for (const f of FAQ) hits.push({ t: f.q, g: 'Question', u: `/#${faqId(f.q)}`, x: words(f.a), ...beta(f) });
 
   // The tour, a part at a time, and the feature pages' parts.
-  for (const p of LEARN.parts) hits.push({ t: LEARN.heading, h: p.title, g: 'Tour', u: `${LEARN.path}#${p.id}`, x: words(`${p.tone}. ${p.body ?? ''}`), ...(p.beta ? { b: 1 as const } : {}) });
+  for (const p of LEARN.parts) hits.push({ t: LEARN.heading, h: p.title, g: 'Tour', u: `${LEARN.path}#${p.id}`, x: words(`${p.tone}. ${p.body ?? ''}`), ...beta(p as LearnPart) });
   for (const fp of FEATURE_PAGES) for (const p of fp.parts) hits.push({ t: fp.name, h: p.title, g: fp.name, u: `${fp.path}#${p.id}`, x: words(`${p.tone ?? ''}. ${p.body ?? ''}`), ...beta(fp) });
 
   // The docs, and every shortcut.

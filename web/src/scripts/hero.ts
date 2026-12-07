@@ -128,6 +128,7 @@ export function playHero() {
     gsap.to(sidebarDots, { opacity: 0.25, duration: 0.5, ease: 'sine.inOut', stagger: { each: 0.18, repeat: -1, yoyo: true } });
   }
 
+  tabs(hero, win, term);
   foldable(win, hero.querySelector<HTMLTemplateElement>('template[data-tpl="lead"]')?.content);
   wholeRows(win);
 
@@ -136,4 +137,87 @@ export function playHero() {
   if (params.has('t')) { frozen = true; tl.seek(Number(params.get('t')), false); open(); fit(); return; }
   if (reduced()) { frozen = true; tl.progress(1); open(); fit(); return; }
   tl.play();
+}
+
+// ---- the tabs ---------------------------------------------------------------
+// What people choose Wortel for, a click apart, in rows of tabs as the app has
+// them. Beside the sidebar: the agent at work, a build running in a terminal
+// of its own, and the plan the agent works from, rendered as a preview. In the
+// column at the edge: the changes, and the page in a browser tab. The film
+// plays on in the agent's tab whichever is in front.
+const BUILD = [
+  '[Wortel] Compiling ghostty_shim.c',
+  '[Wortel] Compiling Chrome.swift',
+  '[Wortel] Compiling SidebarOutlineView.swift',
+  '[Wortel] Compiling TitleBars.swift',
+  '[Wortel] Compiling SessionManager.swift',
+];
+// A tab in front, as the canvas draws one; the others are drawn behind.
+const FRONT = ['border-[0.5px]', 'border-input', 'bg-sidebar-accent', 'shadow-[0_1px_1.5px_rgb(0_0_0/0.06)]'];
+
+function tabs(hero: HTMLElement, win: HTMLElement, term: HTMLElement) {
+  const tpl = (k: string) => hero.querySelector<HTMLTemplateElement>(`template[data-tpl="hero-${k}"]`)?.content;
+  const main = named(win, 'Terminal pane'), side = named(win, 'Changes pane');
+  const shellT = tpl('shell'), planT = tpl('plan'), webT = tpl('web');
+  if (!main || !side || !shellT || !planT || !webT) return;
+  const tab = (root: ParentNode, name: string) => named(root, name)!;
+  const close = named(planT, 'Close')!;
+
+  // The build: the canvas's shell, with the build typed at its prompt and
+  // its output arriving. Still running, so the tab is named after it.
+  const shell = named(shellT, 'Terminal')!;
+  shell.style.justifyContent = 'flex-start';
+  const prompt = shell.children[1] as HTMLElement;
+  prompt.classList.replace('whitespace-pre', 'whitespace-pre-wrap');
+  prompt.lastElementChild?.remove();
+  prompt.append('xcodebuild -scheme Wortel build | xcbeautify');
+  const rest = named(shell, 'Rest');
+  for (const text of BUILD) {
+    const p = document.createElement('p');
+    p.className = 'min-h-[19px] shrink-0 whitespace-pre-wrap [overflow-wrap:anywhere]';
+    p.textContent = text;
+    shell.insertBefore(p, rest);
+  }
+  term.after(shell, named(planT, 'File page')!);
+
+  // The page, served by the dev server, beside the changes.
+  const web = named(webT, 'Browser page')!;
+  const address = named(web, 'Address')?.querySelector('span');
+  if (address) address.textContent = 'localhost:4321';
+  const webTab = tab(webT, 'Wortel: a native macOS terminal tab');
+  const changes = named(side, 'Page')!;
+  changes.after(web);
+  tab(side, 'Changes tab').after(webTab);
+
+  group([[tab(main, 'Session tab'), term], [tab(main, 'Build tab'), shell], [tab(main, 'plan.md tab'), named(main, 'File page')!]], close, false);
+  group([[tab(side, 'Changes tab'), changes], [webTab, web]], close, true);
+}
+
+/** One row's tabs and what each shows: a click brings one to the front. */
+function group(panes: [tab: HTMLElement, pane: HTMLElement][], close: HTMLElement, closable: boolean) {
+  const glyph = (t: HTMLElement) => t.firstElementChild?.firstElementChild as HTMLElement | null;
+  const title = (t: HTMLElement) => t.querySelector<HTMLElement>(':scope > span');
+  const select = (to: HTMLElement) => {
+    panes.forEach(([tab, pane], i) => {
+      const on = tab === to;
+      pane.style.display = on ? '' : 'none';
+      for (const c of FRONT) tab.classList.toggle(c, on);
+      glyph(tab)?.classList.toggle('bg-sidebar-foreground', on);
+      glyph(tab)?.classList.toggle('bg-sidebar-accent-foreground', !on);
+      title(tab)?.classList.toggle('text-sidebar-foreground', on);
+      title(tab)?.classList.toggle('text-sidebar-accent-foreground', !on);
+      // A file's or a page's tab shows its close button while it is in
+      // front; a session's has none.
+      const slot = tab.querySelector<HTMLElement>(':scope > .ml-1');
+      if (!slot || (!closable && i === 0)) return;
+      const empty = document.createElement('div');
+      empty.className = 'size-5';
+      slot.replaceChildren(on ? close.cloneNode(true) : empty);
+    });
+  };
+  for (const [tab] of panes) {
+    tab.style.cursor = 'pointer';
+    tab.addEventListener('click', () => select(tab));
+  }
+  select(panes[0][0]);
 }

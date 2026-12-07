@@ -1,9 +1,13 @@
 ---
 // The landing: the name in two tones, one line under it, the download with
 // the newest release beside it, and then the app on the foggy lake, where you type a request and an agent does
-// the job (scripts/hero.ts). The words are HOME.hero in data/site.ts.
+// the job (scripts/hero.ts). The words are HOME.hero in data/site.ts. Its tabs
+// answer a click: the agent, a build, the plan as a preview, and the page.
 import Stage from '../Stage.astro';
 import HeroWindow from '../../app/gen/HeroWindow.astro';
+import FileMain from '../../app/gen/FileMain.astro';
+import Browser from '../../app/gen/Browser.astro';
+import SplitTerminal from '../../app/gen/SplitTerminal.astro';
 import { HOME } from '../../data/site';
 import { latestRelease } from '../../data/release';
 const latest = await latestRelease();
@@ -26,9 +30,15 @@ const latest = await latestRelease();
     </div>
 
     <Stage class="first" reveal="manual" eager fold>
-      <div class="win wapp" data-win data-narrow data-fold-early data-ph-demo aria-hidden="true" data-nosnippet inert>
+      <div class="win wapp" data-win data-narrow data-fold-early data-ph-demo aria-hidden="true" data-nosnippet>
         <HeroWindow />
       </div>
+      {/* What the window's other tabs show, taken in by scripts/hero.ts: the
+          build in a terminal of its own, the plan as a preview, and the page
+          in the browser. The canvas's panes, so they are the app's. */}
+      <template data-tpl="hero-shell"><SplitTerminal /></template>
+      <template data-tpl="hero-plan"><FileMain /></template>
+      <template data-tpl="hero-web"><Browser /></template>
     </Stage>
   </div>
 </section>

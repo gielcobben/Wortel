@@ -174,7 +174,7 @@ final class SidebarActionRowsView: NSView {
             } else {
                 view = make(kind)
                 view.onDrag = { [weak self] phase, event in self?.dragged(kind, phase, event) }
-                view.onMove = { [weak self] step in self?.move(kind, by: step) }
+                view.onMove = { [weak self] step in self?.move(kind, by: step) ?? false }
                 views[kind] = view
                 addSubview(view)
                 added = true
@@ -191,6 +191,7 @@ final class SidebarActionRowsView: NSView {
         if let drag, Set(order) != Set(shown) {
             views[drag.row]?.isHeld = false
             self.drag = nil
+            for view in views.values { view.isHoverSuppressed = false }
         }
         guard drag == nil, added || order != shown else { return }
         // Moved in another window or in Settings: slide there. A row coming
@@ -201,11 +202,27 @@ final class SidebarActionRowsView: NSView {
         let moved = !added && Set(order) == Set(shown)
         order = shown
         place(animated: moved)
+        sortSubviews()
     }
+
+    /// The width the rows were last placed at. Only a new width places
+    /// them again here: a layout pass while a dropped row settles (⌘
+    /// pressed, the stored order arriving) would snap it.
+    private var placedWidth: CGFloat = -1
 
     override func layout() {
         super.layout()
-        if drag == nil { place(animated: false) }
+        guard drag == nil, bounds.width != placedWidth else { return }
+        placedWidth = bounds.width
+        place(animated: false)
+    }
+
+    /// Subviews in the order on screen, which is the order VoiceOver reads
+    /// them in. A drag lifts its row to the top of them while it is held.
+    private func sortSubviews() {
+        guard drag == nil else { return }
+        let sorted = order.compactMap { views[$0] }
+        if subviews != sorted { subviews = sorted }
     }
 
     private func slot(_ index: Int) -> NSRect {
@@ -241,7 +258,7 @@ final class SidebarActionRowsView: NSView {
             // Over the rows it passes.
             addSubview(view, positioned: .above, relativeTo: nil)
             view.isHeld = true
-            for other in views.values where other !== view { other.clearHover() }
+            for other in views.values where other !== view { other.isHoverSuppressed = true }
             follow(view, to: y)
         case .moved:
             guard drag?.row == kind else { return }
@@ -250,6 +267,7 @@ final class SidebarActionRowsView: NSView {
             guard let drag, drag.row == kind else { return }
             self.drag = nil
             view.isHeld = false
+            for other in views.values { other.isHoverSuppressed = false }
             let index = order.firstIndex(of: kind) ?? 0
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Motion.tabs
@@ -259,6 +277,7 @@ final class SidebarActionRowsView: NSView {
             } completionHandler: { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    self.sortSubviews()
                     for row in self.views.values { row.settleHover() }
                 }
             }
@@ -281,13 +300,15 @@ final class SidebarActionRowsView: NSView {
     }
 
     /// VoiceOver's Move Up and Move Down on a row: one place, at once.
-    private func move(_ kind: SidebarTopRow, by step: Int) {
-        guard drag == nil, let from = order.firstIndex(of: kind) else { return }
+    /// False at either end, so VoiceOver says nothing happened.
+    private func move(_ kind: SidebarTopRow, by step: Int) -> Bool {
+        guard drag == nil, let from = order.firstIndex(of: kind) else { return false }
         let to = from + step
-        guard order.indices.contains(to) else { return }
+        guard order.indices.contains(to) else { return false }
         var next = order
         next.swapAt(from, to)
         onReorder(next)
+        return true
     }
 }
 
@@ -323,15 +344,15 @@ final class SidebarActionRowView: NSView {
     /// A press that has travelled, every step of it, and its end. Only while
     /// `isMovable`.
     var onDrag: ((DragPhase, NSEvent) -> Void)?
-    /// VoiceOver's Move Up (-1) and Move Down (1).
-    var onMove: ((Int) -> Void)?
+    /// VoiceOver's Move Up (-1) and Move Down (1); whether it moved.
+    var onMove: ((Int) -> Bool)?
     /// There are other rows to move it among.
     var isMovable = false {
         didSet {
             guard isMovable != oldValue else { return }
             setAccessibilityCustomActions(isMovable ? [
-                NSAccessibilityCustomAction(name: "Move Up") { [weak self] in self?.onMove?(-1); return true },
-                NSAccessibilityCustomAction(name: "Move Down") { [weak self] in self?.onMove?(1); return true },
+                NSAccessibilityCustomAction(name: "Move Up") { [weak self] in self?.onMove?(-1) ?? false },
+                NSAccessibilityCustomAction(name: "Move Down") { [weak self] in self?.onMove?(1) ?? false },
             ] : nil)
         }
     }
@@ -483,13 +504,13 @@ final class SidebarActionRowView: NSView {
         trackingArea = area
     }
 
-    /// Not while a button is down: a row dragged past this one doesn't
-    /// light it.
-    override func mouseEntered(with event: NSEvent) { hovering = NSEvent.pressedMouseButtons == 0 }
-    override func mouseExited(with event: NSEvent) { hovering = false }
+    /// Another row is being dragged: this one doesn't light as it passes.
+    var isHoverSuppressed = false {
+        didSet { if isHoverSuppressed { hovering = false } }
+    }
 
-    /// Unlit, as a dragged row passes over it.
-    func clearHover() { hovering = false }
+    override func mouseEntered(with event: NSEvent) { hovering = !isHoverSuppressed }
+    override func mouseExited(with event: NSEvent) { hovering = false }
 
     /// The pointer may have moved while a menu had it, or while a row was
     /// dragged, and the row never heard.

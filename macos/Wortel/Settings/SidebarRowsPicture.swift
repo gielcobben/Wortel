@@ -63,6 +63,7 @@ struct SidebarRowsPicture: View {
                 ZStack(alignment: .topLeading) {
                     ForEach(order, id: \.self) { row in
                         PictureRowSwitch(row: row, isShown: binding(for: row),
+                                         place: order.firstIndex(of: row) ?? 0, count: order.count,
                                          move: { move(row, by: $0) },
                                          onDrag: { dragged(row, by: $0) }, onDrop: dropped)
                             .frame(height: SidebarActionRowView.height)
@@ -78,6 +79,12 @@ struct SidebarRowsPicture: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Sidebar rows")
+            // A drag the system cut short never ends: nothing is left held
+            // when the window opens again.
+            .onDisappear {
+                drag = nil
+                dragOrder = nil
+            }
     }
 
     /// Where a row is drawn, from the first row's top: its place in the
@@ -258,6 +265,9 @@ private struct PictureRowName: View {
 private struct PictureRowSwitch: View {
     let row: SidebarTopRow
     @Binding var isShown: Bool
+    /// Where it is among `count` rows, for which moves VoiceOver offers.
+    let place: Int
+    let count: Int
     let move: (Int) -> Void
     /// How far down (or up, below zero) it has been dragged.
     let onDrag: (CGFloat) -> Void
@@ -283,13 +293,17 @@ private struct PictureRowSwitch: View {
                         if travelled { onDrop() } else { isShown.toggle() }
                         travelled = false
                     })
+                .onDisappear { travelled = false }
             Toggle(row.title, isOn: $isShown)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .accessibilityLabel("Show \(row.title)")
-                .accessibilityAction(named: "Move Up") { move(-1) }
-                .accessibilityAction(named: "Move Down") { move(1) }
+                // Only the moves there are: none up from the top.
+                .accessibilityActions {
+                    if place > 0 { Button("Move Up") { move(-1) } }
+                    if place < count - 1 { Button("Move Down") { move(1) } }
+                }
         }
     }
 }

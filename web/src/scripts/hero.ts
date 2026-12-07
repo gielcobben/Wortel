@@ -153,14 +153,13 @@ function tabs(hero: HTMLElement, win: HTMLElement, term: HTMLElement) {
   if (!main || !planT || !webT) return;
   const agent = named(main, 'Session tab')!, plan = named(main, 'plan.md tab')!;
 
-  // The canvas draws a build tab between the two; the page takes its place
-  // after the plan.
-  named(main, 'Build tab')?.remove();
+  // The canvas draws the page's tab after the plan; the browser pane's own
+  // tab stands in if it ever does not.
   const web = named(webT, 'Browser page')!;
   const address = named(web, 'Address')?.querySelector('span');
   if (address) address.textContent = 'localhost:4321';
-  const webTab = named(webT, 'Wortel: a native macOS terminal tab')!;
-  plan.after(webTab);
+  let webTab = named(main, 'Wortel: a native macOS terminal tab');
+  if (!webTab) { webTab = named(webT, 'Wortel: a native macOS terminal tab')!; plan.after(webTab); }
   term.after(named(planT, 'File page')!, web);
 
   group([[agent, term], [plan, named(main, 'File page')!], [webTab, web]], named(planT, 'Close')!);

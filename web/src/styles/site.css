@@ -494,7 +494,7 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
      the name two letters, and in a window with no sidebar the name on its
      tab is the only place that says which session it is. */
   .stage .win [data-lead] [data-name="Back and Forward"],
-  .win[data-narrow] :is([data-name="Build tab"], [data-name="plan.md tab"], [data-name="Tab divider"]),
+  .win[data-narrow] :is([data-name="plan.md tab"], [data-name="Wortel: a native macOS terminal tab"], [data-name="Tab divider"]),
   .win[data-narrow] header[data-name="Main bar"] [data-name="New Tab"] { display: none; }
 }
 /* A window with more than the sidebar and one pane beside it (the hero's:

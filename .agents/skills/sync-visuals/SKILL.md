@@ -70,8 +70,11 @@ What the canvas holds (2026-12-03), all on its first page:
   never captured: it can't be shown without moving the pointer.
 - **Mark-up · Parts**, light and dark: its button, chips, tools and marks.
 - **Shots** for marketing, and `Foggy Lake`, whose window is the site's hero.
-- **Other windows**, in a row at y 17100: Settings (General, and Updates as a
-  released build has it) and a preview window, each light and dark.
+- **Other windows** (its own canvas): Settings (General, and Updates as a
+  released build has it) and a preview window, each light and dark, in a
+  row at y 0; under them the welcome's five pages (Welcome, Agent,
+  Notifications, Skill, Folder), light at x 0 and dark at x 1180, from
+  y 1000 one row of 900 per page.
 
 Every frame was redrawn for the splits on 2026-11-27 from the app's code
 (revision 1468 to about 1915), not from captures: Screen Recording kept being
@@ -93,8 +96,19 @@ project ("Panes", "Sessions", "Splits", "Git and files", "Browser",
 was redrawn in all 94 frames that have one, from main a3383e11 and a capture
 of it: New, Open, Search and Settings over the list, 34pt rows and headers
 (48 after an open section), text 18 in, worktree rows on one line behind the
-branch glyph, Recents, and only About in the footer. Settings' new
-Appearance row and the welcome were not drawn then.
+branch glyph, Recents, and only About in the footer. The same day Settings
+(520 wide, Appearance as a switch over a picture of the sidebar's top rows)
+and the welcome were drawn from beta 2026.49.1b3 (c2736099), and checked
+against captures of a copy of the installed beta to within half a point.
+
+A copy of a release build can be captured in dark without the Debug hook:
+write `app.appearance` (`light` or `dark`) to its defaults before launch.
+`WORTEL_WELCOME=1` and `welcome.page` (0 to 4) open the welcome on any
+page. Launch it without `DO_NOT_TRACK` and with `TelemetryEnabled` false
+instead, or the usage-data switch (page 1, Settings ▸ Updates) is missing
+from what it shows, while nothing is sent. A copy on its own data folder
+never offers the skill page; a Debug build's `WORTEL_WELCOME_SNAPSHOTS`
+draws it, and every other state, offscreen.
 
 Not drawn yet: the reminder picker, menus, sheets and hover cards. The one
 popover drawn is the downloads list, and its corner, arrow and shadow are

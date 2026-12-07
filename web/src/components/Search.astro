@@ -148,10 +148,10 @@ import { SEARCH } from '../data/site';
 .search {
   width: min(640px, calc(100vw - 32px)); max-height: min(560px, calc(100vh - 160px)); margin: 96px auto auto; padding: 0;
   border: 0; border-radius: 16px; background: var(--fog-0); color: var(--ink);
-  box-shadow: 0 0 0 0.5px var(--line-2), 0 24px 64px -8px rgb(0 0 0 / 0.35);
+  box-shadow: 0 0 0 0.5px var(--line-2), 0 24px 64px -8px oklch(0.00% 0 0 / 0.35);
 }
 .search[open] { animation: search-in 200ms var(--ease-out); }
-.search::backdrop { background: rgb(10 10 9 / 0.32); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: search-fade 200ms var(--ease-out); }
+.search::backdrop { background: oklch(14.43% 0.0022 106.89 / 0.32); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: search-fade 200ms var(--ease-out); }
 @keyframes search-in { from { opacity: 0; transform: translateY(-8px) scale(0.98); } }
 @keyframes search-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .search[open] { animation: search-fade 150ms ease; } }

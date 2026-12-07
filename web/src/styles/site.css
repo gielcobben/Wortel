@@ -6,9 +6,19 @@
    mode the same lake at night. The one accent is the blue of the cursor in
    the app icon.
 
+   COLOUR: every colour the site writes is oklch. The page's own are the
+   same values as the sRGB they were sampled as, to the 8-bit step (the
+   fog, the ink and the greys gain nothing from a wider gamut). The accent
+   is the icon's, and the icon is Display P3: sRGB cuts that blue at its
+   edge, so on a P3 screen the accent keeps its lightness and hue and takes
+   the chroma P3 has room for (below the dark scheme). The app's windows
+   (app.css, app/gen) keep the app's own sRGB values: it draws them so.
+
    THE LAYOUT: one container. Everything on every page starts at its left
    edge (the nav, every heading, every visual), and what there is to read
-   about a heading starts beside it. Nothing is centred.
+   about a heading starts beside it. Two things are centred: the nav's links
+   on the page (Nav.astro), and a docs picture's window narrower than its
+   picture (docs.css).
 
    Every section on every page opens with the same row, .row12: a hairline,
    what the section is called at the left (.k) and what there is to read at
@@ -47,34 +57,34 @@
 
   /* fog: the page, and a raised band on it (code, a table's own column).
      There is no darker fog: a filled surface is the grey below (--btn-2). */
-  --fog-0: #fbfaf7;
-  --fog-1: #f3f2ed;
+  --fog-0: oklch(98.50% 0.0040 91.80);
+  --fog-1: oklch(96.05% 0.0066 97.67);
   /* ink: text, secondary, tertiary */
-  --ink: #1b1b17;
-  --ink-2: #6b6960;
-  --ink-3: #77746a;
+  --ink: oklch(22.06% 0.0076 107.10);
+  --ink-2: oklch(51.98% 0.0140 96.67);
+  --ink-3: oklch(55.86% 0.0155 93.16);
   /* The grey half of a two-tone heading: large type only. */
-  --tone: #9c998e;
-  --line: rgb(27 27 23 / 0.1);
-  --line-2: rgb(27 27 23 / 0.16);
+  --tone: oklch(68.23% 0.0161 94.36);
+  --line: oklch(22.06% 0.0076 107.10 / 0.1);
+  --line-2: oklch(22.06% 0.0076 107.10 / 0.16);
   /* The cursor in the app icon. */
-  --accent: #0070f5;
-  --accent-soft: rgb(0 112 245 / 0.12);
-  --btn: #1b1b17;
-  --btn-ink: #fbfaf7;
+  --accent: oklch(57.47% 0.2171 258.45);
+  --accent-soft: oklch(57.47% 0.2171 258.45 / 0.12);
+  --btn: oklch(22.06% 0.0076 107.10);
+  --btn-ink: oklch(98.50% 0.0040 91.80);
   /* The one grey: the quiet button, a chosen row, the panel under the bento. */
-  --btn-2: rgb(27 27 23 / 0.06);
-  --nav: rgb(251 250 247 / 0.86);
-  --shadow-window: 0 32px 64px -16px rgb(40 38 28 / 0.36), 0 0 0 0.5px rgb(0 0 0 / 0.28);
+  --btn-2: oklch(22.06% 0.0076 107.10 / 0.06);
+  --nav: oklch(98.50% 0.0040 91.80 / 0.86);
+  --shadow-window: 0 32px 64px -16px oklch(26.74% 0.0179 98.06 / 0.36), 0 0 0 0.5px oklch(0.00% 0 0 / 0.28);
   /* What lies over the lake so it sits back behind a window. */
   --lake-veil: linear-gradient(transparent, transparent);
   /* A key cap: lit a little from above, its face a shade lighter at the
      top, a hairline ring, and an edge under it that a press closes. */
-  --cap-top: #fff;
-  --cap-bottom: #f5f4f0;
-  --cap-shine: rgb(255 255 255 / 0.9);
-  --cap-ring: rgb(27 27 23 / 0.12);
-  --cap-edge: rgb(27 27 23 / 0.16);
+  --cap-top: oklch(100.00% 0 0);
+  --cap-bottom: oklch(96.68% 0.0053 95.45);
+  --cap-shine: oklch(100.00% 0 0 / 0.9);
+  --cap-ring: oklch(22.06% 0.0076 107.10 / 0.12);
+  --cap-edge: oklch(22.06% 0.0076 107.10 / 0.16);
 
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
@@ -95,27 +105,42 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --fog-0: #0e0e0c;
-    --fog-1: #151512;
-    --ink: #ecebe6;
-    --ink-2: #9e9b90;
-    --ink-3: #8a877c;
-    --tone: #6c6a61;
-    --line: rgb(236 235 230 / 0.09);
-    --line-2: rgb(236 235 230 / 0.15);
-    --accent: #4a9bff;
-    --accent-soft: rgb(74 155 255 / 0.16);
-    --btn: #ecebe6;
-    --btn-ink: #0e0e0c;
-    --btn-2: rgb(236 235 230 / 0.08);
-    --nav: rgb(14 14 12 / 0.86);
-    --shadow-window: 0 32px 64px -16px rgb(0 0 0 / 0.7), 0 0 0 0.5px rgb(0 0 0 / 0.9);
-    --lake-veil: linear-gradient(rgb(10 10 9 / 0.5), rgb(10 10 9 / 0.5));
-    --cap-top: #2e2e2a;
-    --cap-bottom: #242421;
-    --cap-shine: rgb(255 255 255 / 0.08);
-    --cap-ring: rgb(236 235 230 / 0.1);
-    --cap-edge: rgb(0 0 0 / 0.6);
+    --fog-0: oklch(16.29% 0.0041 106.98);
+    --fog-1: oklch(19.45% 0.0059 107.04);
+    --ink: oklch(93.94% 0.0066 97.66);
+    --ink-2: oklch(68.88% 0.0161 94.36);
+    --ink-3: oklch(62.27% 0.0165 94.38);
+    --tone: oklch(52.33% 0.0140 96.67);
+    --line: oklch(93.94% 0.0066 97.66 / 0.09);
+    --line-2: oklch(93.94% 0.0066 97.66 / 0.15);
+    --accent: oklch(68.65% 0.1678 255.21);
+    --accent-soft: oklch(68.65% 0.1678 255.21 / 0.16);
+    --btn: oklch(93.94% 0.0066 97.66);
+    --btn-ink: oklch(16.29% 0.0041 106.98);
+    --btn-2: oklch(93.94% 0.0066 97.66 / 0.08);
+    --nav: oklch(16.29% 0.0041 106.98 / 0.86);
+    --shadow-window: 0 32px 64px -16px oklch(0.00% 0 0 / 0.7), 0 0 0 0.5px oklch(0.00% 0 0 / 0.9);
+    --lake-veil: linear-gradient(oklch(14.43% 0.0022 106.89 / 0.5), oklch(14.43% 0.0022 106.89 / 0.5));
+    --cap-top: oklch(29.97% 0.0070 106.96);
+    --cap-bottom: oklch(25.92% 0.0055 106.93);
+    --cap-shine: oklch(100.00% 0 0 / 0.08);
+    --cap-ring: oklch(93.94% 0.0066 97.66 / 0.1);
+    --cap-edge: oklch(0.00% 0 0 / 0.6);
+  }
+}
+/* The accent at the chroma a P3 screen shows: the same lightness and hue,
+   which sRGB cuts at 0.217 (light) and 0.168 (dark), out to just inside
+   P3's edge (0.252 and 0.181). */
+@media (color-gamut: p3) {
+  :root {
+    --accent: oklch(57.47% 0.2470 258.45);
+    --accent-soft: oklch(57.47% 0.2470 258.45 / 0.12);
+  }
+}
+@media (color-gamut: p3) and (prefers-color-scheme: dark) {
+  :root {
+    --accent: oklch(68.65% 0.1790 255.21);
+    --accent-soft: oklch(68.65% 0.1790 255.21 / 0.16);
   }
 }
 @media (max-width: 640px) { :root { --gutter: 16px; --col-gap: 16px; } }
@@ -302,7 +327,7 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
   --r: 20px;
   position: relative; overflow: hidden; border-radius: var(--r); isolation: isolate;
   display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 32px 48px 48px;
-  background: #cfcdc4;
+  background: oklch(84.74% 0.0124 96.59);
 }
 /* The photo is a layer of its own, so it can move apart from the frame: it
    settles in when the stage arrives (Reveal, below) and drifts a little
@@ -355,18 +380,18 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 :is(.stage, .tile) .win {
   position: relative; display: flex; flex: none; overflow: hidden;
   width: min(var(--w, 1104px), 100%); height: var(--h, 704px);
-  border-radius: 18px; box-shadow: 0 18px 50px 6px rgb(0 0 0 / 0.38);
+  border-radius: 18px; box-shadow: 0 18px 50px 6px oklch(0.00% 0 0 / 0.38);
   /* Its own stacking context: the hairline stays inside the window, under
      whatever floats over it (a notification, the pointer, keys). */
   isolation: isolate;
 }
 :is(.stage, .tile) .win::after {
   content: ''; position: absolute; inset: 0; z-index: 20; pointer-events: none;
-  border-radius: inherit; border: 0.5px solid rgb(0 0 0 / 0.22);
+  border-radius: inherit; border: 0.5px solid oklch(0.00% 0 0 / 0.22);
 }
 @media (prefers-color-scheme: dark) {
-  :is(.stage, .tile) .win { box-shadow: 0 18px 50px 6px rgb(0 0 0 / 0.5), 0 0 0 0.5px rgb(0 0 0 / 0.6); }
-  :is(.stage, .tile) .win::after { border-color: rgb(255 255 255 / 0.17); }
+  :is(.stage, .tile) .win { box-shadow: 0 18px 50px 6px oklch(0.00% 0 0 / 0.5), 0 0 0 0.5px oklch(0.00% 0 0 / 0.6); }
+  :is(.stage, .tile) .win::after { border-color: oklch(100.00% 0 0 / 0.17); }
 }
 /* A generated window brings the canvas's own edge; ours replaces it. */
 :is(.stage, .tile) .win [data-name="Window"] { box-shadow: none; border-radius: 0; }
@@ -391,8 +416,8 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 .win [data-name="Tabs"][data-short] > [data-name$=" tab"]:has(> :last-child > .size-5:empty) { padding-right: 6px; }
 .win [data-name="Tabs"][data-short] > [data-name$=" tab"] > :last-child:has(> .size-5:empty) { display: none; }
 .win [data-name="Tabs"][data-short="squeeze"] > [data-name$=" tab"] { flex-shrink: 1; min-width: var(--floor, 0); }
-.win [data-name="Tabs"][data-over=""] { justify-content: flex-end; -webkit-mask-image: linear-gradient(to right, transparent, #000 20px); mask-image: linear-gradient(to right, transparent, #000 20px); }
-.win [data-name="Tabs"][data-over="end"] { -webkit-mask-image: linear-gradient(to left, transparent, #000 20px); mask-image: linear-gradient(to left, transparent, #000 20px); }
+.win [data-name="Tabs"][data-over=""] { justify-content: flex-end; -webkit-mask-image: linear-gradient(to right, transparent, oklch(0.00% 0 0) 20px); mask-image: linear-gradient(to right, transparent, oklch(0.00% 0 0) 20px); }
+.win [data-name="Tabs"][data-over="end"] { -webkit-mask-image: linear-gradient(to left, transparent, oklch(0.00% 0 0) 20px); mask-image: linear-gradient(to left, transparent, oklch(0.00% 0 0) 20px); }
 .win [data-name="Tabs"] > div:has(> [data-name$=" tab"]) { flex-shrink: 1; min-width: 0; }
 /* With three splits or more on screen the app tells them apart: the front
    tab of each split you are not in keeps its fill and draws its glyph and
@@ -407,7 +432,7 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 .glass {
   background: color-mix(in srgb, var(--fog-0) 76%, transparent);
   backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
-  box-shadow: 0 0 0 0.5px var(--line-2), 0 8px 24px rgb(0 0 0 / 0.1);
+  box-shadow: 0 0 0 0.5px var(--line-2), 0 8px 24px oklch(0.00% 0 0 / 0.1);
 }
 
 /* ---- the controls: chapter tabs, and play/pause beside them -------------- */
@@ -432,8 +457,8 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 .chapters button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .thumb {
   position: absolute; left: 0; top: 4px; z-index: 2; display: flex; width: max-content; height: 32px; padding-left: 4px;
-  --pill: rgb(27 27 23 / 0.07); --fill: rgb(27 27 23 / 0.14);
-  background: var(--pill); color: #1b1b17; pointer-events: none;
+  --pill: oklch(22.06% 0.0076 107.10 / 0.07); --fill: oklch(22.06% 0.0076 107.10 / 0.14);
+  background: var(--pill); color: oklch(22.06% 0.0076 107.10); pointer-events: none;
   clip-path: inset(0 calc(100% - var(--tx, 0px) - var(--tw, 0px)) 0 var(--tx, 0px) round 999px);
   transition: clip-path 300ms var(--ease-out), opacity 200ms ease;
 }
@@ -447,7 +472,7 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 .auto .thumb::after { animation: thumb-fill var(--hold, 4s) linear forwards; }
 @keyframes thumb-fill { to { clip-path: inset(0 0 0 0 round 8px); } }
 .thumb.still, .thumb.still::after { transition: none; }
-@media (prefers-color-scheme: dark) { .thumb { --pill: rgb(255 255 255 / 0.5); --fill: #fff; } }
+@media (prefers-color-scheme: dark) { .thumb { --pill: oklch(100.00% 0 0 / 0.5); --fill: oklch(100.00% 0 0); } }
 .own .thumb { opacity: 0; }
 
 /* Play and pause: a round button of its own beside the tabs. */
@@ -536,7 +561,7 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 }
 [data-keys] kbd {
   --lift: 2; height: 38px; min-width: 38px; margin-bottom: 2px; padding: 0 12px; font-size: 17px; border-radius: 8px;
-  box-shadow: inset 0 1px 0 var(--cap-shine), 0 0 0 0.5px var(--cap-ring), 0 calc(var(--lift) * 1px) 0 var(--cap-edge), 0 calc(var(--lift) * 1px + 1px) 4px rgb(0 0 0 / 0.08);
+  box-shadow: inset 0 1px 0 var(--cap-shine), 0 0 0 0.5px var(--cap-ring), 0 calc(var(--lift) * 1px) 0 var(--cap-edge), 0 calc(var(--lift) * 1px + 1px) 4px oklch(0.00% 0 0 / 0.08);
 }
 /* On a phone the band is as tall as the row above it there (16 + 40 + 16). */
 @media (max-width: 760px) {
@@ -546,7 +571,7 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 }
 
 /* The pointer a film uses for what is done with the mouse (scripts/app.ts). */
-.pointer { position: absolute; left: 0; top: 0; z-index: 6; opacity: 0; pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35)); }
+.pointer { position: absolute; left: 0; top: 0; z-index: 6; opacity: 0; pointer-events: none; filter: drop-shadow(0 2px 3px oklch(0.00% 0 0 / 0.35)); }
 .pointer svg { display: block; position: relative; z-index: 1; }
 /* What it carries while a tab is dragged: the tab's own picture, as the app
    shows one under the pointer, a little see-through. */
@@ -634,7 +659,7 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 .node {
   position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0;
   border-radius: 12px; background: var(--fog-0);
-  box-shadow: 0 0 0 1px var(--line-2), 0 8px 24px rgb(0 0 0 / 0.05);
+  box-shadow: 0 0 0 1px var(--line-2), 0 8px 24px oklch(0.00% 0 0 / 0.05);
 }
 .node > header {
   display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 16px;

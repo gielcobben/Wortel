@@ -4154,6 +4154,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   terminals too. What is still Wortel's alone in the grid is doing it in a
   native terminal with nothing installed into an agent. The page has no date
   on it; the header's is the one to move at the next read.
+- **2026-12-07. The site's colours are oklch, and the accent is P3 where
+  the screen is.** The owner found the site washed out and asked for oklch
+  and P3 throughout. Measured first: the app defines its colours as sRGB
+  (`Chrome.swift`, `NSColor(srgbRed:)`), so the site's sampled values were
+  already right, and the fog, ink and greys gain nothing from a wider gamut.
+  What sRGB was cutting is the accent: the icon's cursor is Display P3, and
+  both of the site's blues sat at sRGB's edge. So every colour in the site's
+  own CSS was rewritten as the oklch equivalent of its 8-bit value (screens
+  before and after differ by at most one step on a text edge), and on a P3
+  screen the accent keeps its lightness and hue and takes the chroma P3 has
+  room for. The app's windows keep the app's sRGB hex, so they still match
+  the app.
 
 ## Contributing
 

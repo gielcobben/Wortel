@@ -48,9 +48,9 @@ const chapters = names('start');
   /* Settings opens over the window, as it does over the app. Its edge is the
      canvas's, less the near-black ring drawn for a black artboard. */
   .prefs { position: absolute; z-index: 3; left: 50%; top: 144px; margin-left: -260px; opacity: 0; visibility: hidden; }
-  .prefs :global([data-name="Window"]) { box-shadow: 0 18px 50px 6px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.22); }
+  .prefs :global([data-name="Window"]) { box-shadow: 0 18px 50px 6px oklch(0.00% 0 0 / 0.3), 0 0 0 0.5px oklch(0.00% 0 0 / 0.22); }
   @media (prefers-color-scheme: dark) {
-    .prefs :global([data-name="Window"]) { box-shadow: 0 18px 50px 6px rgb(0 0 0 / 0.5), 0 0 0 0.5px rgb(0 0 0 / 0.85); }
+    .prefs :global([data-name="Window"]) { box-shadow: 0 18px 50px 6px oklch(0.00% 0 0 / 0.5), 0 0 0 0.5px oklch(0.00% 0 0 / 0.85); }
   }
   @media (max-width: 760px) {
     .prefs { left: 0; right: 0; margin-left: 0; top: 112px; }

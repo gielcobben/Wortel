@@ -111,7 +111,7 @@ const copied = MARKUP_PAGE.parts.find((p) => p.code)?.code;
   /* A part lifted out of a frame: a page of the app with one corner showing. */
   .part {
     position: absolute; left: 24px; top: 64px; bottom: 0; display: flex; flex-direction: column; overflow: hidden; text-align: left;
-    border-radius: 12px 0 0 0; box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgb(0 0 0 / 0.1);
+    border-radius: 12px 0 0 0; box-shadow: 0 0 0 1px var(--line), 0 12px 32px oklch(0.00% 0 0 / 0.1);
   }
   /* Both parts run to their tile's right edge, whatever its width: a part of
      a fixed width stopped short of it in a wide tile (one column, under 900)

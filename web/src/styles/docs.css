@@ -41,7 +41,7 @@
 .docs-beta { font-size: 11px; line-height: 16px; font-weight: 400; color: var(--ink-3); }
 .docs-tour-play {
   display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
-  background: var(--accent); color: #fff;
+  background: var(--accent); color: oklch(100.00% 0 0);
 }
 .docs-tour-play svg { width: 6px; height: 8px; margin-left: 1px; }
 .docs-tour { color: var(--ink); }
@@ -88,19 +88,19 @@
 /* The part of the window this is about is at its foot: the window rises out of the picture's top. */
 .docs-cover > .win.at-bottom { top: auto; bottom: 48px; }
 .docs-cover-settings { position: absolute; left: 50%; top: 48px; translate: -50% 0; }
-.docs-cover-settings [data-name="Window"] { box-shadow: 0 18px 50px 6px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.22); }
+.docs-cover-settings [data-name="Window"] { box-shadow: 0 18px 50px 6px oklch(0.00% 0 0 / 0.3), 0 0 0 0.5px oklch(0.00% 0 0 / 0.22); }
 @media (prefers-color-scheme: dark) {
-  .docs-cover-settings [data-name="Window"] { box-shadow: 0 18px 50px 6px rgb(0 0 0 / 0.5), 0 0 0 0.5px rgb(0 0 0 / 0.85); }
+  .docs-cover-settings [data-name="Window"] { box-shadow: 0 18px 50px 6px oklch(0.00% 0 0 / 0.5), 0 0 0 0.5px oklch(0.00% 0 0 / 0.85); }
 }
 .docs-cover-icon { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.docs-cover-icon img { width: 128px; height: 128px; filter: drop-shadow(0 16px 24px rgb(0 0 0 / 0.3)); }
-.docs-cover-icon span { padding: 0 8px; border-radius: 6px; background: rgb(0 0 0 / 0.35); color: #fff; font: 500 13px/24px var(--font-sans); }
+.docs-cover-icon img { width: 128px; height: 128px; filter: drop-shadow(0 16px 24px oklch(0.00% 0 0 / 0.3)); }
+.docs-cover-icon span { padding: 0 8px; border-radius: 6px; background: oklch(0.00% 0 0 / 0.35); color: oklch(100.00% 0 0); font: 500 13px/24px var(--font-sans); }
 /* A notification, as macOS shows one, over the window. */
 .docs-cover-note {
   position: absolute; z-index: 30; top: 24px; right: 24px; width: 344px;
   display: flex; gap: 8px; align-items: center; padding: 8px 16px 8px 8px;
-  border-radius: 18px; background: #f6f6f6; color: #1d1d1f;
-  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.14), 0 10px 30px rgb(0 0 0 / 0.22);
+  border-radius: 18px; background: oklch(97.31% 0 0); color: oklch(23.16% 0.0038 285.91);
+  box-shadow: 0 0 0 0.5px oklch(0.00% 0 0 / 0.14), 0 10px 30px oklch(0.00% 0 0 / 0.22);
 }
 .docs-cover-note img { width: 40px; height: 40px; flex: none; }
 .docs-cover-note .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -109,7 +109,7 @@
 .docs-cover-note .msg { font-size: 13px; line-height: 16px; opacity: 0.85; }
 .docs-cover-note .mono { font-size: 12px; }
 @media (prefers-color-scheme: dark) {
-  .docs-cover-note { background: #2c2c2c; color: #f5f5f7; box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 10px 30px rgb(0 0 0 / 0.5); }
+  .docs-cover-note { background: oklch(29.31% 0 0); color: oklch(97.07% 0.0028 285.23); box-shadow: 0 0 0 0.5px oklch(100.00% 0 0 / 0.16), 0 10px 30px oklch(0.00% 0 0 / 0.5); }
 }
 /* A reminder is the notification alone, where macOS puts it. */
 .docs-cover-note.is-alone { top: 48px; right: auto; left: 50%; translate: -50% 0; }
@@ -217,14 +217,14 @@
 
 .docs-tourcard {
   position: relative; display: flex; align-items: flex-end; gap: 24px; min-height: 320px; margin-top: 64px; padding: 32px;
-  border-radius: 20px; overflow: hidden; isolation: isolate; color: #fff;
+  border-radius: 20px; overflow: hidden; isolation: isolate; color: oklch(100.00% 0 0);
 }
 .docs-tourcard-photo {
   position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(180deg, rgb(10 12 10 / 0) 40%, rgb(10 12 10 / 0.55)), url(/img/hills-1600.webp) 50% 40% / cover;
+  background: linear-gradient(180deg, oklch(15.11% 0.0054 145.48 / 0) 40%, oklch(15.11% 0.0054 145.48 / 0.55)), url(/img/hills-1600.webp) 50% 40% / cover;
   transition: transform 900ms var(--ease-settle);
 }
-.docs-tourcard-play { flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: rgb(255 255 255 / 0.24); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: transform 300ms var(--ease-out); }
+.docs-tourcard-play { flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: oklch(100.00% 0 0 / 0.24); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: transform 300ms var(--ease-out); }
 .docs-tourcard-play svg { width: 18px; height: 22px; margin-left: 4px; }
 .docs-tourcard-text { display: flex; flex-direction: column; gap: 8px; max-width: 480px; }
 .docs-tourcard b { font: 500 28px/32px var(--font-display); letter-spacing: -0.02em; }

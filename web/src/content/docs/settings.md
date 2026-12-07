@@ -10,7 +10,7 @@ Settings `⌘,` holds what differs from one person to the next, and it is short 
 | Row | What it does |
 | --- | --- |
 | New sessions start with | A command every new session runs, like `claude`. Empty is a terminal. [Start an agent](/docs/agents) |
-| Start folder | Where a session at Home starts: New, `⌥⌘N`, a new window and the first session at launch. Your home folder until you choose another. `⌘N` in a folder still starts in that folder |
+| Start folder | Where new sessions start: New, `⌥⌘N`, a new window and the first session at launch. Your home folder until you choose another. `⌘N` in a folder stays in that folder |
 | Appearance | System, Light or Dark. System follows the Mac |
 | Commit box | Shows or hides the message field in Changes |
 | Open local servers in Wortel | A local server’s address opens in a tab in the app. Off, it opens in your browser. Other links always open in your browser |

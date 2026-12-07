@@ -449,14 +449,15 @@ private struct StartFolderRow: View {
     private var stored: String { settings.startFolder }
     private var isMissing: Bool { StartFolder.isMissing(stored: stored) }
 
-    /// One line that fits the 172pt beside the pop-up (129pt at 12pt, by
-    /// measure). "Where a session at Home starts." is 183pt: it wrapped
-    /// after "at", and broken by hand into two short lines it read as
-    /// oddly balanced. A folder that is gone gets two sentences, a line each.
+    /// Two sentences, a line each, as the command's row over it has: what
+    /// it is, then the next question answered. Both fit the 172pt beside
+    /// the pop-up (149pt each at 12pt, by measure). Said in "at Home", the
+    /// menu's words, it read as weird twice: "Where a session at Home
+    /// starts." (183pt, wrapped after "at") and "For a session at Home.".
     private var note: String {
         isMissing
             ? "This folder is not there now.\nSessions start at home."
-            : "For a session at Home."
+            : "Where new sessions start.\n\u{2318}N in a folder stays there."
     }
 
     var body: some View {
@@ -536,7 +537,7 @@ private struct StartFolderRow: View {
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
-        panel.message = "Choose the folder a session at Home starts in."
+        panel.message = "Choose the folder new sessions start in."
         panel.directoryURL = URL(fileURLWithPath: StartFolder.home)
         let chosen: (NSApplication.ModalResponse) -> Void = { response in
             if response == .OK, let url = panel.url { settings.setStartFolder(url.path) }

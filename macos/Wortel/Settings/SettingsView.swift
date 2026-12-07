@@ -449,12 +449,14 @@ private struct StartFolderRow: View {
     private var stored: String { settings.startFolder }
     private var isMissing: Bool { StartFolder.isMissing(stored: stored) }
 
-    /// Two short lines beside the pop-up, each broken where it reads, as the
-    /// command's are. Left to wrap, the first ended a line on "at".
+    /// One line that fits the 172pt beside the pop-up (129pt at 12pt, by
+    /// measure). "Where a session at Home starts." is 183pt: it wrapped
+    /// after "at", and broken by hand into two short lines it read as
+    /// oddly balanced. A folder that is gone gets two sentences, a line each.
     private var note: String {
         isMissing
             ? "This folder is not there now.\nSessions start at home."
-            : "Where a session\nat Home starts."
+            : "For a session at Home."
     }
 
     var body: some View {

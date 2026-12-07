@@ -140,61 +140,40 @@ export function playHero() {
 }
 
 // ---- the tabs ---------------------------------------------------------------
-// What people choose Wortel for, a click apart, in rows of tabs as the app has
-// them. Beside the sidebar: the agent at work, a build running in a terminal
-// of its own, and the plan the agent works from, rendered as a preview. In the
-// column at the edge: the changes, and the page in a browser tab. The film
-// plays on in the agent's tab whichever is in front.
-const BUILD = [
-  '[Wortel] Compiling ghostty_shim.c',
-  '[Wortel] Compiling Chrome.swift',
-  '[Wortel] Compiling SidebarOutlineView.swift',
-  '[Wortel] Compiling TitleBars.swift',
-  '[Wortel] Compiling SessionManager.swift',
-];
+// What people choose Wortel for, a click apart in the row of tabs beside the
+// sidebar, as the app has them: the agent at work, the plan it works from
+// rendered as a preview, and the page it is changing, in a browser tab. The
+// film plays on in the agent's tab whichever is in front.
 // A tab in front, as the canvas draws one; the others are drawn behind.
 const FRONT = ['border-[0.5px]', 'border-input', 'bg-sidebar-accent', 'shadow-[0_1px_1.5px_rgb(0_0_0/0.06)]'];
 
 function tabs(hero: HTMLElement, win: HTMLElement, term: HTMLElement) {
   const tpl = (k: string) => hero.querySelector<HTMLTemplateElement>(`template[data-tpl="hero-${k}"]`)?.content;
-  const main = named(win, 'Terminal pane'), side = named(win, 'Changes pane');
-  const shellT = tpl('shell'), planT = tpl('plan'), webT = tpl('web');
-  if (!main || !side || !shellT || !planT || !webT) return;
-  const tab = (root: ParentNode, name: string) => named(root, name)!;
-  const close = named(planT, 'Close')!;
+  const main = named(win, 'Terminal pane'), planT = tpl('plan'), webT = tpl('web');
+  if (!main || !planT || !webT) return;
+  const agent = named(main, 'Session tab')!, plan = named(main, 'plan.md tab')!;
 
-  // The build: the canvas's shell, with the build typed at its prompt and
-  // its output arriving. Still running, so the tab is named after it.
-  const shell = named(shellT, 'Terminal')!;
-  shell.style.justifyContent = 'flex-start';
-  const prompt = shell.children[1] as HTMLElement;
-  prompt.classList.replace('whitespace-pre', 'whitespace-pre-wrap');
-  prompt.lastElementChild?.remove();
-  prompt.append('xcodebuild -scheme Wortel build | xcbeautify');
-  const rest = named(shell, 'Rest');
-  for (const text of BUILD) {
-    const p = document.createElement('p');
-    p.className = 'min-h-[19px] shrink-0 whitespace-pre-wrap [overflow-wrap:anywhere]';
-    p.textContent = text;
-    shell.insertBefore(p, rest);
-  }
-  term.after(shell, named(planT, 'File page')!);
-
-  // The page, served by the dev server, beside the changes.
+  // The canvas draws a build tab between the two; the page takes its place
+  // after the plan.
+  named(main, 'Build tab')?.remove();
   const web = named(webT, 'Browser page')!;
   const address = named(web, 'Address')?.querySelector('span');
   if (address) address.textContent = 'localhost:4321';
-  const webTab = tab(webT, 'Wortel: a native macOS terminal tab');
-  const changes = named(side, 'Page')!;
-  changes.after(web);
-  tab(side, 'Changes tab').after(webTab);
+  const webTab = named(webT, 'Wortel: a native macOS terminal tab')!;
+  plan.after(webTab);
+  term.after(named(planT, 'File page')!, web);
 
-  group([[tab(main, 'Session tab'), term], [tab(main, 'Build tab'), shell], [tab(main, 'plan.md tab'), named(main, 'File page')!]], close, false);
-  group([[tab(side, 'Changes tab'), changes], [webTab, web]], close, true);
+  group([[agent, term], [plan, named(main, 'File page')!], [webTab, web]], named(planT, 'Close')!);
 }
 
 /** One row's tabs and what each shows: a click brings one to the front. */
-function group(panes: [tab: HTMLElement, pane: HTMLElement][], close: HTMLElement, closable: boolean) {
+function group(panes: [tab: HTMLElement, pane: HTMLElement][], close: HTMLElement) {
+  // A line between two tabs, while neither is in front. One tab wide less
+  // its margins, it takes no room, so it comes and goes without moving a tab.
+  const row = panes[0][0].parentElement!;
+  const line = row.querySelector<HTMLElement>(':scope > [data-name="Tab divider"]');
+  row.querySelectorAll(':scope > [data-name="Tab divider"]').forEach((d) => d.remove());
+  const lines = line ? panes.slice(1).map(([tab]) => { const d = line.cloneNode(true) as HTMLElement; tab.before(d); return d; }) : [];
   const glyph = (t: HTMLElement) => t.firstElementChild?.firstElementChild as HTMLElement | null;
   const title = (t: HTMLElement) => t.querySelector<HTMLElement>(':scope > span');
   const select = (to: HTMLElement) => {
@@ -209,15 +188,20 @@ function group(panes: [tab: HTMLElement, pane: HTMLElement][], close: HTMLElemen
       // A file's or a page's tab shows its close button while it is in
       // front; a session's has none.
       const slot = tab.querySelector<HTMLElement>(':scope > .ml-1');
-      if (!slot || (!closable && i === 0)) return;
+      if (!slot || i === 0) return;
       const empty = document.createElement('div');
       empty.className = 'size-5';
       slot.replaceChildren(on ? close.cloneNode(true) : empty);
     });
+    lines.forEach((d, i) => { d.style.display = panes[i][0] === to || panes[i + 1][0] === to ? 'none' : ''; });
   };
+  // Only while every tab is in sight: where the row scrolls (a phone has
+  // room for the tab in front alone), a tab put in front would leave the
+  // others out of reach.
+  const all = () => row.dataset.over === undefined;
   for (const [tab] of panes) {
-    tab.style.cursor = 'pointer';
-    tab.addEventListener('click', () => select(tab));
+    tab.addEventListener('pointerenter', () => { tab.style.cursor = all() ? 'pointer' : ''; });
+    tab.addEventListener('click', () => { if (all()) select(tab); });
   }
   select(panes[0][0]);
 }

@@ -77,12 +77,14 @@
   position: relative; height: 352px; margin: 48px 0 0; border-radius: 16px; overflow: hidden; isolation: isolate;
   background: var(--lake-veil), var(--photo) var(--at) / cover;
 }
-/* A window stands in the middle of its picture, 48 from the top, and runs
-   off its foot. One wider than the picture less 48 a side is drawn at that
-   width: the windows fit themselves to any width, as the app's do, so its
-   whole top row shows. A phone's picture is too narrow for that, and cuts
-   the window at its corner instead (below). */
-.docs-cover > .win { position: absolute; left: 50%; top: 48px; translate: -50% 0; width: min(var(--w, 1104px), calc(100% - 96px)); }
+/* A window keeps its own width and stands 48 from the top, running off the
+   picture's foot. One narrower than the picture is in its middle; a wider
+   one starts 48 from the left and the picture's right edge cuts it. A `fit`
+   window is drawn at the picture's width less 48 a side instead (the
+   windows fit themselves to any width, as the app's do): its panes are
+   shared out and both show. */
+.docs-cover > .win { position: absolute; left: max(48px, calc((100% - var(--w, 1104px)) / 2)); top: 48px; width: var(--w, 1104px); max-width: none; }
+.docs-cover > .win.fit { left: 48px; right: auto; width: calc(100% - 96px); }
 /* The part of the window this is about is at its foot: the window rises out of the picture's top. */
 .docs-cover > .win.at-bottom { top: auto; bottom: 48px; }
 .docs-cover-settings { position: absolute; left: 50%; top: 48px; translate: -50% 0; }
@@ -118,9 +120,13 @@
    from its top, so the marks sit on what they mark. */
 .docs-cover .cover-page [data-name="Page"] > img { height: auto; object-fit: fill; }
 .docs-cover > .win.is-page { width: 537px; max-width: none; }
-/* A second window, in front of the first and lower, as a new one opens: to
-   the right of the first one's sidebar, on its right edge. */
-.docs-cover > .win.is-front { left: auto; right: 48px; top: 128px; translate: none; width: min(var(--w, 1104px), calc(100% - 280px)); }
+/* A second window, in front of the first and lower, as a new one opens. */
+.docs-cover > .win.is-front { left: 232px; top: 128px; }
+/* The splits' shells: one line each, a fresh prompt at the top. */
+.docs-cover .cover-shells [data-name="Terminal"] { justify-content: flex-start; }
+.docs-cover .cover-shells [data-name="Terminal"] > p:first-child { display: none; }
+/* Attention is about the sessions' dots: the rows above them make way. */
+.docs-cover.is-attention [data-name="Top rows"] { display: none; }
 /* A flow or a film brings its own frame. */
 .docs-cover-flow, .docs-cover-stage { margin-top: 48px; }
 
@@ -290,9 +296,10 @@
   .docs-prose > p:first-child { font-size: 17px; line-height: 28px; }
   .docs-cover { height: 256px; margin-top: 32px; }
   .docs-cover > .win, .docs-cover-settings { left: 24px; top: 24px; translate: none; }
-  .docs-cover > .win { width: min(var(--w, 1104px), 100%); }
+  .docs-cover > .win.fit { left: 24px; width: calc(100% - 48px); }
+  /* Too narrow to share out: the review keeps its width, its changes in view. */
+  .docs-cover > .win.fit.at-right { left: auto; width: var(--w, 1104px); }
   .docs-cover > .win.at-right { left: auto; right: 24px; }
-  .docs-cover > .win.is-front { left: 232px; right: auto; }
   .docs-cover > .win.at-bottom { top: auto; bottom: 24px; }
   .docs-cover-icon { left: 24px; translate: 0 -50%; }
   .docs-cover-note, .docs-cover-note.is-alone { left: 24px; right: 24px; width: auto; translate: none; }

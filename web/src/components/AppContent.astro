@@ -15,13 +15,22 @@
 //     scripts/pages/capture.mjs): the same layout to the point, so whatever
 //     the canvas drew over the page is where it was. It is swapped in the
 //     markup, so the canvas's picture is never fetched.
+//   - with `page="narrow"`, the full-window browser's page too (a docs
+//     cover draws that browser about 600 wide): the narrow picture, light
+//     or dark as the visitor's scheme is.
+interface Props { page?: 'narrow' }
+const { page: swap } = Astro.props;
 const html = await Astro.slots.render('default');
+const narrow = (tag: string) => `<picture class="contents"><source media="(prefers-color-scheme: dark)" srcset="/img/page-narrow-dark.webp">${tag
+  .replace(/\bsrc="[^"]*"/, 'src="/img/page-narrow-light.webp"')
+  .replace(/\bwidth="\d+"/, 'width="1074"')
+  .replace(/\bheight="\d+"/, 'height="3200"')}</picture>`;
 /** The page's picture, 1074 by 3200 pixels, for the canvas's "Web page" and "Web page, dark" in its mark-up frames: only a capture 1074 wide, so the full-window browser's (Browser.astro, 2150 wide) is left alone. */
 const page = (tag: string, dark?: string) => tag
   .replace(/\bsrc="[^"]*"/, `src="/img/page-narrow-${dark ? 'dark' : 'light'}.webp"`)
   .replace(/\bheight="\d+"/, 'height="3200"');
 ---
-<Fragment set:html={html
+<Fragment set:html={(swap ? html.replace(/<img data-name="Web page"[^>]*\bwidth="2150"[^>]*>/, narrow) : html)
   .replace(/<(\/?)h[1-6](?=[\s>])/g, '<$1div')
   .replace(/<img data-name="Web page(, dark)?"[^>]*\bwidth="1074"[^>]*>/g, page)
   .replace(/<img (?![^>]*\bloading=)/g, '<img loading="lazy" ')} />

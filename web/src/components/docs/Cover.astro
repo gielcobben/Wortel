@@ -77,16 +77,17 @@ const photo = PHOTO[name];
       </Window>
     )}
     {name === 'review' && (
-      <!-- The agent's terminal and the changes, half and half. -->
-      <Window class="fit at-right" style="--w: 900px; --h: 600px">
-        <div class="flex min-h-0 self-stretch min-w-0 flex-1 basis-0"><Terminal /></div>
+      <Window class="no-side fit at-right" style="--w: 900px; --h: 600px">
+        <!-- The agent's terminal and the changes, half and half. -->
+        <div class="cover-top flex min-h-0 self-stretch min-w-0 flex-1 basis-0"><Terminal /></div>
         <div class="w-px shrink-0 self-stretch bg-sidebar-border"></div>
         <div data-end class="flex min-h-0 self-stretch min-w-0 flex-1 basis-0"><Changes /></div>
+        <Lights slot="over" />
       </Window>
     )}
     {name === 'browser' && (
-      <!-- At the picture's width, with this site as a browser that wide draws it. -->
       <Window class="no-side fit" style="--w: 900px; --h: 640px">
+        <!-- At the picture's width, with this site as a browser that wide draws it. -->
         <div data-end class="cover-top flex min-h-0 self-stretch min-w-[80px] flex-1"><AppContent page="narrow"><Browser /></AppContent></div>
         <Lights slot="over" />
       </Window>

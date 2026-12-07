@@ -445,9 +445,16 @@ private struct StartFolderRow: View {
     let settings: AppSettings
 
     @State private var menuAnchor = MenuAnchor()
+    /// Bumped whenever a window becomes key, so the "not there now" line
+    /// follows a disk being plugged or unplugged while Settings is open
+    /// (nothing here is observed that would change with it).
+    @State private var looks = 0
 
     private var stored: String { settings.startFolder }
-    private var isMissing: Bool { StartFolder.isMissing(stored: stored) }
+    private var isMissing: Bool {
+        _ = looks
+        return StartFolder.isMissing(stored: stored)
+    }
 
     /// Two sentences, a line each, as the command's row over it has: what
     /// it is, then the next question answered. Both fit the 172pt beside
@@ -502,6 +509,9 @@ private struct StartFolderRow: View {
             .accessibilityValue(stored.isEmpty ? "Home" : StartFolder.display(stored))
         }
         .padding(.vertical, SettingRow.padding)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            looks += 1
+        }
     }
 
     /// Home, the folder chosen if there is one, and the way to another, under

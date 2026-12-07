@@ -308,7 +308,7 @@ final class WortelCLIService {
             if folder == nil, let beside, cwd.map({ manager.belongs($0, beside: beside) }) ?? true {
                 folder = beside.folderPath
             }
-            if folder == nil, let cwd, name?.contains("/") != true, ChatFolder.isProject(cwd) {
+            if folder == nil, let cwd, name?.contains("/") != true, ChatFolder.isProject(cwd, startFolder: StartFolder.current) {
                 folder = manager.folder(forDirectory: cwd)
             }
             let session = manager.newSession(cwd: cwd, inFolder: folder, beside: beside,

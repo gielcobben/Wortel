@@ -57,6 +57,26 @@ enum StartFolder {
         return real(directory) == real(home) ? custom : directory
     }
 
+    /// Whether a session born in `origin` was born at home, where the shell's
+    /// own directory is the better answer and no project is meant: the home
+    /// folder, or the start folder, which stands in for it. `custom` is the
+    /// start folder in effect, nil for home.
+    static func isHome(_ origin: String, custom: String?, home: String = NSHomeDirectory()) -> Bool {
+        let path = real(origin)
+        return path == real(home) || custom.map { path == real($0) } ?? false
+    }
+
+    /// The directories that may vote for a sidebar folder's root: those that
+    /// are not the start folder itself. A session started there says where
+    /// it started from, not what the folder holds, as one at home never has
+    /// (`FolderRoot.derived` leaves out the home folder the same way). One
+    /// inside it votes.
+    static func voting(_ cwds: [String], custom: String?) -> [String] {
+        guard let custom else { return cwds }
+        let start = real(custom)
+        return cwds.filter { real($0) != start }
+    }
+
     /// Whether a folder is set and not there now: Settings says so, and
     /// sessions start at home meanwhile.
     static func isMissing(stored: String, home: String = NSHomeDirectory(),

@@ -910,8 +910,10 @@ final class SessionManager {
             let cwds = sessions
                 .filter { $0.folderPath == folder && $0.homeCheckout == nil }
                 .compactMap { $0.originCwd }
+            // The start folder itself says nothing about what this folder
+            // holds: a session ⌘N made beside one born at home starts there.
             guard let root = FolderRoot.derived(
-                from: cwds, excludingUnder: worktrees, home: home) else { continue }
+                from: StartFolder.voting(cwds, custom: StartFolder.current), excludingUnder: worktrees, home: home) else { continue }
             folderRoots[folder] = root
         }
     }
@@ -2592,9 +2594,11 @@ final class SessionManager {
         // into another repository, a submodule or `~` would otherwise make a
         // worktree of the wrong one. The shell's own directory while it's
         // inside the one the session started in (the same checkout, deeper),
-        // or when it started at home, which is no project at all.
+        // or when it started at home (or in the start folder, which stands in
+        // for home), which is no project at all.
         func directory(of session: Session) -> String? {
-            guard let origin = session.originCwd, origin != NSHomeDirectory() else {
+            guard let origin = session.originCwd,
+                  !StartFolder.isHome(origin, custom: StartFolder.current) else {
                 return session.cwd ?? session.originCwd ?? session.preparation?.from
             }
             if let cwd = session.cwd, FolderRoot.root(origin, contains: cwd) { return cwd }

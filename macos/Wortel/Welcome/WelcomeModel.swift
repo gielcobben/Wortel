@@ -82,8 +82,14 @@ final class WelcomeModel {
     private(set) var missingFolder: String?
     /// The folder page's switch: the folder the chosen one is kept in
     /// becomes the start folder (`offeredStartFolder`). Off until switched
-    /// on, and saved only when the page's button opens the folder.
-    var makesStartFolder = false
+    /// on, and saved only when the page's button opens the folder. It is a
+    /// yes to one folder: the switch is on only while that folder is the one
+    /// offered, so choosing another folder never carries the yes along.
+    var makesStartFolder: Bool {
+        get { offeredStartFolder.map { $0 == startFolderYes } ?? false }
+        set { startFolderYes = newValue ? offeredStartFolder : nil }
+    }
+    private var startFolderYes: String?
 
     @ObservationIgnored weak var host: WelcomeHost?
     @ObservationIgnored private var history = PromptHistoryStore()
@@ -531,8 +537,8 @@ final class WelcomeModel {
         ended = true
         // The start folder, only with the switch on and the folder it was
         // offered beside opened: Not Now and Skip change nothing.
-        if makesStartFolder, let folder,
-           let start = StartFolder.offer(forProject: folder, chatRoot: ChatFolder.root) {
+        if let folder, let start = StartFolder.offer(forProject: folder, chatRoot: ChatFolder.root),
+           start == startFolderYes {
             AppSettings.shared.setStartFolder(start)
         }
         // Only what was chosen: a pick not confirmed yet, or, on a first run,

@@ -229,7 +229,16 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
 - **Filed at the top level, like home.** A session started there is in no
   folder of the sidebar, whether or not a folder's directory covers it: New
   reads as global, and the start folder is a place to start from, not a
-  project.
+  project. That is held in three places that know about home, found by the
+  review: `wortel new` run by an agent standing there makes no sidebar
+  folder for it (`ChatFolder.isProject(startFolder:)`; a folder inside it
+  is a project); a worktree started after the shell `cd`s elsewhere follows
+  the shell, as from home (`StartFolder.isHome`, `branchSource`); and the
+  start folder never votes for a bare folder's root (`StartFolder.voting`,
+  `adoptFolderRoots`), or ⌘N beside a home-born session would have made
+  `~/Sites` a folder's root. **Known limit:** these compare with the start
+  folder as it is now. A session born in a start folder that was changed
+  since is treated as a project, as any folder is.
 - **A folder that is gone is kept.** `StartFolder.custom` is nil while the
   path is no folder on disk (an unmounted disk, a rename), so sessions start
   at home meanwhile, and the row says so in the label colour: "This folder

@@ -64,6 +64,17 @@ final class ChatFolderTests: XCTestCase {
         XCTAssertFalse(ChatFolder.isProject("/", home: home, root: wortel))
     }
 
+    /// The start folder is a place to start from: an agent there that runs
+    /// `wortel new` (which starts where it stands) makes no folder for it.
+    /// What is inside it is a project.
+    func testTheStartFolderIsNotButWhatIsInsideItIs() {
+        let wortel = home + "/Wortel", sites = home + "/Sites"
+        XCTAssertFalse(ChatFolder.isProject(sites, home: home, root: wortel, startFolder: sites))
+        XCTAssertFalse(ChatFolder.isProject(sites + "/", home: home, root: wortel, startFolder: sites))
+        XCTAssertTrue(ChatFolder.isProject(sites + "/shop", home: home, root: wortel, startFolder: sites))
+        XCTAssertTrue(ChatFolder.isProject(sites, home: home, root: wortel), "no start folder set: a project")
+    }
+
     /// An agent's own folder is no project: a session there stays at the top.
     func testTheAgentsFoldersAreNot() {
         let wortel = home + "/Wortel"

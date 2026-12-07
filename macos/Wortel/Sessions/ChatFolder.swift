@@ -58,9 +58,15 @@ enum ChatFolder {
     /// sidebar, made if there's none, as ⌘O would. Not the home folder or
     /// anything above it, which hold every project, and not the agents'
     /// folders here, which are no project: those stay at the top level.
+    ///
+    /// Nor the start folder (`StartFolder`): an agent started there is in a
+    /// place to start from, so a `wortel new` it runs (which starts where
+    /// the caller is) must not make "Sites" a sidebar folder rooted there.
+    /// A folder inside it is a project.
     static func isProject(_ directory: String, home: String = NSHomeDirectory(),
-                          root: String = root) -> Bool {
+                          root: String = root, startFolder: String? = nil) -> Bool {
         let path = standard(directory)
+        if let startFolder, path == standard(startFolder) { return false }
         if FolderRoot.root(path, contains: standard(home)) { return false }
         return !wantsOwnFolder(path, home: home, root: root)
     }

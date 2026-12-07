@@ -89,6 +89,28 @@ final class StartFolderTests: XCTestCase {
         XCTAssertEqual(StartFolder.standingIn(for: sites + "/shop", custom: sites, home: home), sites + "/shop")
     }
 
+    // MARK: - A place to start from, not a project
+
+    /// A session born in the start folder follows its shell for a worktree,
+    /// as one born at home does (`SessionManager.branchSource`).
+    func testTheStartFolderIsBornAtHomeLikeHomeIs() {
+        let sites = home + "/Sites"
+        XCTAssertTrue(StartFolder.isHome(home, custom: nil, home: home))
+        XCTAssertTrue(StartFolder.isHome(home, custom: sites, home: home))
+        XCTAssertTrue(StartFolder.isHome(sites, custom: sites, home: home))
+        XCTAssertFalse(StartFolder.isHome(sites, custom: nil, home: home), "no start folder set: a project")
+        XCTAssertFalse(StartFolder.isHome(sites + "/shop", custom: sites, home: home), "inside it is a project")
+    }
+
+    /// Where a bare folder's root is guessed from: the start folder says
+    /// nothing, what is inside it does.
+    func testTheStartFolderItselfDoesNotVoteForAFolderRoot() {
+        let sites = home + "/Sites"
+        XCTAssertEqual(StartFolder.voting([sites, sites], custom: sites), [])
+        XCTAssertEqual(StartFolder.voting([sites, sites + "/shop"], custom: sites), [sites + "/shop"])
+        XCTAssertEqual(StartFolder.voting([sites, sites + "/shop"], custom: nil), [sites, sites + "/shop"])
+    }
+
     // MARK: - What the welcome offers
 
     func testTheWelcomeOffersTheFolderTheProjectIsKeptIn() {

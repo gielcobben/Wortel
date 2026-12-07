@@ -3,6 +3,48 @@
     <channel>
         <title>Wortel</title>
         <item>
+            <title>2026.50.1</title>
+            <pubDate>Mon, 07 Dec 2026 17:54:46 -0500</pubDate>
+            <sparkle:version>2026.50.1</sparkle:version>
+            <sparkle:shortVersionString>2026.50.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    margin: 0; padding: 12px 14px;
+    color: #16171b; background: transparent;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0 0 10px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  strong { font-weight: 600; }
+  code {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  a { color: #0070f5; }
+</style>
+<h1>Split it anywhere, and mark up anything on your screen</h1>
+<p class="date">Wortel 2026.50.1 &middot; 2026-12-07</p>
+<p><strong>Splits, each with its own tabs.</strong> ⌘D splits where you are to the right and ⇧⌘D splits it down. Drag a tab to the edge of a split to make a new one there, or onto its middle to move it in. ⇧⌘↩, or a double-click on a tab, gives one split the whole window and back, and View ▸ Reset Layout puts every tab back where it started, closing nothing. The + in a split’s row, or ⌥⌘T, asks what the new tab should be: Terminal, Browser, Changes, History or Files.</p>
+<p><strong>Mark up what you see.</strong> Press ⇧⌘M over a page, a file, its diff, rendered Markdown, an image or a PDF. Click an element or draw around anything, write one sentence in the bar at the bottom, and Return copies it as text with a picture of each mark. ⌘Return types it into the agent’s prompt instead. A page that reloads itself while you mark it up, like a dev server after an agent saves a file, waits until you’re done.</p>
+<p><strong>Mark up your screen.</strong> ⇧⌘M works in any app too: a clear layer goes over the display under the pointer, and Use Apps lets you click through to what’s underneath. It needs Screen Recording, which the first press asks for, and programs you run in Wortel get that permission too. While Wortel is running, ⇧⌘M is Wortel’s in every app.</p>
+<p><strong>A welcome.</strong> A new install opens on five short pages: which agent new sessions start, notifications, the Wortel skill and a folder to begin in. If you have never set what new sessions start, it opens once after this update. Help ▸ Welcome to Wortel shows it any time.</p>
+<p><strong>The sidebar.</strong> New, Open, Search and Settings now sit above your sessions. Drag them into your own order, or right-click one and choose Hide from Sidebar. The + at the bottom has gone: the ”…” on New has the other ways to start a session. Rows are taller, and a worktree session is one line with a small branch glyph. Session ▸ Open Recent brings back a folder you closed. With the sidebar hidden (⌘B), its button in the title bar shows the dot of the session that needs you.</p>
+<p><strong>Start folder.</strong> Settings ▸ Start folder sets where new sessions start, for anyone whose first command is always a <code>cd</code>. ⌘N in a folder of the sidebar still stays in that folder.</p>
+<p><strong>The browser and PDFs.</strong> ⌘F finds in a page. A download goes to Downloads and is never opened. An .html file opens as its page and reloads when it changes. A PDF opens in Wortel’s own view, where you can search, zoom and mark it up.</p>
+<p><strong>Agents.</strong> Each OpenCode 2 session comes back to its own conversation, and its prompts are in ⌘Y. The skill that tells an agent what <code>wortel</code> can do can now also go in <code>~/.agents/skills</code>, for Codex, Pi, OpenCode and others, once you say yes. <code>wortel split</code> opens a terminal beside a session, and <code>wortel split down -- &#x3C;command></code> runs a dev server there.</p>
+<p><strong>Restart your Mac once after updating.</strong> When a terminal closed while your Mac was busy, it could close something of another session’s too. Each terminal now closes only what is its own. The fix is in the process that keeps your terminals running, which carries on through an update, so it takes effect after a restart or a log out. Your agents come back by themselves.</p>
+<p><strong>Smaller things.</strong> Settings is wider, and Appearance picks System, Light or Dark. Settings ▸ Beta updates gets you new versions a few days before everyone else. A current agent is no longer told to update when it is only quiet.</p>
+<p><strong>Usage data</strong> now counts when mark-up is used, over which kind of preview and roughly how many marks; <code>wortel split</code> and a tab opened in a split; and which pages of the welcome were shown, which agent was picked from a fixed list, and whether notifications and the skill were allowed. Never what you marked, a word of a note, a command you typed, or any file, folder or repository name. Screen mark-up isn’t counted.</p>]]></description>
+            <enclosure url="https://updates.wortel.sh/Wortel-2026.50.1.zip" length="31624164" type="application/octet-stream" sparkle:edSignature="ziY5aDjRIkOSSv59RKUo3pMO+y8gjV+6m7j55JAXOHRZ61/UmUS6Tn0jLmmZ1xYij7xn6q/7JsyZF+1HTgsJBA=="/>
+        </item>
+        <item>
             <title>2026.49.1 beta 3</title>
             <pubDate>Sat, 05 Dec 2026 10:36:35 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -40,82 +82,6 @@
 <p><strong>Fixes.</strong> A current Claude Code or other agent is no longer told to update when it is only quiet. A PDF page on a screen that isn’t Retina has no faint line at its edge.</p>
 <p><strong>Usage data</strong> now says which pages of the welcome were shown, how it ended, which agent you picked from a fixed list, whether it asked for notifications and what macOS answered, and whether the skill was installed. Never a folder’s name or a command you typed.</p>]]></description>
             <enclosure url="https://updates.wortel.sh/Wortel-2026.49.1b3.zip" length="31609186" type="application/octet-stream" sparkle:edSignature="sbh4h6bAch3OMozygnAcmxEagRei423VUF069rmrDNDuo98gXSqEjLkX/G3eo2yfsnB8cVEnIfDN3YmdJw9RBw=="/>
-        </item>
-        <item>
-            <title>2026.49.1 beta 2</title>
-            <pubDate>Thu, 03 Dec 2026 11:08:39 -0500</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>2026.49.1b2</sparkle:version>
-            <sparkle:shortVersionString>2026.49.1 beta 2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    margin: 0; padding: 12px 14px;
-    color: #16171b; background: transparent;
-  }
-  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
-  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
-  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
-  p { margin: 0 0 10px; }
-  ul { margin: 0 0 10px; padding-left: 18px; }
-  li { margin-bottom: 5px; }
-  strong { font-weight: 600; }
-  code {
-    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
-    padding: 1px 4px; border-radius: 4px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  a { color: #0070f5; }
-</style>
-<h1>A terminal that closes no longer takes another session's with it</h1>
-<p class="date">Wortel 2026.49.1 beta 2 &middot; 2026-12-03</p>
-<p><strong>Terminals.</strong> When a terminal closed while your Mac was busy, it could close something that belonged to another session as well: that session’s terminal, or Wortel’s connection to it. Each terminal now closes only what is its own.</p>
-<p><strong>Restart your Mac once after updating.</strong> The process that holds your terminals keeps running through an update, so your sessions stay where they are. The fix is in that process, so it takes effect the next time it starts: after a restart or a log out. Your agents come back by themselves.</p>]]></description>
-            <enclosure url="https://updates.wortel.sh/Wortel-2026.49.1b2.zip" length="30588399" type="application/octet-stream" sparkle:edSignature="6URnOnHgycMy/RXb/+BjCXRPYv4DQoeeNHndcu4XNizpbM3HZk+EnOWMhv7r/ymV0M7D4pQzUV9z3TtFTHcECg=="/>
-        </item>
-        <item>
-            <title>2026.49.1 beta 1</title>
-            <pubDate>Wed, 02 Dec 2026 11:46:18 -0500</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>2026.49.1b1</sparkle:version>
-            <sparkle:shortVersionString>2026.49.1 beta 1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    margin: 0; padding: 12px 14px;
-    color: #16171b; background: transparent;
-  }
-  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
-  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
-  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
-  p { margin: 0 0 10px; }
-  ul { margin: 0 0 10px; padding-left: 18px; }
-  li { margin-bottom: 5px; }
-  strong { font-weight: 600; }
-  code {
-    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
-    padding: 1px 4px; border-radius: 4px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  a { color: #0070f5; }
-</style>
-<h1>Mark up anything on your screen, and OpenCode works like the other agents</h1>
-<p class="date">Wortel 2026.49.1 beta 1 &middot; 2026-12-02</p>
-<p><strong>Mark up your screen.</strong> Press ⇧⌘M in any app and a clear layer goes over the display under the pointer. Click a window or draw around anything, write your sentence, and press Return to copy it, or ⌘Return to type it into the agent Wortel is showing. Use Apps lets you click through to what’s underneath. A mark follows its window when you move it, but not a scroll inside it. Esc leaves, and the note isn’t kept.</p>
-<p><strong>What it asks of your Mac.</strong> It needs Screen Recording: the first press opens System Settings, where you drag Wortel’s icon into the list. Programs you run in Wortel get that permission too. While Wortel is running, ⇧⌘M is Wortel’s in every app, so another app that uses it won’t get it.</p>
-<p><strong>PDFs.</strong> A PDF now opens in Wortel’s own view. You can mark it up, search it with ⌘F and zoom it, and one an agent rebuilds keeps your place. A PDF from another website stays in the browser’s viewer until you press Mark Up.</p>
-<p><strong>Notes and zoom.</strong> ⌘Return also works over a preview, for an agent that says what it’s doing, such as Claude Code. A copied note is now done with, so the next one starts empty. Hold Space while drawing to move the mark. A pinch and ⌘+ ⌘− ⌘0 zoom every preview.</p>
-<p><strong>OpenCode.</strong> Each session now reopens its own OpenCode 2 conversation, even with two in one folder. Notifications quote the answer, and your prompts are in ⌘Y. New sessions start it with its own tabs off, because they made it report finished too early. If you’ve set its tabs yourself, yours stand.</p>
-<p><strong>Open Recent.</strong> Closing a folder’s last session took the folder off the sidebar. Session ▸ Open Recent now lists the folders you opened lately.</p>
-<p><strong>Settings.</strong> Appearance picks System, Light or Dark.</p>
-<p><strong>Splits.</strong> Double-click a tab to zoom its split, and again to show the others.</p>
-<p><strong>Agents.</strong> <code>wortel new</code> and <code>wortel rename</code> now keep a session in its project’s folder. An agent asked to run a dev server runs it itself, where it can read the errors.</p>
-<p><strong>Smaller things.</strong> A new terminal beside an agent working in its own folder under <code>~/Wortel</code> now opens in your home folder. A finished turn’s ring no longer sits beside the working dots. Paste works in the mark-up note. A <code>~/.claude/settings.json</code> that is a link is now read. Usage data now says when mark-up is used on a PDF, as for other previews, and never what you marked or wrote. Screen mark-up isn’t counted.</p>]]></description>
-            <enclosure url="https://updates.wortel.sh/Wortel-2026.49.1b1.zip" length="30587495" type="application/octet-stream" sparkle:edSignature="O/UuhMx2LlswG+oNJcII1wdfGKgvXf7Uv7l8jeumgOT02KZZOF+6Pfhyii044rfBrN6TP+2AW4Fm45KZX89vBg=="/>
         </item>
         <item>
             <title>2026.48.1</title>
@@ -191,45 +157,6 @@
 <p><strong>Agents come back where they were.</strong> After a restart each agent resumes its own conversation, even when several share a folder. One you opened and never typed into starts fresh instead of joining someone else’s. An agent that starts while Wortel is closed now tells Wortel what it’s doing, like any other, and so does every agent this update restarts.</p>
 <p><strong>Fixes.</strong> Restart Now in the update dialog sometimes did nothing. Wortel now quits by itself a few seconds after you click it. Claude Code started through another command, like <code>caffeinate -i claude</code>, now resumes its conversation too.</p>]]></description>
             <enclosure url="https://updates.wortel.sh/Wortel-2026.47.4.zip" length="27492086" type="application/octet-stream" sparkle:edSignature="qFcmofPy+qP5XpyfkDEBu2j3fvZQwGyQHwBnOLGHoPYKee2RMrpJhmGNIRdI0BwqZ5VwSEAf48EfmJePTtYUAw=="/>
-        </item>
-        <item>
-            <title>2026.47.3</title>
-            <pubDate>Fri, 20 Nov 2026 08:39:32 -0500</pubDate>
-            <sparkle:version>2026.47.3</sparkle:version>
-            <sparkle:shortVersionString>2026.47.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    margin: 0; padding: 12px 14px;
-    color: #16171b; background: transparent;
-  }
-  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
-  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
-  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
-  p { margin: 0 0 10px; }
-  ul { margin: 0 0 10px; padding-left: 18px; }
-  li { margin-bottom: 5px; }
-  strong { font-weight: 600; }
-  code {
-    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
-    padding: 1px 4px; border-radius: 4px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  a { color: #0070f5; }
-</style>
-<h1>More than one window, and terminals that come back as you left them</h1>
-<p class="date">Wortel 2026.47.3 &middot; 2026-11-20</p>
-<p><strong>More than one window.</strong> Window ▸ New Window (⇧⌘N) opens a second window with a sidebar of its own. Drag a session onto the other window’s sidebar to move it there, or out of the window to give it one of its own; it keeps running as it is. A session’s menu has Move to New Window and Move to Window, and Window ▸ Merge All Windows puts everything back in one. Closing a window closes its sessions, asking first if something is running in them. New Worktree Session is ⌥⇧⌘N now, since ⇧⌘N opens a window.</p>
-<p><strong>Your terminals come back as you left them.</strong> After you quit or update, a session’s terminal used to start empty and its agent printed what it could again, sometimes narrow or twice over. Every session’s screen and scrollback are now kept when Wortel quits and put back when it opens, before anything else. It starts with the first quit after this update; the update itself comes back the old way. After a crash, the shells are still there and the agent draws its screen again, as before.</p>
-<p><strong>Restart agents that were already running.</strong> Claude Code and Pi sessions already running when you update won’t show when they’re working until you restart them. They ask whether the terminal is listening only when they start.</p>
-<p><strong>Agents say what they’re doing.</strong> Claude Code, Codex, Pi, opencode and others now tell Wortel when they’re working, waiting for your approval, asking a question, finished or failed, and Wortel no longer guesses from the title or the screen. A Codex turn that ended no longer arrives as “needs input”.</p>
-<p><strong>Smoother, steadier terminals.</strong> Resizing the window or dragging the divider keeps up with the pointer. A terminal no longer ends up under the side column after you switch sessions, a session you come back to after a while is no longer drawn in scattered pieces, and agents out of sight work at the width you’ll see them at.</p>
-<p><strong>The sidebar sorts.</strong> Each section has Sort By in its ”…”: Recent Activity, Date Created, Name, or by hand. Folders come before loose sessions, section headers are easier to read, and pressing the session you’re in puts the keyboard back in its terminal.</p>
-<p><strong>Smaller things.</strong> ⌘-clicking a path an agent printed opens it in Wortel at its line. A new agent session that would start in your home folder gets a folder of its own in ~/Wortel, and sessions opened at home are called Home. Every terminal follows light and dark at once, and text stays readable when you switch. ⌘O and renaming a folder work again.</p>
-<p><strong>Usage data.</strong> Wortel now counts when a window is opened, with roughly how many are open, and when sessions move between windows, and how. It still never collects what you type, what your terminals show, or the names of your files, folders or repositories.</p>]]></description>
-            <enclosure url="https://updates.wortel.sh/Wortel-2026.47.3.zip" length="24796784" type="application/octet-stream" sparkle:edSignature="tOq3VB//cdCzaWl8c8nhuNv3J+YtlLKIPGaZqBN2oJiAMVIfgaMvh9FRHteEUXjPwYmTErdQ5XHcmDuO3u/lCw=="/>
         </item>
     </channel>
 </rss>

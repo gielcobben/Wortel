@@ -1,13 +1,12 @@
 // The mark-up scene: a page is pointed at in the browser split, a sentence is
-// written around the marks, Return copies it, and it is pasted into the
-// agent in the terminal split. Cause in one split, effect in the other, and
-// before and after in the same pixels: the page is as it was once the note
-// is copied.
+// written around the marks, and ⌘Return types it into the agent's prompt in
+// the terminal split, where Return sends it. Cause in one split, effect in
+// the other, and before and after in the same pixels: the page is as it was
+// once the note has gone.
 //
 // Every state is a layer of the canvas's own (MarkUpPage, NotePasted),
 // shown or hidden: the lit button, the hover outline, the two marks, the
-// note bar and the words and chips in it, the checkmark the button shows for
-// 1.4 s after a copy (MarkupButton.swift: justCopied). What this adds is
+// note bar and the words and chips in it. What this adds is
 // where the marks are when the split is not the 537 the page was captured
 // at, the pointer's moves, and the typing.
 //
@@ -33,7 +32,7 @@ export function initMarkup() {
   const termSplit = win.querySelector<HTMLElement>('[data-split="terminal"]')!;
   const webSplit = win.querySelector<HTMLElement>('[data-split="browser"]')!;
   const keys = (k: string) => v.querySelector<HTMLElement>(`[data-keys="${k}"]`)!;
-  const keyMark = keys('markup'), keyCopy = keys('copy'), keyPaste = keys('paste'), keySend = keys('send'), said = keys('copied');
+  const keyMark = keys('markup'), keyAgent = keys('agent'), keySend = keys('send');
 
   // ---- the window -------------------------------------------------------------
   // The session building the landing page, selected (its tab and transcript
@@ -47,7 +46,7 @@ export function initMarkup() {
   const page = named(webSplit, 'Page')!;
   schemePictures(page);
   const button = named(webSplit, 'Mark Up')!;
-  const lit = named(button, 'Lit')!, copied = named(button, 'Copied')!, pencil = named(button, 'pencil.tip.crop.circle')!;
+  const lit = named(button, 'Lit')!, copied = named(button, 'Copied')!;
   const outline = named(page, 'Hover outline')!;
   const mark1 = named(page, 'Mark 1')!, mark2 = named(page, 'Mark 2')!;
   const badge2 = named(mark2, 'Badge')!;
@@ -202,7 +201,7 @@ export function initMarkup() {
 
   // ---- on a phone, one split at a time --------------------------------------------
   // The browser while the page is pointed at, the terminal once the note is
-  // pasted. The window is two splits wide there (MarkupFilm.astro) and pans.
+  // in the agent's prompt. The window is two splits wide there (MarkupFilm.astro) and pans.
   // The stage's 16px gutter would show the end of the split out of view
   // (its last column, the divider, the stubs of the prompt's rules): once
   // the pan has arrived, the window is cut at the edge of the split in view.
@@ -247,12 +246,12 @@ export function initMarkup() {
 
   // ---- whole states ---------------------------------------------------------------
   type State = 'clean' | 'pointed' | 'written' | 'pasted';
-  const ALL = [hand, bar, mark1, mark2, badge2, outline, drag, keyMark, keyCopy, keyPaste, keySend, said];
+  const ALL = [hand, bar, mark1, mark2, badge2, outline, drag, keyMark, keyAgent, keySend];
   /** Stop whatever a chapter left moving. */
   const cut = () => {
     moving = false;
     gsap.killTweensOf(ALL);
-    for (const k of [keyMark, keyCopy, keyPaste, keySend, said]) {
+    for (const k of [keyMark, keyAgent, keySend]) {
       gsap.set(k, { opacity: 0 });
       const caps = Array.from(k.querySelectorAll('kbd'));
       if (caps.length) { gsap.killTweensOf(caps); gsap.set(caps, { y: 0, '--lift': 2 }); }
@@ -264,7 +263,6 @@ export function initMarkup() {
     const marking = st === 'pointed' || st === 'written';
     lit.hidden = !marking;
     copied.hidden = true;
-    pencil.hidden = false;
     outline.hidden = true;
     gsap.set([mark1, mark2, badge2, bar], { clearProps: 'opacity,visibility,transform,height' });
     bar.style.justifyContent = '';
@@ -342,35 +340,25 @@ export function initMarkup() {
       });
     };
 
-    /** Copy: Return copies the note and turns mark-up off. */
-    const copy = () => {
+    /** Send it: ⌘Return types the note into Claude's prompt and turns
+     *  mark-up off (MarkupSession.copyNote, intoPrompt), and nothing is
+     *  sent until Return, which is the person's. Then Claude answers. */
+    const send = () => {
       show('written');
       pan(false, true);
-      at(() => press(keyCopy, 0.6), 0.3);
+      at(() => press(keyAgent, 0.6), 0.3);
+      // The marks, the bar and the lit fill go at once, and the terminal
+      // has the note.
+      const off = 0.3 + BEAT;
       at(() => {
-        // The marks, the bar and the lit fill go at once; the button says it copied.
         gsap.to([mark1, mark2, bar], { autoAlpha: 0, duration: 0.15, ease: 'power2.out' });
         lit.hidden = true;
-        pencil.hidden = true;
-        copied.hidden = false;
-      }, 0.3 + BEAT);
-      at(() => { gsap.fromTo(said, { opacity: 0, y: 8, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.25, ease: 'power2.out' }); }, 0.3 + BEAT + 0.15);
-      at(() => {
-        copied.hidden = true;
-        pencil.hidden = false;
-        gsap.to(said, { opacity: 0, y: -4, duration: 0.2, ease: 'power2.out' });
-      }, 0.3 + BEAT + 1.4);
-    };
-
-    /** Paste: ⌘V in the agent's prompt, Return, and it answers. */
-    const paste = () => {
-      show('clean');
-      pan(true, true);
-      const t = phone.matches ? 0.8 : 0.3;
-      at(() => press(keyPaste), t);
-      at(() => prompt(PASTED), t + BEAT);
-      at(() => press(keySend), t + 1.3);
-      const sent = t + 1.3 + BEAT;
+        pan(true, true);
+      }, off);
+      const t = off + (phone.matches ? 0.7 : 0.2);
+      at(() => prompt(PASTED), t);
+      at(() => press(keySend), t + 0.9);
+      const sent = t + 0.9 + BEAT;
       at(() => {
         prompt('');
         term.print('You', PASTED);
@@ -403,8 +391,7 @@ export function initMarkup() {
       // Each holds about 1.5 s after its last beat.
       chapter(5.5, 'pointed', point),
       chapter(5.5, 'written', say),
-      chapter(3.7, 'clean', copy),
-      chapter(5.4, 'pasted', paste, true),
+      chapter(5.7, 'pasted', send, true),
     ];
   }, 1);
   void f;

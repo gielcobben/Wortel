@@ -224,7 +224,10 @@
    (0.174.0, measured in Wortel). The terminal's padding is 2 over 13 and 5 beside 7.5;
    the mark is 15 rows of 33 cells. Codex draws it only in a terminal 31 rows
    or taller: the stage's window has 34, a phone's 24. */
-.wapp [data-name="Terminal"][data-agent="codex"] { position: relative; }
+.wapp [data-name="Terminal"][data-agent="codex"] { position: relative; justify-content: flex-start; }
+/* Its spacer, not the canvas's: a terminal that keeps the canvas's rows
+   under another agent's screen (Terminal.swap) has the canvas's spacer last. */
+.wapp [data-name="Terminal"][data-agent="codex"] > [data-name="Rest"] ~ [data-name="Rest"] { display: none; }
 .wapp [data-name="Codex mark"] {
   position: absolute; pointer-events: none;
   top: calc(50% - 142.5px); left: calc(50% - 140.25px);

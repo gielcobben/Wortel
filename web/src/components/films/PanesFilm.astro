@@ -49,14 +49,17 @@ interface Props {
   zoom?: number;
   /** Other work for the window than the canvas's (Stage.astro). */
   example?: object;
+  /** The agent is Codex, its turn over (scripts/panes.ts): on the homepage,
+   *  whose sections take turns between Claude Code and Codex. */
+  codex?: boolean;
 }
-const { sidebar = false, eager = false, photo = 'skye', at = '50% 50%', zoom = 1, example } = Astro.props;
+const { sidebar = false, eager = false, photo = 'skye', at = '50% 50%', zoom = 1, example, codex = false } = Astro.props;
 // The chapters are named by the steps under the film on /learn (LEARN in
 // data/site.ts), so a tab and its step are one word.
 const chapters = [...names('arrange'), ...(sidebar ? ['Sidebar'] : [])];
 ---
 <Stage film="panes" chapters={chapters} photo={photo} at={at} zoom={zoom} eager={eager} example={example}>
-      <Window live data-pwin>
+      <Window live data-pwin data-codex={codex ? '' : undefined}>
         <div class="slot sb" data-slot="sidebar">
           <div class="pane" data-pane="sidebar"><Sidebar /></div>
         </div>

@@ -46,10 +46,7 @@ const chapters = names('mark-up');
       <div class="mk-slot mk-web" data-split="browser" data-end><AppContent><MarkUpPage /></AppContent></div>
     </Window>
     <div class="keys glass" data-keys="markup" aria-hidden="true"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>M</kbd></div>
-    <div class="keys glass" data-keys="copy" aria-hidden="true"><kbd>⏎</kbd></div>
-    <!-- The button's checkmark is small: what it says, said where the key was. -->
-    <div class="keys glass said" data-keys="copied" aria-hidden="true"><span>Copied</span></div>
-    <div class="keys glass" data-keys="paste" aria-hidden="true"><kbd>⌘</kbd><kbd>V</kbd></div>
+    <div class="keys glass" data-keys="agent" aria-hidden="true"><kbd>⌘</kbd><kbd>⏎</kbd></div>
     <div class="keys glass" data-keys="send" aria-hidden="true"><kbd>⏎</kbd></div>
 </Stage>
 
@@ -115,7 +112,7 @@ const chapters = names('mark-up');
 
   /* On a phone the stage shows one split at a time, each as wide as the
      stage: the browser while the page is pointed at, the terminal once the
-     note is pasted. The film pans between them (scripts/markup.ts). */
+     note is in the agent’s prompt. The film pans between them (scripts/markup.ts). */
   @media (max-width: 760px) {
     :global([data-film="markup"] .stage .win) { width: calc(200% + 1px); }
     .mk-web { width: calc((100% - 1px) / 2); }
@@ -130,7 +127,4 @@ const chapters = names('mark-up');
     .mk-web :global([data-name="Tool row"] :is([data-name="Move"], [data-name="Divider"], [data-name="Clear Note"])) { display: none; }
   }
 
-  /* Keys float over the split they are pressed in (scripts/markup.ts sets
-     where). */
-  .said span { height: 40px; padding: 0 8px; font: 500 15px/40px var(--font-sans); color: var(--ink); }
 </style>

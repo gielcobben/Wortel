@@ -243,8 +243,8 @@ export const HOME = {
   // its line in pages/index.astro go together.
   markup: {
     title: 'Show it what you mean',
-    tone: 'Point at it, say it, paste it',
-    body: 'Mark Up `⇧⌘M` works on a page, a diff, source, rendered Markdown, an image or a PDF. Click an element or draw around anything, write one sentence around the marks, and Return copies it as text an agent can read. Nothing is sent for you.',
+    tone: 'Point at it, say it, send it',
+    body: 'Mark Up `⇧⌘M` works on a page, a diff, source, rendered Markdown, an image or a PDF. Click an element or draw around anything, write one sentence around the marks, and `⌘Return` puts it in your agent’s prompt, with a picture of each mark. It goes when you press Return.',
     link: ['Everything mark-up does', '/mark-up'],
   },
   glance: {
@@ -399,15 +399,15 @@ const MARKUP_COPIED = [
 export const MARKUP_PAGE: FeaturePage = {
   path: '/mark-up',
   name: 'Mark-up',
-  blurb: 'Point at what a preview shows, write one sentence around the marks, and paste it to an agent.',
+  blurb: 'Point at what a preview shows, write one sentence around the marks, and hand it to your agent.',
   /** 46 chars. */
   title: 'Mark-up in Wortel: show an agent what you mean',
   /** 152 chars. */
   description:
     'Mark Up draws on a page, a diff, source, rendered Markdown or an image in Wortel, and copies your note as plain text with pictures, for any coding agent.',
   heading: 'Mark up what you see',
-  tone: 'Then paste it to an agent',
-  lead: 'Mark Up `⇧⌘M` draws on what a preview shows: a page, a file, its diff, an image. You write one sentence around the marks, and Return copies it as text any agent can read.',
+  tone: 'Then hand it to your agent',
+  lead: 'Mark Up `⇧⌘M` draws on what a preview shows: a page, a file, its diff, an image. You write one sentence around the marks, and `⌘Return` puts it in your agent’s prompt as text it can read. Return copies it instead.',
   docs: ['Mark-up in the docs', '/docs/mark-up'],
   parts: [
     {
@@ -675,14 +675,13 @@ export const LEARN = {
     {
       id: 'mark-up',
       title: 'Show it what you mean',
-      tone: 'Point at it, say it, paste it',
-      body: '“This one, a bit higher” is hard to type. Mark Up draws on a page, a diff, source or an image, and copies your sentence with its marks as text any agent can read.',
+      tone: 'Point at it, say it, send it',
+      body: '“This one, a bit higher” is hard to type. Mark Up draws on a page, a diff, source or an image, and hands your sentence with its marks to your agent, as text any agent can read.',
       link: ['Everything mark-up does', '/mark-up'],
       steps: [
         { name: 'Point', keys: ['⇧⌘M'], text: 'Mark Up, over the page. Click an element, or drag around anything.' },
         { name: 'Say it', text: 'Write one sentence around the marks. Each sits in it as a chip with its number.' },
-        { name: 'Copy', keys: ['Return'], text: 'Copies the note, with a picture of each mark, and turns mark-up off. `⌘Return` puts it in the agent’s prompt instead.' },
-        { name: 'Paste', keys: ['⌘V', 'Return'], text: 'Paste it to the agent, and press Return yourself. Nothing was sent for you.' },
+        { name: 'Send it', keys: ['⌘Return', 'Return'], text: 'Puts the note in Claude’s prompt, with a picture of each mark, and turns mark-up off. Nothing goes until you press Return. Return on its own copies the note instead.' },
       ],
     },
     {

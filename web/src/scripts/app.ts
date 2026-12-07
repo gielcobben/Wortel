@@ -771,6 +771,12 @@ export function termRow(parts: Part[], band = '') {
   return p;
 }
 const blank = (band = '') => termRow([['']], band);
+/** A row that wraps under its text, past the mark in front of it (`cells` wide), as Codex wraps. */
+const hang = (p: HTMLElement, cells = 2) => {
+  p.style.paddingLeft = `${cells * 8.5 + (p.classList.contains('pl-[5px]') ? 5 : 0)}px`;
+  p.style.textIndent = `-${cells * 8.5}px`;
+  return p;
+};
 // The room between what an agent said and its input box. Named as the
 // canvas names a terminal's spacer, so a fit gives it the room left over,
 // in whole rows (fitTerminal).
@@ -809,7 +815,7 @@ const KEYWORD = 'text-[#8839ef] dark:text-[#cba6f7]', CODE = 'text-[#4c4f69] dar
 /** Codex's lines, as it prints them. */
 export const codex = {
   /** A sentence of its own. */
-  say: (text: string) => termRow([['•', CX.dim], [` ${text}`]]),
+  say: (text: string) => hang(termRow([['•', CX.dim], [` ${text}`]])),
   /**
    * The line its tool calls fold into while it works, right under what it
    * said: the latest call, and how many there have been. It shows a search
@@ -898,7 +904,12 @@ const codexFoot = (path: string, field: HTMLElement, named?: HTMLElement) => [
   blank(CX.composer), field, blank(CX.composer),
   termRow([['  GPT-6-Luna default', CX.model], [' · ', CX.foot], [path, CX.path]]),
   termRow([['  ←', CX.key], [' for agents · ', CX.foot], ['?', CX.key], [' for shortcuts', CX.foot]]),
-].map((r, i) => { if (i === 3 && named) r.append(named); return r; });
+].map((r, i) => {
+  if (i === 3 && named) r.append(named);
+  // One line each, cut at the terminal's edge in a narrow split.
+  if (i > 2) { r.style.whiteSpace = 'pre'; r.style.overflow = 'hidden'; }
+  return r;
+});
 const field = (typed?: HTMLElement) => {
   const hint = document.createElement('span');
   hint.className = CX.hint; hint.textContent = 'Ask Codex to do anything';
@@ -941,7 +952,7 @@ export function codexScreen(asked: string, path = '~/Developer/wortel') {
   const nodes = [
     ...codexHeader(path, top),
     blank(),
-    blank(CX.asked), termRow([['›', CX.askedMark], [` ${asked}`]], CX.asked), blank(CX.asked),
+    blank(CX.asked), hang(termRow([['›', CX.askedMark], [` ${asked}`]], CX.asked)), blank(CX.asked),
     blank(),
     body,
     spring(),
@@ -957,6 +968,16 @@ export function codexScreen(asked: string, path = '~/Developer/wortel') {
   /** The conversation's name, in the line under the input box. */
   const name = (text: string) => { title.textContent = text; };
   return { nodes, body, working, add, tools, name };
+}
+
+/** A Codex session whose turn is over: the work folded into how long it
+ *  took, then its answer, and its input box waiting. */
+export function codexDone(asked: string, took: string, answer: string, title: string, path = '~/Developer/wortel') {
+  const r = codexScreen(asked, path);
+  r.add([codex.worked(took)]);
+  r.add([codex.say(answer)]);
+  r.name(title);
+  return r.nodes;
 }
 
 const PI = {

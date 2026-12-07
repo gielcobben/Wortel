@@ -18,7 +18,7 @@
 // leftmost gains the sidebar's buttons when the sidebar is gone, and with
 // three splits on screen the front tabs of the two you are not in go quiet.
 import { gsap } from 'gsap';
-import { Pointer, Sidebar, Terminal, named, pressKeys, reduced, schemePictures, sessionScreen, wholeRows } from './app';
+import { Pointer, Sidebar, Terminal, codexDone, named, pressKeys, reduced, schemePictures, sessionScreen, wholeRows } from './app';
 import { film, type Film } from './film';
 
 /** The agent's split, the shell under it, the browser's column at the edge. */
@@ -101,7 +101,17 @@ export function initPanes() {
   // The canvas draws this terminal with a note pasted at its prompt, for the
   // mark-up film. Here nothing has been pasted yet.
   while (term.prompt.firstElementChild?.nextSibling) term.prompt.firstElementChild.nextSibling.remove();
-  const screens = new Map<string, HTMLElement[]>([[HERO, term.lines()]]);
+  // On the homepage the agent is Codex (PanesFilm.astro, codex): the same
+  // request, its turn over as 0.174 shows one, the work folded into how long
+  // it took and the answer under it. The answer is the canvas's Claude's,
+  // not one Codex gave.
+  const screens = new Map<string, HTMLElement[]>([[HERO, win.hasAttribute('data-codex')
+    ? codexDone(
+      'Rework the hero’s download button and lead paragraph. Both feel flat next to the window.', '52s',
+      'Done. The hero has the new download button and a shorter lead. It’s ready to look at on localhost:4321.',
+      'Rework hero button and lead', '~/Developer/wortel')
+    : term.lines()]]);
+  if (win.hasAttribute('data-codex')) term.swap(screens.get(HERO)!);
 
   // ---- the shell beside it -----------------------------------------------------
   // The canvas draws it as it stands with the dev server up. The film gets

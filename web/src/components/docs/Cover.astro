@@ -64,8 +64,9 @@ const photo = PHOTO[name];
       <Window class="no-side" style="--w: 760px; --h: 360px">
         <!-- Split down, then right: the agent's terminal over two shells, each
              pane with its own row of tabs, each shell a fresh prompt. -->
-        <div data-end class="flex min-h-0 min-w-[80px] flex-1 flex-col self-stretch">
-          <div class="cover-top flex min-h-0 flex-1 self-stretch"><Terminal /></div>
+        <div class="flex min-h-0 min-w-[80px] flex-1 flex-col self-stretch">
+          <!-- Only the top row runs under the window's corner (site.css, data-end). -->
+          <div data-end class="cover-top flex min-h-0 flex-1 self-stretch"><Terminal /></div>
           <div class="h-px shrink-0 self-stretch bg-sidebar-border"></div>
           <div class="cover-shells flex min-h-0 flex-1 self-stretch">
             <div class="flex min-h-0 min-w-0 flex-1 basis-0 self-stretch"><SplitTerminal /></div>

@@ -24,7 +24,7 @@ A dot means what the agent said, not what its screen looked like. [How the agent
 
 ## New, Open, Search and Settings
 
-Four rows sit above your sessions and stay put while the list scrolls. New starts a session at home, as `⌥⌘N` does, and its “…” has the other ways to start one. Open is `⌘O`, Search is `⌘P` and Settings is `⌘,`.
+Four rows sit above your sessions and stay put while the list scrolls. New starts a session where new sessions start (home, or your [start folder](/docs/settings)), as `⌥⌘N` does, and its “…” has the other ways to start one. Open is `⌘O`, Search is `⌘P` and Settings is `⌘,`.
 
 Drag a row up or down to move it. Right-click one and Hide from Sidebar takes it away, and its key still works. Settings ▸ Appearance shows all four in a picture of the sidebar: a row’s switch there brings it back, and a row dragged there moves too.
 

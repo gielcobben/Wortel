@@ -259,7 +259,6 @@ final class SidebarActionRowsView: NSView {
             addSubview(view, positioned: .above, relativeTo: nil)
             view.isHeld = true
             for other in views.values where other !== view { other.isHoverSuppressed = true }
-            follow(view, to: y)
         case .moved:
             guard drag?.row == kind else { return }
             follow(view, to: y)
@@ -515,11 +514,17 @@ final class SidebarActionRowView: NSView {
     /// The pointer may have moved while a menu had it, or while a row was
     /// dragged, and the row never heard.
     func settleHover() {
-        guard let window else { return hovering = false }
+        guard let window, !isHoverSuppressed else { return hovering = false }
         hovering = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
     override func mouseDown(with event: NSEvent) {
+        // A drag whose mouse-up went elsewhere (a panel opened by its key
+        // mid-drag): put the row down before anything else.
+        if dragging {
+            dragging = false
+            onDrag?(.ended, event)
+        }
         // A control-click is a right-click, never the row's own action.
         if event.modifierFlags.contains(.control) {
             return showMenu(from: event)
@@ -538,7 +543,10 @@ final class SidebarActionRowView: NSView {
                 self.press = nil
                 pressed = false
                 dragging = true
-                return onDrag(.began, event)
+                // Picked up where the press was, not where the pointer had
+                // got to, or the row trails it by that much.
+                onDrag(.began, press)
+                return onDrag(.moved, event)
             }
         }
         pressed = press != nil && bounds.contains(convert(event.locationInWindow, from: nil))
@@ -567,6 +575,9 @@ final class SidebarActionRowView: NSView {
     /// as a session row's does: its right edge on the button's, never past
     /// the row's leading edge.
     private func showMenu(from event: NSEvent?) {
+        // Not while a row is dragged: the menu would take the mouse-up that
+        // puts it down.
+        guard !dragging, !isHoverSuppressed else { return }
         let menu = makeMenu?() ?? NSMenu()
         if let onHide {
             if !menu.items.isEmpty { menu.addItem(.separator()) }

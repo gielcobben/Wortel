@@ -213,10 +213,26 @@
    (while the agent works) directly above them and an empty row between. The
    canvas drew the prompt following the last line, which is how Claude Code
    used to draw it; this is how 2.1 does (captured from a real session). */
-.wapp [data-name="Terminal"] > [data-name="Rest"] { display: none; }
+.wapp [data-name="Terminal"]:not([data-agent="codex"]) > [data-name="Rest"] { display: none; }
 /* Another agent's screen (scripts/app.ts, codexScreen and piScreen) brings its own input
    box and footer; Claude's box is put away while it is up. */
 .wapp [data-name="Terminal"][data-agent] > :is([data-name="Rule"], [data-name="Prompt"], [data-name="Mode"], [data-name="Status"], [data-name="Header"]) { display: none; }
+/* Codex keeps its input box on the last rows of the terminal, as Claude Code
+   does: its spacer (Rest) takes the room between what it said and the box.
+   While nothing has been asked it draws its mark in the middle of the whole
+   terminal, on whole cells, rounding towards the top left as Codex does
+   (0.174.0, measured in Wortel). The terminal's padding is 2 over 13 and 5 beside 7.5;
+   the mark is 15 rows of 33 cells. Codex draws it only in a terminal 31 rows
+   or taller: the stage's window has 34, a phone's 24. */
+.wapp [data-name="Terminal"][data-agent="codex"] { position: relative; }
+.wapp [data-name="Codex mark"] {
+  position: absolute; pointer-events: none;
+  top: calc(50% - 142.5px); left: calc(50% - 140.25px);
+  top: calc(2px + round(down, (round(down, 100% - 15px, 19px) - 285px) / 2, 19px));
+  left: calc(5px + round(down, (round(down, 100% - 12.5px, 8.5px) - 280.5px) / 2, 8.5px));
+}
+.wapp [data-name="Codex mark"] svg { display: block; }
+@media (max-width: 760px) { .wapp [data-name="Codex mark"] { display: none; } }
 .wapp [data-name="Terminal"] > [data-name="Rule"]:has(+ [data-name="Prompt"]) { margin-top: auto; }
 /* Claude Code leaves an empty row above its status line, as below it. */
 .wapp [data-name="Terminal"] > [data-name="Status"] { margin-top: auto; padding-top: 19px; padding-bottom: 19px; }

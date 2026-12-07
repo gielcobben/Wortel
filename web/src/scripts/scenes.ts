@@ -372,18 +372,23 @@ for (const v of document.querySelectorAll<HTMLElement>('[data-film="start"]')) {
     let fresh: ReturnType<typeof codexFresh> | null = null;
     let run: ReturnType<typeof codexScreen> | null = null;
     const show = (nodes: HTMLElement[]) => { root.dataset.agent = 'codex'; root.style.justifyContent = 'flex-start'; root.replaceChildren(...nodes); };
-    // What Codex does with the request, a block at a time.
-    const WORK = [
-      () => [codex.say('I’ll measure the rows first. Their height lives in SidebarOutlineView.swift.')],
-      () => codex.explored(['macos/Wortel/UI/SidebarOutlineView.swift', 'macos/Wortel/UI/Chrome.swift']),
-      () => codex.edited('macos/Wortel/UI/Chrome.swift', 2, 2),
+    // What Codex does with the request, a block at a time, as 0.174 did it
+    // for the same request in Wortel: a sentence, and the title it gave the
+    // conversation; a search; then its reads fold away and the edit shows.
+    const WORK: ((r: ReturnType<typeof codexScreen>) => void)[] = [
+      (r) => { r.name('Increase sidebar row height'); r.add([codex.say('I’ll find the sidebar row styles and make a small height increase that fits the existing spacing.')]); },
+      (r) => r.tools(codex.tools('⌕', 'Searched for oneLineRowHeight in macos/Wortel/UI', 2)),
+      (r) => {
+        r.tools(codex.tools('▸', 'Explored files'));
+        r.add(codex.edited('macos/Wortel/UI/SidebarOutlineView.swift', 19, '    ', ['static', 'let'], 'oneLineRowHeight: CGFloat', '34', '36'));
+      },
     ];
     return {
       agent() { run = null; fresh = codexFresh(ex?.path); show(fresh.nodes); },
       ask(text) { fresh?.type(text); },
       // What was asked goes up under the header and Codex sets to work.
-      send(text) { fresh = null; run = codexScreen(text, [], ex?.path); show(run.nodes); run.working(0); },
-      add(i) { run?.add(WORK[i]()); },
+      send(text) { fresh = null; run = codexScreen(text, ex?.path); show(run.nodes); run.working(0); },
+      add(i) { if (run) WORK[i](run); },
       working(s) { run?.working(s); },
     };
   };

@@ -53,7 +53,8 @@ const drawn = (el: HTMLElement) => shown(el) && el.getClientRects().length > 0;
  */
 export function fitTerminal(root: HTMLElement) {
   untuck(root);
-  const all = (Array.from(root.children) as HTMLElement[]).filter(drawn);
+  // What lies over the terminal (data-over: Codex's mark) is none of its rows.
+  const all = (Array.from(root.children) as HTMLElement[]).filter((r) => drawn(r) && !('over' in r.dataset));
   // The spacer the canvas ends some terminals with: room, not a row.
   const rest = all.find((r) => r.dataset.name === 'Rest');
   const rows = all.filter((r) => r !== rest);
@@ -74,7 +75,16 @@ export function fitTerminal(root: HTMLElement) {
   const room = root.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
   const used = rows.reduce((h, r) => h + r.offsetHeight, 0);
   const fits = room - (Number(root.dataset.reserve) || 0);
-  if (used <= fits + 0.5) return;
+  // A spacer is whole rows: what is under it stays on the terminal's grid,
+  // which runs from the top, and the part of a row left over is under the
+  // last one, as in the app.
+  const spacer = (px: number) => {
+    if (!rest) return;
+    mark(rest).style.minHeight = `${Math.floor(px / 19) * 19}px`;
+    const last = all[all.length - 1];
+    if (last !== rest && px % 19) mark(last).style.minHeight = `${last.offsetHeight + (px % 19)}px`;
+  };
+  if (used <= fits + 0.5) { spacer(room - used); return; }
 
   const max = body.length;
   let i = 0, gone = 0;
@@ -93,7 +103,7 @@ export function fitTerminal(root: HTMLElement) {
   if (cs.justifyContent === 'flex-end') { root.style.justifyContent = 'flex-start'; root.dataset.fitTop = ''; }
   let to = gone;
   if (pinned) mark(pinned).style.marginTop = `${spare}px`;
-  else if (rest) mark(rest).style.minHeight = `${spare}px`;
+  else if (rest) spacer(spare);
   else if (fromBottom) to = gone - spare;
   else if (body.length) {
     const last = mark(body[body.length - 1]);
@@ -735,11 +745,15 @@ export function sessionScreen(term: Terminal, name: string) {
 }
 
 // ---- Codex and Pi, as they draw themselves ------------------------------------
-// Captured from codex-cli 0.170.0 and pi 0.82.1 in a 100-column pty, a light
-// terminal and a dark one (Codex doing a small real job; Pi's requests were
-// refused by its provider, so its working line and dark colours are read off
-// its own source and theme): what is drawn here is those screens, line for
-// line and colour for colour. Only the folder and the requests are ours.
+// Codex is codex-cli 0.174.0 as Wortel showed it on 2026-12-06, light and
+// dark, making a real one-line edit: its rows read with `wortel read`, its
+// colours sampled off screenshots of that window (converted to sRGB). A few it
+// had no moment on screen for in light (its diff's bands) were read off the same
+// version in a pty answering with Wortel's colours, which matched every colour
+// that could be checked against the screen. Pi is pi 0.82.1 in a 100-column
+// pty (its provider refused requests, so its working line and dark colours are
+// read off its own source and theme). The folder and the requests are ours;
+// what Codex says in the film is what it said to the same request.
 // A screen is a list of rows to hand to Terminal.swap; its first row says
 // whose it is, so Claude's own input box is hidden while it is up.
 
@@ -758,113 +772,191 @@ export function termRow(parts: Part[], band = '') {
 }
 const blank = (band = '') => termRow([['']], band);
 // The room between what an agent said and its input box. Named as the
-// canvas names a terminal's spacer, so a fit gives it the room left over.
-const spring = () => { const d = document.createElement('div'); d.className = 'flex-1'; d.dataset.name = 'Rest'; return d; };
+// canvas names a terminal's spacer, so a fit gives it the room left over,
+// in whole rows (fitTerminal).
+const spring = () => { const d = document.createElement('div'); d.className = 'shrink-0'; d.dataset.name = 'Rest'; return d; };
 
+// Codex writes its quieter text faint, which Wortel draws halfway between
+// the text and the page: `dim`. Under its input box it uses greys of its own.
 const CX = {
-  blue: 'text-[#1c64c8] dark:text-[#63a8f8]', file: 'text-[#40a02b] dark:text-[#a6e3a1]',
-  dim: 'text-[#747679] dark:text-[#8f959b]', key: 'font-bold text-[#404348] dark:text-[#e6edf3]',
+  blue: 'text-[#1b64c8] dark:text-[#63a8f8]', dim: 'text-[#8f9193] dark:text-[#848689]',
+  foot: 'text-[#747679] dark:text-[#969a9e]', key: 'font-bold text-[#414348] dark:text-[#e6edf3]',
   model: 'text-[#a06c24] dark:text-[#f6e2b7]', path: 'text-[#3e862f] dark:text-[#abdfa7]',
-  shimmer: 'text-[#8f9193] dark:text-[#797f85]', hint: 'text-[#666666] dark:text-[#999999]',
-  add: 'text-[#00cd00]', del: 'text-[#cd0000]', ran: 'font-bold text-[#00cd00]',
-  asked: 'bg-[#f9f9f9] dark:bg-[#33373c]', composer: 'bg-[#f4f4f4] dark:bg-[#2a2d32]',
+  title: 'text-[#ae5797] dark:text-[#93e2d5]', hint: 'text-[#898b8d] dark:text-[#8f9396]',
+  asked: 'bg-[#f9f9f9] dark:bg-[#424242]', askedMark: 'text-[#8c8e90] dark:text-[#94989b]',
+  composer: 'bg-[#f4f4f4] dark:bg-[#393939]',
+  spin: 'font-bold text-[#65676a] dark:text-[#717376]', shimmer: 'text-[#8f9193] dark:text-[#828689]',
+  // The terminal's own red and green (GitHub Light and Dark).
+  add: 'text-[#116329] dark:text-[#3fb950]', del: 'text-[#cf222e] dark:text-[#ff7b72]',
+  link: 'underline text-[#1e66f5] dark:text-[#89b4fa]',
 };
+// Its diff: a band a line, the line's number (on a band of its own in light;
+// faint in dark, where that is measured, and in light, where it is assumed),
+// then the code in its syntax theme (Catppuccin Latte and Mocha), which it
+// tints a little differently on each band.
+const DIFF = {
+  '-': {
+    band: 'bg-[#ffebe9] dark:bg-[#4a221d]', num: 'bg-[#ffcecb] text-[#8f7879] dark:bg-transparent dark:text-[#998889]',
+    sign: CX.del, op: 'text-[#13797f] dark:text-[#93e2d5]', value: 'text-[#ba4908] dark:text-[#fab387]',
+  },
+  '+': {
+    band: 'bg-[#dafbe1] dark:bg-[#223a2b]', num: 'bg-[#aceebb] text-[#658871] dark:bg-transparent dark:text-[#859390]',
+    sign: CX.add, op: 'text-[#137b81] dark:text-[#93e2d5]', value: 'text-[#be4a08] dark:text-[#fab387]',
+  },
+};
+const KEYWORD = 'text-[#8839ef] dark:text-[#cba6f7]', CODE = 'text-[#4c4f69] dark:text-[#cdd6f4]';
+
 /** Codex's lines, as it prints them. */
 export const codex = {
-  /** A sentence of its own. File names in it are drawn as Codex draws them. */
-  say: (text: string) => termRow([['• '], ...text.split(/(\S+\.(?:swift|md|ts|json|yml))/).map((t, i): Part => [t, i % 2 ? CX.file : undefined])]),
-  explored: (reads: string[]) => [
-    termRow([['• '], ['Explored', 'font-bold']]),
-    ...reads.map((f, i) => termRow([[i ? '    ' : '  └ '], ['Read', CX.blue], [` ${f}`]])),
-    termRow([['    + Show details']]),
-  ],
-  edited: (file: string, add: number, del: number) => [
-    termRow([['• '], ['Edited', 'font-bold'], [` ${file} (`], [`+${add}`, CX.add], [' '], [`-${del}`, CX.del], [')']]),
-    termRow([['    + Show details']]),
-  ],
-  ran: (command: string, output: string) => [
-    termRow([['•', CX.ran], [' '], ['Ran', 'font-bold'], [` ${command}`]]),
-    termRow([[`  └ ${output}`]]),
-  ],
-  working: (seconds: number) => termRow([['•', 'font-bold'], [' '], ['Working', CX.shimmer], [` (${seconds}s • `], ['esc', CX.key], [' to interrupt)']]),
-  worked: (took: string) => termRow([[`  Worked for ${took} • 9:41 AM`]]),
+  /** A sentence of its own. */
+  say: (text: string) => termRow([['•', CX.dim], [` ${text}`]]),
+  /**
+   * The line its tool calls fold into while it works, right under what it
+   * said: the latest call, and how many there have been. It shows a search
+   * as ⌕ and anything else as ▸, and folds the lot into "Explored files" when
+   * it moves on to an edit.
+   */
+  tools: (glyph: '⌕' | '▸', text: string, calls = 1) => termRow([['    '], [`${glyph} ${calls > 1 ? `${calls} tool calls · ` : ''}${text}`, CX.dim]]),
+  /** An edit, with its one changed line shown in place: `name: Type = ` is the code before the value. */
+  edited: (file: string, line: number, indent: string, keywords: string[], name: string, from: string, to: string) => {
+    const row = (sign: '-' | '+', value: string) => {
+      const d = DIFF[sign];
+      return termRow([
+        ['    '], [`${line} `, d.num], [sign, d.sign], [indent, CODE],
+        ...keywords.flatMap((k): Part[] => [[k, KEYWORD], [' ', CODE]]),
+        [`${name} `, CODE], ['=', d.op], [' ', CODE], [value, d.value],
+      ], d.band);
+    };
+    return [
+      termRow([['•', CX.dim], [' '], ['Edited', 'font-bold'], [` ${file} (`], ['+1', CX.add], [' '], ['-1', CX.del], [')']]),
+      row('-', from), row('+', to),
+      termRow([['    + Show details', CX.dim]]),
+    ];
+  },
+  working: (seconds: number) => termRow([['•', CX.spin], [' '], ['Working', CX.shimmer], [` (${seconds}s • `, CX.dim], ['esc', CX.key], [' to interrupt)', CX.dim]]),
+  /** What a finished turn folds into, above its answer. */
+  worked: (took: string) => termRow([[`▸ Worked for ${took} • 9:41 AM`, CX.dim]]),
   blank,
 };
 
+// The OpenAI mark Codex draws while nothing has been asked, as Wortel shows
+// it: Codex draws it in greys too faint to pass Wortel's contrast floor
+// (minimum-contrast in wortel.conf), so every dot comes out black, or white
+// at night. Braille, which Wortel draws as dots of its own rather than the
+// font's: 2 points square, two across and four down in a cell.
+const MARK = [
+  '          ⢀⣀⣤⣤⣤⣤⣀⡀',
+  '       ⢀⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣴⣶⣶⣶⣶⣦⣄⡀',
+  '      ⣠⣿⣿⡿⠛⠉ ⢀⣤⣶⣿⣿⣿⠿⠟⠛⠿⠿⣿⣿⣿⣶⡀',
+  '   ⣀⣠⣶⣿⣿⡿ ⢠⣶⣿⣿⣿⠿⠛⠉⣀⣤⣴⣤⣀⡀⠈⠹⣿⣿⣿⡄',
+  ' ⢠⣾⣿⣿⣿⣿⣿⡇ ⢸⣿⣿⠉⢀⣠⣶⣾⣿⣿⠿⣿⣿⣿⣷⣤⣼⣿⣿⣧',
+  '⢠⣿⣿⡿⠋⢸⣿⣿⡇ ⢸⣿⣿⣾⣿⣿⣿⣿⣿⣧⣄⡀⠉⠛⠿⣿⣿⣿⣿⣇',
+  '⣾⣿⣿⠇ ⢸⣿⣿⡇ ⢸⣿⣿⠛⠉  ⠉⠛⢿⣿⣿⣷⣦⣄⡀⠉⠻⣿⣿⣷⡀',
+  '⢸⣿⣿⣇ ⠸⣿⣿⣷⣦⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡇ ⠘⣿⣿⣿',
+  '⠈⠻⣿⣿⣷⣄⡈⠙⠻⢿⣿⣿⣿⣤⣀  ⣀⣤⣾⣿⣿  ⣿⣿⡇  ⣿⣿⣿⠇',
+  '  ⢹⣿⣿⣿⣿⣷⣤⣀⠈⠙⠿⣿⣿⣿⣿⣿⡿⢿⣿⣿  ⣿⣿⡇ ⣴⣿⣿⡿',
+  '  ⢸⣿⣿⣏⠛⠿⣿⣿⣿⣶⣿⣿⣿⠿⠛⠉⢀⣼⣿⣿  ⣿⣿⣿⣾⣿⣿⠟⠁',
+  '   ⢿⣿⣿⣦⡀ ⠉⠻⠿⠛⠉⢀⣠⣴⣾⣿⣿⣿⠟ ⢠⣿⣿⣿⠿⠛⠉',
+  '   ⠈⠻⣿⣿⣿⣶⣶⣤⣤⣶⣾⣿⣿⡿⠟⠛⠉ ⢀⣰⣿⣿⡿⠃',
+  '      ⠉⠛⠿⠿⠿⠿⠿⣿⣿⣿⣷⣶⣶⣶⣶⣿⣿⣿⠟⠁',
+  '              ⠉⠛⠻⠿⠿⠿⠿⠛⠋',
+];
+// A braille cell's dots, by bit: which column, which row.
+const DOTS: [bit: number, x: number, y: number][] = [[0x01, 0, 0], [0x02, 0, 1], [0x04, 0, 2], [0x40, 0, 3], [0x08, 1, 0], [0x10, 1, 1], [0x20, 1, 2], [0x80, 1, 3]];
+const NS = 'http://www.w3.org/2000/svg';
+/** The mark, placed by styles/app.css: over the terminal, not one of its rows. */
+function codexMark() {
+  const w = 33 * 8.5, h = MARK.length * 19;
+  let d = '';
+  MARK.forEach((row, y) => [...row].forEach((ch, x) => {
+    const bits = ch.codePointAt(0)! - 0x2800;
+    if (bits < 1 || bits > 0xff) return;
+    for (const [bit, cx, cy] of DOTS) if (bits & bit) d += `M${x * 8.5 + 1 + cx * 4.5} ${y * 19 + 2 + cy * 4.5}h2v2h-2z`;
+  }));
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', `${w}`); svg.setAttribute('height', `${h}`); svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('class', 'text-black dark:text-white');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', d); path.setAttribute('fill', 'currentColor');
+  svg.append(path);
+  const el = document.createElement('div');
+  el.dataset.name = 'Codex mark';
+  el.dataset.over = '';
+  el.append(svg);
+  return el;
+}
+
 const codexHeader = (path: string, first: HTMLElement) => [
   first,
-  termRow([['  >_ ', CX.blue], ['OpenAI Codex', 'font-bold'], [' (v0.170.0)']]),
-  termRow([[`     ${path}`]]),
+  termRow([['  >_ ', CX.blue], ['OpenAI Codex', 'font-bold'], [' (v0.174.0)', CX.dim]]),
+  termRow([[`     ${path}`, CX.dim]]),
 ];
-const codexFoot = (path: string, field: HTMLElement) => [
-  blank(CX.composer), field, blank(CX.composer), blank(),
-  termRow([['  GPT-6-Luna default', CX.model], [' · ', CX.dim], [path, CX.path]]),
-  termRow([['  ←', CX.key], [' for agents · ', CX.dim], ['?', CX.key], [' for shortcuts', CX.dim]]),
-];
-
-/** Codex just started: what it suggests, and its input box, which `type` fills. */
-export function codexFresh(path = '~/Developer/wortel') {
-  const typed = document.createElement('span');
+// Its input box and the two lines under it, the last rows of the terminal.
+// After the folder the first line names the conversation: what was asked,
+// until Codex has given it a title.
+const codexFoot = (path: string, field: HTMLElement, named?: HTMLElement) => [
+  blank(CX.composer), field, blank(CX.composer),
+  termRow([['  GPT-6-Luna default', CX.model], [' · ', CX.foot], [path, CX.path]]),
+  termRow([['  ←', CX.key], [' for agents · ', CX.foot], ['?', CX.key], [' for shortcuts', CX.foot]]),
+].map((r, i) => { if (i === 3 && named) r.append(named); return r; });
+const field = (typed?: HTMLElement) => {
   const hint = document.createElement('span');
   hint.className = CX.hint; hint.textContent = 'Ask Codex to do anything';
-  const field = termRow([['›', 'font-bold'], [' ']], CX.composer);
-  field.append(typed, hint);
+  const row = termRow([['›', 'font-bold'], [' ']], CX.composer);
+  if (typed) row.append(typed);
+  row.append(hint);
+  return { row, hint };
+};
+
+/** Codex just started: its mark, and its input box, which `type` fills. */
+export function codexFresh(path = '~/Developer/wortel') {
+  const typed = document.createElement('span');
+  const { row, hint } = field(typed);
   const top = termRow([['']]);
   top.dataset.agent = 'codex';
-  const nodes = [
-    ...codexHeader(path, top),
-    blank(),
-    termRow([['  To get started, describe a task or try one of these commands:']]),
-    blank(),
-    termRow([['  /init - create an AGENTS.md file with instructions for Codex']]),
-    termRow([['  /status - show current session configuration']]),
-    termRow([['  /permissions - choose what Codex is allowed to do']]),
-    termRow([['  /model - choose what model and reasoning effort to use']]),
-    termRow([['  /review - review any changes and find issues']]),
-    spring(),
-    ...codexFoot(path, field),
-  ];
+  const nodes = [...codexHeader(path, top), codexMark(), spring(), ...codexFoot(path, row)];
   return { nodes, type: (text: string) => { typed.textContent = text; hint.hidden = !!text; } };
 }
 
-/** A Codex session after a request: its header, the request, then `log`. */
-export function codexScreen(asked: string, log: HTMLElement[] = [], path = '~/Developer/wortel') {
-  const hint = document.createElement('span');
-  hint.className = CX.hint; hint.textContent = 'Ask Codex to do anything';
-  const field = termRow([['›', 'font-bold'], [' ']], CX.composer);
-  field.append(hint);
+/**
+ * A Codex session after a request: its header, the request, then what it
+ * says, a block at a time, with its working line pinned over its input box.
+ */
+export function codexScreen(asked: string, path = '~/Developer/wortel') {
+  const { row } = field();
   const top = termRow([['']]);
   top.dataset.agent = 'codex';
+  const named = document.createElement('span');
+  named.append(Object.assign(document.createElement('span'), { className: CX.foot, textContent: ' · ' }));
+  const title = Object.assign(document.createElement('span'), { className: CX.title, textContent: asked });
+  named.append(title);
   const body = document.createElement('div');
   body.className = 'flex shrink-0 flex-col';
   body.dataset.rows = '';
-  body.append(...log.flatMap((r, i) => (i && r.textContent?.startsWith('•') ? [blank(), r] : [r])));
+  // Its working line and the empty row under it: after the room left over,
+  // so they stay over the input box however much has been said.
+  const busy = document.createElement('div');
+  busy.className = 'flex shrink-0 flex-col';
+  const foot = codexFoot(path, row, named);
   const nodes = [
     ...codexHeader(path, top),
-    blank(), blank(),
-    blank(CX.asked), termRow([['›', 'font-bold'], [` ${asked}`]], CX.asked), blank(CX.asked),
+    blank(),
+    blank(CX.asked), termRow([['›', CX.askedMark], [` ${asked}`]], CX.asked), blank(CX.asked),
     blank(),
     body,
     spring(),
-    ...codexFoot(path, field),
+    busy,
+    ...foot,
   ];
-  // While it works: its working line under what it said. One empty row
-  // separates blocks; the request already has one under it.
-  let busy: HTMLElement[] = [];
-  const said = () => body.childElementCount - busy.length > 0;
-  const working = (seconds: number | null) => {
-    busy.forEach((r) => r.remove());
-    busy = seconds === null ? [] : [...(said() ? [blank()] : []), codex.working(seconds)];
-    body.append(...busy);
-  };
-  /** Add a block to what it said, under the last, above its working line. */
-  const add = (rows: HTMLElement[]) => {
-    const at = busy[0] ?? null;
-    [...(said() ? [blank()] : []), ...rows].forEach((r) => body.insertBefore(r, at));
-    // The working line now has something above it: give it its empty row.
-    if (busy.length === 1) { const gap = blank(); body.insertBefore(gap, busy[0]); busy.unshift(gap); }
-  };
-  return { nodes, body, working, add };
+  const working = (seconds: number | null) => busy.replaceChildren(...(seconds === null ? [] : [codex.working(seconds), blank()]));
+  let calls: HTMLElement | null = null;
+  /** Add a block to what it said, an empty row under the last. */
+  const add = (rows: HTMLElement[]) => { body.append(...(body.childElementCount ? [blank()] : []), ...rows); };
+  /** Show its tool calls under what it said last, in place of the line that showed them before. */
+  const tools = (line: HTMLElement) => { if (calls) calls.replaceWith(line); else body.append(line); calls = line; };
+  /** The conversation's name, in the line under the input box. */
+  const name = (text: string) => { title.textContent = text; };
+  return { nodes, body, working, add, tools, name };
 }
 
 const PI = {

@@ -34,6 +34,60 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(AppSettings(defaults: defaults).hiddenSidebarRows, [.search])
     }
 
+    // MARK: - The sidebar's rows, in order
+
+    func testTheRowsComeInTheirFirstOrderUntilMoved() {
+        let settings = AppSettings(defaults: defaults)
+        XCTAssertEqual(settings.sidebarRowOrder, SidebarTopRow.allCases)
+        XCTAssertNil(defaults.object(forKey: AppSettings.sidebarRowOrderKey), "nothing written until moved")
+    }
+
+    func testAMovedRowStaysWhereItWasPut() {
+        let settings = AppSettings(defaults: defaults)
+        settings.sidebarRowOrder = [.search, .newSession, .settings, .openFolder]
+        XCTAssertEqual(AppSettings(defaults: defaults).sidebarRowOrder,
+                       [.search, .newSession, .settings, .openFolder])
+    }
+
+    func testAnOrderSetWithRowsMissingIsMadeWhole() {
+        let settings = AppSettings(defaults: defaults)
+        settings.sidebarRowOrder = [.settings, .newSession, .settings]
+        XCTAssertEqual(settings.sidebarRowOrder, [.settings, .newSession, .openFolder, .search])
+        XCTAssertEqual(AppSettings(defaults: defaults).sidebarRowOrder, settings.sidebarRowOrder)
+    }
+
+    /// Written by a later build with a row this one lacks, or by an earlier
+    /// one before a row came.
+    func testAStoredOrderKeepsWhatThisBuildKnowsAndPlacesWhatItLacks() {
+        XCTAssertEqual(SidebarTopRow.order(from: ["settings", "projects", "search", "newSession", "openFolder"]),
+                       [.settings, .search, .newSession, .openFolder])
+        // Open was missing: after New, which it follows.
+        XCTAssertEqual(SidebarTopRow.order(from: ["search", "newSession", "settings"]),
+                       [.search, .newSession, .openFolder, .settings])
+        // New was missing: it follows nothing, so it is first.
+        XCTAssertEqual(SidebarTopRow.order(from: ["settings", "search", "openFolder"]),
+                       [.newSession, .settings, .search, .openFolder])
+        XCTAssertEqual(SidebarTopRow.order(from: []), SidebarTopRow.allCases)
+    }
+
+    func testTheShownRowsAreTheOrderLessTheHidden() {
+        let settings = AppSettings(defaults: defaults)
+        settings.sidebarRowOrder = [.settings, .search, .newSession, .openFolder]
+        settings.hiddenSidebarRows = [.search]
+        XCTAssertEqual(settings.shownSidebarRows, [.settings, .newSession, .openFolder])
+    }
+
+    /// A drag in the sidebar moves the shown rows; a hidden row comes back
+    /// where it was.
+    func testADragAmongTheShownRowsKeepsAHiddenRowInItsPlace() {
+        let order: [SidebarTopRow] = [.newSession, .openFolder, .search, .settings]
+        // Open hidden; Settings dragged to the top of New, Search, Settings.
+        XCTAssertEqual(SidebarTopRow.order(order, withShown: [.settings, .newSession, .search]),
+                       [.settings, .openFolder, .newSession, .search])
+        // Nothing moved is nothing changed.
+        XCTAssertEqual(SidebarTopRow.order(order, withShown: [.newSession, .search, .settings]), order)
+    }
+
     func testNothingWrittenIsTheAppAsItWas() {
         let settings = AppSettings(defaults: defaults)
         XCTAssertTrue(settings.showsCommitBox, "the commit box was always there")

@@ -4,7 +4,9 @@ import SwiftUI
 // Settings ▸ Appearance: a picture of the top of a Wortel window on the lake.
 // It is the preview of light or dark (it follows the app, as everything
 // does), and each of the rows over the session list has a switch on it that
-// shows or hides the row. A hidden row is faint.
+// shows or hides the row. A hidden row is faint. A row is dragged up or
+// down to move it, as in the sidebar itself, hidden ones too: they keep
+// their place for when they are shown again (`AppSettings.sidebarRowOrder`).
 //
 // Drawn from the sidebar's own numbers (`SidebarPillRowView`,
 // `SidebarActionRowView`) and at its size, never scaled: it is the sidebar,
@@ -33,6 +35,18 @@ struct SidebarRowsPicture: View {
 
     @Environment(\.colorScheme) private var scheme
 
+    /// A row being dragged, and how far.
+    @State private var drag: (row: SidebarTopRow, from: Int, by: CGFloat)?
+    /// Where the rows are going while one is dragged: the stored order once
+    /// it is let go.
+    @State private var dragOrder: [SidebarTopRow]?
+
+    private var order: [SidebarTopRow] { dragOrder ?? settings.sidebarRowOrder }
+    /// Where a drag is measured: the rows' own place, which doesn't move.
+    fileprivate static let space = "sidebarRowsPicture"
+    /// The tabs' time and curve (`Motion`), as the sidebar's rows slide.
+    private static let slide = Animation.timingCurve(0.23, 1, 0.32, 1, duration: Motion.tabs)
+
     var body: some View {
         let width = SettingsMetrics.controlWidth
         let height = Self.lake + Self.firstRowTop
@@ -46,17 +60,67 @@ struct SidebarRowsPicture: View {
                                  startPoint: .leading, endPoint: .trailing))
             // Over the fade, not under it: the switches and what is clicked.
             .overlay(alignment: .topLeading) {
-                VStack(spacing: 0) {
-                    ForEach(SidebarTopRow.allCases, id: \.self) { row in
-                        PictureRowSwitch(row: row, isShown: binding(for: row))
+                ZStack(alignment: .topLeading) {
+                    ForEach(order, id: \.self) { row in
+                        PictureRowSwitch(row: row, isShown: binding(for: row),
+                                         move: { move(row, by: $0) },
+                                         onDrag: { dragged(row, by: $0) }, onDrop: dropped)
                             .frame(height: SidebarActionRowView.height)
+                            .offset(y: top(of: row))
+                            .zIndex(drag?.row == row ? 1 : 0)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: CGFloat(order.count) * SidebarActionRowView.height,
+                       alignment: .topLeading)
+                .coordinateSpace(name: Self.space)
                 .padding(.leading, Self.lake)
                 .padding(.top, Self.lake + Self.firstRowTop)
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Sidebar rows")
+    }
+
+    /// Where a row is drawn, from the first row's top: its place in the
+    /// order, or under the pointer while it is dragged, kept within the rows.
+    private func top(of row: SidebarTopRow) -> CGFloat {
+        let height = SidebarActionRowView.height
+        if let drag, drag.row == row {
+            return min(max(0, CGFloat(drag.from) * height + drag.by), CGFloat(order.count - 1) * height)
+        }
+        return CGFloat(order.firstIndex(of: row) ?? 0) * height
+    }
+
+    /// A press on the row's empty part that has travelled: the row follows
+    /// it and the others make room.
+    private func dragged(_ row: SidebarTopRow, by distance: CGFloat) {
+        // Where it was picked up, the first time it moves.
+        let from = drag.flatMap { $0.row == row ? $0.from : nil }
+            ?? settings.sidebarRowOrder.firstIndex(of: row) ?? 0
+        drag = (row, from, distance)
+        let height = SidebarActionRowView.height
+        let target = min(order.count - 1, max(0, Int((top(of: row) + height / 2) / height)))
+        var next = order
+        guard let at = next.firstIndex(of: row), at != target else { return }
+        next.remove(at: at)
+        next.insert(row, at: target)
+        withAnimation(Self.slide) { dragOrder = next }
+    }
+
+    /// Let go: it settles into its place, which is stored.
+    private func dropped() {
+        withAnimation(Self.slide) {
+            if let dragOrder { settings.sidebarRowOrder = dragOrder }
+            dragOrder = nil
+            drag = nil
+        }
+    }
+
+    /// VoiceOver's Move Up and Move Down.
+    private func move(_ row: SidebarTopRow, by step: Int) {
+        var next = settings.sidebarRowOrder
+        guard let from = next.firstIndex(of: row), next.indices.contains(from + step) else { return }
+        next.swapAt(from, from + step)
+        withAnimation(Self.slide) { settings.sidebarRowOrder = next }
     }
 
     private func binding(for row: SidebarTopRow) -> Binding<Bool> {
@@ -87,9 +151,12 @@ struct SidebarRowsPicture: View {
         return ZStack(alignment: .topLeading) {
             Color(nsColor: Self.glass)
             titlebarRow
-            VStack(spacing: 0) {
-                ForEach(SidebarTopRow.allCases, id: \.self) { row in
-                    PictureRowName(row: row, isShown: !settings.hiddenSidebarRows.contains(row))
+            ZStack(alignment: .topLeading) {
+                ForEach(order, id: \.self) { row in
+                    PictureRowName(row: row, isShown: !settings.hiddenSidebarRows.contains(row),
+                                   isHeld: drag?.row == row)
+                        .offset(y: top(of: row))
+                        .zIndex(drag?.row == row ? 1 : 0)
                 }
             }
             .padding(.top, Self.firstRowTop)
@@ -151,9 +218,21 @@ private struct Lake {
 private struct PictureRowName: View {
     let row: SidebarTopRow
     let isShown: Bool
+    /// Being dragged: the sidebar's pressed grey under it, as a dragged row
+    /// there has.
+    let isHeld: Bool
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            if isHeld {
+                RoundedRectangle(cornerRadius: SidebarPillRowView.pillRadius, style: .continuous)
+                    .fill(Color(nsColor: .labelColor).opacity(SidebarPillRowView.pillAlpha))
+                    // On past where the picture has faded, as the sidebar's
+                    // pill runs on to its far edge.
+                    .frame(width: 240,
+                           height: SidebarActionRowView.height - 2 * SidebarPillRowView.pillInset.height)
+                    .offset(x: SidebarPillRowView.pillInset.width, y: SidebarPillRowView.pillInset.height)
+            }
             Image(systemName: row.symbol)
                 .font(.system(size: 14, weight: .regular))
                 .position(x: SidebarPillRowView.textLeading + 9, y: SidebarActionRowView.height / 2)
@@ -167,28 +246,50 @@ private struct PictureRowName: View {
         // label colour on an opaque page is 85%.
         .foregroundStyle(Color(nsColor: .labelColor).opacity(0.82))
         .opacity(isShown ? 1 : 0.32)
-        .frame(width: 170, height: SidebarActionRowView.height, alignment: .topLeading)
+        .frame(width: 260, height: SidebarActionRowView.height, alignment: .topLeading)
     }
 }
 
 /// A row's switch, at the picture's trailing edge, and the row itself as
 /// something to click: as on every row of the page, a click on the name
-/// flips the switch. The gesture is on the row's empty part alone, since
-/// the switch takes its own clicks.
+/// flips the switch, and a press that travels drags the row. One gesture
+/// tells the two apart, so they never compete for a press. It is on the
+/// row's empty part alone, since the switch takes its own clicks.
 private struct PictureRowSwitch: View {
     let row: SidebarTopRow
     @Binding var isShown: Bool
+    let move: (Int) -> Void
+    /// How far down (or up, below zero) it has been dragged.
+    let onDrag: (CGFloat) -> Void
+    let onDrop: () -> Void
+
+    /// The press has gone far enough to be a drag; from then on, letting go
+    /// never flips the switch.
+    @State private var travelled = false
+    /// The sidebar's distance (`SidebarActionRowView`).
+    private static let dragDistance: CGFloat = 4
 
     var body: some View {
         HStack(spacing: 0) {
             Color.clear
                 .contentShape(Rectangle())
-                .onTapGesture { isShown.toggle() }
+                .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(SidebarRowsPicture.space))
+                    .onChanged { value in
+                        let moved = value.translation
+                        if !travelled, hypot(moved.width, moved.height) > Self.dragDistance { travelled = true }
+                        if travelled { onDrag(moved.height) }
+                    }
+                    .onEnded { _ in
+                        if travelled { onDrop() } else { isShown.toggle() }
+                        travelled = false
+                    })
             Toggle(row.title, isOn: $isShown)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .accessibilityLabel("Show \(row.title)")
+                .accessibilityAction(named: "Move Up") { move(-1) }
+                .accessibilityAction(named: "Move Down") { move(1) }
         }
     }
 }

@@ -85,9 +85,14 @@ one behind-window material under everything (`BackdropController`); only the
 pages (each split's, under its row) are opaque. Over the list are four rows
 that don't scroll, New, Open, Search and Settings (`SidebarActions`, since
 2026-12-04): ⌥⌘N, ⌘O, ⌘P and ⌘, with the mouse, and what was the bottom
-bar's + menu on New's "…" and right-click. Settings can hide any of them.
-They are AppKit (`SidebarActionRowView`), drawn as a
-session row and never taking the keyboard. While the list runs past the
+bar's + menu on New's "…" and right-click. Settings, or Hide from Sidebar
+at the end of a row's right-click, hides any of them, and a row is dragged
+up or down to move it (since 2026-12-06, `AppSettings.sidebarRowOrder`).
+They are AppKit (`SidebarActionRowView`, in one `SidebarActionRowsView` so
+a dragged row can pass the others, which slide on the tabs' time), drawn as a
+session row and never taking the keyboard. A press is a click until it
+travels 4pt; then it is a drag, held in the pressed grey, and letting go
+anywhere only puts the row down. While the list runs past the
 window its bottom edge fades (`SidebarScrollView`, a layer mask), and its top
 edge too while rows have gone up under those; the mask takes
 vibrancy away from everything in the list: a grey there is an NSColor label

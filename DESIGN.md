@@ -491,6 +491,10 @@ dimmed, as it never was: the cursor says where you are.
   empty page.
 - A split you make or close appears and goes in one cut. So do a zoom and
   making the splits equal.
+- A sidebar top row dragged to a new place follows the pointer, and the
+  rows it passes slide out of its way in the tabs' time; let go, it
+  settles into its place the same way. So do the rows in Settings'
+  picture. A row hidden or shown cuts.
 - A new session's terminal is under an empty page of its own colour until
   its program has drawn. A start still going after 0.75 s gets a small
   system spinner in the middle of the page. The page comes off in one cut,
@@ -522,7 +526,8 @@ dimmed, as it never was: the cursor says where you are.
   arrow at its end, the system's menu under it), and a picture where the choice
   is something to see (Appearance: System, Light, Dark in the app's pill
   switch, over a picture of the top of the window that shows the choice,
-  with a switch on each of the sidebar's top rows; the sidebar fades into
+  with a switch on each of the sidebar's top rows, which drag up or down
+  to move as they do in the sidebar; the sidebar fades into
   the box so those switches line up with the page's others). The name is
   on the left and the control on one 280pt column on the right, which
   every control shares, so they end on one edge.

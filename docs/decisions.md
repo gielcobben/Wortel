@@ -2101,6 +2101,29 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     command; Appearance; the commit box and local servers. The sidebar in
     the picture fades into the box on the right so its switches end on the
     column's edge with the page's others.
+- **2026-12-06. The top rows can be put in any order, and hidden from their
+  own right-click.** Asked for once the rows were in use. Reverses "hiding
+  from a right-click … was offered and not chosen" (2026-12-04): every
+  row's right-click now ends in Hide from Sidebar, after New's own items
+  where it has them, and its tooltip says Settings ▸ Appearance brings the
+  row back. No "Show" items in that menu and no View menu checkmark: the
+  picture's switches are where a row comes back, and four menu items to
+  undo one would be more than the rows themselves.
+  - **Moved by dragging, in the sidebar and in Settings' picture**, which
+    share one stored order (`sidebar.topRowOrder`). The order holds hidden
+    rows too, so a row shown again comes back where it was; a drag in the
+    sidebar reorders the shown rows around the hidden ones' places. A press
+    stays a click until it travels 4pt. The dragged row follows the
+    pointer within the rows in the pressed grey, and the others slide out
+    of its way, as tabs do; there is no insertion line, since there are
+    four rows and the slide shows the place. No other menu item (Move Up,
+    Move Down) for sighted use: dragging is how a list is reordered on the
+    Mac. VoiceOver has Move Up and Move Down as actions on each row.
+  - **Not counted.** No telemetry event for a move or a hide: the question
+    the rows' `via: sidebar` answers is whether they are used, and a
+    hidden row shows in that already.
+  - **The rows still take no drops** (2026-12-04): a session dragged onto
+    them does nothing, and a row can't be dragged out into the list.
 
 ## Sessions
 

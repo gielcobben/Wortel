@@ -52,9 +52,10 @@ struct AppearanceRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            // Two lines, each answering one question: what System is, and
-            // whether a row turned off in the picture still has its key.
-            RowLabel(title: "Appearance", note: "System follows the Mac.\nHide a row, keep its shortcut.")
+            // A line for each question: what System is, how the picture's
+            // rows move, and whether a row turned off still has its key.
+            RowLabel(title: "Appearance",
+                     note: "System follows the Mac.\nDrag a row to move it.\nHide one, keep its shortcut.")
                 // The name on the switch's centre line: a 28pt control
                 // beside a 16pt line of text.
                 .padding(.top, (Chrome.controlSize - 16) / 2)

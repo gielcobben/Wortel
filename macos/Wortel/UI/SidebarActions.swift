@@ -17,45 +17,60 @@ struct SidebarActions: View {
         // Read here rather than in SidebarPane, so holding ⌘ redraws these
         // rows and not the list's snapshot.
         let keys = manager.showsShortcutHints
-        // Settings ▸ Appearance hides any of them. With all four hidden there
-        // is nothing here, not even the air around them: the list starts
-        // under the titlebar row as it did before they came.
-        let hidden = AppSettings.shared.hiddenSidebarRows
-        let shown = SidebarTopRow.allCases.filter { !hidden.contains($0) }
+        // Settings ▸ Appearance, or a row's right-click, hides any of them.
+        // With all four hidden there is nothing here, not even the air
+        // around them: the list starts under the titlebar row as it did
+        // before they came.
+        let shown = AppSettings.shared.shownSidebarRows
         if !shown.isEmpty {
-            rows(shown, keys: keys)
+            SidebarActionRows(shown: shown, manager: manager, home: home, showsKey: keys)
+                .frame(height: CGFloat(shown.count) * SidebarActionRowView.height)
+                // Air under the traffic lights, as the Claude app's first row
+                // has, and the room a section keeps under its last row, so
+                // these read as a group of their own above Pinned and the
+                // folders. Less the 10pt the source-list style puts above the
+                // list's first row (measured 2026-12-04: row 0 at y = 10 with
+                // no content inset), or the gap here came out 24pt against 14
+                // between sections.
+                .padding(.top, 8)
+                .padding(.bottom, SidebarPillRowView.sectionGap - SidebarActions.listTopPadding)
         }
-    }
-
-    private func rows(_ shown: [SidebarTopRow], keys: Bool) -> some View {
-        VStack(spacing: 0) {
-            ForEach(shown, id: \.self) { kind in
-                SidebarActionRow(kind: kind, manager: manager, home: home, showsKey: keys)
-                    .frame(height: SidebarActionRowView.height)
-            }
-        }
-        // Air under the traffic lights, as the Claude app's first row has,
-        // and the room a section keeps under its last row, so these read as
-        // a group of their own above Pinned and the folders. Less the 10pt
-        // the source-list style puts above the list's first row (measured
-        // 2026-12-04: row 0 at y = 10 with no content inset), or the gap
-        // here came out 24pt against 14 between sections.
-        .padding(.top, 8)
-        .padding(.bottom, SidebarPillRowView.sectionGap - SidebarActions.listTopPadding)
     }
 }
 
-struct SidebarActionRow: NSViewRepresentable {
-    /// Open and Settings are on trial (`docs/decisions.md`). Settings ▸
-    /// Appearance can hide any of the four.
-    typealias Kind = SidebarTopRow
-
-    let kind: Kind
+/// The rows as one AppKit view, so a row can be dragged to another place
+/// among them, the others sliding out of its way as tabs do.
+struct SidebarActionRows: NSViewRepresentable {
+    let shown: [SidebarTopRow]
     let manager: SessionManager
     let home: SessionWindow
     let showsKey: Bool
 
-    func makeNSView(context: Context) -> SidebarActionRowView {
+    func makeNSView(context: Context) -> SidebarActionRowsView {
+        let view = SidebarActionRowsView()
+        // A drag among the shown rows, put into the whole order so a hidden
+        // row keeps its place.
+        view.onReorder = { shown in
+            let settings = AppSettings.shared
+            settings.sidebarRowOrder = SidebarTopRow.order(settings.sidebarRowOrder, withShown: shown)
+        }
+        return view
+    }
+
+    func updateNSView(_ view: SidebarActionRowsView, context: Context) {
+        let manager = manager, home = home
+        view.update(shown: shown, showsKey: showsKey,
+                    make: { SidebarActionRow.makeView($0) },
+                    configure: { SidebarActionRow.configure($1, as: $0, manager: manager, home: home) })
+    }
+}
+
+/// What each row is and does. Open and Settings are on trial
+/// (`docs/decisions.md`). Settings ▸ Appearance, or the row's own
+/// right-click, can hide any of the four.
+@MainActor
+enum SidebarActionRow {
+    static func makeView(_ kind: SidebarTopRow) -> SidebarActionRowView {
         // "New", as the Claude app says it: the row is the only thing it
         // could make. It is ⌥⌘N, New Session at Home, not ⌘N: a row at the
         // top of the sidebar reads as global, so it starts outside every
@@ -63,7 +78,7 @@ struct SidebarActionRow: NSViewRepresentable {
         // folder's own "+" is "here", and so is ⌘N. A plain plus rather than the menus'
         // boxed one: at this size, in a row of its own, the box read as a
         // checkbox.
-        let view = switch kind {
+        switch kind {
         case .newSession:
             SidebarActionRowView(symbol: "plus", title: "New", spoken: "New Session at Home",
                                  key: "\u{2325}\u{2318}N", toolTip: "New Session at Home (\u{2325}\u{2318}N)")
@@ -77,18 +92,14 @@ struct SidebarActionRow: NSViewRepresentable {
             SidebarActionRowView(symbol: "gearshape", title: "Settings", key: "\u{2318},",
                                  toolTip: "Settings (\u{2318},)")
         }
-        configure(view)
-        return view
     }
 
-    func updateNSView(_ view: SidebarActionRowView, context: Context) {
-        view.showsKey = showsKey
-        configure(view)
-    }
-
-    private func configure(_ view: SidebarActionRowView) {
-        let manager = manager
-        let home = home
+    static func configure(_ view: SidebarActionRowView, as kind: SidebarTopRow,
+                          manager: SessionManager, home: SessionWindow) {
+        // Every row's right-click ends in Hide from Sidebar: the row goes,
+        // its command and key stay in the menus, and Settings ▸ Appearance
+        // has its switch to bring it back.
+        view.onHide = { AppSettings.shared.hiddenSidebarRows.insert(kind) }
         switch kind {
         case .newSession:
             // Exactly ⌥⌘N: what Settings says to start, at home and in no
@@ -119,10 +130,173 @@ struct SidebarActionRow: NSViewRepresentable {
     }
 }
 
+/// The rows, one under the other in the order given, and the drag that
+/// moves one. A press that travels more than a few points is a drag rather
+/// than a click: the row follows the pointer up and down, held in the
+/// pressed grey, and the rows it passes slide into the place it left, on
+/// the tabs' time and curve (`Motion`). Let go, it settles into its place
+/// and the order is stored (`onReorder`); the sidebar of every window, and
+/// Settings' picture, follow it from there.
+@MainActor
+final class SidebarActionRowsView: NSView {
+    /// The shown rows in their new order, after a drag that moved one.
+    var onReorder: ([SidebarTopRow]) -> Void = { _ in }
+
+    /// The rows by kind, kept while shown so a reorder moves the same views.
+    private var views: [SidebarTopRow: SidebarActionRowView] = [:]
+    /// The order on screen: the one given, or during a drag, where the rows
+    /// are going.
+    private var order: [SidebarTopRow] = []
+    private var drag: Drag?
+
+    private struct Drag {
+        let row: SidebarTopRow
+        /// Where in the row it was picked up, from its top.
+        let grab: CGFloat
+        /// The order when it was picked up, to tell whether anything moved.
+        let start: [SidebarTopRow]
+    }
+
+    override var isFlipped: Bool { true }
+
+    func update(shown: [SidebarTopRow], showsKey: Bool,
+                make: (SidebarTopRow) -> SidebarActionRowView,
+                configure: (SidebarTopRow, SidebarActionRowView) -> Void) {
+        for (kind, view) in views where !shown.contains(kind) {
+            view.removeFromSuperview()
+            views[kind] = nil
+        }
+        var added = false
+        for kind in shown {
+            let view: SidebarActionRowView
+            if let existing = views[kind] {
+                view = existing
+            } else {
+                view = make(kind)
+                view.onDrag = { [weak self] phase, event in self?.dragged(kind, phase, event) }
+                view.onMove = { [weak self] step in self?.move(kind, by: step) }
+                views[kind] = view
+                addSubview(view)
+                added = true
+            }
+            configure(kind, view)
+            view.showsKey = showsKey
+        }
+        for view in views.values { view.isMovable = shown.count > 1 }
+        // The order the settings have now. A drag under way keeps its own
+        // until it lets go; then its order is the one stored, and this
+        // changes nothing. Unless a row came or went under it (hidden from
+        // Settings meanwhile): then the drag is over, and the rows go to
+        // the order given.
+        if let drag, Set(order) != Set(shown) {
+            views[drag.row]?.isHeld = false
+            self.drag = nil
+        }
+        guard drag == nil, added || order != shown else { return }
+        // Moved in another window or in Settings: slide there. A row coming
+        // or going changes the height, which SwiftUI does at once, so
+        // everything lands at once with it. The order a drag here stored
+        // arrives equal to the one on screen and changes nothing, so the
+        // row being let go settles undisturbed.
+        let moved = !added && Set(order) == Set(shown)
+        order = shown
+        place(animated: moved)
+    }
+
+    override func layout() {
+        super.layout()
+        if drag == nil { place(animated: false) }
+    }
+
+    private func slot(_ index: Int) -> NSRect {
+        NSRect(x: 0, y: CGFloat(index) * SidebarActionRowView.height,
+               width: bounds.width, height: SidebarActionRowView.height)
+    }
+
+    /// Every row at its place in `order`, but the one being dragged.
+    private func place(animated: Bool) {
+        let frames = order.enumerated().compactMap { index, kind -> (NSView, NSRect)? in
+            guard kind != drag?.row, let view = views[kind] else { return nil }
+            return (view, slot(index))
+        }
+        guard animated else {
+            for (view, frame) in frames { view.frame = frame }
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Motion.tabs
+            context.timingFunction = Motion.curve
+            context.allowsImplicitAnimation = true
+            for (view, frame) in frames { view.animator().frame = frame }
+        }
+    }
+
+    private func dragged(_ kind: SidebarTopRow, _ phase: SidebarActionRowView.DragPhase, _ event: NSEvent) {
+        guard let view = views[kind] else { return }
+        let y = convert(event.locationInWindow, from: nil).y
+        switch phase {
+        case .began:
+            guard order.count > 1, let index = order.firstIndex(of: kind) else { return }
+            drag = Drag(row: kind, grab: y - slot(index).minY, start: order)
+            // Over the rows it passes.
+            addSubview(view, positioned: .above, relativeTo: nil)
+            view.isHeld = true
+            for other in views.values where other !== view { other.clearHover() }
+            follow(view, to: y)
+        case .moved:
+            guard drag?.row == kind else { return }
+            follow(view, to: y)
+        case .ended:
+            guard let drag, drag.row == kind else { return }
+            self.drag = nil
+            view.isHeld = false
+            let index = order.firstIndex(of: kind) ?? 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Motion.tabs
+                context.timingFunction = Motion.curve
+                context.allowsImplicitAnimation = true
+                view.animator().frame = slot(index)
+            } completionHandler: { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    for row in self.views.values { row.settleHover() }
+                }
+            }
+            if order != drag.start { onReorder(order) }
+        }
+    }
+
+    /// The row under the pointer, kept within the rows, and the others out
+    /// of its way: it takes the place its middle is over.
+    private func follow(_ view: SidebarActionRowView, to y: CGFloat) {
+        guard let drag else { return }
+        let height = SidebarActionRowView.height
+        let top = min(max(0, y - drag.grab), CGFloat(order.count - 1) * height)
+        view.frame = NSRect(x: 0, y: top, width: bounds.width, height: height)
+        let target = min(order.count - 1, max(0, Int((top + height / 2) / height)))
+        guard let from = order.firstIndex(of: drag.row), from != target else { return }
+        order.remove(at: from)
+        order.insert(drag.row, at: target)
+        place(animated: true)
+    }
+
+    /// VoiceOver's Move Up and Move Down on a row: one place, at once.
+    private func move(_ kind: SidebarTopRow, by step: Int) {
+        guard drag == nil, let from = order.firstIndex(of: kind) else { return }
+        let to = from + step
+        guard order.indices.contains(to) else { return }
+        var next = order
+        next.swapAt(from, to)
+        onReorder(next)
+    }
+}
+
 /// One of the rows. Drawn as a session row is, so it sits in the list's
 /// column: the same pill on hover, the same trailing slot, which shows the
 /// row's key on hover and while ⌘ is held (where a session row shows its
-/// ⌘1…⌘9), and, on New, a "…" with the menu right-click opens.
+/// ⌘1…⌘9), and, on New, a "…" with the menu right-click opens. Every row's
+/// right-click ends in Hide from Sidebar, and a press that travels is a
+/// drag to move it (`SidebarActionRowsView`).
 ///
 /// AppKit, as the rows' own buttons are: it never takes the keyboard, and a
 /// press works in a window that isn't key yet, as a row's does.
@@ -137,10 +311,36 @@ final class SidebarActionRowView: NSView {
     /// The row was clicked, with the mouse-down that began the click (nil
     /// from accessibility).
     var onPress: (NSEvent?) -> Void = { _ in }
-    /// Right-click's menu, and the "…"'s. Nil: a row with neither.
+    /// The row's own menu, on the "…" and at the top of right-click's.
+    /// Nil: no "…", and a right-click that has only Hide from Sidebar.
     var makeMenu: (() -> NSMenu)? {
         didSet { updateTrailing() }
     }
+    /// Hide from Sidebar, the last item of every right-click.
+    var onHide: (() -> Void)?
+
+    enum DragPhase { case began, moved, ended }
+    /// A press that has travelled, every step of it, and its end. Only while
+    /// `isMovable`.
+    var onDrag: ((DragPhase, NSEvent) -> Void)?
+    /// VoiceOver's Move Up (-1) and Move Down (1).
+    var onMove: ((Int) -> Void)?
+    /// There are other rows to move it among.
+    var isMovable = false {
+        didSet {
+            guard isMovable != oldValue else { return }
+            setAccessibilityCustomActions(isMovable ? [
+                NSAccessibilityCustomAction(name: "Move Up") { [weak self] in self?.onMove?(-1); return true },
+                NSAccessibilityCustomAction(name: "Move Down") { [weak self] in self?.onMove?(1); return true },
+            ] : nil)
+        }
+    }
+    /// Being dragged: the pressed grey, for as long as it is held.
+    var isHeld = false {
+        didSet { if isHeld != oldValue { needsDisplay = true; updateTrailing() } }
+    }
+    /// How far a press travels before it is a drag rather than a click.
+    private static let dragDistance: CGFloat = 4
     /// ⌘ is held: the key shows whether or not the pointer is here.
     var showsKey = false {
         didSet { if showsKey != oldValue { updateTrailing() } }
@@ -154,6 +354,8 @@ final class SidebarActionRowView: NSView {
     /// The mouse-down of a click under way, while the pointer is still on
     /// the row.
     private var press: NSEvent?
+    /// The press became a drag (`onDrag`).
+    private var dragging = false
 
     private var hovering = false {
         didSet { if hovering != oldValue { needsDisplay = true; updateTrailing() } }
@@ -210,7 +412,7 @@ final class SidebarActionRowView: NSView {
         // Pressed is the selected row's grey for as long as the button is
         // down: these are buttons, so nothing stays selected after.
         let alpha: CGFloat
-        if pressed { alpha = SidebarPillRowView.pillAlpha }
+        if pressed || isHeld { alpha = SidebarPillRowView.pillAlpha }
         else if hovering || menuOpen { alpha = SidebarPillRowView.hoverAlpha }
         else { return }
         NSColor.labelColor.withAlphaComponent(alpha).setFill()
@@ -263,7 +465,7 @@ final class SidebarActionRowView: NSView {
     /// What the slot shows: the key on hover or while ⌘ is held, and the
     /// "…" on hover for a row with a menu.
     private func updateTrailing() {
-        let lit = hovering || menuOpen
+        let lit = hovering || menuOpen || isHeld
         moreButton.isHidden = !(lit && makeMenu != nil)
         keyLabel.isHidden = !(lit || showsKey)
         needsLayout = true
@@ -281,19 +483,24 @@ final class SidebarActionRowView: NSView {
         trackingArea = area
     }
 
-    override func mouseEntered(with event: NSEvent) { hovering = true }
+    /// Not while a button is down: a row dragged past this one doesn't
+    /// light it.
+    override func mouseEntered(with event: NSEvent) { hovering = NSEvent.pressedMouseButtons == 0 }
     override func mouseExited(with event: NSEvent) { hovering = false }
 
-    /// The pointer may have moved while a menu had it, and the row never
-    /// heard.
-    private func settleHover() {
+    /// Unlit, as a dragged row passes over it.
+    func clearHover() { hovering = false }
+
+    /// The pointer may have moved while a menu had it, or while a row was
+    /// dragged, and the row never heard.
+    func settleHover() {
         guard let window else { return hovering = false }
         hovering = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
     }
 
     override func mouseDown(with event: NSEvent) {
         // A control-click is a right-click, never the row's own action.
-        if event.modifierFlags.contains(.control), makeMenu != nil {
+        if event.modifierFlags.contains(.control) {
             return showMenu(from: event)
         }
         press = event
@@ -301,10 +508,26 @@ final class SidebarActionRowView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if dragging { return onDrag?(.moved, event) ?? () }
+        if let press, isMovable, let onDrag {
+            let from = press.locationInWindow, to = event.locationInWindow
+            if hypot(to.x - from.x, to.y - from.y) > Self.dragDistance {
+                // No longer a click: let go anywhere, it does nothing but
+                // put the row down.
+                self.press = nil
+                pressed = false
+                dragging = true
+                return onDrag(.began, event)
+            }
+        }
         pressed = press != nil && bounds.contains(convert(event.locationInWindow, from: nil))
     }
 
     override func mouseUp(with event: NSEvent) {
+        if dragging {
+            dragging = false
+            return onDrag?(.ended, event) ?? ()
+        }
         let inside = bounds.contains(convert(event.locationInWindow, from: nil))
         let began = press
         press = nil
@@ -316,7 +539,6 @@ final class SidebarActionRowView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        guard makeMenu != nil else { return super.rightMouseDown(with: event) }
         showMenu(from: event)
     }
 
@@ -324,7 +546,15 @@ final class SidebarActionRowView: NSView {
     /// as a session row's does: its right edge on the button's, never past
     /// the row's leading edge.
     private func showMenu(from event: NSEvent?) {
-        guard let menu = makeMenu?() else { return }
+        let menu = makeMenu?() ?? NSMenu()
+        if let onHide {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            let hide = ClosureMenuItem(title: "Hide from Sidebar") { onHide() }
+            hide.setGlyph("eye.slash")
+            hide.toolTip = "Its shortcut still works. Settings \u{25B8} Appearance shows it again."
+            menu.addItem(hide)
+        }
+        guard !menu.items.isEmpty else { return }
         menuOpen = true
         if let event {
             NSMenu.popUpContextMenu(menu, with: event, for: self)
@@ -342,9 +572,9 @@ final class SidebarActionRowView: NSView {
         return true
     }
 
-    /// New's menu for VoiceOver, which can't hover for the "…".
+    /// The right-click menu for VoiceOver, which can't hover for the "…".
     override func accessibilityPerformShowMenu() -> Bool {
-        guard makeMenu != nil else { return false }
+        guard makeMenu != nil || onHide != nil else { return false }
         // After this returns: the menu holds the run loop while it is open.
         DispatchQueue.main.async { [weak self] in self?.showMenu(from: nil) }
         return true

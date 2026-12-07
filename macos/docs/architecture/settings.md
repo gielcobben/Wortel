@@ -32,7 +32,8 @@ A row that survives gets a dated line in `docs/decisions.md`.
 | New sessions start with | `AppSettings.newSessionCommand`, `sessions.newSessionCommand`, empty unless set | `SessionManager.makeSession`, through `SessionStart` |
 | Start folder | `AppSettings.startFolder`, `sessions.startFolder`: a folder's path, absent for the home folder | `StartFolder.current` and `.home`, which `SessionManager.newSession`, `newHomeSession` and a terminal beside an agent under `~/Wortel` ask |
 | Appearance | `AppSettings.appearance`, `app.appearance`: `system`, `light` or `dark`, System unless set | `AppAppearance.apply`, which sets `NSApp.appearance` at launch and at each choice (`AppDelegate`) |
-| Appearance, the switches in its picture | `AppSettings.hiddenSidebarRows`, `sidebar.hiddenTopRows`: the names of the rows hidden (`SidebarTopRow`), none unless set | `SidebarActions`, which leaves a hidden row out, and all of its air when every row is hidden. The menus keep each command and its key |
+| Appearance, the switches in its picture | `AppSettings.hiddenSidebarRows`, `sidebar.hiddenTopRows`: the names of the rows hidden (`SidebarTopRow`), none unless set. Also written by a row's right-click, Hide from Sidebar | `SidebarActions`, which leaves a hidden row out, and all of its air when every row is hidden. The menus keep each command and its key |
+| Appearance, the order of its picture's rows | `AppSettings.sidebarRowOrder`, `sidebar.topRowOrder`: every row's name, hidden ones too, in order; nothing written until a row is moved, and read whole (`SidebarTopRow.order(from:)`: a name this build doesn't know is left out, a row it lacks goes in after the one it follows in `allCases`) | `SidebarActions` (`shownSidebarRows`) and the picture. Moved by dragging a row in either; a drag in the sidebar moves only the shown rows and leaves a hidden one in its place (`SidebarTopRow.order(_:withShown:)`) |
 | Commit box in Source Control | `AppSettings.showsCommitBox`, `git.showsCommitBox`, on unless turned off | `SourceControlPanel` |
 | Open local servers in Wortel | `AppSettings.opensServersInDefaultBrowser`, `browser.opensServersInDefaultBrowser`, off unless set; the row binds `opensServersInApp`, its inverse, so the switch is on by default and a choice made under the old wording carries over | `RunningJobsPopover`, and a ⌘-clicked `localhost` link (`AppDelegate`, `onOpenLocalServer`; with no session to hold a tab it opens in the browser either way). A server's right-click menu has the same choice from the other side, Always Open in Browser, checked when the switch is off: there it is an action on one server, and the browser is what it does |
 | Update automatically | Sparkle's own preferences, through `Updater.updatesAutomatically` and `setUpdatesAutomatically` | Sparkle |
@@ -103,8 +104,15 @@ every Mac had before the row.
 - **The glass is a fixed colour** per appearance (light measured off the
   real sidebar at 2x): the material shows the desktop, which a picture in
   another window can't.
+- **A row is dragged up or down to move it**, as in the sidebar
+  (2026-12-06): the others slide out of its way on the tabs' time and
+  curve, hidden rows included, and where it lands is stored. One gesture on
+  the row's empty part tells a click (flips the switch) from a drag (more
+  than 4pt, as the sidebar's), so the two never compete for a press.
+  VoiceOver has Move Up and Move Down on each switch.
 - **A hidden row's shortcut still works**, and the line under the name says
-  so: "Hide a row, keep its shortcut."
+  so, under one saying the rows move: "Drag a row to move it. Hide one,
+  keep its shortcut."
 
 ## New sessions start with
 

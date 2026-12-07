@@ -77,6 +77,28 @@ final class AppSettings {
         }
     }
 
+    /// The order of the rows over the session list, hidden ones included,
+    /// so a row shown again comes back where it was. Moved by dragging a row
+    /// in the sidebar or in Settings ▸ Appearance's picture. Always all of
+    /// them, each once (`SidebarTopRow.order(from:)`); the order they came in
+    /// unless moved.
+    var sidebarRowOrder: [SidebarTopRow] {
+        didSet {
+            let order = SidebarTopRow.order(from: sidebarRowOrder.map(\.rawValue))
+            if order != sidebarRowOrder {
+                sidebarRowOrder = order
+                return
+            }
+            guard sidebarRowOrder != oldValue else { return }
+            defaults.set(sidebarRowOrder.map(\.rawValue), forKey: Self.sidebarRowOrderKey)
+        }
+    }
+
+    /// The rows the sidebar shows, in their order.
+    var shownSidebarRows: [SidebarTopRow] {
+        sidebarRowOrder.filter { !hiddenSidebarRows.contains($0) }
+    }
+
     /// What a new session's shell is given to run, as written in Settings
     /// (New sessions start with): `claude`, `claude --model opus`, any
     /// command. Empty for a plain terminal, which is how it starts out. Kept
@@ -136,6 +158,7 @@ final class AppSettings {
     static let startFolderKey = "sessions.startFolder"
     static let appearanceKey = "app.appearance"
     static let hiddenSidebarRowsKey = "sidebar.hiddenTopRows"
+    static let sidebarRowOrderKey = "sidebar.topRowOrder"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -150,6 +173,7 @@ final class AppSettings {
         // out, as if shown.
         hiddenSidebarRows = Set((defaults.stringArray(forKey: Self.hiddenSidebarRowsKey) ?? [])
             .compactMap(SidebarTopRow.init(rawValue:)))
+        sidebarRowOrder = SidebarTopRow.order(from: defaults.stringArray(forKey: Self.sidebarRowOrderKey) ?? [])
         let command = (defaults.string(forKey: Self.newSessionCommandKey) ?? "")
             .trimmingCharacters(in: .whitespaces)
         savedCommand = command
@@ -176,9 +200,10 @@ enum AppAppearance: String, CaseIterable {
     }
 }
 
-/// The rows over the session list, in their order there (`SidebarActions`).
-/// Each is a menu command that exists already; Settings ▸ Appearance can hide
-/// any of them.
+/// The rows over the session list (`SidebarActions`), in the order they come
+/// in until someone moves them (`AppSettings.sidebarRowOrder`). Each is a
+/// menu command that exists already; Settings ▸ Appearance or the row's
+/// right-click can hide any of them.
 enum SidebarTopRow: String, CaseIterable {
     case newSession
     case openFolder
@@ -203,5 +228,34 @@ enum SidebarTopRow: String, CaseIterable {
         case .search: return "magnifyingglass"
         case .settings: return "gearshape"
         }
+    }
+
+    /// An order as stored, made whole: names this build doesn't know (a
+    /// later build's rows) are left out, a name twice counts once, and a row
+    /// the list doesn't have (one added since it was written) goes in after
+    /// the row it follows in `allCases`, or first if it follows none. Nothing
+    /// stored is `allCases`.
+    static func order(from stored: [String]) -> [SidebarTopRow] {
+        var order: [SidebarTopRow] = []
+        for name in stored {
+            if let row = SidebarTopRow(rawValue: name), !order.contains(row) { order.append(row) }
+        }
+        for (index, row) in allCases.enumerated() where !order.contains(row) {
+            let before = allCases[..<index].last(where: order.contains)
+            let at = before.flatMap { order.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+            order.insert(row, at: at)
+        }
+        return order
+    }
+
+    /// `order` with the shown rows put in the order `shown` has them, after a
+    /// drag among them in the sidebar. A hidden row keeps its place in the
+    /// list, so it comes back where it was when shown again. A row in `shown`
+    /// that `order` lacks is ignored.
+    static func order(_ order: [SidebarTopRow], withShown shown: [SidebarTopRow]) -> [SidebarTopRow] {
+        let kept = shown.filter(order.contains)
+        let moved = Set(kept)
+        var next = kept.makeIterator()
+        return order.map { moved.contains($0) ? (next.next() ?? $0) : $0 }
     }
 }

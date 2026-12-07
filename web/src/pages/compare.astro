@@ -61,7 +61,7 @@ const label: Record<Verdict, string> = { yes: 'Yes', no: 'No', partial: 'Partly'
         ))}
         {DEFAULTS.map((d, i) => (
           <label class="cell app slot" style={`order:${i + 2}`}><span class="vh">Compare with</span>
-            <select data-pick={i}>{others.map((a) => <option value={a.key} data-kind={a.kind} selected={a.key === d}>{a.name}</option>)}</select>
+            <select data-pick={i} name={`compare-${i + 1}`} autocomplete="off">{others.map((a) => <option value={a.key} data-kind={a.kind} selected={a.key === d}>{a.name}</option>)}</select>
             <span class="kindline">{others.find((a) => a.key === d)!.kind}</span>
           </label>
         ))}
@@ -99,6 +99,23 @@ const label: Record<Verdict, string> = { yes: 'Yes', no: 'No', partial: 'Partly'
   if (root) {
     const all = Array.from(root.querySelectorAll<HTMLSelectElement>('[data-pick]'));
     const phone = matchMedia('(max-width: 760px)');
+    // No app is in two columns. The pickers carry no state of their own
+    // (autocomplete off: WebKit put one restored value into all three, and
+    // the table showed one app under three names), and picking an app another
+    // column shows swaps the two.
+    let was = all.map((p) => p.value);
+    const unique = (changed?: HTMLSelectElement) => {
+      if (changed) {
+        const twin = all.find((p) => p !== changed && p.value === changed.value);
+        if (twin) twin.value = was[all.indexOf(changed)];
+      }
+      // Whatever else left two alike: the later one takes the first app no column shows.
+      const keys = Array.from(all[0].options, (o) => o.value);
+      all.forEach((p, i) => {
+        if (all.slice(0, i).some((q) => q.value === p.value)) p.value = keys.find((k) => !all.some((q) => q.value === k))!;
+      });
+      was = all.map((p) => p.value);
+    };
     const apply = () => {
       // One other app on a phone, three where there is room.
       const picks = all.slice(0, phone.matches ? 1 : all.length);
@@ -116,9 +133,11 @@ const label: Record<Verdict, string> = { yes: 'Yes', no: 'No', partial: 'Partly'
       });
     };
     root.classList.add('picking');
-    all.forEach((p) => p.addEventListener('change', apply));
+    all.forEach((p) => p.addEventListener('change', () => { unique(p); apply(); }));
     phone.addEventListener('change', apply);
-    apply();
+    // A page brought back from the history keeps its controls as they were left.
+    addEventListener('pageshow', () => { unique(); apply(); });
+    unique(); apply();
   }
 </script>
 

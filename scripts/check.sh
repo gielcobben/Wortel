@@ -56,6 +56,10 @@ if run web; then
     npm run --silent build
     # No em-dash in anything that ships (web/README.md's rule).
     if grep -rl '—' dist/ ; then echo "✗ em-dash in the built site (files above)" >&2; exit 1; fi
+    # A link to GitHub opens in a tab of its own, everywhere (astro.config.mjs).
+    if find dist -name '*.html' -print0 | xargs -0 perl -ne 'while (/<a\s[^>]*>/g) { my $a = $&; print "$ARGV: $a\n" if $a =~ /href="https:\/\/(www\.)?github\.com/ && $a !~ /target="_blank"/ }' | grep . ; then
+      echo "✗ a GitHub link that opens in the same tab (above)" >&2; exit 1
+    fi
   )
 fi
 

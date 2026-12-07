@@ -11,7 +11,7 @@ Settings `⌘,` holds what differs from one person to the next, and it is short 
 | --- | --- |
 | New sessions start with | A command every new session runs, like `claude`. Empty is a terminal. [Start an agent](/docs/agents) |
 | Start folder | Where new sessions start: New, `⌥⌘N`, a new window and the first session at launch. Your home folder until you choose another. `⌘N` in a folder stays in that folder |
-| Appearance | System, Light or Dark. System follows the Mac |
+| Appearance | System, Light or Dark. System follows the Mac. Under it, a picture of the sidebar’s top rows: switch one off to hide it, keeping its key, or drag one to move it. [The sidebar](/docs/sidebar) |
 | Commit box | Shows or hides the message field in Changes |
 | Open local servers in Wortel | A local server’s address opens in a tab in the app. Off, it opens in your browser. Other links always open in your browser |
 | Update automatically | New versions install when you quit |

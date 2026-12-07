@@ -167,7 +167,7 @@ export type Section = Beta & {
 // It is not the list of features. What has a section of its own on the
 // homepage has no tile (any agent as a command, who needs you, the diff, a
 // rendered plan, the browser), and neither do the two facts the paragraph
-// over the poster states (six settings, free). The Markdown pages print the
+// over the poster states (eight settings, free). The Markdown pages print the
 // tiles' sentences under the same heading (SECTIONS, below).
 export type Tile = {
   scene: 'hero' | 'worktree' | 'palette' | 'splits' | 'markup' | 'history' | 'files' | 'send' | 'looks' | 'quit';
@@ -250,7 +250,7 @@ export const HOME = {
   glance: {
     title: 'Everything around the terminal',
     tone: 'Native, made for a day of agents',
-    body: 'Worktrees, a command palette, previews and a browser, sessions that outlive the app, and six settings. Free, and nothing about your work leaves your Mac.',
+    body: 'Worktrees, a command palette, previews and a browser, sessions that outlive the app, and eight settings. Free, and nothing about your work leaves your Mac.',
   },
   questions: {
     title: 'The short answers',
@@ -314,8 +314,8 @@ export const SECTIONS: Section[] = [
     { h: 'Quit, and it carries on' },
     { p: 'Your shells are not the app’s children. A small process beside the app holds them, with each terminal’s screen and scrollback. Quit, update or crash: an agent that was working keeps working, and each session comes back to the shell it had, with what it printed meanwhile. It is on by default, and there is nothing to switch on.' },
     { h: 'Next to nothing to configure' },
-    { p: 'The font, the colours, the keys and the scrollback were chosen once. The terminal’s whole configuration is a read-only file inside the app, and there are no themes, no plugins and no dotfile. Font size is the one thing about the look you can change. A terminal you can spend an afternoon tuning is a terminal you will.' },
-    { p: 'Settings `⌘,` has six rows on two tabs, for what differs per person: what a new session starts with, whether the commit box shows, whether a local server opens in your browser, automatic updates, beta updates, and anonymous usage data.' },
+    { p: 'The font, the colours, the keys and the scrollback were chosen once. The terminal’s whole configuration is a read-only file inside the app, and there are no themes, no plugins and no dotfile. Font size, and light or dark, are all you can change about the look. A terminal you can spend an afternoon tuning is a terminal you will.' },
+    { p: 'Settings `⌘,` has eight rows on two tabs, for what differs per person: what a new session starts with and in which folder, light or dark and which rows top the sidebar, whether the commit box shows, whether a local server opens in your browser, automatic updates, beta updates, and anonymous usage data.' },
     { h: 'What leaves your Mac' },
     { p: 'Nothing about your work: no session names, paths, commands, file names or repository names. The app reports which of its features are used, anonymously, and Share anonymous usage data in Settings turns that off. It also checks for updates. wortel.sh/privacy lists every event.' },
   ]),
@@ -741,7 +741,7 @@ export const LEARN = {
     { dot: 'attention', name: 'Needs you', text: 'An orange dot: a permission, a question. Also on the Dock and, out of sight, a notification.' },
     { dot: 'done', name: 'Done', text: 'A mint dot: the agent’s turn ended. Your move.' },
     { dot: 'failed', name: 'Failed', text: 'A red dot: the turn or the command ended in an error.' },
-    { dot: 'branch', name: 'On a branch', text: 'A grey line under the name, with a branch mark: a worktree session.' },
+    { dot: 'branch', name: 'On a branch', text: 'A small branch mark before the name, and the branch on its tooltip: a worktree session.' },
     { dot: 'folder', name: 'In a folder', text: 'Sessions filed together under one name. Folded, it shows the loudest dot inside it.' },
   ],
   /** The together part's terminal (components/learn/Together.astro): what is
@@ -975,14 +975,15 @@ export const SHORTCUTS: Shortcut[] = [
     ['⌘[', 'Back', { where: 'In a browser tab' }],
     ['⌘]', 'Forward', { where: 'In a browser tab' }],
     ['⌥⌘U', 'Browser: a page from a file, its source and back'],
-    ['⌘F', 'Find in a file or a page'],
+    ['⌘F', 'Find in a file, a PDF or a page'],
     ['⌘G', 'Next match'],
     ['⇧⌘G', 'Previous match'],
     ['⌘E', 'Find what is selected in a page', { where: 'In a browser tab' }],
-    ['⇧⌘M', 'Mark up the page or file in front, and stop'],
+    ['⇧⌘M', 'Mark up the page or file in front, or your screen from any app, and stop'],
     ['Return', 'Copy the note, and stop', { where: 'While marking up' }],
     ['⌘Return', 'Put the note in the agent’s prompt, and stop', { where: 'While marking up' }],
-    ['Esc', 'Stop, and keep the note', { where: 'While marking up' }],
+    ['Esc', 'Stop. Over a preview the note is kept', { where: 'While marking up' }],
+    ['Space', 'Hold while drawing to move the mark', { where: 'While marking up' }],
   ]),
   ...S('The terminal', [
     ['⌘↑', 'Jump to the previous prompt'],
@@ -1164,7 +1165,7 @@ const FAQ_AUTHORED: (Beta & { q: string; a: string })[] = [
   },
   {
     q: 'How is Wortel different from iTerm2, Warp, Kitty or Alacritty?',
-    a: 'Wortel has no themes, no plugins and no AI chat box of its own, and its settings are six rows. What it has is built around running coding agents: named sessions that come back on launch and switch on a click, a git worktree for each agent so several can work on one repository at once, shells that keep running after you quit the app, Changes, History and Files beside the terminal, and a dot and a notification when an agent out of sight needs you.',
+    a: 'Wortel has no themes, no plugins and no AI chat box of its own, and its settings are eight rows. What it has is built around running coding agents: named sessions that come back on launch and switch on a click, a git worktree for each agent so several can work on one repository at once, shells that keep running after you quit the app, Changes, History and Files beside the terminal, and a dot and a notification when an agent out of sight needs you.',
   },
   {
     q: 'How is Wortel different from Conductor, Emdash or Paradev?',
@@ -1180,7 +1181,7 @@ const FAQ_AUTHORED: (Beta & { q: string; a: string })[] = [
   },
   {
     q: 'Can I configure Wortel’s fonts, colours and keybinds?',
-    a: 'Only the text size, with `⌘+` and `⌘-`. Everything else about how the terminal looks and types is fixed: there are no themes, its whole configuration is a read-only file inside the app, and your `~/.config/ghostty` is never read. Settings `⌘,` holds six things that differ per person, such as what a new session starts with, and none of them is about the look. Next to nothing to configure is the design, not a missing feature.',
+    a: 'Only the text size, with `⌘+` and `⌘-`, and light or dark. Everything else about how the terminal looks and types is fixed: there are no themes, its whole configuration is a read-only file inside the app, and your `~/.config/ghostty` is never read. Settings `⌘,` holds eight things that differ per person, such as what a new session starts with, and only Appearance (System, Light or Dark) is about the look. Next to nothing to configure is the design, not a missing feature.',
   },
   {
     q: 'How does Wortel know when a coding agent is waiting for me?',
@@ -1204,7 +1205,7 @@ const FAQ_AUTHORED: (Beta & { q: string; a: string })[] = [
   },
   {
     q: 'What are the system requirements?',
-    a: 'macOS ' + SITE.minMacOS + ' ' + SITE.minMacOSName + ' or later, on an Apple silicon or Intel Mac. Wortel is a signed and notarized native app. It does not come with an agent: install Claude Code, Codex, Pi or another one the way its own site says, and it runs in any session. Worktrees, Changes and History need git, which comes with Apple’s command line tools. On a Mac without them Wortel says so and opens Apple’s installer for you.',
+    a: 'macOS ' + SITE.minMacOS + ' ' + SITE.minMacOSName + ' or later, on an Apple silicon or Intel Mac. Wortel is a signed and notarized native app. It does not come with an agent: install Claude Code, Codex, Pi or another one the way its own site says, or let the welcome Wortel opens on type its installer for you, and it runs in any session. Worktrees, Changes and History need git, which comes with Apple’s command line tools. On a Mac without them Wortel says so and opens Apple’s installer for you.',
   },
   {
     q: 'Does Wortel read my existing shell configuration?',
@@ -1244,6 +1245,6 @@ export const SPECS: [string, string][] = [
   ['Price', 'Free'],
   ['Source', 'Open, under the GPL (version 3 or later): github.com/gielcobben/Wortel'],
   ['Updates', 'Sparkle, signed and notarized'],
-  ['Configuration', 'Six settings. The terminal’s own is read-only, inside the app'],
+  ['Configuration', 'Eight settings. The terminal’s own is read-only, inside the app'],
   ['Privacy', 'Nothing about your work leaves the Mac. Anonymous usage data, with one switch to turn it off'],
 ];

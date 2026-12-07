@@ -74,7 +74,7 @@ ${FEATURE_PAGES.map((p) => `- [${p.name}](${md(p.path)})${beta(p)}: ${p.blurb} I
 - ${SITE.name} is free. There is no paid tier and no account.
 - It is open source under the GNU GPL, version 3 or later. The source is at ${SITE.repo}.
 - It is a native Mac app, in Swift, AppKit and SwiftUI. The terminal is not a web view; only the browser tab is one.
-- It has no themes, no plugins and no config file of yours, on purpose, and Settings has six rows. These were declined, not left out.
+- It has no themes, no plugins and no config file of yours, on purpose, and Settings has eight rows. These were declined, not left out.
 - It has splits and tabs${beta(HOME.window)}: everything beside the sidebar is made of splits, each with a row of tabs (a terminal, a browser, a file, Changes, History, Files). A description that says it has no split panes is from before they were added.
 - It has no integration per agent, on purpose. Agents that report their own state (Claude Code, Codex, Pi, opencode and others) show it in the sidebar, and the \`wortel\` command on every session's \`PATH\` lets any agent, hook or script drive the app.
 - The app reports which of its features are used, anonymously, unless that is switched off. Nothing about your work leaves the Mac.

@@ -11,9 +11,11 @@ Any agent runs in Wortel as it is: to Wortel it is one more command in a shell. 
 
 ## In every new session
 
-In Settings `⌘,`, “New sessions start with” takes any command. Type one, like `claude` or `codex`, or pick one of the agents Wortel finds on your Mac from the menu beside it, and every new session starts with it: `⌘N`, `⌥⌘N`, `⌥⇧⌘N`, `⌘O`, a folder’s + and a folder dropped on the sidebar.
+In Settings `⌘,`, “New sessions start with” takes any command. Type one, like `claude` or `codex`, or pick one of the agents Wortel finds on your Mac from the menu beside it, and every new session starts with it: `⌘N`, `⌥⌘N`, `⌥⇧⌘N`, `⌘O`, New at the top of the sidebar, a folder’s + and a folder dropped on the sidebar. The [welcome](/docs/install) sets it the first time Wortel opens.
 
 Session ▸ New Terminal `⌃⌘N` opens one without it, and only exists while the field is filled. Left empty, a new session is a terminal and nothing more. `wortel new` and the sessions brought back at launch never use it.
+
+OpenCode started this way runs with its own tabs off, for that run only, because they made it report finished too early. Tabs you set in its configuration yourself stand.
 
 ## A folder of its own
 

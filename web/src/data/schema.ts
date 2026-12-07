@@ -64,7 +64,7 @@ export function homeSchema(LATEST: Release | null) {
       'Previews of source, diffs, rendered Markdown, images and PDFs, in a tab or a window',
       `Mark-up on any preview or page, copied as a note an agent can read${betaNote(HOME.markup)}`,
       'A wortel command inside the app that scripts it over a socket, with no installer',
-      'Next to nothing to configure: six settings and no dotfile',
+      'Next to nothing to configure: eight settings and no dotfile',
     ],
   };
 

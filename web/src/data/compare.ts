@@ -249,7 +249,7 @@ export const AXES: Axis[] = [
     q: 'Next to nothing to configure',
     short: 'next to nothing to configure',
     cells: {
-      wortel: { v: 'yes', note: 'Six settings. No config file' },
+      wortel: { v: 'yes', note: 'Eight settings. No config file' },
       ghostty: { v: 'no', note: 'A config file, often a large one' },
       iterm2: { v: 'no', note: 'A large settings window' },
       warp: { v: 'no', note: 'Settings, themes and agent profiles' },

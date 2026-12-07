@@ -14,6 +14,6 @@ An `.html` file opens as the page it makes, from `wortel open report.html` or a 
 
 ## Downloads
 
-A download is saved to `~/Downloads` and never replaces a file. Nothing downloaded is opened. A button in the tab’s header lists what was saved.
+A download is saved to `~/Downloads`, named `.download` until it is whole, and never replaces a file. Nothing downloaded is opened. A button in the tab’s header lists what was saved.
 
 To point at something on the page for an agent, [mark it up](/docs/mark-up).

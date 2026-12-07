@@ -21,7 +21,7 @@ When an agent says it is done, what it did is one key away: the diff, the commit
 
 Picking a file in Changes or Files opens it in a preview tab, and the next file you pick takes its place. The tab’s title is in italics until you keep it: double-click it. With the terminal in front a click only selects, so the agent stays in view, and Space or a double-click opens the preview.
 
-A file opens as source, its diff, rendered Markdown, an image or a PDF, and as Quick Look shows it for anything else. `⌘+`, `⌘-` and `⌘0` size the preview in front, and so does a pinch.
+A file opens as source, its diff, rendered Markdown, an image or a PDF, and as Quick Look shows it for anything else. `⌘+`, `⌘-` and `⌘0` size the preview in front, and so does a pinch. `⌘F` finds in a file, a PDF included, and a PDF an agent builds again keeps your place.
 
 ## Finding a file
 

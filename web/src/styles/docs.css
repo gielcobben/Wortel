@@ -77,16 +77,20 @@
   position: relative; height: 352px; margin: 48px 0 0; border-radius: 16px; overflow: hidden; isolation: isolate;
   background: var(--lake-veil), var(--photo) var(--at) / cover;
 }
-.docs-cover > .win { position: absolute; left: 48px; top: 48px; }
-.docs-cover > .win.at-right { left: auto; right: 48px; }
+/* A window stands in the middle of its picture, 48 from the top, and runs
+   off its foot. One wider than the picture less 48 a side is drawn at that
+   width: the windows fit themselves to any width, as the app's do, so its
+   whole top row shows. A phone's picture is too narrow for that, and cuts
+   the window at its corner instead (below). */
+.docs-cover > .win { position: absolute; left: 50%; top: 48px; translate: -50% 0; width: min(var(--w, 1104px), calc(100% - 96px)); }
 /* The part of the window this is about is at its foot: the window rises out of the picture's top. */
 .docs-cover > .win.at-bottom { top: auto; bottom: 48px; }
-.docs-cover-settings { position: absolute; left: 48px; top: 48px; }
+.docs-cover-settings { position: absolute; left: 50%; top: 48px; translate: -50% 0; }
 .docs-cover-settings [data-name="Window"] { box-shadow: 0 18px 50px 6px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.22); }
 @media (prefers-color-scheme: dark) {
   .docs-cover-settings [data-name="Window"] { box-shadow: 0 18px 50px 6px rgb(0 0 0 / 0.5), 0 0 0 0.5px rgb(0 0 0 / 0.85); }
 }
-.docs-cover-icon { position: absolute; left: 48px; top: 50%; translate: 0 -50%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.docs-cover-icon { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .docs-cover-icon img { width: 128px; height: 128px; filter: drop-shadow(0 16px 24px rgb(0 0 0 / 0.3)); }
 .docs-cover-icon span { padding: 0 8px; border-radius: 6px; background: rgb(0 0 0 / 0.35); color: #fff; font: 500 13px/24px var(--font-sans); }
 /* A notification, as macOS shows one, over the window. */
@@ -106,7 +110,7 @@
   .docs-cover-note { background: #2c2c2c; color: #f5f5f7; box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.16), 0 10px 30px rgb(0 0 0 / 0.5); }
 }
 /* A reminder is the notification alone, where macOS puts it. */
-.docs-cover-note.is-alone { top: 48px; right: 48px; }
+.docs-cover-note.is-alone { top: 48px; right: auto; left: 50%; translate: -50% 0; }
 /* A window with no sidebar owns its traffic lights (Lights.astro): its top
    row of tabs starts after them. */
 .docs-cover .win.no-side .cover-top header:first-of-type { padding-left: 78px; }
@@ -114,8 +118,9 @@
    from its top, so the marks sit on what they mark. */
 .docs-cover .cover-page [data-name="Page"] > img { height: auto; object-fit: fill; }
 .docs-cover > .win.is-page { width: 537px; max-width: none; }
-/* A second window, in front of the first and lower, as a new one opens. */
-.docs-cover > .win.is-front { left: 232px; top: 128px; }
+/* A second window, in front of the first and lower, as a new one opens: to
+   the right of the first one's sidebar, on its right edge. */
+.docs-cover > .win.is-front { left: auto; right: 48px; top: 128px; translate: none; width: min(var(--w, 1104px), calc(100% - 280px)); }
 /* A flow or a film brings its own frame. */
 .docs-cover-flow, .docs-cover-stage { margin-top: 48px; }
 
@@ -284,9 +289,11 @@
   .docs-pager .next { grid-column: 1; align-items: flex-start; text-align: left; }
   .docs-prose > p:first-child { font-size: 17px; line-height: 28px; }
   .docs-cover { height: 256px; margin-top: 32px; }
-  .docs-cover > .win, .docs-cover-settings { left: 24px; top: 24px; }
-  .docs-cover > .win.at-right { right: 24px; }
+  .docs-cover > .win, .docs-cover-settings { left: 24px; top: 24px; translate: none; }
+  .docs-cover > .win { width: min(var(--w, 1104px), 100%); }
+  .docs-cover > .win.at-right { left: auto; right: 24px; }
+  .docs-cover > .win.is-front { left: 232px; right: auto; }
   .docs-cover > .win.at-bottom { top: auto; bottom: 24px; }
-  .docs-cover-icon { left: 24px; }
-  .docs-cover-note { left: 24px; right: 24px; width: auto; }
+  .docs-cover-icon { left: 24px; translate: 0 -50%; }
+  .docs-cover-note, .docs-cover-note.is-alone { left: 24px; right: 24px; width: auto; translate: none; }
 }

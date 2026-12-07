@@ -3,6 +3,7 @@ title: Settings
 description: Eight rows on two tabs, and everything else decided once
 group: Reference
 order: 4
+cover: settings
 ---
 
 Settings `⌘,` holds what differs from one person to the next, and it is short on purpose: eight rows on two tabs. Everything else was decided once.

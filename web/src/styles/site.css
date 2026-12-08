@@ -428,6 +428,23 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
 /* Where the window and anything beside it stand. */
 .stage .set { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; }
 
+/* A mark-up note bar narrower than its row of tools (393 wide with Claude's
+   button) gives way by its own width, so Copy and the agent's button stay
+   whole wherever a bar is drawn (the films, the bento's tile, a docs
+   picture): first Move, the divider before it and Clear Note, then the two
+   buttons' shortcuts, then two of the pens. A liberty: the app's bar is
+   never this narrow. */
+.win [data-name="Note bar"], .wapp [data-name="Note bar"] { container: notebar / inline-size; }
+@container notebar (max-width: 392px) {
+  [data-name="Tool row"] :is([data-name="Move"], [data-name="Divider"], [data-name="Clear Note"]) { display: none; }
+}
+@container notebar (max-width: 329px) {
+  [data-name="Tool row"] :is([data-name="Copy"] > span + span, [data-name^="Send to"] > span:last-child) { display: none; }
+}
+@container notebar (max-width: 289px) {
+  [data-name="Tool row"] :is([data-name="Arrow"], [data-name="Highlighter"]) { display: none; }
+}
+
 /* Glass, for what floats on the desktop: the bar, keys, the Dock. */
 .glass {
   background: color-mix(in srgb, var(--fog-0) 76%, transparent);
@@ -445,8 +462,19 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
    words, to show how long the chapter has left (its leading edge rounded a
    little, never cut straight): with solid white at night,
    and by day (where white would not show on the light bar) a shade darker. */
-.chapters { position: relative; display: flex; flex: 0 1 auto; min-width: 0; padding: 4px; border-radius: 999px; overflow-x: auto; scrollbar-width: none; }
-.chapters::-webkit-scrollbar { display: none; }
+/* Where the tabs are wider than the pill (a phone, a film with four long
+   names), the strip inside it scrolls, the current tab is kept in view
+   (scripts/film.ts), and the words fade out at the side that has more
+   (--fl, --fr) rather than stop at the pill's edge. The pill itself is never
+   faded. */
+.chapters { position: relative; display: flex; flex: 0 1 auto; min-width: 0; border-radius: 999px; overflow: hidden; }
+.chapters .strip {
+  position: relative; display: flex; flex: 1 1 auto; min-width: 0; padding: 4px; border-radius: 999px;
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fl, 0px), #000 calc(100% - var(--fr, 0px)), transparent);
+          mask-image: linear-gradient(to right, transparent, #000 var(--fl, 0px), #000 calc(100% - var(--fr, 0px)), transparent);
+}
+.chapters .strip::-webkit-scrollbar { display: none; }
 .chapters button {
   all: unset; box-sizing: border-box; position: relative; z-index: 1; flex: none; cursor: pointer;
   touch-action: manipulation; -webkit-user-select: none; user-select: none;
@@ -496,8 +524,10 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
   /* On a phone the window is a small one, never a scaled one: as wide as the
      stage, with its sidebar folded the way the app folds it, so the terminal
      wraps to the width and reads whole. A film about more than one part of
-     the window gives it a wider window and pans to the part (panes.ts, and
-     the agents in scenes.ts); the stage cuts that one at its own edges.
+     the window gives it a wider window and pans to the part, as a camera
+     would (markup.ts, review.ts, and the agents in scenes.ts): the stage's
+     own edge cuts that window, and its 16px margin shows the edge of the
+     part next door, never a window cut short.
      Nothing nearer the window may clip it: a clip on the set cut the
      window's shadow off in a straight line above it, a pale band across the
      photo (a dark one at night). */
@@ -505,6 +535,8 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
   .stage .set { align-items: flex-start; }
   .stage .win { width: 100%; max-width: none; height: min(var(--h, 704px), 512px); }
   .controls { justify-content: flex-start; width: 100%; }
+  /* Tabs a little tighter, so more films' chapters fit their pill whole. */
+  .chapters button, .thumb > span { padding: 0 8px; }
   .win[data-narrow] :is([data-name="Sidebar slot"], [data-name="Side column slot"], [data-name="Layout"] > [data-name="Divider"], [data-side]) { display: none; }
   /* With the column gone the main row is the rightmost one: it clears the
      window's corner (72, as [data-end] above). The split buttons go, as the

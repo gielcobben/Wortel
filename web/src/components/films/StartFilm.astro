@@ -53,11 +53,10 @@ const chapters = names('start');
     .prefs :global([data-name="Window"]) { box-shadow: 0 18px 50px 6px oklch(0.00% 0 0 / 0.5), 0 0 0 0.5px oklch(0.00% 0 0 / 0.85); }
   }
   @media (max-width: 760px) {
-    .prefs { left: 0; right: 0; margin-left: 0; top: 112px; }
-    /* Settings is 380 points wide and the stage is not: it takes the
-       stage's width rather than lose its right edge and half of each
-       switch, and its two tabs move over from under the traffic lights. */
-    .prefs :global([data-name="Window"]) { width: 100%; }
-    .prefs :global([data-name="Settings bar"]) { padding-left: 72px; }
+    /* Settings is 520 points wide and the stage is not. It keeps its size,
+       its left edge where the window's is, and the stage's edge cuts it as
+       it cuts any window here: squeezed to the stage's width, each row's
+       words stood one to a line beside a field as wide as before. */
+    .prefs { left: 0; margin-left: 0; top: 112px; }
   }
 </style>

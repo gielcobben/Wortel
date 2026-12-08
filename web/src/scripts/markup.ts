@@ -202,23 +202,17 @@ export function initMarkup() {
   // ---- on a phone, one split at a time --------------------------------------------
   // The browser while the page is pointed at, the terminal once the note is
   // in the agent's prompt. The window is two splits wide there (MarkupFilm.astro) and pans.
-  // The stage's 16px gutter would show the end of the split out of view
-  // (its last column, the divider, the stubs of the prompt's rules): once
-  // the pan has arrived, the window is cut at the edge of the split in view.
-  // The cut sides only; the other three keep the window's shadow.
+  // The window runs on past the stage, and the stage's own edge is what
+  // cuts it, as a camera's frame would: in the 16px gutter beside the split
+  // in view is the edge of the one next to it, never a window cut short.
   const phone = matchMedia('(max-width: 760px)');
   let onTerm = false;
-  const cutAt = () => !phone.matches ? ''
-    : onTerm ? `inset(-64px ${webSplit.offsetWidth + 1}px -64px -64px)`
-    : `inset(-64px -64px -64px ${termSplit.offsetWidth + 1}px)`;
   const pan = (toTerm: boolean, animate: boolean) => {
     const moving = onTerm !== toTerm && animate && !reduced();
     onTerm = toTerm;
-    if (moving) win.style.clipPath = '';
     gsap.to(win, {
       x: phone.matches && !toTerm ? -(termSplit.offsetWidth + 1) : 0,
       duration: moving ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto',
-      onComplete: () => { win.style.clipPath = cutAt(); },
     });
   };
   phone.addEventListener('change', () => pan(onTerm, false));

@@ -210,13 +210,16 @@ export function initPanes() {
   const ENDS = root.querySelectorAll('[data-chapter]').length > 3 ? [TWO, THREE, BACK, BARE] : [TWO, THREE, BACK];
   const state: Layout = { ...LONE };
   const SIDEBAR = 234;
-  // On a phone the stage shows one split's worth of this window at a time
-  // (PanesFilm.astro). Between a phone and a wide screen (a tablet, a narrow
-  // browser window) the window is whole but has no room for the sidebar and
-  // three splits: there the sidebar is folded.
-  const phone = matchMedia('(max-width: 760px)');
+  // Narrower than a wide screen (a tablet, a narrow browser window, a phone)
+  // the window has no room for the sidebar and three splits: there the
+  // sidebar is folded. On a phone too the window stays whole, the browser's
+  // column beside the agent's as the app opens it: an earlier version showed
+  // one column at a time and panned between them, and the column out of
+  // view read as a panel the window had suddenly grown. A phone keeps the
+  // page captured at a split's width (narrow) rather than the wide one.
+  const narrow = matchMedia('(max-width: 760px)');
   const tight = matchMedia('(max-width: 1000px)');
-  const fit = (to: Layout): Layout => (phone.matches || tight.matches ? { ...to, sidebar: 'hidden' } : to);
+  const fit = (to: Layout): Layout => (tight.matches ? { ...to, sidebar: 'hidden' } : to);
   const FOLD = { duration: 0.5, ease: 'power3.inOut' };
   // The buttons the leftmost row gains with no sidebar: Show Sidebar, Back, Forward.
   const LEAD = 28 + 8 + 60 + 8;
@@ -281,11 +284,11 @@ export function initPanes() {
     pane('page').hidden = state.web === 'none';
     pane('terminal').hidden = tab;
     agentTab.t.hidden = !tab;
-    pane('page').toggleAttribute('data-wide', tab && !phone.matches);
+    pane('page').toggleAttribute('data-wide', tab && !narrow.matches);
     loadWide();
     const w = sizes();
     slot('edge').style.setProperty('--edge', `${w.edge}px`);
-    gsap.set(slot('edge'), phone.matches ? { clearProps: 'width' } : { width: w.edge });
+    gsap.set(slot('edge'), { width: w.edge });
     slot('main').toggleAttribute('data-end', !edge);
     slot('edge').toggleAttribute('data-end', true);
     slot('main').toggleAttribute('data-zoomed', z);
@@ -298,8 +301,6 @@ export function initPanes() {
     const open: Split[] = z ? ['main'] : ['main', ...(state.side ? ['side' as const] : []), ...(edge ? ['web' as const] : [])];
     for (const p of ['terminal', 'split', 'page']) pane(p).removeAttribute('data-quiet');
     if (open.length > 2) for (const k of open) if (k !== state.focus) of(k).setAttribute('data-quiet', '');
-    // On a phone: how many columns wide the window is.
-    win.style.setProperty('--n', edge ? '2' : '1');
     press();
   };
   /** The short fade on what a cut brought. */
@@ -314,7 +315,6 @@ export function initPanes() {
     shell.idle();
     lay();
     arrive(pane('split'));
-    pan(true);
   }
   /** A ⌘-click on the server's address: the page opens where a browser opens
    *  by itself, in a column at the outer edge, which slides in. */
@@ -322,13 +322,10 @@ export function initPanes() {
     state.web = 'edge'; state.focus = 'web';
     lay();
     shell.served(true);
-    if (!phone.matches) {
-      gsap.from(slot('edge'), { width: 0, ...FOLD });
-      // The agent's row was the rightmost and no longer is: it gives the
-      // corner's room back on the same curve.
-      gsap.fromTo(mainBar, { paddingRight: END }, { paddingRight: parseFloat(getComputedStyle(mainBar).paddingRight), ...FOLD, clearProps: 'paddingRight' });
-    }
-    pan(true);
+    gsap.from(slot('edge'), { width: 0, ...FOLD });
+    // The agent's row was the rightmost and no longer is: it gives the
+    // corner's room back on the same curve.
+    gsap.fromTo(mainBar, { paddingRight: END }, { paddingRight: parseFloat(getComputedStyle(mainBar).paddingRight), ...FOLD, clearProps: 'paddingRight' });
   }
   /** The browser's tab let go over the middle of the agent's split: it joins
    *  that split's tabs, in front, and its column at the edge is gone. */
@@ -336,7 +333,6 @@ export function initPanes() {
     state.web = 'tab'; state.focus = 'main';
     lay();
     arrive(pane('page'));
-    pan(true);
   }
   /** Zoom the agent's split over everything beside the sidebar, or show all the splits again. */
   function zoom(on: boolean, fade = true) {
@@ -344,7 +340,6 @@ export function initPanes() {
     state.zoom = on;
     if (on) state.focus = 'main';
     lay();
-    pan(false);
     if (fade) arrive(...(on ? [of('main').firstElementChild!] : [slot('side'), of('main').firstElementChild!]));
   }
   function sidebar(to: Layout['sidebar'], d = 1) {
@@ -355,7 +350,7 @@ export function initPanes() {
     gsap.to(div('sidebar'), { autoAlpha: open ? 1 : 0, duration: 0.2 * d, delay: open ? 0 : 0.35 * d });
     lead(!open, d);
     // The column at the edge keeps its share of what is beside the sidebar.
-    if (!phone.matches) { const w = sizes(); gsap.to(slot('edge'), { width: w.edge, ...FOLD, duration: FOLD.duration * d }); }
+    { const w = sizes(); gsap.to(slot('edge'), { width: w.edge, ...FOLD, duration: FOLD.duration * d }); }
   }
 
   function session(name: string) {
@@ -379,7 +374,6 @@ export function initPanes() {
     Object.assign(state, { side: to.side, web: to.web, zoom: to.zoom, focus: to.focus });
     dress(to);
     lay();
-    pan(false);
   }
   /** What the shell shows in an arrangement. */
   function dress(to: Layout) {
@@ -394,38 +388,15 @@ export function initPanes() {
     return (['session', 'sidebar', 'side', 'web', 'zoom'] as const).every((k) => to[k] === state[k]) && (!to.side || to.shell === state.shell);
   };
 
-  // ---- on a phone, the window pans to the column that has the keyboard ---------
-  // The stage shows one column of the window: the agent's split with the
-  // shell under it, or the column at the edge while the browser is there.
-  // What is off the stage is not drawn (data-view, PanesFilm.astro), and once
-  // the pan has arrived the window is cut at the edge of the column in view,
-  // as the mark-up film's is (scripts/markup.ts): the stage's 16px margin
-  // would otherwise show the window's own edge beyond it, a strip that reads
-  // as a panel the window does not have. The cut side only; the other three
-  // keep the window's shadow.
-  function pan(animate: boolean) {
-    if (!phone.matches) { gsap.set(win!, { x: 0 }); win!.removeAttribute('data-view'); win!.style.clipPath = ''; return; }
-    const view = !state.zoom && state.focus === 'web' && state.web === 'edge' ? 'edge' : 'main';
-    const x = view === 'edge' ? -(box.clientWidth + 1) : 0;
-    const moves = animate && !reduced() && Math.abs((gsap.getProperty(win!, 'x') as number) - x) > 0.5;
-    if (moves) { win!.removeAttribute('data-view'); win!.style.clipPath = ''; }
-    gsap.to(win!, { x, duration: moves ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto', onComplete: () => {
-      win!.setAttribute('data-view', view);
-      const two = win!.offsetWidth > box.clientWidth + 0.5;
-      win!.style.clipPath = !two ? ''
-        : view === 'edge' ? `inset(-64px -64px -64px ${box.clientWidth + 1}px)`
-        : `inset(-64px ${win!.offsetWidth - box.clientWidth}px -64px -64px)`;
-    } });
-  }
   // Turned on its side, or a window dragged past the width: the same scene, laid out again.
   const again = () => { stop(); arrange(last); };
-  phone.addEventListener('change', again);
+  narrow.addEventListener('change', again);
   tight.addEventListener('change', again);
-  // The pan is a distance in pixels of the stage's width, and the columns are
-  // shares of the window's: a stage that changes width without crossing
-  // either line is laid out again, in the same place.
+  // The column at the edge is a width in pixels worked out from the window's:
+  // a stage that changes width without crossing either line is laid out
+  // again, in the same place.
   let seen = box.clientWidth;
-  new ResizeObserver(() => { if (box.clientWidth !== seen) { seen = box.clientWidth; lay(); pan(false); } }).observe(box);
+  new ResizeObserver(() => { if (box.clientWidth !== seen) { seen = box.clientWidth; lay(); } }).observe(box);
 
   // ---- your hands on the window ---------------------------------------------
   // What each named control does to the state. The names are the canvas's.
@@ -439,8 +410,8 @@ export function initPanes() {
   // split is gone when its last tab closes. `when` says while it can be
   // pressed.
   const PRESS_AT: [where: string, act: () => void, when?: () => boolean][] = [
-    ['[data-pane="split"] [data-name="Terminal tab"] [data-name="Close"]', () => { state.side = false; focus(state.focus === 'side' ? 'main' : state.focus); pan(true); }],
-    ['[data-pane="page"] [data-name="Browser tab"] [data-name="Close"]', () => { const was = state.web; state.web = 'none'; focus(was === 'tab' || !state.side ? 'main' : 'side'); pan(true); }],
+    ['[data-pane="split"] [data-name="Terminal tab"] [data-name="Close"]', () => { state.side = false; focus(state.focus === 'side' ? 'main' : state.focus); }],
+    ['[data-pane="page"] [data-name="Browser tab"] [data-name="Close"]', () => { const was = state.web; state.web = 'none'; focus(was === 'tab' || !state.side ? 'main' : 'side'); }],
   ];
   function press() {
     for (const name of Object.keys(PRESS)) win!.querySelectorAll<HTMLElement>(`[data-name="${name}"]`).forEach((el) => (el.dataset.press = ''));
@@ -521,12 +492,10 @@ export function initPanes() {
         carried.append(tabOfPage.cloneNode(true));
         pointer.el.prepend(carried);
         tabOfPage.style.opacity = '0.35';
-        // To the middle of the agent's split. On a phone the stage follows
-        // the tab there, so that is the middle of the stage's width.
+        // To the middle of the agent's split.
         const s = slot('main').getBoundingClientRect();
-        const to = { x: phone.matches ? box.clientWidth / 2 : s.left - b.left + s.width / 2, y: s.top - b.top + s.height / 2 };
+        const to = { x: s.left - b.left + s.width / 2, y: s.top - b.top + s.height / 2 };
         pointer.move(to, CARRY);
-        if (phone.matches) { state.focus = 'main'; pan(true); }
       }, lift);
       step(() => { landing.removeAttribute('data-edge'); landing.hidden = false; }, lift + CARRY * 0.6);
       const let_go = lift + CARRY + 0.1;
@@ -552,7 +521,7 @@ export function initPanes() {
     const { start, beats } = scene(i);
     // The window is cut to the start unless it is there already: the scenes
     // follow on from one another, so only the first one cuts.
-    if (same(start)) { dress(start); focus(start.focus); last = start; pan(true); } else arrange(start);
+    if (same(start)) { dress(start); focus(start.focus); last = start; } else arrange(start);
     for (const [at, act] of beats) f.later(() => { if (mine === take) act(); }, at);
   }
 

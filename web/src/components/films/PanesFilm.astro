@@ -162,21 +162,9 @@ const chapters = [...names('arrange'), ...(sidebar ? ['Sidebar'] : [])];
   [data-pane="page"][data-wide] :global([data-name="Page"] > img:not([data-wide])),
   [data-pane="page"]:not([data-wide]) :global([data-name="Page"] > img[data-wide]) { display: none; }
 
-  /* On a phone the stage shows one column of this window at a time: the
-     agent's, with the shell under it once there is one, or the column at
-     the edge while there is one, each as wide as the stage, and the film
-     pans to the one that has the keyboard (scripts/panes.ts sets --n, how
-     many of them the window is wide: 2 while a tab is open at the edge,
-     otherwise 1). */
+  /* On a phone the window is the stage's width and whole, as on a tablet:
+     the browser's column opens beside the agent's (scripts/panes.ts). */
   @media (max-width: 760px) {
-    :global([data-film="panes"] .stage .win) { width: calc(var(--n, 1) * 100% + (var(--n, 1) - 1) * 1px); }
-    .col, .edge { flex: none; width: calc((100% - (var(--n, 1) - 1) * 1px) / var(--n, 1)); }
-    .edge .pane { min-width: 0; }
-    /* The stage is cut at its own edge, 16 past the window's: what would
-       show there of the split next door is left undrawn, so the window runs
-       on past the edge without a strip of something else in it. */
-    :global([data-pwin][data-view="main"]) .edge,
-    :global([data-pwin][data-view="edge"]) .col { visibility: hidden; }
     /* A zoomed split is the whole of a window this narrow, with the traffic
        lights at one end of its row and the window's corner at the other.
        What is left between them goes to the session's name and the lit Show
@@ -186,6 +174,10 @@ const chapters = [...names('arrange'), ...(sidebar ? ['Sidebar'] : [])];
     .main[data-zoomed] :global(:is([data-lead], [data-name="New Tab"])) { display: none; }
     /* A tab behind the front one gives up its place in a row this short. */
     .main :global([data-name="Agent tab"]) { display: none; }
+    /* With the browser's column beside it, the agent's row has room for its
+       tab's icon and about 4 points of its title, too few for an ellipsis:
+       the tab is its icon alone until the column goes. */
+    :global([data-pwin]:has([data-slot="edge"]:not([hidden]))) .main :global([data-name="Session tab"] [data-name="Title"]) { display: none; }
   }
 
   /* A shell starts at the top of its terminal. The canvas says so with a

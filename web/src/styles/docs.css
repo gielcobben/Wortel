@@ -297,8 +297,11 @@
   .docs-cover { height: 256px; margin-top: 32px; }
   .docs-cover > .win, .docs-cover-settings { left: 24px; top: 24px; translate: none; }
   .docs-cover > .win.fit { left: 24px; width: calc(100% - 48px); }
-  /* Too narrow to share out: the review keeps its width, its changes in view. */
-  .docs-cover > .win.fit.at-right { left: auto; width: var(--w, 1104px); }
+  /* Too narrow to share out: the review keeps its width, and its changes
+     (the right half) start at the picture's margin, cut on the right by the
+     picture's edge; the terminal runs on past the left edge. Pinned by its
+     right end instead, the file names lost their first letters. */
+  .docs-cover > .win.fit.at-right { left: calc(24px - (var(--w, 1104px) + 1px) / 2); width: var(--w, 1104px); }
   .docs-cover > .win.at-right { left: auto; right: 24px; }
   .docs-cover > .win.at-bottom { top: auto; bottom: 24px; }
   .docs-cover-icon { left: 24px; translate: 0 -50%; }

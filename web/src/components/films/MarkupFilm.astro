@@ -118,13 +118,30 @@ const chapters = names('mark-up');
     .mk-web { width: calc((100% - 1px) / 2); }
     /* The window's corner is over the browser's row, not the terminal's. */
     :global([data-film="markup"] .win[data-narrow] header[data-name="Main bar"]) { padding-right: 8px; }
+    /* The split is short here, and the note bar would cover the hero's own
+       window in the page's picture: a picture of the app in the app, cut
+       off by the bar. The page ends after its buttons instead (at 808 of
+       the picture's 3200 pixels, halfway to the hero's stage), on its own
+       ground, which is the picture's. */
+    .mk-web :global([data-name="Page"]) { background: var(--fog-0); }
+    .mk-web :global([data-name="Page"] > img:not([data-wide])) { clip-path: inset(0 0 74.75% 0); }
   }
-  /* On the narrowest phones the bar's row is wider than the bar: Move, the
-     divider before it and Clear Note give way, so the pens and Copy stay
-     whole. A liberty: the app's bar is never this narrow. */
   @media (max-width: 359px) {
     :global([data-film="markup"] .win [data-narrow-only][data-lead]) { display: none; }
+  }
+  /* Narrower than its row (393), the bar's row gives way by the bar's own
+     width, so Copy and Claude stay whole: first Move, the divider before it
+     and Clear Note, then the two buttons' shortcuts, then two of the pens.
+     A liberty: the app's bar is never this narrow. */
+  .mk-web :global([data-name="Note bar"]) { container: notebar / inline-size; }
+  @container notebar (max-width: 392px) {
     .mk-web :global([data-name="Tool row"] :is([data-name="Move"], [data-name="Divider"], [data-name="Clear Note"])) { display: none; }
+  }
+  @container notebar (max-width: 329px) {
+    .mk-web :global(:is([data-name="Copy"] > span + span, [data-name="Send to Claude"] > span:last-child)) { display: none; }
+  }
+  @container notebar (max-width: 289px) {
+    .mk-web :global([data-name="Tool row"] :is([data-name="Arrow"], [data-name="Highlighter"])) { display: none; }
   }
 
 </style>

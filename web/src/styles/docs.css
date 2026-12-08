@@ -74,7 +74,7 @@
 /* ---- the picture ----------------------------------------------------------- */
 /* A part of the app on a lake photo, cut by the picture's edge. */
 .docs-cover {
-  position: relative; height: 352px; margin: 48px 0 0; border-radius: 16px; overflow: hidden; isolation: isolate;
+  position: relative; height: 352px; margin: 48px 0 0; border-radius: 16px; overflow: hidden; overflow: clip; isolation: isolate;
   background: var(--lake-veil), var(--photo) var(--at) / cover;
 }
 /* A window keeps its own width and stands 48 from the top, running off the

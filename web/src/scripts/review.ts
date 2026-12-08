@@ -91,6 +91,13 @@ export function initReview() {
     gsap.to(win, { x, duration: moves ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto' });
   };
 
+  // Where a chapter begins. On a phone the window is never one column wide:
+  // a window that fits inside the stage, then grows past it when the column
+  // opens, read as a small app swapped for a big one. There the column is
+  // open from the start, off past the stage's right edge, and ⇧⌘C moves the
+  // camera to it.
+  const begin = (i: number): State => (i === 0 && phone.matches ? END[0] : START[i]);
+
   // ---- hands ----------------------------------------------------------------------
   const pointer = new Pointer(box);
   const shown: gsap.core.Timeline[] = [];
@@ -161,8 +168,8 @@ export function initReview() {
         // With no motion: how the chapter ends. Drawn before anyone is
         // looking: where the story starts.
         if (reduced()) { show(END[i]); pan(i === 3 ? 'main' : 'side', false); return; }
-        if (!animate) { show(START[i]); pan(i === 0 ? 'main' : 'side', false); return; }
-        if (!same(START[i])) show(START[i]);
+        if (!animate) { show(begin(i)); pan(i === 0 ? 'main' : 'side', false); return; }
+        if (!same(begin(i))) show(begin(i));
         pan(i === 0 ? 'main' : 'side', i !== 0);
         play();
       },
@@ -171,7 +178,7 @@ export function initReview() {
   }, 3);
   void f;
 
-  phone.addEventListener('change', () => pan(view, false));
+  phone.addEventListener('change', () => { if (phone.matches && state.side === 'none') show(END[0]); pan(view, false); });
   let seen = box.clientWidth;
   new ResizeObserver(() => { if (box.clientWidth !== seen) { seen = box.clientWidth; pan(view, false); } }).observe(box);
 

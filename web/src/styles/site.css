@@ -325,7 +325,10 @@ a, button, summary, select, [role="tab"] { touch-action: manipulation; }
    (data/photo.ts writes them). */
 .stage {
   --r: 20px;
-  position: relative; overflow: hidden; border-radius: var(--r); isolation: isolate;
+  /* clip, not hidden: a box that hides its overflow can still be scrolled,
+     and a focused button scrolled the stage 144 sideways when the window
+     narrowed, carrying the window past where the film had put it. */
+  position: relative; overflow: hidden; overflow: clip; border-radius: var(--r); isolation: isolate;
   display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 32px 48px 48px;
   background: oklch(84.74% 0.0124 96.59);
 }

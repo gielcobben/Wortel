@@ -117,7 +117,11 @@ export function initReview() {
       // Changes: ⇧⌘C, and the column slides in at the outer edge.
       () => chord('changes', 0.6, () => {
         show(END[0]);
-        if (phone.matches) { pan('side', true); return; }
+        // Wider than a phone this only notes where a phone's camera is: a
+        // window narrowed to a phone mid-film parks on the column, not on
+        // the terminal with the column cut off beside it.
+        pan('side', true);
+        if (phone.matches) return;
         const w = side.offsetWidth;
         gsap.fromTo(side, { width: 0 }, { width: w, duration: 0.5, ease: 'power3.inOut', clearProps: 'width' });
         // The terminal's row was the rightmost and no longer is: it gives
@@ -138,7 +142,7 @@ export function initReview() {
         at(() => pointer.click(plan, 0.7), 0.6);
         at(() => pick(plan), 1.3);
         at(() => pointer.hide(), 1.7);
-        if (phone.matches) at(() => pan('main', true), 1.8);
+        at(() => pan('main', true), 1.8);
         return chord('space', phone.matches ? 2.5 : 1.9, () => {
           const scrolled = tree.scrollTop;
           show(END[3]);
@@ -157,7 +161,7 @@ export function initReview() {
         // With no motion: how the chapter ends. Drawn before anyone is
         // looking: where the story starts.
         if (reduced()) { show(END[i]); pan(i === 3 ? 'main' : 'side', false); return; }
-        if (!animate) { show(START[i]); pan('main', false); return; }
+        if (!animate) { show(START[i]); pan(i === 0 ? 'main' : 'side', false); return; }
         if (!same(START[i])) show(START[i]);
         pan(i === 0 ? 'main' : 'side', i !== 0);
         play();

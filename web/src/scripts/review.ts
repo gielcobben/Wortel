@@ -80,13 +80,23 @@ export function initReview() {
   // ---- on a phone, one of the two at a time -----------------------------------------
   const phone = matchMedia('(max-width: 760px)');
   let view: 'main' | 'side' = 'main';
+  // Once the pan has arrived the window is cut at the edge of the one in
+  // view, as the other films' are (scripts/panes.ts): the stage's 16px margin
+  // would otherwise show the window's own edge beyond it, a strip that reads
+  // as a panel. The cut side only; the other three keep the window's shadow.
   const pan = (to: 'main' | 'side', animate: boolean) => {
-    if (!phone.matches) { gsap.set(win, { x: 0 }); win.removeAttribute('data-view'); view = to; return; }
+    if (!phone.matches) { gsap.set(win, { x: 0 }); win.removeAttribute('data-view'); win.style.clipPath = ''; view = to; return; }
     const x = to === 'side' && state.side !== 'none' ? -(box.clientWidth + 1) : 0;
     const moves = animate && !reduced() && view !== to;
     view = to;
-    if (moves) win.removeAttribute('data-view');
-    gsap.to(win, { x, duration: moves ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto', onComplete: () => win.setAttribute('data-view', x ? 'side' : 'main') });
+    if (moves) { win.removeAttribute('data-view'); win.style.clipPath = ''; }
+    gsap.to(win, { x, duration: moves ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto', onComplete: () => {
+      win.setAttribute('data-view', x ? 'side' : 'main');
+      const two = win.offsetWidth > box.clientWidth + 0.5;
+      win.style.clipPath = !two ? ''
+        : x ? `inset(-64px -64px -64px ${box.clientWidth + 1}px)`
+        : `inset(-64px ${win.offsetWidth - box.clientWidth}px -64px -64px)`;
+    } });
   };
 
   // ---- hands ----------------------------------------------------------------------

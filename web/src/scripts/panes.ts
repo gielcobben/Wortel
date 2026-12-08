@@ -397,15 +397,25 @@ export function initPanes() {
   // ---- on a phone, the window pans to the column that has the keyboard ---------
   // The stage shows one column of the window: the agent's split with the
   // shell under it, or the column at the edge while the browser is there.
-  // What is off the stage is not drawn (data-view, PanesFilm.astro), so no strip
-  // of it shows in the stage's own margin.
+  // What is off the stage is not drawn (data-view, PanesFilm.astro), and once
+  // the pan has arrived the window is cut at the edge of the column in view,
+  // as the mark-up film's is (scripts/markup.ts): the stage's 16px margin
+  // would otherwise show the window's own edge beyond it, a strip that reads
+  // as a panel the window does not have. The cut side only; the other three
+  // keep the window's shadow.
   function pan(animate: boolean) {
-    if (!phone.matches) { gsap.set(win!, { x: 0 }); win!.removeAttribute('data-view'); return; }
+    if (!phone.matches) { gsap.set(win!, { x: 0 }); win!.removeAttribute('data-view'); win!.style.clipPath = ''; return; }
     const view = !state.zoom && state.focus === 'web' && state.web === 'edge' ? 'edge' : 'main';
     const x = view === 'edge' ? -(box.clientWidth + 1) : 0;
     const moves = animate && !reduced() && Math.abs((gsap.getProperty(win!, 'x') as number) - x) > 0.5;
-    if (moves) win!.removeAttribute('data-view');
-    gsap.to(win!, { x, duration: moves ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto', onComplete: () => win!.setAttribute('data-view', view) });
+    if (moves) { win!.removeAttribute('data-view'); win!.style.clipPath = ''; }
+    gsap.to(win!, { x, duration: moves ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto', onComplete: () => {
+      win!.setAttribute('data-view', view);
+      const two = win!.offsetWidth > box.clientWidth + 0.5;
+      win!.style.clipPath = !two ? ''
+        : view === 'edge' ? `inset(-64px -64px -64px ${box.clientWidth + 1}px)`
+        : `inset(-64px ${win!.offsetWidth - box.clientWidth}px -64px -64px)`;
+    } });
   }
   // Turned on its side, or a window dragged past the width: the same scene, laid out again.
   const again = () => { stop(); arrange(last); };

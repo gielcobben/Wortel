@@ -208,6 +208,7 @@ enum SidebarTopRow: String, CaseIterable {
     case newSession
     case openFolder
     case search
+    case inbox
     case settings
 
     /// The row's name, as the sidebar says it.
@@ -216,6 +217,7 @@ enum SidebarTopRow: String, CaseIterable {
         case .newSession: return "New"
         case .openFolder: return "Open"
         case .search: return "Search"
+        case .inbox: return "Inbox"
         case .settings: return "Settings"
         }
     }
@@ -226,6 +228,7 @@ enum SidebarTopRow: String, CaseIterable {
         case .newSession: return "plus"
         case .openFolder: return "folder"
         case .search: return "magnifyingglass"
+        case .inbox: return "tray"
         case .settings: return "gearshape"
         }
     }

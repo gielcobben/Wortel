@@ -62,6 +62,10 @@ final class SessionWindow {
 
     @ObservationIgnored weak var manager: SessionManager?
 
+    /// This window's inbox: what in it wants you, and whether the list is
+    /// open (`InboxModel`).
+    @ObservationIgnored private(set) lazy var inbox = InboxModel(window: self)
+
     init(id: UUID = UUID(), manager: SessionManager?) {
         self.id = id
         self.manager = manager

@@ -757,6 +757,10 @@ targets:
       # max-not-latest rule whose failure mode is silence: a blocked agent
       # hidden behind a folder that reports something calmer.
       - path: Wortel/Sessions/AttentionKind.swift
+      # The inbox's order, its count, rows that hold still under the pointer
+      # and the row that comes next. Wrong, it sends you to the wrong agent
+      # after an answer, or moves a row as you aim at it.
+      - path: Wortel/Sessions/InboxQueue.swift
       # What the app is allowed to report, and when it reports nothing. Every
       # failure mode here is silent by construction: an event that carries one
       # field too many, a bucket off by one, a DO_NOT_TRACK reading that fails

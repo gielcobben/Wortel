@@ -7,7 +7,7 @@ cover: attention
 tour: needs-you
 ---
 
-An agent that needs you says so, and Wortel shows it: an orange dot on its row and a badge on the Dock. When the session is out of sight, a notification brings the start of its question. `⌥⇧⌘↓` takes you to the next session waiting, and so does a click on the notification or the row. The dot goes once you have seen it.
+An agent that needs you says so, and Wortel shows it: an orange dot on its row and a badge on the Dock. When the session is out of sight, a notification brings the start of its question. `⌥⇧⌘↓` takes you to the next session waiting, and so does a click on the notification or the row. The dot goes once you have seen it. With several waiting, the inbox (`⇧⌘I`) lists them all over the terminal, the longest waiting first, and brings up the next once you have answered one.
 
 ## How the agents report
 

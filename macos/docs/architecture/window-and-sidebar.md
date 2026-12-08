@@ -82,9 +82,10 @@ The reason for the own titlebar is
 that on macOS 26+ every toolbar item, custom views included, sits on a Liquid
 Glass capsule, and AppKit has no switch to stop that. The window's vibrancy is
 one behind-window material under everything (`BackdropController`); only the
-pages (each split's, under its row) are opaque. Over the list are four rows
-that don't scroll, New, Open, Search and Settings (`SidebarActions`, since
-2026-12-04): ⌥⌘N, ⌘O, ⌘P and ⌘, with the mouse, and what was the bottom
+pages (each split's, under its row) are opaque. Over the list are five rows
+that don't scroll, New, Open, Search, Inbox and Settings (`SidebarActions`,
+since 2026-12-04, Inbox since 2026-12-06): ⌥⌘N, ⌘O, ⌘P, ⇧⌘I and ⌘, with
+the mouse, and what was the bottom
 bar's + menu on New's "…" and right-click. Settings, or Hide from Sidebar
 at the end of a row's right-click, hides any of them, and a row is dragged
 up or down to move it (since 2026-12-06, `AppSettings.sidebarRowOrder`).
@@ -255,3 +256,36 @@ a change to the stored order (a drag in a Manual section) is drawn at once.
 A drop into a section that sorts itself goes onto it: the folder's or the
 Sessions header lights up, no insertion line is drawn, and a drag that stays
 inside its own sorted section is refused.
+
+## The inbox
+
+One window's list of the sessions that want you (`docs/decisions.md`,
+2026-12-06), opened with ⇧⌘I or the Inbox row.
+
+- `InboxQueue` (Sessions/) is the rules, pure and tested: which sessions are
+  listed and in what order, the row held after its dot cleared, the order
+  frozen under the pointer, the next row after one leaves, ⌘↑/⌘↓.
+- `InboxModel` (Sessions/, one per `SessionWindow`, `window.inbox`) watches
+  the window's sessions with `withObservationTracking` whether the list is
+  open or not, since the Inbox row shows the count either way. It holds the
+  row you went to, moves on when that session gets busy again
+  (`advanceBeat`), and selects with `SessionManager.select(_:in:)`, so a row
+  picked is a sidebar click. `InboxKeyHold` drops terminal key-downs for
+  0.4 s after a move it made by itself (`SurfaceView.keyDown`).
+- `InboxBandView` (UI/InboxBand.swift) draws it, AppKit and never first
+  responder. `MainAreaContainer` is `MainAreaController`'s view: the band at
+  its height along the top and the tree of splits in the rest, with
+  `InboxDividerView` over the line between them to drag. While the band is
+  there the tree is zoomed on the main row (`syncTree`), whose row is gone
+  (`SplitLeafView.hidesRow`), and no tab is laid over the terminal (`sync`):
+  the session's terminal alone. With no listed session in front
+  (`InboxModel.showsSession` false) the band has the whole area and the
+  tree is hidden at the frame it would have, so terminals out of sight keep
+  their size. The band's header is the titlebar row, and
+  `MainSplitViewController.updateLeadingInsets` gives it the clearances a
+  top split's row gets. Opening and closing hold the terminals' resizes and
+  lay out once.
+- ⌘↑/⌘↓ are menu items (Session menu, hidden) whose key equivalents are set
+  only while the active window's inbox is open (`MainMenu.syncInboxShortcuts`,
+  called on open, close and a window becoming key), so a closed inbox leaves
+  the keys to the terminal.

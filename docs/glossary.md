@@ -162,6 +162,10 @@ run.
 has a kind, loudest first: **needs input**, **failed**, **turn done**,
 **finished**. A louder kind is never downgraded to a quieter one.
 
+**Inbox.** One window's list of the sessions that want you, over its
+terminal area (⇧⌘I, or the Inbox row over the sidebar). A row picked is that
+session in front, answered in its own terminal.
+
 **Turn.** One prompt and the agent's whole answer to it. The agent says when
 one ends, in a report.
 

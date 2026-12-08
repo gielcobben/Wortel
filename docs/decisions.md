@@ -2124,6 +2124,67 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     hidden row shows in that already.
   - **The rows still take no drops** (2026-12-04): a session dragged onto
     them does nothing, and a row can't be dragged out into the list.
+- **2026-12-06. The inbox: what waits on you, over the terminal.** One list
+  of the sessions in the window that want you, whichever company's agent is
+  in them, answered in each one's own terminal. Built on the branch `inbox`
+  after five clickable prototypes; the owner picked the one that is a
+  compact list over the terminal area. What was decided, one question at a
+  time:
+  - **Not a copy of a terminal.** A view has one parent, and a second
+    terminal per agent would be a second thing to keep in step. The list
+    sits over the window's tree of splits, and a row picked is the same as
+    that session clicked in the sidebar: its terminal is the one below,
+    switched to as any switch is. So it works for every agent that reports
+    (`docs/agent-signals.md`) and needs no hook in any agent's settings.
+    Answering in the list itself (Claude's permission hook, Codex's) was
+    looked at and left: Codex's hook blocks its own prompt, Claude's
+    keeping its dialog live while a hook waits is unverified.
+  - **Not "Needs You" again** (2026-09-29). That section moved rows out of
+    the list and back, so a session was in two places and rows jumped
+    under the pointer. The inbox is a place of its own you open, the
+    sidebar doesn't change, and while the pointer is on the list its rows
+    hold still and new ones wait (`InboxQueue.shown`).
+  - **What is in it:** needs input, failed and turn done, loudest first,
+    then longest waiting. A plain command finishing (blue) is news, not a
+    request, and is left out. The number on the row and in the list's own
+    row counts only what is blocked on you.
+  - **The row you are on stays.** Going to a session clears its dot at
+    once, so the list holds the row you went to, as it read, until that
+    session gets to work again or you go elsewhere.
+  - **After an answer, the next one.** When the session you are on gets to
+    work again, its row leaves and the next is selected, 0.6 s later so
+    you see it take the answer. Keys are held from the terminals for
+    0.4 s after that move, so a key meant for the one you answered
+    can't answer the next one's question (`InboxKeyHold`).
+  - **Opened from a fifth top row, Inbox, with its count**, and ⇧⌘I (View
+    ▸ Inbox, a checkmark). It is drawn selected while the list is open:
+    the one top row that is a place rather than an action. Hideable like
+    the others.
+  - **⌘↑ / ⌘↓ walk the list while it is open.** Closed, they are the
+    terminal's again (Ghostty's jump to prompt, which finds nothing inside
+    an agent anyway). The menu items lose their keys while it is closed,
+    rather than being disabled, so the keys reach the terminal for sure.
+  - **Under the list, a window into the session and nothing else.** The
+    session's own terminal, live and native, with no row over it: no
+    tabs, no +, no split buttons, no side split, and no file or page tab
+    over the terminal. Those were there in the first build (every split's
+    row on the page) and the owner found they only made it more
+    complicated: the inbox is for answering, and what you answer is the
+    terminal. Closing the inbox gives the session back as it was.
+  - **Only a session that needs you is shown.** At inbox zero there is no
+    terminal under the list: the list has the whole area and says
+    "Nothing is waiting on you." The same while rows have come in and
+    none is picked yet. Opening the inbox goes to the first row when the
+    session in front isn't on it, and going to a session that isn't on
+    it, from the sidebar or ⌘1, closes the inbox.
+  - **A cut, not an animation**, as everything put away is: the terminal
+    below is resized once. It has room for four rows whatever it holds,
+    and more scroll: it grew with its rows in the first build, and the
+    owner didn't want it snapping to them. The line under it can be
+    dragged, as any divider can, and then it keeps that height in the
+    window.
+  - **No telemetry event** in the first version: one would change the
+    privacy page.
 
 ## Sessions
 

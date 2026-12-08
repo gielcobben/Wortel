@@ -218,15 +218,14 @@ extension View {
     }
 }
 
-/// The four rows over the session list: New, Open, Search and Settings
+/// The rows over the session list: New, Open, Search, Inbox and Settings
 /// (`SidebarActions`), and the 14pt a section keeps under its last row.
 struct WelcomeSidebarTopRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WelcomeSidebarItem(symbol: "plus", title: "New", strongGlyph: true) { EmptyView() }
-            WelcomeSidebarItem(symbol: "folder", title: "Open", strongGlyph: true) { EmptyView() }
-            WelcomeSidebarItem(symbol: "magnifyingglass", title: "Search", strongGlyph: true) { EmptyView() }
-            WelcomeSidebarItem(symbol: "gearshape", title: "Settings", strongGlyph: true) { EmptyView() }
+            ForEach(SidebarTopRow.allCases, id: \.self) { row in
+                WelcomeSidebarItem(symbol: row.symbol, title: row.title, strongGlyph: true) { EmptyView() }
+            }
         }
         .padding(.bottom, 14)
     }

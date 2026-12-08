@@ -1828,6 +1828,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         splitController?.toggleSidebar(sender)
     }
 
+    // MARK: - The inbox
+
+    /// ⇧⌘I and the sidebar's Inbox row: the active window's list of what is
+    /// waiting on you, over its terminal area (`InboxModel`).
+    @objc func toggleInbox(_ sender: Any?) {
+        focusMainWindow()
+        manager.activeWindow?.inbox.toggle()
+    }
+
+    /// ⌘↓ while the inbox is open: the next row's session.
+    @objc func selectNextInInbox(_ sender: Any?) {
+        manager.activeWindow?.inbox.step(1)
+    }
+
+    /// ⌘↑ while the inbox is open.
+    @objc func selectPreviousInInbox(_ sender: Any?) {
+        manager.activeWindow?.inbox.step(-1)
+    }
+
     // MARK: - Side column tabs
 
     /// The area you're working in: the last one you clicked or typed in,
@@ -2789,6 +2808,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if menuItem.action == #selector(toggleSessionSidebar(_:)) {
             menuItem.title = splitController?.isSidebarVisible != false ? "Hide Sidebar" : "Show Sidebar"
             return true
+        }
+        if menuItem.action == #selector(toggleInbox(_:)) {
+            menuItem.state = manager.activeWindow?.inbox.isOpen == true ? .on : .off
+            return true
+        }
+        if menuItem.action == #selector(selectNextInInbox(_:))
+            || menuItem.action == #selector(selectPreviousInInbox(_:)) {
+            return manager.activeWindow?.inbox.isOpen == true
         }
         // Nothing to act on without a session, and nowhere to step to with one.
         if menuItem.action == #selector(renameSession(_:))

@@ -351,6 +351,14 @@ final class MainSplitViewController: NSSplitViewController {
             let trailing = max(0, maxX - sessionControls)
             if abs(row.bar.trailingClearance - trailing) > 0.01 { row.bar.trailingClearance = trailing }
         }
+        // While the inbox is open its row is the titlebar's, under both.
+        if let header = mainArea?.inboxHeader, header.window != nil {
+            let frame = header.convert(header.bounds, to: nil)
+            let minX = controls.convert(NSPoint(x: frame.minX, y: 0), from: nil).x
+            let maxX = controls.convert(NSPoint(x: frame.maxX, y: 0), from: nil).x
+            header.leadingClearance = max(0, clearsTo - minX)
+            header.trailingClearance = max(0, maxX - sessionControls)
+        }
     }
 
     override func splitViewDidResizeSubviews(_ notification: Notification) {

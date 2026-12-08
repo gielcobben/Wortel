@@ -18,12 +18,14 @@ struct SidebarActions: View {
         // rows and not the list's snapshot.
         let keys = manager.showsShortcutHints
         // Settings ▸ Appearance, or a row's right-click, hides any of them.
-        // With all four hidden there is nothing here, not even the air
+        // With all of them hidden there is nothing here, not even the air
         // around them: the list starts under the titlebar row as it did
         // before they came.
         let shown = AppSettings.shared.shownSidebarRows
         if !shown.isEmpty {
-            SidebarActionRows(shown: shown, manager: manager, home: home, showsKey: keys)
+            // Read here, so the count and the open list redraw the Inbox row.
+            SidebarActionRows(shown: shown, manager: manager, home: home, showsKey: keys,
+                              inboxCount: home.inbox.waiting, inboxOpen: home.inbox.isOpen)
                 .frame(height: CGFloat(shown.count) * SidebarActionRowView.height)
                 // Air under the traffic lights, as the Claude app's first row
                 // has, and the room a section keeps under its last row, so
@@ -45,6 +47,11 @@ struct SidebarActionRows: NSViewRepresentable {
     let manager: SessionManager
     let home: SessionWindow
     let showsKey: Bool
+    /// The number at Inbox's end: agents in this window waiting on you.
+    var inboxCount = 0
+    /// Inbox is drawn selected while its list is open: the one top row that
+    /// stands for a place rather than an action.
+    var inboxOpen = false
 
     func makeNSView(context: Context) -> SidebarActionRowsView {
         let view = SidebarActionRowsView()
@@ -58,16 +65,20 @@ struct SidebarActionRows: NSViewRepresentable {
     }
 
     func updateNSView(_ view: SidebarActionRowsView, context: Context) {
-        let manager = manager, home = home
+        let manager = manager, home = home, count = inboxCount, open = inboxOpen
         view.update(shown: shown, showsKey: showsKey,
                     make: { SidebarActionRow.makeView($0) },
-                    configure: { SidebarActionRow.configure($1, as: $0, manager: manager, home: home) })
+                    configure: { kind, row in
+                        SidebarActionRow.configure(row, as: kind, manager: manager, home: home)
+                        row.count = kind == .inbox ? count : 0
+                        row.isSelected = kind == .inbox && open
+                    })
     }
 }
 
 /// What each row is and does. Open and Settings are on trial
 /// (`docs/decisions.md`). Settings ▸ Appearance, or the row's own
-/// right-click, can hide any of the four.
+/// right-click, can hide any of them.
 @MainActor
 enum SidebarActionRow {
     static func makeView(_ kind: SidebarTopRow) -> SidebarActionRowView {
@@ -88,6 +99,9 @@ enum SidebarActionRow {
         case .openFolder:
             SidebarActionRowView(symbol: "folder", title: "Open", spoken: "Open Folder", key: "\u{2318}O",
                                  toolTip: "Open Folder (\u{2318}O)")
+        case .inbox:
+            SidebarActionRowView(symbol: "tray", title: "Inbox", key: "\u{21E7}\u{2318}I",
+                                 toolTip: "What is waiting on you (\u{21E7}\u{2318}I)")
         case .settings:
             SidebarActionRowView(symbol: "gearshape", title: "Settings", key: "\u{2318},",
                                  toolTip: "Settings (\u{2318},)")
@@ -122,6 +136,13 @@ enum SidebarActionRow {
             view.makeMenu = nil
         case .openFolder:
             view.onPress = { _ in openFolderSession(manager) }
+            view.makeMenu = nil
+        case .inbox:
+            // In this window, whichever is active: ⇧⌘I's.
+            view.onPress = { _ in
+                manager.activate(home)
+                home.inbox.toggle()
+            }
             view.makeMenu = nil
         case .settings:
             view.onPress = { _ in (NSApp.delegate as? AppDelegate)?.showSettings(nil) }
@@ -365,10 +386,25 @@ final class SidebarActionRowView: NSView {
     var showsKey = false {
         didSet { if showsKey != oldValue { updateTrailing() } }
     }
+    /// A number in the slot, where nothing else is shown there: Inbox's
+    /// agents waiting on you. Absent at zero.
+    var count = 0 {
+        didSet {
+            guard count != oldValue else { return }
+            countLabel.stringValue = count > 0 ? "\(count)" : ""
+            setAccessibilityValue(count > 0 ? "\(count) waiting" : nil)
+            updateTrailing()
+        }
+    }
+    /// Drawn with the selected row's grey: Inbox while its list is open.
+    var isSelected = false {
+        didSet { if isSelected != oldValue { needsDisplay = true } }
+    }
 
     private let glyph = NSImageView()
     private let label: NSTextField
     private let keyLabel: NSTextField
+    private let countLabel = NSTextField(labelWithString: "")
     private let moreButton = SidebarCloseButton(symbol: "ellipsis", label: "More", pointSize: 10)
     private var trackingArea: NSTrackingArea?
     /// The mouse-down of a click under way, while the pointer is still on
@@ -407,9 +443,15 @@ final class SidebarActionRowView: NSView {
         keyLabel.textColor = .secondaryLabelColor
         keyLabel.alignment = .center
         keyLabel.isHidden = true
+        // A session row's grey at its end, as a folded folder says what it
+        // is hiding.
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        countLabel.textColor = .secondaryLabelColor
+        countLabel.alignment = .center
+        countLabel.isHidden = true
         moreButton.isHidden = true
         moreButton.onClick = { [weak self] in self?.showMenu(from: nil) }
-        for view in [glyph, label, keyLabel, moreButton] as [NSView] { addSubview(view) }
+        for view in [glyph, label, keyLabel, countLabel, moreButton] as [NSView] { addSubview(view) }
 
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -432,7 +474,7 @@ final class SidebarActionRowView: NSView {
         // Pressed is the selected row's grey for as long as the button is
         // down: these are buttons, so nothing stays selected after.
         let alpha: CGFloat
-        if pressed || isHeld { alpha = SidebarPillRowView.pillAlpha }
+        if pressed || isHeld || isSelected { alpha = SidebarPillRowView.pillAlpha }
         else if hovering || menuOpen { alpha = SidebarPillRowView.hoverAlpha }
         else { return }
         NSColor.labelColor.withAlphaComponent(alpha).setFill()
@@ -462,6 +504,13 @@ final class SidebarActionRowView: NSView {
         keyLabel.frame = backingAlignedRect(
             NSRect(x: keyX, y: bounds.midY - keySize.height / 2, width: keyWidth, height: keySize.height),
             options: .alignAllEdgesNearest)
+        // The count where the key goes, when the key isn't there.
+        let countSize = countLabel.intrinsicContentSize
+        let countWidth = ceil(countSize.width)
+        countLabel.frame = backingAlignedRect(
+            NSRect(x: min(slot.midX - countWidth / 2, pill.maxX - 6 - countWidth),
+                   y: bounds.midY - countSize.height / 2, width: countWidth, height: countSize.height),
+            options: .alignAllEdgesNearest)
         // Every row's glyph centred on one axis, so a plus (15pt wide) and a
         // folder (19pt) stand in one column rather than starting at one
         // edge. 27pt in keeps the widest, the folder, on the names' column
@@ -474,7 +523,8 @@ final class SidebarActionRowView: NSView {
         // 42, as a label draws its text 2pt into its frame: the text at 44.
         let titleX: CGFloat = 42
         let end = !moreButton.isHidden ? moreButton.frame.minX - 4
-            : !keyLabel.isHidden ? keyLabel.frame.minX - 8 : pill.maxX - 12
+            : !keyLabel.isHidden ? keyLabel.frame.minX - 8
+            : !countLabel.isHidden ? countLabel.frame.minX - 8 : pill.maxX - 12
         let titleHeight = label.intrinsicContentSize.height
         label.frame = backingAlignedRect(
             NSRect(x: titleX, y: bounds.midY - titleHeight / 2, width: max(0, end - titleX),
@@ -488,6 +538,7 @@ final class SidebarActionRowView: NSView {
         let lit = hovering || menuOpen || isHeld
         moreButton.isHidden = !(lit && makeMenu != nil)
         keyLabel.isHidden = !(lit || showsKey)
+        countLabel.isHidden = count == 0 || !keyLabel.isHidden || !moreButton.isHidden
         needsLayout = true
     }
 

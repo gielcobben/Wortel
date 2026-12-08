@@ -39,6 +39,7 @@ Put a slash in a name and what is before the last slash becomes a folder: `shop/
 - `⌘P` goes to a session or a file, and brings back a worktree session you closed.
 - `⌘1` to `⌘9` jump to a session by its place in the list, and `⌥⌘↑` and `⌥⌘↓` walk it.
 - `⌥⇧⌘↓` jumps to the next session waiting for you.
+- **Inbox**, or `⇧⌘I`, lists every session waiting on you over the terminal. Pick one and answer it in its own terminal; when it gets back to work, the next one comes up. `⌘↑` and `⌘↓` move through the list.
 - `⌃⌘[` and `⌃⌘]` go back and forward through the sessions and tabs you were on.
 - Session ▸ Open Recent lists the folders you opened lately, so one whose last session you closed comes back in a click.
 

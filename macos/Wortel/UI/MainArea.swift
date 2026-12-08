@@ -42,6 +42,22 @@ final class MainAreaController: NSViewController {
     private let previewTabs: PreviewTabs
 
     private let tree = SplitTreeView()
+    /// The controller's view: the inbox over the tree when it is open, the
+    /// tree alone otherwise.
+    private let area = MainAreaContainer()
+    /// The inbox, over the tree while it is open (`InboxBandView`). While it
+    /// is, no split is along the top of the window: the band's own row is in
+    /// the titlebar and every split's row is a row on a page.
+    private lazy var inboxBand: InboxBandView = {
+        let band = InboxBandView(model: home.inbox, home: home)
+        return band
+    }()
+    private var inboxShown = false
+    /// The session in front is on the list, and its terminal is under it.
+    private var inboxSessionShown = false
+    /// The list's height as its divider was dragged to, in this window. Nil
+    /// until then: it grows with its rows.
+    private var inboxHeight: CGFloat?
     /// The main row's page: the terminal and what covers it.
     private let mainBody = NSView()
     private lazy var mainLeaf = SplitLeafView(bar: titleBars.mainBar, body: mainBody)
@@ -123,8 +139,92 @@ final class MainAreaController: NSViewController {
         tree.onDividerDragCancelled = { [weak self] in self?.framesBeforeDrag = nil }
         tree.onDividerDoubleClicked = { [weak self] in self?.git.equalizeSplits() }
         tree.onPlaced = { [weak self] in self?.placed() }
-        view = tree
+        area.tree = tree
+        area.onDragDivider = { [weak self] height in self?.dragInbox(to: height) }
+        view = area
         observe()
+        home.inbox.start()
+        observeInbox()
+    }
+
+    // MARK: The inbox
+
+    private func observeInbox() {
+        withObservationTracking {
+            syncInbox()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.observeInbox() }
+        }
+    }
+
+    /// The band comes and goes with the list: a cut, as everything put away
+    /// is, and the terminal under it resized once, when the hold lets go.
+    ///
+    /// While it is open, what is under it is the session's own terminal and
+    /// nothing else (`docs/decisions.md`, 2026-12-06): the tree is zoomed on
+    /// the main row, the row itself is gone, and a tab over the terminal is
+    /// not shown. With no session of the list in front (inbox zero), the list
+    /// has the whole area.
+    private func syncInbox() {
+        let open = home.inbox.isOpen
+        let session = open && home.inbox.showsSession
+        guard open != inboxShown || session != inboxSessionShown else { return }
+        let opening = open && !inboxShown
+        let appearing = session && !inboxSessionShown
+        inboxShown = open
+        inboxSessionShown = session
+        area.band = open ? inboxBand : nil
+        area.fillsWithBand = open && !session
+        inboxBand.fills = open && !session
+        mainLeaf.hidesRow = open
+        placeInbox()
+        sync()
+        if open && !session, let window = view.window,
+           let responder = window.firstResponder as? NSView, responder.isDescendant(of: tree) {
+            // Nothing of a terminal is on screen: none may have the keyboard.
+            window.makeFirstResponder(nil)
+        } else if appearing, view.window?.isKeyWindow == true {
+            DispatchQueue.main.async { [weak self] in self?.manager.returnKeyboardToSession() }
+        }
+    }
+
+    /// The band at its height and the tree under it, laid out now, with the
+    /// terminals' resizes held until it is done.
+    private func placeInbox() {
+        SurfaceView.holdResizes()
+        layOutInbox()
+        DispatchQueue.main.async { SurfaceView.releaseResizes() }
+    }
+
+    private func layOutInbox() {
+        area.bandHeight = inboxShown ? clampedInboxHeight(inboxHeight ?? InboxBandView.defaultHeight) : 0
+        area.needsLayout = true
+        area.layoutSubtreeIfNeeded()
+        // Which splits are along the top has changed with it.
+        tree.placeNow()
+        mainLeaf.layoutSubtreeIfNeeded()
+    }
+
+    /// At least the list's row and one of its rows; at most what leaves the
+    /// terminal under it a usable size.
+    private func clampedInboxHeight(_ height: CGFloat) -> CGFloat {
+        let least = Chrome.titlebarHeight + InboxBandView.rowHeight + 2 * InboxBandView.listInset + 1
+        let most = max(least, area.bounds.height - 120)
+        return min(max(height, least), most)
+    }
+
+    /// The divider under the list was dragged: the terminal follows it, as
+    /// it follows any divider.
+    private func dragInbox(to height: CGFloat) {
+        inboxHeight = clampedInboxHeight(height)
+        layOutInbox()
+    }
+
+    /// The inbox's row in the titlebar while it is open, for the sidebar's
+    /// controls and the session's to make room on
+    /// (`MainSplitViewController.updateLeadingInsets`).
+    var inboxHeader: InboxHeaderView? {
+        inboxShown ? inboxBand.header : nil
     }
 
     /// The three leaves the window always has views for, shown or not.
@@ -199,8 +299,10 @@ final class MainAreaController: NSViewController {
         // remember, even where the two trees are alike.
         if git.session !== sessionBefore { tree.cancelDrag() }
         let zoomed = git.zoomedRegion
-        tree.apply(layout: git.splitLayout, zoomed: zoomed?.leaf, hidden: git.hiddenLeaves,
-                   slides: slides(zoomed: zoomed))
+        // Under the inbox, the session's own terminal alone.
+        let slides = slides(zoomed: zoomed) && !inboxShown
+        tree.apply(layout: git.splitLayout, zoomed: inboxShown ? .main : zoomed?.leaf,
+                   hidden: git.hiddenLeaves, slides: slides)
         dressRows(zoomed: zoomed)
 
         // Which splits no session has any more, asked a turn later, outside
@@ -301,9 +403,16 @@ final class MainAreaController: NSViewController {
     /// After each layout: a leaf along the top has its row in the titlebar.
     private func placed() {
         for entry in tree.visibleLeaves {
-            leafView(of: entry.leaf)?.isAtTop = entry.frame.minY < 0.5
+            leafView(of: entry.leaf)?.isAtTop = isAlongTheTop(entry.frame)
         }
         onPlaced()
+    }
+
+    /// A split whose frame in the tree starts at its top is along the top of
+    /// the window, and has its row in the titlebar: unless the inbox is over
+    /// the tree, whose own row is the titlebar's then.
+    private func isAlongTheTop(_ frame: NSRect) -> Bool {
+        frame.minY < 0.5 && !inboxShown
     }
 
     private func leafView(of leaf: SplitLayout.Leaf) -> SplitLeafView? {
@@ -362,7 +471,7 @@ final class MainAreaController: NSViewController {
     var titlebarRows: [(bar: any LeafBar, minX: CGFloat, maxX: CGFloat)] {
         guard view.window != nil else { return [] }
         return tree.visibleLeaves.compactMap { entry in
-            guard entry.frame.minY < 0.5, let leaf = leafView(of: entry.leaf) else { return nil }
+            guard isAlongTheTop(entry.frame), let leaf = leafView(of: entry.leaf) else { return nil }
             let frame = tree.convert(entry.frame, to: nil)
             return (leaf.bar, frame.minX, frame.maxX)
         }
@@ -512,6 +621,8 @@ final class MainAreaController: NSViewController {
         let workspace = session.workspace
         let bounds = tree.bounds
         guard bounds.width > 1, bounds.height > 1 else { return nil }
+        // Under the inbox: the whole of the tree, with no row.
+        if inboxShown { return bounds.size }
         let frame: NSRect?
         switch workspace.zoomed {
         case .main?: frame = bounds
@@ -519,7 +630,7 @@ final class MainAreaController: NSViewController {
                                                  hidden: workspace.hiddenLeaves).leaves[.main]
         }
         guard let frame else { return nil }
-        let row = frame.minY < 0.5 ? Chrome.titlebarHeight : SplitLeafView.rowHeight
+        let row = isAlongTheTop(frame) ? Chrome.titlebarHeight : SplitLeafView.rowHeight
         return NSSize(width: frame.width, height: max(0, frame.height - row))
     }
 
@@ -548,8 +659,9 @@ final class MainAreaController: NSViewController {
         let session = home.selected
         // Zoomed on another split, the main row is out of sight: nothing of
         // it shows, and its terminal is treated as covered.
-        let showing = git.isShowing(.main)
-        let active = git.activeMainTab
+        // Under the inbox it is always the terminal, never a tab over it.
+        let showing = inboxShown || git.isShowing(.main)
+        let active = inboxShown ? nil : git.activeMainTab
         // A pane, a file, a web page: anything that isn't a terminal is drawn
         // by the SwiftUI cover.
         let showsPane = showing && (active?.isPage ?? false)
@@ -577,6 +689,7 @@ final class MainAreaController: NSViewController {
     /// this has run, and the host asks the same of `GitPanelModel.focusCover`
     /// itself then (`TerminalHostViewController.swap`).
     private func keepKeyboardOffCoveredTerminal() {
+        guard !inboxShown else { return }
         let hidden = !git.isShowing(.main)
         guard git.activeMainTab != nil || hidden, let window = view.window,
               let main = home.selected?.surfaceView, window.firstResponder === main else { return }
@@ -595,6 +708,8 @@ final class MainAreaController: NSViewController {
     }
 
     @objc private func windowBecameKey(_ note: Notification) {
+        // ⌘↑ / ⌘↓ go with this window's inbox now.
+        MainMenu.syncInboxShortcuts(open: home.inbox.isOpen)
         DispatchQueue.main.async { [weak self] in self?.keepKeyboardOffCoveredTerminal() }
     }
 }
@@ -670,5 +785,100 @@ struct TabContent: View {
         let row = git.tabs(in: region).compactMap(\.filePath)
         let kept = previewTabs.keptBuilt(of: row)
         return row.filter { tab == .file($0) || kept.contains($0) }
+    }
+}
+
+/// The main area's own view: the tree of splits, and the inbox over it while
+/// the inbox is open. Laid out by hand, as the tree lays out its leaves: the
+/// band at its height along the top, the tree in the rest. The tree never
+/// learns why it is shorter; everything it does is in its own bounds.
+@MainActor
+final class MainAreaContainer: NSView {
+    var tree: NSView? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            guard let tree else { return }
+            tree.autoresizingMask = []
+            addSubview(tree)
+            needsLayout = true
+        }
+    }
+
+    var band: NSView? {
+        didSet {
+            guard band !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let band { addSubview(band) }
+            needsLayout = true
+        }
+    }
+
+    var bandHeight: CGFloat = 0 {
+        didSet { if bandHeight != oldValue { needsLayout = true } }
+    }
+
+    /// The band has the whole area and the tree is out of sight: inbox zero.
+    /// The tree keeps the frame it would have, so a terminal out of sight
+    /// keeps the size it comes back at.
+    var fillsWithBand = false {
+        didSet { if fillsWithBand != oldValue { needsLayout = true } }
+    }
+
+    /// The divider between the band and the tree was dragged: the band's new
+    /// height.
+    var onDragDivider: (CGFloat) -> Void = { _ in }
+    private lazy var divider: InboxDividerView = {
+        let view = InboxDividerView()
+        view.onDrag = { [weak self] y in self?.onDragDivider(y) }
+        return view
+    }()
+
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        let top = band == nil ? 0 : min(bandHeight, bounds.height)
+        band?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: fillsWithBand ? bounds.height : top)
+        tree?.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+        tree?.isHidden = band != nil && fillsWithBand
+        let showsDivider = band != nil && !fillsWithBand
+        if showsDivider {
+            if divider.superview !== self { addSubview(divider, positioned: .above, relativeTo: nil) }
+            // Over the hairline, a few points either side of it.
+            divider.frame = NSRect(x: 0, y: top - 4, width: bounds.width, height: 7)
+        } else if divider.superview != nil {
+            divider.removeFromSuperview()
+        }
+    }
+}
+
+/// The hairline under the inbox, to drag: the list taller and the terminal
+/// shorter, or the other way. Never the keyboard's.
+@MainActor
+final class InboxDividerView: NSView {
+    /// Where the hairline is to go, in the container's (flipped) space.
+    var onDrag: (CGFloat) -> Void = { _ in }
+    private var grab: CGFloat = 0
+
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .resizeUpDown)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let superview else { return }
+        // Where in the strip it was taken, so the line doesn't jump to the
+        // pointer.
+        let point = superview.convert(event.locationInWindow, from: nil)
+        grab = point.y - (frame.minY + 4)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let superview else { return }
+        let point = superview.convert(event.locationInWindow, from: nil)
+        onDrag(point.y - grab + 1)
     }
 }

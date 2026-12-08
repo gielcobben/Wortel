@@ -142,6 +142,10 @@ enum MainMenu {
     /// shows no ⌘1 to give.
     private static var sessionDigitItems: [NSMenuItem] = []
     private static var previewModeItems: [NSMenuItem] = []
+    /// ⌘↑ and ⌘↓ through the inbox's rows. They have their keys only while
+    /// the active window's inbox is open; otherwise the keys are the
+    /// terminal's, jumping between prompts (`syncInboxShortcuts`).
+    private static var inboxStepItems: [(item: NSMenuItem, key: String)] = []
 
     /// A menu item that's there for its shortcut only.
     @discardableResult
@@ -156,6 +160,13 @@ enum MainMenu {
 
     private static func arrow(_ key: Int) -> String {
         String(UnicodeScalar(UInt16(key))!)
+    }
+
+    /// The inbox opened or closed, or another window came forward.
+    static func syncInboxShortcuts(open: Bool) {
+        for (item, key) in inboxStepItems where item.keyEquivalent != (open ? key : "") {
+            item.keyEquivalent = open ? key : ""
+        }
     }
 
     static func syncPreviewShortcuts() {
@@ -349,6 +360,17 @@ enum MainMenu {
         nextAlert.keyEquivalentModifierMask = [.command, .option, .shift]
         addHidden(sessionMenu, "Next Waiting Session", #selector(AppDelegate.selectNextAttentionSession(_:)),
                   "]", [.command, .option])
+        // ⌘↑ / ⌘↓ walk the inbox's rows while it is open, as up and down walk
+        // a list. Keyless while it is closed (`syncInboxShortcuts`), so the
+        // terminal keeps them for its prompts, which they find nothing of
+        // inside an agent anyway.
+        for (title, action, key) in [
+            ("Previous in Inbox", #selector(AppDelegate.selectPreviousInInbox(_:)), up),
+            ("Next in Inbox", #selector(AppDelegate.selectNextInInbox(_:)), down),
+        ] {
+            let item = addHidden(sessionMenu, title, action, "", [.command])
+            inboxStepItems.append((item, key))
+        }
         // ⌘1…⌘9: the sessions by position. Shortcuts only: nine rows reading
         // "Session 1" … "Session 9" said nothing the sidebar doesn't, and made
         // this menu twice the length of any other. As Safari's ⌘1…⌘9 for tabs.
@@ -491,6 +513,10 @@ enum MainMenu {
         let toggleSidebar = viewMenu.addItem(withTitle: "Hide Sidebar", action: #selector(AppDelegate.toggleSessionSidebar(_:)), keyEquivalent: "b")
         toggleSidebar.keyEquivalentModifierMask = [.command]
         addHidden(viewMenu, "Hide Sidebar", #selector(AppDelegate.toggleSessionSidebar(_:)), "s", [.command, .option])
+        // ⇧⌘ and its first letter, as what you open is (docs/shortcuts.md).
+        // A checkmark while the window's inbox is open.
+        let inbox = viewMenu.addItem(withTitle: "Inbox", action: #selector(AppDelegate.toggleInbox(_:)), keyEquivalent: "i")
+        inbox.keyEquivalentModifierMask = [.command, .shift]
         // ⌥⌘B and ⌘J were Show Side Column and Show Bottom Strip, hiding and
         // showing the window's two fixed places. Those are splits like any
         // other now and nothing is hidden: ⌥⌘B opens Changes and Files on

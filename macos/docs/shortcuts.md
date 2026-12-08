@@ -49,6 +49,8 @@ Sessions take the keys Codex and cmux give their chats and workspaces.
 | Back / forward through the sessions you've been on | ⌃⌘[ / ⌃⌘] | Safari, Chrome (⌘[ / ⌘], with ⌃ added because those are the areas here) |
 | Session 1 to 9 | ⌘1 to ⌘9 | Codex, cmux |
 | Next waiting session | ⌥⇧⌘↓ (also ⌥⌘]) | Slack (⌥⇧↓, the next unread) |
+| Inbox: what is waiting on you, over the terminal | ⇧⌘I | (I for Inbox; ⇧⌘ as the side column's ⇧⌘C and ⇧⌘H open what they name) |
+| Next / previous row in the open inbox | ⌘↓ / ⌘↑ (the terminal's jump to prompt while it is closed) | Mail, Finder (up and down a list) |
 | Go to a session or a file, or run any command | ⌘P | VS Code, Cursor, Zed (quick open) |
 | Run a command (the palette, commands only) | ⇧⌘P | VS Code (command palette) |
 | Find a prompt you typed to an agent, and type it in again | ⌘Y | Safari, Chrome (History) |

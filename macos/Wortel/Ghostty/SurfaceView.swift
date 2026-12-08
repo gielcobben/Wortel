@@ -1939,6 +1939,9 @@ final class SurfaceView: NSView {
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
+        // The inbox just moved you to the next session by itself: a key meant
+        // for the one you answered is not typed into this one's question.
+        if InboxKeyHold.isHolding { return }
         Self.onKeyboardActivity?(self)
         // Return under a start's cover was pressed at a screen nobody has
         // seen: it is not typed, and neither is what follows it

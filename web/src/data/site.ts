@@ -922,6 +922,7 @@ export const SHORTCUTS: Shortcut[] = [
     ['⌥⌘↓', 'Next session'],
     ['⌘1…9', 'Jump to a session by its place in the sidebar'],
     ['⌥⇧⌘↓', 'Jump to the next waiting session'],
+    ['⇧⌘I', 'Show or hide the inbox: every session waiting on you'],
     ['⌃⌘[', 'Back through the sessions and tabs you were on'],
     ['⌃⌘]', 'Forward again'],
     ['⌥⌘P', 'Pin or unpin session'],

@@ -46,6 +46,14 @@ final class SplitLeafView: NSView {
         didSet { if isAtTop != oldValue { dress() } }
     }
 
+    /// No row at all: the page alone. The main row's while the inbox is open,
+    /// where the terminal under the list is a window into the session and
+    /// nothing else: no tabs, no + and no split buttons (`docs/decisions.md`,
+    /// 2026-12-06).
+    var hidesRow = false {
+        didSet { if hidesRow != oldValue { dress() } }
+    }
+
     init(bar: any LeafBar, body: NSView) {
         self.bar = bar
         self.body = body
@@ -80,16 +88,17 @@ final class SplitLeafView: NSView {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     private func dress() {
-        barHeight.constant = isAtTop ? Chrome.titlebarHeight : Self.rowHeight
+        barHeight.constant = hidesRow ? 0 : isAtTop ? Chrome.titlebarHeight : Self.rowHeight
+        bar.isHidden = hidesRow
         // One at a time: both active for a moment is a conflict.
-        if isAtTop {
+        if isAtTop && !hidesRow {
             pageUnderRow.isActive = false
             pageUnderBar.isActive = true
         } else {
             pageUnderBar.isActive = false
             pageUnderRow.isActive = true
         }
-        rowBand.isHidden = isAtTop
+        rowBand.isHidden = isAtTop || hidesRow
         bar.isTitlebar = isAtTop
         bar.strip.isOnPage = !isAtTop
         if !isAtTop {

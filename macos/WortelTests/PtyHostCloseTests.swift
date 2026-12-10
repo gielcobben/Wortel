@@ -1,4 +1,5 @@
 import XCTest
+import os
 
 /// A pty's descriptor is closed once, whichever way its host goes. A second
 /// close is never harmless: the kernel hands the freed number to the next
@@ -19,11 +20,14 @@ final class PtyHostCloseTests: XCTestCase {
 
         // Hold the pty's queue, so the reader's cancel handler waits behind
         // it. Held from inside: until the block runs, the handler can still
-        // go first.
-        let held = DispatchSemaphore(value: 0), holding = DispatchSemaphore(value: 0)
+        // go first. Waited for by looking, not on a semaphore: the main
+        // thread blocked on one the queue signals is a priority inversion,
+        // which Xcode reports (CI's runner ran the block at Utility,
+        // 2026-12-10).
+        let held = DispatchSemaphore(value: 0), holding = OSAllocatedUnfairLock(initialState: false)
         let queue = try XCTUnwrap(host?.readQueue)
-        host?.enqueue { holding.signal(); held.wait() }
-        holding.wait()
+        host?.enqueue { holding.withLock { $0 = true }; held.wait() }
+        while !holding.withLock({ $0 }) { usleep(1_000) }
 
         host?.release()     // the reader cancelled, its handler queued
         host = nil          // the host gone, the handler still to run

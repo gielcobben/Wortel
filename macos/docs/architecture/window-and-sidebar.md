@@ -184,6 +184,15 @@ would draw the session you are in.
   the window a click would land in (`NSWindow.windowNumber(at:)`), so a
   window covered there by another app, or by a preview window, stays where
   it is, and it does nothing once the button is up.
+- **The Dock icon shows the windows** (`DockOverview`,
+  `AppDelegate.applicationShouldHandleReopen`, since 2026-12-10). A click on
+  it while Wortel is already in front, with two or more main windows open
+  and not minimised, shows the Mac's App Exposé of Wortel's windows, through
+  the Dock's private `CoreDockSendNotification` (the Mission Control binary
+  with argument `2` if that symbol is gone). "Already in front" is active
+  and last made active over half a second ago (`lastBecameActive`), since
+  the Dock can activate Wortel just before the reopen event comes. From
+  another app, or with one window, the click does what it always did.
 - **A declared, empty folder** is drawn in the first window only
   (`sidebarGroups(in:)`); a folder with sessions is drawn in each window that
   has some.

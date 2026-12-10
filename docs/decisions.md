@@ -1874,6 +1874,26 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   it came as a double-click and zoomed, and that a zoom and back at once
   came as a 3 and a 4. And it starts no drag, since the zoom has just moved
   the row under the pointer.
+- **2026-12-10. A Dock click while Wortel is in front shows its windows.**
+  The owner works with a big window (an agent beside a page, sidebar
+  hidden) and a small one for everything else, and the small one gets lost
+  behind the big one: "I see myself clicking on the icon in the dock, and
+  for some reason I expect it to almost go into like this like native
+  macOS like window overview mode." With two or more main windows open
+  and Wortel already in front, a click on its Dock icon now shows the
+  Mac's own App Exposé of Wortel's windows (`DockOverview`,
+  `AppDelegate.applicationShouldHandleReopen`). That click did nothing
+  before, so it costs nobody anything. From another app the click only
+  brings Wortel forward, as everyone expects: the prototype showed the
+  overview from there too, an extra click on every switch with two windows
+  open, and was narrowed before it was merged. No overview of our own was
+  drawn: the Mac's already looks right, animates right and knows Spaces.
+  There is no public API for it, so it is the Dock's private
+  `CoreDockSendNotification("com.apple.expose.front.awake")`, found by
+  `dlsym`, and, if that is ever gone, the Mission Control app's binary with
+  argument `2`, which does the same from outside. The Dock can make
+  Wortel active a moment before the reopen event arrives, so "in front"
+  is active and active for over half a second: an estimate, not measured.
 
 ## Sidebar
 

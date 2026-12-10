@@ -624,6 +624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // MARK: - Focus tracking (drives "actively viewing" → no attention shout)
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        lastBecameActive = Date()
         manager?.appDidBecomeActive()
         processes.setInBackground(false)
         // Whatever happened to the work tree while we were away — a branch
@@ -1319,6 +1320,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
+
+    /// A click on the Dock icon while Wortel is already in front, with two or
+    /// more of its windows open, shows them side by side (`DockOverview`), so
+    /// the one behind is a click away. That click did nothing before. From
+    /// another app the click only brings Wortel forward, as it always did.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        let open = controllers.filter { $0.window.isVisible && !$0.window.isMiniaturized }
+        guard open.count >= 2 else { return true }
+        // The Dock may make Wortel active a moment before this arrives, so
+        // "active" alone can't tell the two clicks apart: in front for longer
+        // than the click itself takes is what says it already was.
+        let wasInFront = NSApp.isActive
+            && lastBecameActive.map { Date().timeIntervalSince($0) > 0.5 } ?? true
+        guard wasInFront else { return true }
+        DockOverview.show()
+        return false
+    }
+    /// When Wortel last came to the front, for the Dock click above.
+    private var lastBecameActive: Date?
 
     /// Give the last events a moment to leave, without blocking the main thread
     /// to do it.

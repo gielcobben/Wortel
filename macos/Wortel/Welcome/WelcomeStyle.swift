@@ -14,14 +14,10 @@ enum WelcomeStyle {
     static let ink2 = dynamic(light: 0x6b6960, dark: 0x9e9b90)
     /// The grey half of a two-tone heading.
     static let tone = dynamic(light: 0x9c998e, dark: 0x6c6a61)
-    static let line = dynamic(light: (0x1b1b17, 0.10), dark: (0xecebe6, 0.09))
     static let line2 = dynamic(light: (0x1b1b17, 0.16), dark: (0xecebe6, 0.15))
     /// The quiet button, a hovered row, a field.
     static let quiet = dynamic(light: (0x1b1b17, 0.06), dark: (0xecebe6, 0.08))
     static let accent = dynamic(light: 0x0070f5, dark: 0x4a9bff)
-    static let accentSoft = dynamic(light: (0x0070f5, 0.12), dark: (0x4a9bff, 0.16))
-    /// A card standing on the photo: the page's fog, opaque.
-    static let card = dynamic(light: 0xfbfaf7, dark: 0x151512)
     /// Over the photo at night, so it sits back as the site's does.
     static let veil = dynamic(light: (0x0a0a09, 0), dark: (0x0a0a09, 0.5))
 

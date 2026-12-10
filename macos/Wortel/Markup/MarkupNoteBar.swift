@@ -201,18 +201,18 @@ final class MarkupNoteBar: NSView, NSTextViewDelegate {
         // Using the apps under the marks is only a thing over the screen.
         for tool in MarkupTool.bar(overScreen: overScreen) {
             let button = HoverFillButton.glyph(tool.symbol, tool.name)
-            button.translatesAutoresizingMaskIntoConstraints = true
+            Self.byFrame(button)
             button.target = self
             button.action = #selector(pickTool(_:))
             button.tag = tools.count
             content.addSubview(button)
             tools.append((tool, button))
         }
-        divider.translatesAutoresizingMaskIntoConstraints = true
+        Self.byFrame(divider)
         content.addSubview(divider)
 
         // Only while there is something to clear: absent, not greyed.
-        clear.translatesAutoresizingMaskIntoConstraints = true
+        Self.byFrame(clear)
         clear.target = self
         clear.action = #selector(clearNote)
         content.addSubview(clear)
@@ -394,6 +394,17 @@ final class MarkupNoteBar: NSView, NSTextViewDelegate {
         }
         let lines = max(1, min(Self.mostLines, (used / Self.lineHeight).rounded(.up)))
         return lines * Self.lineHeight + Self.padding.height + Self.toolGap + Self.toolRow + 10
+    }
+
+    /// A titlebar control laid out by `layout()`'s frames instead: its own
+    /// size constraints go, or they fight the zero frame it has until the
+    /// first layout, and AppKit logs the conflict every time (14 lines a bar).
+    private static func byFrame(_ view: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = true
+        NSLayoutConstraint.deactivate(view.constraints.filter {
+            $0.secondItem == nil && ($0.firstAttribute == .width || $0.firstAttribute == .height)
+                && type(of: $0) == NSLayoutConstraint.self
+        })
     }
 
     override func layout() {

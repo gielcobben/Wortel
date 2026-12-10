@@ -328,6 +328,15 @@ final class SavedAgentTests: XCTestCase {
                        "/work/b")
     }
 
+    /// An owed resume that names no folder doesn't hide a sleeper's.
+    func testAnOwedResumeWithNoFolderLeavesTheSleepersFolder() {
+        let owed = OwedResume(agent: agentMarker(in: nil), conversationID: "c", input: "x\n")
+        let sleeper = SleepingAgent(marker: agentMarker(in: "/work/b"), conversationID: "c",
+                                    input: "codex resume c\n", waiting: false)
+        XCTAssertEqual(SavedAgent.shellFolder(cwd: "/work/a", owed: owed, asleep: sleeper, isFolder: { _ in true }),
+                       "/work/b")
+    }
+
     /// The agent's folder gone, or none known, or no agent: the session's.
     func testOtherwiseAShellStartsInTheSessionsFolder() {
         let owed = OwedResume(agent: agentMarker(in: "/work/gone"), conversationID: "c", input: "x\n")

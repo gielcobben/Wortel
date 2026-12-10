@@ -112,7 +112,7 @@ enum SavedAgent {
     /// folder that is gone is no place to start.
     static func shellFolder(cwd: String?, owed: OwedResume?, asleep: SleepingAgent?,
                             isFolder: (String) -> Bool = SavedAgent.isFolder) -> String? {
-        let agentFolder = owed.map { $0.agent.cwd } ?? asleep?.marker.cwd
+        let agentFolder = owed?.agent.cwd ?? asleep?.marker.cwd
         if let agentFolder, isFolder(agentFolder) { return agentFolder }
         return cwd
     }

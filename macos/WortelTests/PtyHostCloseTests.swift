@@ -20,13 +20,18 @@ final class PtyHostCloseTests: XCTestCase {
 
         // Hold the pty's queue, so the reader's cancel handler waits behind
         // it. Held from inside: until the block runs, the handler can still
-        // go first. Waited for by looking, not on a semaphore: the main
-        // thread blocked on one the queue signals is a priority inversion,
-        // which Xcode reports (CI's runner ran the block at Utility,
-        // 2026-12-10).
-        let held = DispatchSemaphore(value: 0), holding = OSAllocatedUnfairLock(initialState: false)
+        // go first. Both sides wait by looking, not on a semaphore: the
+        // pty's User-interactive queue blocked on one the test thread
+        // signals is a priority inversion, which Xcode reports when the
+        // test runs lower (CI's runner runs it at Utility, 2026-12-10;
+        // here, `taskpolicy -c utility`).
+        let holding = OSAllocatedUnfairLock(initialState: false)
+        let held = OSAllocatedUnfairLock(initialState: true)
         let queue = try XCTUnwrap(host?.readQueue)
-        host?.enqueue { holding.withLock { $0 = true }; held.wait() }
+        host?.enqueue {
+            holding.withLock { $0 = true }
+            while held.withLock({ $0 }) { usleep(1_000) }
+        }
         while !holding.withLock({ $0 }) { usleep(1_000) }
 
         host?.release()     // the reader cancelled, its handler queued
@@ -34,7 +39,7 @@ final class PtyHostCloseTests: XCTestCase {
         XCTAssertNotEqual(fcntl(master, F_GETFD), -1,
                           "closed before the reader's handler ran: the number is free under a live source")
 
-        held.signal()
+        held.withLock { $0 = false }
         queue.sync {}       // the handler has run
         XCTAssertEqual(fcntl(master, F_GETFD), -1, "the handler did not close the pty")
     }

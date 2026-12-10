@@ -241,6 +241,7 @@ final class SavedAgentTests: XCTestCase {
         XCTAssertTrue(restored.agentIsRunning)
         XCTAssertNil(restored.conversationID)
         XCTAssertNil(restored.heldUntilItReports)
+        XCTAssertEqual(restored.resume, .none, "running, it is owed nothing")
     }
 
     /// OpenCode names its conversation only in its reports, and reports only

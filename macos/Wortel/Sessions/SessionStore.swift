@@ -276,6 +276,8 @@ struct PersistedSession: Codable {
         // as absent: it costs that field, not the list. Strict, one such
         // field made the whole file unreadable, which starts the app with no
         // sessions (`SessionFileTests.testOneOddSessionDoesNotCostTheOthers`).
+        // The id still does that: a session without one that reads as a
+        // UUID fails the list, as before. No build has written one.
         id = try c.decode(UUID.self, forKey: .id)
         title = c.lenient(String.self, .title) ?? "shell"
         name = c.lenient(String.self, .name) ?? "Session"

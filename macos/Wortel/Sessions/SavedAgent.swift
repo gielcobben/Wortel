@@ -183,11 +183,14 @@ enum SavedAgent {
         let running = agentIsRunning || markerAgentPID() != nil
 
         // An agent still running is owed nothing: the marker mirrors onto the
-        // session, and its own turns say which conversation it is in.
+        // session, and its own turns say which conversation it is in. Any
+        // agent, not only one resumed exactly: a running crush was owed its
+        // launch line, which the shell never typed (it was not idle) but
+        // which a quit then saved as owed again (found by review 2026-12-10).
         // Anything less certain is owed, and the shell decides whether to
         // type it.
         var resume = Restored.Resume.none
-        if let agent, !agentIsRunning,
+        if let agent, !running,
            let input = AgentResumeStore.resumeInput(for: agent, at: point) {
             // It was asleep when this was saved: still asleep, and resumed
             // when the session is selected, not typed with the rest at

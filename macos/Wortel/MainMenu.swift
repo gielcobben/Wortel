@@ -760,7 +760,7 @@ enum MainMenu {
         let newWindow = windowMenu.addItem(withTitle: "New Window", action: #selector(AppDelegate.newWindow(_:)), keyEquivalent: "n")
         newWindow.keyEquivalentModifierMask = [.command, .shift]
         windowMenu.addItem(withTitle: "Move Session to New Window", action: #selector(AppDelegate.moveSessionToNewWindow(_:)), keyEquivalent: "")
-        windowMenu.addItem(withTitle: "Merge All Windows", action: #selector(AppDelegate.mergeAllWindows(_:)), keyEquivalent: "")
+        windowMenu.addItem(withTitle: "Merge All Windows", action: #selector(AppDelegate.mergeSessionWindows(_:)), keyEquivalent: "")
         windowMenu.addItem(.separator())
         windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")

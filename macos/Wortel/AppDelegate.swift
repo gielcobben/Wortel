@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var heldWelcomeEvents: [TelemetryEvent]? = []
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // No window tabs anywhere (every window is `.disallowed`), so none
+        // of AppKit's tab items in the Window menu either: its own Merge All
+        // Windows would sit beside ours.
+        NSWindow.allowsAutomaticWindowTabbing = false
         // Menu must exist before launch so key equivalents resolve immediately.
         NSApp.mainMenu = MainMenu.build()
         MainMenu.browserInFront = { [weak self] in self?.frontBrowser() != nil }
@@ -1052,8 +1056,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// Window ▸ Merge All Windows: every session into this window.
-    @objc func mergeAllWindows(_ sender: Any?) {
+    /// Window ▸ Merge All Windows: every session into this window. Not named
+    /// `mergeAllWindows(_:)`: that is NSWindow's own (window tabs), the key
+    /// window is ahead of this delegate in the responder chain, and with
+    /// tabbing off it greyed the item out, so ours was never asked.
+    @objc func mergeSessionWindows(_ sender: Any?) {
         guard controllers.count > 1 else { return }
         manager.mergeAllWindows()
         Telemetry.capture(.sessionMovedWindow(via: .merge))
@@ -2936,7 +2943,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return visibleRegions.count > 1
         }
 
-        if menuItem.action == #selector(mergeAllWindows(_:)) {
+        if menuItem.action == #selector(mergeSessionWindows(_:)) {
             return controllers.count > 1
         }
         if menuItem.action == #selector(moveSessionToNewWindow(_:)) {

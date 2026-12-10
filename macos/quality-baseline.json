@@ -40,7 +40,7 @@
   "TabStripTests": 9
  },
  "swiftlint": {
-  "discarded_notification_center_observer": 3,
+  "discarded_notification_center_observer": 2,
   "force_cast": 4,
   "force_try": 3,
   "unowned_variable_capture": 1

@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     NSMenuItemValidation {
     /// Notification userInfo key carrying the session UUID string, so a tap can
     /// route back to the right session.
-    private static let sessionKey = "sessionID"
+    nonisolated private static let sessionKey = "sessionID"
     private(set) var runtime: GhosttyRuntime!
     private var manager: SessionManager!
     /// Every main window, in the order they were opened. One per
@@ -557,7 +557,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                                agentsResumed: CountBucket(resumed),
                                                first: first, previousExit: previousExit,
                                                notifications: notifications))
-                Task { @MainActor [weak self] in self?.sendHeldWelcomeEvents() }
+                Task { @MainActor in self.sendHeldWelcomeEvents() }
             }
             // While the welcome is up it says both of these itself, and they
             // run when it ends (`welcomeEnded`).
@@ -2960,10 +2960,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 // MARK: - What the welcome asks of the app
 
 extension AppDelegate: WelcomeHost {
-    func welcomeRevealMainWindow(below window: NSWindow?) {
-        releaseMainWindow(below: window)
-    }
-
     /// The installer on a terminal's prompt, unsent, in the main window,
     /// which comes forward and takes the keyboard.
     func welcomeOfferInstall(_ line: String) -> Session? {
@@ -2978,13 +2974,13 @@ extension AppDelegate: WelcomeHost {
     }
 
     func welcomeAskForNotifications(_ answered: @escaping (Bool) -> Void) {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            DispatchQueue.main.async {
-                Self.notificationsAuthorized = granted
-                Self.notificationsDecided = true
-                Permissions.shared.refresh()
-                answered(granted)
-            }
+        Task { @MainActor in
+            let granted = (try? await UNUserNotificationCenter.current()
+                .requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            Self.notificationsAuthorized = granted
+            Self.notificationsDecided = true
+            Permissions.shared.refresh()
+            answered(granted)
         }
     }
 

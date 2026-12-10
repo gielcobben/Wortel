@@ -81,10 +81,8 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         // back into the event, which then reached nothing and every press
         // played the system's error sound (2026-12-04).
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self else { return event }
-                return self.arrow(event)
-            }
+            guard let self else { return event }
+            return self.arrow(event)
         }
         dotsClicks.pick = { [weak self] index in
             guard let self, self.model.pages.indices.contains(index) else { return }
@@ -162,7 +160,7 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
             _ = model.page
             _ = model.commandProblem
         } onChange: { [weak self] in
-            DispatchQueue.main.async { self?.placeDots() }
+            Task { @MainActor in self?.placeDots() }
         }
     }
 
@@ -180,7 +178,7 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
                 menuClicks.isHidden = true
             }
         } onChange: { [weak self] in
-            DispatchQueue.main.async { self?.placeMenu() }
+            Task { @MainActor in self?.placeMenu() }
         }
         if menuClicks.isHidden, model.menuHovered { model.menuHovered = false }
     }
@@ -209,7 +207,7 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     // ---- the end -------------------------------------------------------------
 
     /// Fade out and close: the main window is already where it will be.
-    func close(fading: Bool, then: @escaping () -> Void = {}) {
+    func close(fading: Bool, then: @escaping @MainActor @Sendable () -> Void = {}) {
         closingItself = true
         card?.close()
         card = nil

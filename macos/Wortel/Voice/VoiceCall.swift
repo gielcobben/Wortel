@@ -182,7 +182,7 @@ final class VoiceCall {
         speaker.onFirstAudio = { [weak self] in
             guard let self, self.state != .ended else { return }
             self.state = .speaking
-            self.listener.voiceIsSpeaking.value = true
+            self.listener.setVoiceAudible(true)
             if let stopped = self.stoppedTalkingAt {
                 // The gate says "stopped" after `buffersToStop` quiet buffers,
                 // about a quarter second after the voice actually stopped.
@@ -195,7 +195,7 @@ final class VoiceCall {
         speaker.onFinished = { [weak self] in
             guard let self, self.state != .ended else { return }
             self.panel.model.endClaudeLine()
-            self.listener.voiceIsSpeaking.value = false
+            self.listener.setVoiceAudible(false)
             if self.brain?.isResponding != true {
                 if self.carryOutAfterSpeaking() { return }
                 self.state = .listening
@@ -237,7 +237,7 @@ final class VoiceCall {
             speaker.pause()
             // Nothing plays while paused, so the user needs no raised voice
             // to be heard.
-            listener.voiceIsSpeaking.value = false
+            listener.setVoiceAudible(false)
             VoiceAudio.log.info("barge-in: paused the voice")
             confirmBargeIn(after: 0.8, giveUpAt: Date().addingTimeInterval(4))
         case .thinking:
@@ -260,7 +260,7 @@ final class VoiceCall {
             MainActor.assumeIsolated {
                 guard let self, let speaker = self.speaker, speaker.isPaused else { return }
                 let heard = self.listener.currentTurn
-                if VoiceText.takesTurn(heard), !VoiceText.isEcho(heard, of: speaker.recentlySaid) {
+                if VoiceText.takesTurn(heard), !self.listener.isEcho(heard, of: speaker.recentlySaid) {
                     VoiceAudio.log.info("barge-in: words heard, voice stopped")
                     self.interrupt()
                 } else if self.listener.isTalking, Date() < giveUpAt {
@@ -277,14 +277,14 @@ final class VoiceCall {
 
     private func resumeVoice() {
         guard let speaker, speaker.isPaused else { return }
-        listener.voiceIsSpeaking.value = true
+        listener.setVoiceAudible(true)
         speaker.resume()
     }
 
     private func wordsArrived(_ words: String) {
         guard let speaker else { return }
         let said = speaker.recentlySaid
-        if !said.isEmpty, VoiceText.isEcho(words, of: said) {
+        if !said.isEmpty, listener.isEcho(words, of: said) {
             // The voice's own words, heard back: not the user's turn.
             VoiceAudio.log.info("echo: dropped words heard back from the voice")
             listener.discardHeard()
@@ -340,7 +340,7 @@ final class VoiceCall {
             return
         }
         let said = speaker.recentlySaid
-        if !said.isEmpty, VoiceText.isEcho(turn, of: said) {
+        if !said.isEmpty, listener.isEcho(turn, of: said) {
             // The voice's own words, heard back and taken for a turn, made
             // it stop and answer itself: the repeats.
             VoiceAudio.log.info("echo: dropped a turn that was the voice's own words")
@@ -375,7 +375,7 @@ final class VoiceCall {
         let (heard, unsaid) = speaker.stop()
         noteHeard(heard)
         panel.model.endClaudeLine()
-        listener.voiceIsSpeaking.value = false
+        listener.setVoiceAudible(false)
         brain.interrupt(heard: heard, unsaid: [unsaid, unspoken].filter { !$0.isEmpty }.joined(separator: " "))
         unspoken = ""
         state = .listening

@@ -1198,6 +1198,22 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the sessions into another window instead was the safe choice, and was not
   the one chosen: a window you close is work you are done with, as in
   Terminal. Worktree sessions archive, as ⇧⌘W does.
+- **2026-12-11. Closing the last window hides it; the app stays running.**
+  As Mac apps do: the Dock icon brings the window back as it was, and ⌘Q
+  quits. Its sessions are kept running, not closed, since the quit it
+  replaces kept every one of them; closing them, as Terminal does, would end
+  work that until now survived. With no window shown, ⌘W and ⇧⌘W beep
+  rather than close something out of sight. Previews close with it, as they
+  did at quit. A voice call (Debug builds) goes on as it was, awake and
+  listening, its card at its size, where it was and not dimmed: closing the
+  window to keep talking is what the owner wants. The card itself, floating
+  over every app, is what shows the mic is live. Tried the same day and taken
+  out: the call going to sleep there (the owner wanted to keep talking), and
+  before that the card shrinking to a small pill while asleep (the card is
+  never made smaller by a window closing or hiding, or by Wortel going behind
+  another app). Asleep with the titlebar's call button in view, it still
+  shrinks into that button. The 2026-11-19 entry above still holds for
+  every window but the last.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

@@ -881,19 +881,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// The last window closes as the one window always did: the app quits
-    /// and every session survives in the keeper. Any other closes its
-    /// sessions, with the usual question if something runs in them, and goes
-    /// once the last of them has (`onWindowEmptied`). Cancelled, it stays.
+    /// The last window shown hides, its sessions as they were, and the app
+    /// stays running; the Dock icon brings it back (2026-12-11, before
+    /// which the app quit). Any other closes its sessions, with the usual
+    /// question if something runs in them, and goes once the last of them
+    /// has (`onWindowEmptied`). Cancelled, it stays.
     private func windowShouldClose(_ controller: MainWindowController) -> Bool {
-        // Minimized counts: it is still a window of yours.
-        let others = controllers.filter { $0 !== controller }
         let sessions = manager.sessions(in: controller.home)
-        guard !others.isEmpty, !sessions.isEmpty else { return true }
+        // An empty window closes whenever another window is kept, hidden or
+        // not: hidden, it would only come back empty with the Dock click.
+        if sessions.isEmpty, controllers.contains(where: { $0 !== controller }) { return true }
+        // Minimized counts: it is still a window of yours. Hidden doesn't.
+        let others = controllers.filter {
+            $0 !== controller && ($0.window.isVisible || $0.window.isMiniaturized)
+        }
+        guard !others.isEmpty else {
+            hideLastWindow(controller)
+            return false
+        }
+        guard !sessions.isEmpty else { return true }
         // Asked on this window, about these sessions, whichever is key.
         if active !== controller { controller.window.makeKeyAndOrderFront(nil) }
         manager.requestClose(sessions)
         return false
+    }
+
+    /// Out of sight, not closed: every session runs on, and comes back as it
+    /// was (`applicationShouldHandleReopen`). Previews go, as they did at
+    /// quit: alone they would be a terminal's pages with no terminal. A
+    /// voice call goes on as it was, awake and listening, its card on
+    /// screen as it is: closing the window to keep talking is the point.
+    private func hideLastWindow(_ controller: MainWindowController) {
+        controller.window.orderOut(nil)
+        previewWindows.closeAll()
+    }
+
+    /// Whether a main window is on screen (or in the Dock): with none, the
+    /// shortcuts that close what is in front have nothing in front.
+    private var showsMainWindow: Bool {
+        controllers.contains { $0.window.isVisible || $0.window.isMiniaturized }
     }
 
     private func windowClosed(_ controller: MainWindowController) {
@@ -1324,8 +1350,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// welcome ends, with it.
     private var alsoOpenedAtFirstLaunch: [String] = []
 
+    /// Closing the last window hides it and the app stays (2026-12-11,
+    /// `hideLastWindow`); ⌘Q quits. Settings or a preview closed last no
+    /// longer quits either.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        false
     }
 
     /// A click on the Dock icon while Wortel is already in front, with two or
@@ -1333,6 +1362,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// the one behind is a click away. That click did nothing before. From
     /// another app the click only brings Wortel forward, as it always did.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // The last window was closed, so hidden (`hideLastWindow`): back as
+        // it was. Not `flag`, which a voice call's floating card makes true.
+        let hidden = controllers.filter { !$0.window.isVisible && !$0.window.isMiniaturized }
+        if !showsMainWindow, let front = hidden.first(where: { $0 === active }) ?? hidden.first {
+            hidden.filter { $0 !== front }.forEach { $0.window.orderFront(nil) }
+            front.window.makeKeyAndOrderFront(nil)
+            return false
+        }
         let open = controllers.filter { $0.window.isVisible && !$0.window.isMiniaturized }
         guard open.count >= 2 else { return true }
         // The Dock may make Wortel active a moment before this arrives, so
@@ -1836,8 +1873,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             gitPanel.requestClose(tab)
             return
         }
+        // Every window closed, so hidden: nothing is in front to close.
+        guard showsMainWindow else { return NSSound.beep() }
         // The empty page after the last session closed: ⌘W is the window's,
-        // and the app goes with it.
+        // which hides it.
         if manager.sessions.isEmpty {
             window?.performClose(sender)
             return
@@ -2272,6 +2311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     @objc func closeWholeSession(_ sender: Any?) {
+        guard showsMainWindow else { return NSSound.beep() }
         manager.requestCloseSelected()
     }
 

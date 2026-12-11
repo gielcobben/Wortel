@@ -12,12 +12,30 @@ import SwiftUI
 /// The two tabs of the titlebar row.
 enum SettingsTab: String, CaseIterable {
     case general = "General"
+    #if DEBUG
+    /// The voice call prototype's settings (`VoiceRows`): Debug builds on
+    /// macOS 26 and later, as the call itself is.
+    case voice = "Voice"
+    #endif
     case updates = "Updates"
 
     var symbol: String {
         switch self {
         case .general: return "gearshape"
         case .updates: return "arrow.down.circle"
+        #if DEBUG
+        case .voice: return "waveform"
+        #endif
+        }
+    }
+
+    /// The tabs this build and this Mac have.
+    static var shown: [SettingsTab] {
+        allCases.filter { tab in
+            #if DEBUG
+            if tab == .voice, #unavailable(macOS 26.0) { return false }
+            #endif
+            return true
         }
     }
 }
@@ -129,6 +147,10 @@ struct SettingsRows: View {
             switch state.tab {
             case .general: GeneralRows(state: state, settings: settings)
             case .updates: UpdatesRows(updater: updater)
+            #if DEBUG
+            case .voice:
+                if #available(macOS 26.0, *) { VoiceRows() }
+            #endif
             }
         }
         .padding(SettingsMetrics.inset)
@@ -147,7 +169,7 @@ struct SettingsTabStrip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(SettingsTab.allCases, id: \.self) { tab in
+            ForEach(SettingsTab.shown, id: \.self) { tab in
                 SettingsTabButton(tab: tab, isActive: state.tab == tab) { state.show(tab) }
             }
         }
@@ -301,7 +323,7 @@ struct RowLabel: View {
 /// as the system's own settings group theirs, in the app's tokens (the
 /// bottom strip's band, which is the page's quietest fill). Rows that belong
 /// together share one, with a hairline between them.
-private struct SettingsBox<Rows: View>: View {
+struct SettingsBox<Rows: View>: View {
     @ViewBuilder let rows: Rows
 
     var body: some View {
@@ -313,7 +335,7 @@ private struct SettingsBox<Rows: View>: View {
 }
 
 /// The hairline between two rows of a box.
-private struct Hairline: View {
+struct Hairline: View {
     var body: some View {
         Rectangle()
             .fill(Color(nsColor: Chrome.hairline))
@@ -324,7 +346,7 @@ private struct Hairline: View {
 /// A small switch with its name and line, where a click on either flips it.
 /// The gesture is on the label alone: the switch takes its own clicks, and
 /// one on the whole row would flip it twice.
-private struct SwitchRow: View {
+struct SwitchRow: View {
     let title: String
     let note: String
     @Binding var isOn: Bool
@@ -355,7 +377,7 @@ private struct CommandRow: View {
     let command: String
 
     @FocusState private var editing: Bool
-    @State private var menuAnchor = MenuAnchor()
+    @State private var menuAnchor = SettingsMenuAnchor()
 
     /// It is any command, not a choice of agent, and the line has to say so:
     /// the menu only holds the agents found.
@@ -404,7 +426,7 @@ private struct CommandRow: View {
             .background(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
                 .fill(Color(nsColor: .textBackgroundColor)))
             // The field itself, for the menu to hang from.
-            .background(MenuAnchorView(anchor: menuAnchor))
+            .background(SettingsMenuAnchorView(anchor: menuAnchor))
             // The commit box's outline: a field's line, and the accent while
             // it has the keyboard.
             .overlay(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
@@ -444,7 +466,7 @@ private struct CommandRow: View {
 private struct StartFolderRow: View {
     let settings: AppSettings
 
-    @State private var menuAnchor = MenuAnchor()
+    @State private var menuAnchor = SettingsMenuAnchor()
     /// Bumped whenever a window becomes key, so the "not there now" line
     /// follows a disk being plugged or unplugged while Settings is open
     /// (nothing here is observed that would change with it).
@@ -499,7 +521,7 @@ private struct StartFolderRow: View {
             .background(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
                 .fill(Color(nsColor: .textBackgroundColor)))
             // The pop-up itself, for the menu to hang from.
-            .background(MenuAnchorView(anchor: menuAnchor))
+            .background(SettingsMenuAnchorView(anchor: menuAnchor))
             .overlay(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
                 .strokeBorder(Color(nsColor: Chrome.hairlineStrong)))
             .frame(width: SettingsMetrics.controlWidth)
@@ -560,10 +582,79 @@ private struct StartFolderRow: View {
     }
 }
 
+/// A row whose control is a pop-up of a few choices, drawn as the start
+/// folder's: the name and line on the left, the choice in front on the
+/// right, and a menu of all of them under it, the one in front checked.
+struct MenuRow: View {
+    struct Choice {
+        let title: String
+        var isOn = false
+        var isSeparator = false
+        var pick: () -> Void = {}
+
+        static let separator = Choice(title: "", isSeparator: true)
+    }
+
+    let title: String
+    let note: String
+    /// What the pop-up shows.
+    let value: String
+    let choices: () -> [Choice]
+    @State private var menuAnchor = SettingsMenuAnchor()
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            RowLabel(title: title, note: note)
+                .onTapGesture { show() }
+            Button(action: show) {
+                HStack(spacing: 0) {
+                    Text(value)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, 10)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .frame(width: Chrome.controlSize, height: Chrome.controlSize)
+                }
+                .frame(height: Chrome.controlSize)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .background(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor)))
+            .background(SettingsMenuAnchorView(anchor: menuAnchor))
+            .overlay(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
+                .strokeBorder(Color(nsColor: Chrome.hairlineStrong)))
+            .frame(width: SettingsMetrics.controlWidth)
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
+        }
+        .padding(.vertical, SettingRow.padding)
+    }
+
+    private func show() {
+        let menu = NSMenu()
+        for choice in choices() {
+            if choice.isSeparator {
+                menu.addItem(.separator())
+                continue
+            }
+            let item = ClosureMenuItem(title: choice.title, handler: choice.pick)
+            item.state = choice.isOn ? .on : .off
+            menu.addItem(item)
+        }
+        menuAnchor.pop(menu)
+    }
+}
+
 /// Where a menu hangs from: a view the size of whatever it is the background
 /// of, kept so a button elsewhere in the row can open a menu under it.
 @MainActor
-private final class MenuAnchor {
+final class SettingsMenuAnchor {
     weak var view: NSView?
 
     /// Open `menu` just under the anchor, from its leading edge and at least
@@ -578,8 +669,8 @@ private final class MenuAnchor {
     }
 }
 
-private struct MenuAnchorView: NSViewRepresentable {
-    let anchor: MenuAnchor
+struct SettingsMenuAnchorView: NSViewRepresentable {
+    let anchor: SettingsMenuAnchor
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()

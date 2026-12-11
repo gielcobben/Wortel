@@ -1,0 +1,264 @@
+import XCTest
+
+/// The voice call's text rules. A miss here is heard: a pause in the middle of
+/// a sentence, "asterisk" read out, or the voice repeating what was heard.
+final class VoiceTextTests: XCTestCase {
+
+    // MARK: - Pieces
+
+    /// A sentence is a piece once the next one has begun; the unfinished one
+    /// waits for more text.
+    func testSentencesBecomePiecesAsTheyEnd() {
+        let (pieces, rest) = VoiceText.pieces(from: "It's done. All tests pass. Want me to", isFirstOfReply: false)
+        XCTAssertEqual(pieces, ["It's done.", "All tests pass."])
+        XCTAssertEqual(rest, " Want me to")
+    }
+
+    /// A full stop with no space after it is part of a word: a file name or
+    /// a number, not a sentence's end.
+    func testFileNamesAndNumbersDoNotEndAPiece() {
+        let (pieces, rest) = VoiceText.pieces(from: "I changed main.swift to use 3.5 seconds", isFirstOfReply: false)
+        XCTAssertEqual(pieces, [])
+        XCTAssertEqual(rest, "I changed main.swift to use 3.5 seconds")
+    }
+
+    /// "e.g. " is not a sentence's end.
+    func testAbbreviationsDoNotEndAPiece() {
+        let (pieces, _) = VoiceText.pieces(from: "Some files, e.g. the tests, changed. Then", isFirstOfReply: false)
+        XCTAssertEqual(pieces, ["Some files, e.g. the tests, changed."])
+    }
+
+    /// The first piece of a reply may end at a comma once it has enough
+    /// words, so the voice starts sooner; later pieces wait for the sentence.
+    func testFirstPieceMayEndAtAComma() {
+        let (first, rest) = VoiceText.pieces(from: "Sure, I'll ask Claude Code to look, and then", isFirstOfReply: true)
+        XCTAssertEqual(first, ["Sure, I'll ask Claude Code to look,"])
+        XCTAssertEqual(rest, " and then")
+        let (later, _) = VoiceText.pieces(from: "Sure, I'll ask Claude Code to look, and then", isFirstOfReply: false)
+        XCTAssertEqual(later, [])
+    }
+
+    /// A comma after one or two words is too soon for a first piece.
+    func testFirstPieceNeedsEnoughWordsBeforeAComma() {
+        let (pieces, _) = VoiceText.pieces(from: "Sure, that works", isFirstOfReply: true)
+        XCTAssertEqual(pieces, [])
+    }
+
+    func testALineBreakEndsAPiece() {
+        let (pieces, rest) = VoiceText.pieces(from: "First line\nsecond", isFirstOfReply: false)
+        XCTAssertEqual(pieces, ["First line"])
+        XCTAssertEqual(rest, "second")
+    }
+
+    func testLastPieceIsWhatIsLeft() {
+        XCTAssertEqual(VoiceText.lastPiece("  Done  "), "Done")
+        XCTAssertNil(VoiceText.lastPiece("  \n "))
+    }
+
+    // MARK: - Speakable
+
+    func testMarkdownIsTakenOut() {
+        XCTAssertEqual(VoiceText.speakable("**Fixed** the `login` test"), "Fixed the login test")
+        XCTAssertEqual(VoiceText.speakable("- First item"), "First item")
+        XCTAssertEqual(VoiceText.speakable("## Summary"), "Summary")
+        XCTAssertEqual(VoiceText.speakable("See [the docs](https://example.com/a) for more"), "See the docs for more")
+        XCTAssertEqual(VoiceText.speakable("Open https://example.com now"), "Open now")
+    }
+
+    // MARK: - Heard
+
+    /// Cut back to the last whole word: a word cut in half counts as unheard.
+    func testHeardEndsAtAWholeWord() {
+        let piece = "The build passed and two tests were fixed."
+        XCTAssertEqual(VoiceText.heard(piece, fraction: 0.5), "The build passed and")
+        XCTAssertEqual(VoiceText.heard(piece, fraction: 0), "")
+        XCTAssertEqual(VoiceText.heard(piece, fraction: 1), piece)
+        XCTAssertEqual(VoiceText.heard(piece, fraction: 0.05), "")
+    }
+
+    func testInterruptionNoteSaysWhatWasAndWasNotSaid() {
+        let note = VoiceText.interruptionNote(heard: "The build passed", unsaid: "and two tests were fixed.")
+        XCTAssertTrue(note.contains("\"The build passed\""))
+        XCTAssertTrue(note.contains("\"and two tests were fixed.\""))
+        XCTAssertTrue(VoiceText.interruptionNote(heard: "", unsaid: "Hello").contains("before hearing any"))
+        let long = VoiceText.interruptionNote(heard: "A", unsaid: String(repeating: "x", count: 1000), limit: 10)
+        XCTAssertTrue(long.contains("xxxxxxxxxx\u{2026}"))
+        XCTAssertFalse(long.contains(String(repeating: "x", count: 11)))
+    }
+
+    // MARK: - Taking a turn
+
+    /// "Mm-hm" and "yeah" while the voice talks are listening, not a turn.
+    func testBackchannelsDoNotTakeATurn() {
+        for sound in ["mm-hm", "Yeah.", "okay", "uh huh", "", "  "] {
+            XCTAssertFalse(VoiceText.takesTurn(sound), sound)
+        }
+        for turn in ["wait", "No, the other file", "yeah but what about the tests"] {
+            XCTAssertTrue(VoiceText.takesTurn(turn), turn)
+        }
+    }
+
+    // MARK: - Claude Code's last message
+
+    private func transcript(_ entries: [[String: Any]]) -> Data {
+        entries.map { String(data: try! JSONSerialization.data(withJSONObject: $0), encoding: .utf8)! }
+            .joined(separator: "\n").data(using: .utf8)!
+    }
+
+    private func assistant(_ blocks: [[String: Any]], sidechain: Bool = false) -> [String: Any] {
+        ["type": "assistant", "isSidechain": sidechain, "message": ["content": blocks]]
+    }
+
+    /// The whole last message, not its first paragraph, and not a subagent's.
+    func testLastMessageIsTheWholeOfIt() {
+        let data = transcript([
+            assistant([["type": "text", "text": "Earlier."]]),
+            ["type": "user", "message": ["content": "do it"]],
+            assistant([["type": "text", "text": "Fixed it.\n\nThe cause was a race in the keeper."]]),
+            assistant([["type": "thinking", "thinking": ""]]),
+            assistant([["type": "text", "text": "subagent words"]], sidechain: true),
+        ])
+        XCTAssertEqual(VoiceText.lastClaudeMessage(data), "Fixed it.\n\nThe cause was a race in the keeper.")
+    }
+
+    /// A question Claude Code is asking comes with its options.
+    func testLastMessageCarriesAQuestionAndItsOptions() {
+        let data = transcript([
+            assistant([["type": "tool_use", "name": "AskUserQuestion", "input": [
+                "questions": [["question": "Which branch?", "options": [["label": "main"], ["label": "dev"]]]],
+            ]]]),
+        ])
+        XCTAssertEqual(VoiceText.lastClaudeMessage(data), "Claude Code asks: Which branch? Options: main; dev")
+    }
+
+    func testALongMessageIsCut() {
+        let data = transcript([assistant([["type": "text", "text": String(repeating: "a", count: VoiceText.updateLimit + 50)]])])
+        let message = VoiceText.lastClaudeMessage(data) ?? ""
+        XCTAssertTrue(message.hasSuffix("(cut here: the rest is in the terminal)"))
+        XCTAssertTrue(message.count < VoiceText.updateLimit + 60)
+    }
+
+    // MARK: - Echo and the end of a turn
+
+    /// The voice's own sentence, heard back through the microphone, is echo;
+    /// the user cutting in is not, even next to a few echoed words.
+    func testTheVoiceHeardBackIsEcho() {
+        let said = "Sure. The failing test checks how a session comes back after the keeper restarts."
+        XCTAssertTrue(VoiceText.isEcho("the failing test checks how a session", of: said))
+        XCTAssertTrue(VoiceText.isEcho("comes back after the keeper", of: said))
+        XCTAssertFalse(VoiceText.isEcho("wait, stop", of: said))
+        XCTAssertFalse(VoiceText.isEcho("keeper restarts no wait stop that", of: said))
+        XCTAssertFalse(VoiceText.isEcho("anything", of: ""))
+        XCTAssertFalse(VoiceText.isEcho("", of: said))
+    }
+
+    /// A turn that stops mid-sentence waits longer for the rest.
+    func testATurnThatStopsMidSentenceWaitsLonger() {
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "Can you run the tests?"), 0.7)
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "So I want to"), 1.5)
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "and um"), 1.5)
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "first the tests,"), 1.5)
+    }
+
+    // MARK: - What Claude Code is doing now
+
+    private func turnTranscript(_ entries: [[String: Any]]) -> Data {
+        let lines = entries.map { String(data: try! JSONSerialization.data(withJSONObject: $0), encoding: .utf8)! }
+        return Data((lines.joined(separator: "\n") + "\n").utf8)
+    }
+
+    private func assistant(_ blocks: [[String: Any]], at stamp: String) -> [String: Any] {
+        ["type": "assistant", "timestamp": stamp, "message": ["role": "assistant", "content": blocks]]
+    }
+
+    /// Early in a turn the newest text in the transcript is the previous
+    /// turn's summary. Handed over as "its last message", the voice said
+    /// Claude Code was done while it was still working.
+    func testActivityIgnoresThePreviousTurnsMessage() {
+        let data = turnTranscript([
+            ["type": "user", "message": ["role": "user", "content": "Fix the login test"]],
+            assistant([["type": "text", "text": "Fixed. All tests pass."]], at: "2026-12-11T10:00:00.000Z"),
+            ["type": "user", "message": ["role": "user", "content": "Now add timing logs"]],
+            assistant([["type": "tool_use", "id": "1", "name": "Edit",
+                        "input": ["file_path": "/Users/me/app/VoiceListener.swift"]]], at: "2026-12-11T10:01:00.500Z"),
+            ["type": "user", "message": ["role": "user", "content": [["type": "tool_result", "tool_use_id": "1", "content": "ok"]]]],
+        ])
+        let activity = VoiceText.claudeActivity(data)
+        XCTAssertNil(activity.messageThisTurn)
+        XCTAssertEqual(activity.lastStep, "editing VoiceListener.swift")
+        XCTAssertEqual(activity.lastEntryAt, ISO8601DateFormatter().date(from: "2026-12-11T10:01:00Z")?.addingTimeInterval(0.5))
+    }
+
+    func testActivityKeepsWhatWasSaidThisTurn() {
+        let data = turnTranscript([
+            ["type": "user", "message": ["role": "user", "content": "Run the tests"]],
+            assistant([["type": "text", "text": "Running them now."],
+                       ["type": "tool_use", "id": "2", "name": "Bash",
+                        "input": ["command": "xcodebuild test", "description": "Run the unit tests"]]], at: "2026-12-11T10:02:00Z"),
+        ])
+        let activity = VoiceText.claudeActivity(data)
+        XCTAssertEqual(activity.messageThisTurn, "Running them now.")
+        XCTAssertEqual(activity.lastStep, "running: Run the unit tests")
+    }
+
+    func testWakePhrases() {
+        XCTAssertEqual(VoiceText.afterWake("Hey Claude, what's the status?"), "what's the status")
+        XCTAssertEqual(VoiceText.afterWake("hey claude"), "")
+        XCTAssertEqual(VoiceText.afterWake("Okay, wake up."), "")
+        XCTAssertEqual(VoiceText.afterWake("I\u{2019}m back, where were we"), "where were we")
+        XCTAssertNil(VoiceText.afterWake("I was talking to someone else"))
+        XCTAssertNil(VoiceText.afterWake("Claude is great"))
+    }
+
+    func testDroppingTheWordsATurnTook() {
+        XCTAssertEqual(VoiceText.dropping(3, wordsFrom: "thanks for that now check it"), "now check it")
+        XCTAssertEqual(VoiceText.dropping(0, wordsFrom: "hello there"), "hello there")
+        XCTAssertEqual(VoiceText.dropping(5, wordsFrom: "only three words"), "")
+    }
+
+    func testSearchCallFindsWhatWasSaidInOrder() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let entries: [VoiceText.CallEntry] = [
+            .init(at: start, who: .user, text: "Could you hang up the call yourself when we're done?"),
+            .init(at: start.addingTimeInterval(5), who: .voice, text: "Not yet, I can't end the call myself."),
+            .init(at: start.addingTimeInterval(60), who: .user, text: "Let's look at the settings tab."),
+            .init(at: start.addingTimeInterval(70), who: .sent, text: "Move the Voice tab between General and Updates."),
+        ]
+        let now = start.addingTimeInterval(300)
+        let found = VoiceText.searchCall(entries, for: "did we talk about hanging up the call?", now: now)
+        XCTAssertTrue(found.hasPrefix("1 of 4"), found)
+        XCTAssertTrue(found.contains("5 min ago, the user said: Could you hang up"), found)
+
+        let tab = VoiceText.searchCall(entries, for: "voice tab", now: now)
+        XCTAssertTrue(tab.contains("you sent Claude Code: Move the Voice tab"), tab)
+        XCTAssertTrue(tab.contains("the user said: Let's look at the settings tab."), tab)
+        // Oldest first.
+        XCTAssertLessThan(tab.range(of: "settings tab")!.lowerBound, tab.range(of: "Move the Voice")!.lowerBound)
+
+        XCTAssertTrue(VoiceText.searchCall(entries, for: "pricing", now: now).hasPrefix("Nothing in this call"))
+        XCTAssertTrue(VoiceText.searchCall(entries, for: "", now: now).hasPrefix("The latest of this call"))
+        XCTAssertEqual(VoiceText.searchCall([], for: "x", now: now), "Nothing has been said in this call yet.")
+    }
+
+    func testStem() {
+        XCTAssertEqual(VoiceText.stem("hanging"), "hang")
+        XCTAssertEqual(VoiceText.stem("settings"), "setting")
+        XCTAssertEqual(VoiceText.stem("stopped"), "stop")
+        XCTAssertEqual(VoiceText.stem("tabs"), "tab")
+        XCTAssertEqual(VoiceText.stem("bus"), "bus")
+    }
+
+    func testSearchCallCutsALongEntryRoundTheMatch() {
+        let long = String(repeating: "filler words here ", count: 60) + "the shadow is done " + String(repeating: "more text ", count: 60)
+        let found = VoiceText.searchCall([.init(at: Date(), who: .wortel, text: long)], for: "shadow", now: Date())
+        XCTAssertTrue(found.contains("the shadow is done"), found)
+        XCTAssertLessThan(found.count, 520)
+    }
+
+    func testSpokenDuration() {
+        XCTAssertEqual(VoiceText.spokenDuration(4.4), "4 s")
+        XCTAssertEqual(VoiceText.spokenDuration(120), "2 min")
+        XCTAssertEqual(VoiceText.spokenDuration(130), "2 min 10 s")
+        XCTAssertEqual(VoiceText.spokenDuration(3900), "1 h 5 min")
+    }
+}

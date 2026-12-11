@@ -720,6 +720,10 @@ targets:
       # whole JSON blob on a banner is worse than the fixed text it replaced,
       # and nothing about that throws. Foundation only.
       - path: Wortel/Sessions/AgentAnswer.swift
+      # The voice call's text rules: where a streamed reply is cut into pieces
+      # to speak, what is taken out before one is spoken, what was heard of an
+      # interrupted piece. Every miss is heard, not seen. Foundation only.
+      - path: Wortel/Voice/VoiceText.swift
       # A session's ten ports. A block handed out twice, or one that moves
       # between launches, is two dev servers fighting over a port with nothing
       # on screen saying why. Foundation and Darwin only.

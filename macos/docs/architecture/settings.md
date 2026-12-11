@@ -40,6 +40,12 @@ A row that survives gets a dated line in `docs/decisions.md`.
 | Beta updates | `WortelBetaUpdates` in the app's defaults, through `Updater.getsBetaUpdates` and `setGetsBetaUpdates` | `Updater.allowedChannels(for:)`, which Sparkle asks on each check |
 | Share anonymous usage data | `TelemetrySettings.isEnabledByUser`, through `Telemetry.setReporting` | `TelemetrySettings.isEnabled` |
 
+A Debug build on macOS 26 has a third tab, Voice, holding the voice call
+prototype's settings (`docs/voice-call.md`). It is not held to the rules
+above: the call is a prototype that never ships, and the tab is for trying it
+different ways. Before the call could ship, each of its rows would have to be
+argued for like any other, and most would go.
+
 The last three are the Updates tab, and are absent on a build where they can do
 nothing (a development build has no updater and never reports): absent, not
 greyed. Beta updates shows on every build that updates, so anyone can join

@@ -1,0 +1,465 @@
+#if DEBUG
+import AVFAudio
+import Foundation
+
+/// The voice of a call (`VoiceCall`): pieces of a reply, spoken one after
+/// another as they arrive, with Apple's on-device speech synthesizer, played
+/// through the call's engine (`VoiceAudio`) so the echo cancellation hears it.
+///
+/// It keeps where each piece starts and how long it is in the player's frames,
+/// so when the voice is cut off it can say what was heard and what wasn't
+/// (`stop`). A piece still being made counts its frames so far.
+///
+/// Main thread, except the synthesizer's buffer callback, which hops to main
+/// with each buffer. A `generation` that moves on with every stop drops what
+/// was still on its way from before.
+@available(macOS 26.0, *)
+@MainActor
+final class VoiceSpeaker {
+    private let audio: VoiceAudio
+    private let synthesizer = AVSpeechSynthesizer()
+    let voice: AVSpeechSynthesisVoice?
+
+    /// One piece of a reply, once it has been handed to the synthesizer.
+    private struct Scheduled {
+        let text: String
+        let start: AVAudioFramePosition
+        var frames: AVAudioFramePosition
+        var finishedMaking = false
+        /// Where each word starts, in the player's frames from `start`, and
+        /// where it ends in `text`: the synthesizer's word markers.
+        var words: [Word] = []
+    }
+
+    struct Word {
+        let offset: AVAudioFramePosition
+        let end: String.Index
+    }
+
+    private var waiting: [String] = []
+    private var scheduled: [Scheduled] = []
+    private var making = false
+    private var replyFinished = true
+    private var buffersInFlight = 0
+    private var generation = 0
+    private(set) var isPaused = false
+
+    /// The first sound of a reply has been sent to the speaker.
+    var onFirstAudio: (() -> Void)?
+    /// Everything of the reply has been played.
+    var onFinished: (() -> Void)?
+
+    init(audio: VoiceAudio, language: String) {
+        self.audio = audio
+        self.voice = Self.chosenVoice(for: language)
+    }
+
+    /// What the voice has said lately, to tell its own words heard back
+    /// through the microphone from the user's (`VoiceText.isEcho`): while it
+    /// speaks, and for three seconds after, as speech recognition runs
+    /// behind the sound. Empty after that.
+    ///
+    /// Only what has been played. It used to hold every piece as soon as it
+    /// was queued, so words the user said that matched what the voice was
+    /// *about* to say were dropped as echo, and an interruption could go
+    /// unheard.
+    var recentlySaid: String {
+        let earlier = (finishedAt.map { Date().timeIntervalSince($0) < 3 } ?? false) ? said : ""
+        guard isSpeaking else { return earlier }
+        // A little past the speaker, for markers that run a few ms early.
+        let now = heard(upTo: audio.playedFrames + frames(0.3), margin: 0).heard
+        return [earlier, now].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+    private var said = ""
+    private var finishedAt: Date?
+
+    /// Keep what was heard of the reply that just ended, for `recentlySaid`.
+    private func remember(_ heard: String) {
+        let earlier = (finishedAt.map { Date().timeIntervalSince($0) < 3 } ?? false) ? said : ""
+        said = String([earlier, heard].filter { !$0.isEmpty }.joined(separator: " ").suffix(4_000))
+        finishedAt = Date()
+    }
+
+    /// Whether anything is being made or played.
+    var isSpeaking: Bool {
+        !waiting.isEmpty || making || buffersInFlight > 0
+    }
+
+    /// Start a new reply. Pieces follow with `say`, and `finishReply` says
+    /// there are no more.
+    func beginReply() {
+        replyFinished = false
+        firstAudioSent = false
+    }
+
+    func say(_ piece: String) {
+        let text = VoiceText.speakable(piece)
+        guard !text.isEmpty else { return }
+        waiting.append(text)
+        makeNext()
+    }
+
+    func finishReply() {
+        replyFinished = true
+        finishIfDone()
+    }
+
+    /// A short line said outside any reply, like "I'm listening."
+    func announce(_ line: String) {
+        beginReply()
+        say(line)
+        finishReply()
+    }
+
+    // MARK: Pause, resume, stop
+
+    /// Silence at once, keeping everything, for the moment it takes to tell
+    /// whether someone is talking over the voice or only made a sound.
+    func pause() {
+        guard isSpeaking, !isPaused else { return }
+        audio.player.pause()
+        isPaused = true
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        if buffersInFlight > 0 { audio.player.play() } else { startPlayingIfReady() }
+    }
+
+    /// Stop for good: what was heard, and what was not said.
+    @discardableResult
+    func stop() -> (heard: String, unsaid: String) {
+        let (heard, unsaid) = heard(upTo: audio.playedFrames, margin: frames(0.15))
+        let rest = (unsaid + waiting).joined(separator: " ")
+        VoiceAudio.log.info("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
+        reset()
+        remember(heard)
+        return (heard, rest)
+    }
+
+    /// What of the reply in progress has been played so far, a word at a
+    /// time: what the call shows as it speaks. Empty between replies.
+    func spokenSoFar() -> String {
+        // A word shows as it starts rather than once it is over: an eighth
+        // of a second ahead of the speaker, about the length of a short word.
+        guard audio.player.isPlaying else { return "" }
+        return heard(upTo: audio.playedFrames + frames(0.125), margin: 0).heard
+    }
+
+    /// The reply's text split at `played`: whole words whose start is at
+    /// least `margin` before it count as heard. By the synthesizer's word
+    /// markers (measured 2026-12-11, Ava Premium: exact to the frame); a
+    /// piece without them falls back to its share of the frames.
+    ///
+    /// The share was all there was before, and it ran ahead: a piece still
+    /// being made counted only its frames so far, so the share of it played
+    /// came out too big, and words not yet heard were reported as heard.
+    private func heard(upTo played: AVAudioFramePosition, margin: AVAudioFramePosition) -> (heard: String, unsaid: [String]) {
+        var heard: [String] = []
+        var unsaid: [String] = []
+        for piece in scheduled {
+            let end = piece.start + piece.frames
+            if piece.frames > 0, end <= played, piece.finishedMaking {
+                heard.append(piece.text)
+                continue
+            }
+            guard piece.frames > 0, piece.start < played else {
+                unsaid.append(piece.text)
+                continue
+            }
+            let part: String
+            if !piece.words.isEmpty {
+                let into = played - piece.start - margin
+                part = piece.words.last(where: { $0.offset <= into })
+                    .map { String(piece.text[..<$0.end]) } ?? ""
+            } else {
+                part = VoiceText.heard(piece.text, fraction: Double(played - piece.start) / Double(max(piece.frames, 1)))
+            }
+            let trimmed = part.trimmingCharacters(in: .whitespaces)
+            if !trimmed.isEmpty { heard.append(trimmed) }
+            let rest = piece.text.dropFirst(part.count).trimmingCharacters(in: .whitespaces)
+            if !rest.isEmpty { unsaid.append(rest) }
+        }
+        return (heard.joined(separator: " "), unsaid)
+    }
+
+    private func frames(_ seconds: Double) -> AVAudioFramePosition {
+        AVAudioFramePosition(seconds * audio.playFormat.sampleRate)
+    }
+
+    private func reset() {
+        generation += 1
+        synthesizer.stopSpeaking(at: .immediate)
+        audio.player.stop()
+        waiting = []
+        scheduled = []
+        making = false
+        buffersInFlight = 0
+        isPaused = false
+        replyFinished = true
+    }
+
+    // MARK: Making and playing
+
+    private var firstAudioSent = false
+
+    /// Audio a piece has ready, at least this much, is handed to the player
+    /// as one buffer: 100ms. The synthesizer makes buffers of 7 to 12ms
+    /// (Ava Premium: 841 of them for ten seconds of speech), and scheduling
+    /// each through a hop to the main thread starved the player whenever main
+    /// was busy for longer than one of them. Every starve was a click.
+    nonisolated static let chunkFrames: AVAudioFrameCount = 4_800
+    /// How much is queued before a reply starts to play, so a busy moment on
+    /// the main thread is absorbed rather than heard: 200ms. The synthesizer
+    /// makes speech about five times faster than it plays, so the wait is
+    /// about 40ms.
+    static let cushionFrames: AVAudioFramePosition = 9_600
+
+    private func makeNext() {
+        guard !making, !waiting.isEmpty else { return }
+        making = true
+        let text = waiting.removeFirst()
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        let generation = self.generation
+        // Where it starts: after what is already scheduled, or now.
+        let start = max(scheduled.last.map { $0.start + $0.frames } ?? 0, audio.playedFrames)
+        scheduled.append(Scheduled(text: text, start: start, frames: 0))
+        let index = scheduled.count - 1
+        let chunker = Chunker(target: audio.playFormat)
+        let source = SourceFormat()
+        let playRate = audio.playFormat.sampleRate
+        synthesizer.write(utterance, toBufferCallback: { [weak self] buffer in
+            // The synthesizer's own queue: converted and gathered here, so
+            // main sees a buffer every 100ms instead of every 10.
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            source.note(pcm.format)
+            let ended = pcm.frameLength == 0
+            let chunk = ended ? chunker.finish() : chunker.add(pcm)
+            guard chunk != nil || ended else { return }
+            nonisolated(unsafe) let handed = chunk
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.received(handed, ended: ended, generation: generation, index: index)
+                }
+            }
+        }, toMarkerCallback: { [weak self] markers in
+            // The same queue. A marker's offset is in bytes of the
+            // synthesizer's own audio (22.05 kHz mono float: 4 a frame),
+            // which comes before the marker, so its format is known here.
+            guard let (bytesPerFrame, rate) = source.format else { return }
+            let words: [(AVAudioFramePosition, NSRange)] = markers.filter { $0.mark == .word }.map {
+                let frame = Double($0.byteSampleOffset) / bytesPerFrame
+                return (AVAudioFramePosition(frame * playRate / rate), $0.textRange)
+            }
+            guard !words.isEmpty else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.marked(words, generation: generation, index: index)
+                }
+            }
+        })
+    }
+
+    private func marked(_ words: [(AVAudioFramePosition, NSRange)], generation: Int, index: Int) {
+        guard generation == self.generation, scheduled.indices.contains(index) else { return }
+        let text = scheduled[index].text
+        for (offset, range) in words {
+            guard let range = Range(range, in: text) else { continue }
+            scheduled[index].words.append(Word(offset: offset, end: range.upperBound))
+        }
+    }
+
+    private func received(_ chunk: AVAudioPCMBuffer?, ended: Bool, generation: Int, index: Int) {
+        guard generation == self.generation, scheduled.indices.contains(index) else { return }
+        if let chunk, chunk.frameLength > 0 {
+            scheduled[index].frames += AVAudioFramePosition(chunk.frameLength)
+            buffersInFlight += 1
+            audio.player.scheduleBuffer(chunk, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                let speaker = self
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { speaker?.played(generation: generation) }
+                }
+            }
+        }
+        if ended {
+            scheduled[index].finishedMaking = true
+            making = false
+        }
+        startPlayingIfReady()
+        if ended {
+            makeNext()
+            finishIfDone()
+        }
+    }
+
+    /// Play once the cushion is queued, or once there is nothing more coming
+    /// for now (a short reply, or the end of what the model has said so far).
+    private func startPlayingIfReady() {
+        guard !audio.player.isPlaying, !isPaused, buffersInFlight > 0 else { return }
+        let queued = (scheduled.last.map { $0.start + $0.frames } ?? 0) - audio.playedFrames
+        guard queued >= Self.cushionFrames || !making else { return }
+        audio.player.play()
+        if !firstAudioSent {
+            firstAudioSent = true
+            onFirstAudio?()
+        }
+    }
+
+    /// Times the player ran dry in the middle of a piece: each is a click or
+    /// a stutter. Counted for the call's log, which says whether the cushion
+    /// is enough.
+    private(set) var gaps = 0
+
+    private func played(generation: Int) {
+        guard generation == self.generation else { return }
+        buffersInFlight -= 1
+        if buffersInFlight == 0, making, !isPaused {
+            gaps += 1
+            VoiceAudio.log.notice("voice ran dry mid-piece (\(self.gaps, privacy: .public) so far)")
+        }
+        finishIfDone()
+    }
+
+    private func finishIfDone() {
+        guard replyFinished, waiting.isEmpty, !making, buffersInFlight == 0 else { return }
+        // Stopped between replies, so the player's clock starts again at the
+        // next reply's first sound and the frame sums stay small.
+        remember(scheduled.map(\.text).joined(separator: " "))
+        audio.player.stop()
+        scheduled = []
+        onFinished?()
+    }
+
+    // MARK: Choosing a voice
+
+    /// The voice picked in Settings (`VoiceSettings.voice`) when it is
+    /// installed and speaks `language`, otherwise the best one.
+    static func chosenVoice(for language: String) -> AVSpeechSynthesisVoice? {
+        if let id = VoiceSettings.voice, let voice = AVSpeechSynthesisVoice(identifier: id),
+           voice.language.hasPrefix(language) {
+            return voice
+        }
+        return bestVoice(for: language)
+    }
+
+    /// The voices installed for `language`, best first, then by name: what
+    /// the Voice tab offers.
+    static func voices(for language: String) -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix(language) && !$0.voiceTraits.contains(.isNoveltyVoice) }
+            .sorted { a, b in
+                a.quality != b.quality ? a.quality.rawValue > b.quality.rawValue : a.name < b.name
+            }
+    }
+
+    /// The best voice installed for `language` ("en", "nl"): Premium, then
+    /// Enhanced, then any. Siri's voices are not offered to apps; a Premium
+    /// voice is downloaded in System Settings, Accessibility, Spoken Content.
+    static func bestVoice(for language: String) -> AVSpeechSynthesisVoice? {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter {
+            $0.language.hasPrefix(language) && !$0.voiceTraits.contains(.isNoveltyVoice)
+        }
+        let preferredRegion = Locale.current.region?.identifier
+        return voices.max { a, b in
+            if a.quality != b.quality { return a.quality.rawValue < b.quality.rawValue }
+            // Same quality: the user's own region first, then en-US for English.
+            func rank(_ voice: AVSpeechSynthesisVoice) -> Int {
+                if let region = preferredRegion, voice.language.hasSuffix(region) { return 2 }
+                return voice.language == "en-US" ? 1 : 0
+            }
+            return rank(a) < rank(b)
+        } ?? AVSpeechSynthesisVoice(language: language)
+    }
+}
+/// The synthesizer's own audio format, noted from its first buffer on its
+/// queue and read there by the marker callback.
+private final class SourceFormat: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: (bytesPerFrame: Double, rate: Double)?
+    func note(_ format: AVAudioFormat) {
+        lock.withLock {
+            guard stored == nil else { return }
+            let bytes = Double(format.streamDescription.pointee.mBytesPerFrame)
+            if bytes > 0 { stored = (bytes, format.sampleRate) }
+        }
+    }
+    var format: (bytesPerFrame: Double, rate: Double)? { lock.withLock { stored } }
+}
+
+/// Turns the synthesizer's small buffers into 100ms buffers in the player's
+/// format, on the synthesizer's queue, for one piece. One converter for the
+/// whole piece, so the resampler's filter runs on across buffer edges, and
+/// flushed at its end so the last few milliseconds are not left inside it.
+/// The resampler at its best quality: 22.05 to 48kHz for Apple's voices.
+@available(macOS 26.0, *)
+private final class Chunker: @unchecked Sendable {
+    private let target: AVAudioFormat
+    private var converter: AVAudioConverter?
+    private var pending: AVAudioPCMBuffer?
+
+    init(target: AVAudioFormat) {
+        self.target = target
+    }
+
+    /// The next full chunk, if this buffer completed one.
+    func add(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        append(convert(buffer, ending: false))
+        guard let pending, pending.frameLength >= VoiceSpeaker.chunkFrames else { return nil }
+        self.pending = nil
+        return pending
+    }
+
+    /// What is left, at the end of the piece.
+    func finish() -> AVAudioPCMBuffer? {
+        append(convert(nil, ending: true))
+        defer { pending = nil }
+        return pending
+    }
+
+    private func convert(_ buffer: AVAudioPCMBuffer?, ending: Bool) -> AVAudioPCMBuffer? {
+        if let buffer, buffer.format == target { return buffer }
+        if converter == nil, let buffer {
+            converter = AVAudioConverter(from: buffer.format, to: target)
+            converter?.sampleRateConverterAlgorithm = AVSampleRateConverterAlgorithm_Mastering
+            converter?.sampleRateConverterQuality = AVAudioQuality.max.rawValue
+        }
+        guard let converter else { return nil }
+        let ratio = target.sampleRate / converter.inputFormat.sampleRate
+        let frames = Double(buffer?.frameLength ?? 0) * ratio
+        guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(frames) + 2_048) else { return nil }
+        var given = false
+        var error: NSError?
+        converter.convert(to: output, error: &error) { _, status in
+            if given || buffer == nil {
+                status.pointee = ending ? .endOfStream : .noDataNow
+                return nil
+            }
+            given = true
+            status.pointee = .haveData
+            return buffer
+        }
+        return error == nil && output.frameLength > 0 ? output : nil
+    }
+
+    private func append(_ buffer: AVAudioPCMBuffer?) {
+        guard let buffer, buffer.frameLength > 0 else { return }
+        if pending == nil {
+            pending = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: VoiceSpeaker.chunkFrames * 2)
+        }
+        guard let pending, let into = pending.floatChannelData, let from = buffer.floatChannelData else { return }
+        if pending.frameLength + buffer.frameLength > pending.frameCapacity {
+            // Bigger than the room left: grow by copying into a larger one.
+            guard let larger = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: pending.frameLength + buffer.frameLength + VoiceSpeaker.chunkFrames),
+                  let to = larger.floatChannelData else { return }
+            to[0].update(from: into[0], count: Int(pending.frameLength))
+            larger.frameLength = pending.frameLength
+            self.pending = larger
+            return append(buffer)
+        }
+        (into[0] + Int(pending.frameLength)).update(from: from[0], count: Int(buffer.frameLength))
+        pending.frameLength += buffer.frameLength
+    }
+}
+#endif

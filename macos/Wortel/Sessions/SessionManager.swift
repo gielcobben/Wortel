@@ -522,6 +522,12 @@ final class SessionManager {
     /// now ignores those events while an agent marker is live, so this is the
     /// belt to that brace: it still covers a clear from any other source.
     @ObservationIgnored private var lastBusyInterval: [Session.ID: (start: Date, cleared: Date)] = [:]
+    /// When `session` started working (nil while it isn't), and when its last
+    /// stretch of work ended: what a voice call tells the model, so "is it
+    /// still working?" has a live answer (`VoiceCall.sessionState`).
+    func busyTimes(of session: Session) -> (since: Date?, quietSince: Date?) {
+        (busyStartedAt[session.id], lastBusyInterval[session.id]?.cleared)
+    }
     /// Re-arming busy within this window of the last clear counts as a
     /// continuation (see `lastBusyInterval`).
     private static let busyContinuationWindow: TimeInterval = 3.0
@@ -4999,6 +5005,11 @@ final class SessionManager {
     /// back (`reportRaised`).
     private func raiseReported(_ session: Session, kind: AttentionKind, body: String, source: String,
                                quietly: Bool = false) {
+        #if DEBUG
+        // A voice call with this session hears it whether or not anyone is
+        // looking (the prototype, `VoiceCall`).
+        if #available(macOS 26.0, *) { VoiceCall.current?.reported(session, kind: kind, body: body) }
+        #endif
         raiseAttention(session, kind: kind, title: session.name, body: body, source: source, quietly: quietly)
         if session.attention == kind { reportRaised[session.id] = kind }
     }

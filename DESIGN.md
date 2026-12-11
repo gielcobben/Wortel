@@ -292,7 +292,9 @@ its terminal shows that one tab, never a bare title.
 by the traffic lights: the sidebar's toggle, then Back and Forward, which
 ride the sidebar's edge. At the trailing end, two: what the session is
 running, and the session's "…" menu at the edge, where a "more" button
-usually is. Both are about the session. They stay in their corners whatever
+usually is. Both are about the session. Debug builds on macOS 26 put the
+voice call's phone before them (`VoiceCallButton`): a call with the session
+in front. They stay in their corners whatever
 the splits do. The row under each end makes
 room for it: the leftmost titlebar row for the leading end, the rightmost
 for the trailing one. What the session is running and its "…" were on the

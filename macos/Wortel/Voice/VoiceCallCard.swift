@@ -29,6 +29,23 @@ final class VoiceCallCard {
     /// A shrink of the window waiting for the card's animation (`fit`).
     private var shrink: DispatchWorkItem?
     private var ticker: Timer?
+    /// Where the titlebar's call button is on screen, while it can be seen;
+    /// set by the app (`AppDelegate.voiceCallButtonFrame`). Asleep, the card
+    /// shrinks into it; with no button in view the whole card stays, as it
+    /// is (`VoiceText.cardPlace`).
+    static var buttonFrame: (() -> NSRect?)?
+    /// Shrunk into the call button and out of sight, asleep.
+    private var inButton = false
+    /// Where the window was before it shrank into the button, to come back.
+    private var restingOrigin: NSPoint?
+    /// The button it shrank into, to come back out of if it can't be found.
+    private var lastButton: NSRect?
+    private var placing = false
+    /// Bumped by each shrink and grow: a shrink's ending that finds another
+    /// move started since does nothing.
+    private var moves = 0
+    private var growing = false
+    private var observers: [NSObjectProtocol] = []
     /// Read each frame for the meter and the captions; set by the call.
     var levels: (() -> (mic: Float, voice: Float))?
     var spoken: (() -> String)?
@@ -38,8 +55,9 @@ final class VoiceCallCard {
     private static let placeKey = "VoiceCallCardTopLeft"
 
     /// Shows the card in its floating window: where it was left last time,
-    /// or centred near the top of the screen that `area` (the session's main
-    /// area) is on.
+    /// or in the bottom-left corner of the screen that `area` (the session's
+    /// main area) is on. Not the top right, where the Mac's notifications
+    /// come in, and not the top middle, where it began (2026-12-11).
     func open(title: String, over area: NSView?) {
         model.title = title
         model.onClose = { [weak self] in self?.onClose?() }
@@ -50,7 +68,7 @@ final class VoiceCallCard {
         host.sizingOptions = [.intrinsicContentSize]
         host.onSizeChange = { [weak self] in self?.fit() }
         let size = host.fittingSize
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+        let panel = CardPanel(contentRect: NSRect(origin: .zero, size: size),
                             styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.isFloatingPanel = true
@@ -74,18 +92,114 @@ final class VoiceCallCard {
         }
         RunLoop.main.add(ticker, forMode: .common)
         self.ticker = ticker
+        // Asleep, where the card goes follows whether the button can be
+        // seen: Wortel coming to the front or going behind, a window shown,
+        // hidden, covered or minimized.
+        let names: [Notification.Name] = [
+            NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+            NSWindow.didChangeOcclusionStateNotification,
+            NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+        ]
+        observers = names.map {
+            NotificationCenter.default.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.placeSoon() }
+            }
+        }
+    }
+
+    // MARK: Asleep
+
+    /// After the windows have settled: an app coming forward orders its
+    /// windows a moment after it says so.
+    private func placeSoon() {
+        guard !placing else { return }
+        placing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            self?.placing = false
+            self?.place()
+        }
+    }
+
+    /// Awake: the card. Asleep: shrunk into the call button when it can be
+    /// seen, and otherwise the card as it is, never gone with the mic on.
+    private func place() {
+        guard let panel, model.shown else { return }
+        let button = Self.buttonFrame?()
+        switch VoiceText.cardPlace(asleep: model.state == .sleeping, buttonInView: button != nil) {
+        case .inButton:
+            if !inButton, let button { shrink(panel, into: button) }
+        case .out:
+            if inButton { grow(panel, from: button ?? lastButton) }
+        }
+    }
+
+    private static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private static let dockDuration: TimeInterval = 0.4
+
+    private func shrink(_ panel: NSPanel, into button: NSRect) {
+        moves += 1
+        let move = moves
+        inButton = true
+        lastButton = button
+        // Mid-way back out of the button, the window isn't where it rests.
+        let resting = growing ? (restingOrigin ?? panel.frame.origin) : panel.frame.origin
+        restingOrigin = resting
+        let size = panel.frame.size
+        model.docked = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.reduceMotion ? 0.2 : Self.dockDuration
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.2, 1)
+            if !Self.reduceMotion {
+                panel.animator().setFrameOrigin(NSPoint(x: button.midX - size.width / 2, y: button.midY - size.height / 2))
+            }
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.moves == move, self.inButton, self.panel === panel else { return }
+                panel.orderOut(nil)
+                panel.setFrameOrigin(resting)
+            }
+        }
+    }
+
+    private func grow(_ panel: NSPanel, from button: NSRect?) {
+        moves += 1
+        inButton = false
+        let resting = restingOrigin ?? panel.frame.origin
+        let size = panel.frame.size
+        if let button, !Self.reduceMotion {
+            panel.setFrameOrigin(NSPoint(x: button.midX - size.width / 2, y: button.midY - size.height / 2))
+        }
+        panel.orderFrontRegardless()
+        model.docked = false
+        let move = moves
+        growing = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.reduceMotion ? 0.2 : Self.dockDuration
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            panel.animator().setFrameOrigin(resting)
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.moves == move else { return }
+                self.growing = false
+            }
+        }
     }
 
     private static func startingTopLeft(size: NSSize, screen: NSScreen?) -> NSPoint {
         if let saved = UserDefaults.standard.string(forKey: placeKey) {
             let point = NSPointFromString(saved)
-            // Only where some screen still has it in view.
-            if NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: 40, dy: 40).contains(point) }) {
+            // Only where some screen still has the card's top-left corner in
+            // view: the window's corner is the margin out from it, and above
+            // the visible frame once the card is up at the menu bar.
+            let card = NSPoint(x: point.x + CardHostingView.margin, y: point.y - CardHostingView.margin)
+            if NSScreen.screens.contains(where: { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(card) }) {
                 return point
             }
         }
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        return NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - 8)
+        // The card 16pt in from the corner, its window's clear margin past it.
+        let inset = 16 - CardHostingView.margin
+        return NSPoint(x: visible.minX + inset, y: visible.minY + inset + size.height)
     }
 
     /// Dragged anywhere on the card: the window follows the pointer, measured
@@ -137,11 +251,15 @@ final class VoiceCallCard {
         }
     }
 
+    /// The card's edge nearer the middle of the screen moves, the other
+    /// stays: in the lower half it grows upwards, so a card in a bottom
+    /// corner doesn't run off the screen.
     private func resize(to size: NSSize) {
         guard let panel, size != panel.frame.size else { return }
-        let top = panel.frame.maxY
-        panel.setFrame(NSRect(x: panel.frame.minX, y: top - size.height, width: size.width, height: size.height),
-                       display: true)
+        let visible = (panel.screen ?? NSScreen.main)?.visibleFrame
+        let lowerHalf = visible.map { panel.frame.midY < $0.midY } ?? false
+        let y = lowerHalf ? panel.frame.minY : panel.frame.maxY - size.height
+        panel.setFrame(NSRect(x: panel.frame.minX, y: y, width: size.width, height: size.height), display: true)
     }
 
     /// How long nothing has been said, and nobody talking, before the
@@ -171,6 +289,7 @@ final class VoiceCallCard {
         if state == .thinking || state == .speaking { model.note = nil }
         if state != model.state { model.lastActivity = Date() }
         model.state = state
+        place()
     }
     func heard(_ words: String) { model.youSaid(words, final: false) }
     func you(_ turn: String) { model.youSaid(turn, final: true) }
@@ -182,9 +301,38 @@ final class VoiceCallCard {
     }
     func note(_ text: String) { model.note = text }
 
+    /// The header says what the call is doing for a moment, in place of its
+    /// state: sending to Claude Code. In the same place and size, so the
+    /// card doesn't grow. It used to be a note under the captions with the
+    /// whole message, and the card jumped taller with each send (2026-12-11).
+    func activity(_ activity: VoiceCallModel.Activity) {
+        activityToken += 1
+        activityShownAt = Date()
+        model.activity = activity
+    }
+
+    /// Back to the state, once it has been up long enough to read.
+    func activityDone() {
+        let token = activityToken
+        let wait = max(0, Self.activityAtLeast - Date().timeIntervalSince(activityShownAt))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self, self.activityToken == token else { return }
+            self.model.activity = nil
+        }
+    }
+    private var activityToken = 0
+    private var activityShownAt = Date.distantPast
+    private static let activityAtLeast: TimeInterval = 1.2
+
     func close() {
         ticker?.invalidate()
         ticker = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        if inButton {
+            inButton = false
+            panel?.orderOut(nil)
+        }
         model.shown = false
         let panel = self.panel
         self.panel = nil
@@ -194,6 +342,17 @@ final class VoiceCallCard {
             panel?.contentView = nil
         }
     }
+}
+
+/// The card's window. AppKit keeps a window's top below the menu bar
+/// (`constrainFrameRect`), and this window's top is the clear margin above
+/// the card (`CardHostingView.margin`), so the card itself stopped 40pt
+/// short of the menu bar when dragged up (measured 2026-12-11: a panel put
+/// 40pt above the visible frame came back to it). Where the card may go is
+/// `VoiceCallCard.drag`'s to say: the card's top at the menu bar at most.
+@available(macOS 26.0, *)
+private final class CardPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// The card's state, for the view.
@@ -215,6 +374,16 @@ final class VoiceCallModel {
     var lastActivity = Date()
     /// Counted up to make the card pulse once (`hintAsleep`).
     var pulse = 0
+    /// Shrinking into the call button, or out of it.
+    var docked = false
+    /// Shown in the header in place of the state while it lasts.
+    var activity: Activity?
+
+    enum Activity: Equatable {
+        case sending, drafting
+        var label: String { self == .sending ? "Sending to Claude Code" : "Typing for Claude Code" }
+        var symbol: String { self == .sending ? "paperplane.fill" : "keyboard" }
+    }
     /// The conversation, oldest first; the last four are drawn, and what
     /// fits of them shown (`VoiceCallCardView.captions`).
     var lines: [Line] = []
@@ -372,6 +541,7 @@ struct VoiceCallCardView: View {
             .animation(Self.flow, value: model.lines)
             .animation(Self.settle, value: model.note)
             .animation(Self.settle, value: model.state)
+            .animation(Self.settle, value: model.activity)
             // Stepping back is slow and calm; coming forward again is quick.
             .animation(model.quiet ? .smooth(duration: 1.0) : Self.flow, value: model.quiet)
             // Asleep: the whole card steps back, and comes forward for a
@@ -385,6 +555,11 @@ struct VoiceCallCardView: View {
                 CubicKeyframe(1, duration: 0.6)
                 CubicKeyframe(0, duration: 0.9)
             }
+            // Into the call button and out of it, as the window moves there
+            // (`VoiceCallCard.shrink`).
+            .scaleEffect(model.docked && !reduceMotion ? 0.1 : 1)
+            .opacity(model.docked ? 0 : 1)
+            .animation(.smooth(duration: 0.4), value: model.docked)
             .scaleEffect(model.shown || reduceMotion ? 1 : 0.97, anchor: .top)
             .offset(y: model.shown || reduceMotion ? 0 : -6)
             .blur(radius: model.shown || reduceMotion ? 0 : 3)
@@ -439,7 +614,12 @@ struct VoiceCallCardView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Group {
-                if model.state == .sleeping {
+                if let activity = model.activity {
+                    Image(systemName: activity.symbol)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                } else if model.state == .sleeping {
                     Image(systemName: "moon.fill")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
@@ -450,7 +630,7 @@ struct VoiceCallCardView: View {
                 }
             }
             .frame(width: 18, height: 14)
-            Text(model.state.rawValue)
+            Text(model.activity?.label ?? model.state.rawValue)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(model.quiet ? .primary : .secondary)
                 .contentTransition(.opacity)
@@ -479,6 +659,12 @@ struct VoiceCallCardView: View {
     /// the words move (2026-12-11: before, the line in front was larger and
     /// the one before smaller, and the card grew with each).
     static let captionsHeight: CGFloat = 4 * CaptionLine.lineHeight
+    /// How far past the text, left and right, the captions' clip and fade
+    /// reach, into the card's padding. A word blurring in at the end of a
+    /// line spreads a few points past it; clipped at the text's own edge it
+    /// showed a hard cut on the right, where the newest words are
+    /// (2026-12-11).
+    static let captionsBleed: CGFloat = 12
 
     @ViewBuilder
     private var captions: some View {
@@ -493,6 +679,7 @@ struct VoiceCallCardView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Self.captionsBleed)
             .frame(height: Self.captionsHeight, alignment: .bottom)
             .clipped()
             .mask {
@@ -503,6 +690,7 @@ struct VoiceCallCardView: View {
                     .init(color: .black, location: 0.76),
                 ], startPoint: .top, endPoint: .bottom)
             }
+            .padding(.horizontal, -Self.captionsBleed)
             .padding(.top, 6)
             .transition(.opacity)
         }
@@ -563,10 +751,10 @@ private struct WordTime: TextAttribute {
 }
 
 /// Draws a caption with each word coming in on its own: from blurred,
-/// clear and a couple of points low, to sharp and in place, in a quarter of
-/// a second on Wortel's curve, words that come together one after another
+/// clear and a point and a half low, to sharp and in place, in 0.4 s on a
+/// spring with no bounce, words that come together one after another
 /// (`VoiceCallModel.stagger`), and a word changed in place more quietly
-/// still. Most of each change is in its first frames. The text is laid out
+/// still. The text is laid out
 /// whole and only drawn word by word, so a word coming in never
 /// moves the ones around it. With Reduce Motion a word only fades in.
 ///
@@ -709,7 +897,9 @@ private struct SleepButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: asleep ? "moon.fill" : "moon")
+            // Filled either way (2026-12-11: the outline read as thin); lit
+            // and on a stronger fill while asleep.
+            Image(systemName: "moon.fill")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(asleep ? Color.primary : Color.secondary)
                 .contentTransition(.symbolEffect(.replace))

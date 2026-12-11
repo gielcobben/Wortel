@@ -305,6 +305,10 @@ final class WindowControls: NSView {
     // about the session, not about a split.
     let running = RunningButton()
     let more = HoverFillButton.glyph("ellipsis", "Session")
+    #if DEBUG
+    /// The voice call, Debug builds on macOS 26 only: the session in front.
+    let call = VoiceCallButton()
+    #endif
     private let trailing = NSStackView()
 
     /// How much of the titlebar's trailing end the session's controls take,
@@ -335,6 +339,9 @@ final class WindowControls: NSView {
         history.translatesAutoresizingMaskIntoConstraints = false
         addSubview(toggle)
         addSubview(history)
+        #if DEBUG
+        if #available(macOS 26.0, *) { trailing.addArrangedSubview(call) }
+        #endif
         for button in [running, more] { trailing.addArrangedSubview(button) }
         trailing.spacing = 4
         trailing.translatesAutoresizingMaskIntoConstraints = false
@@ -503,6 +510,7 @@ class BadgedGlyphButton: HoverFillButton {
         didSet { if dotColor != oldValue { applyBadge() } }
     }
 
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -605,6 +613,62 @@ final class RunningButton: BadgedGlyphButton {
         setAccessibilityLabel(toolTip)
     }
 }
+
+#if DEBUG
+// MARK: - The voice call
+
+/// The titlebar's call button (Debug, macOS 26): a phone that starts a voice
+/// call with the session in front, filled with a green dot during one, and a
+/// moon with an orange dot while the call is asleep, the mic still on and
+/// listening for the wake phrase (orange, as the Mac's own mic-in-use dot).
+/// The dot is the running list's (`BadgedGlyphButton`), still, as every dot
+/// in the titlebar is: it breathed for a build, and looked unlike the rest
+/// (2026-12-11). The card shrinks into it then (`VoiceCallCard`), and a
+/// click wakes it. During a call a click puts it to sleep; the card's red
+/// pill and ⌃⌘T end it.
+@MainActor
+final class VoiceCallButton: BadgedGlyphButton {
+    private enum Look { case idle, inCall, asleep }
+    private var look: Look?
+    private var observer: NSObjectProtocol?
+
+    convenience init() {
+        self.init(frame: .zero)
+        action = #selector(AppDelegate.voiceCallButton(_:))
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: Chrome.controlSize),
+            heightAnchor.constraint(equalToConstant: Chrome.controlSize),
+        ])
+        observer = NotificationCenter.default.addObserver(
+            forName: VoiceCallNotice.changed, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.update() }
+        }
+        update()
+    }
+
+    private func update() {
+        var now = Look.idle
+        if #available(macOS 26.0, *), let call = VoiceCall.current, call.state != .ended {
+            now = call.state == .sleeping ? .asleep : .inCall
+        }
+        guard now != look else { return }
+        look = now
+        let (symbol, dot, tip): (String, NSColor?, String) = switch now {
+        case .idle: ("phone", nil, "Start Voice Call (\u{2303}\u{2318}T)")
+        case .inCall: ("phone.fill", .systemGreen, "In a voice call. Click to put it to sleep")
+        case .asleep: ("moon.fill", .systemOrange,
+                       "Asleep, the mic is on and listening for \u{201C}Hey Claude\u{201D}. Click to wake it")
+        }
+        setGlyph(NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
+            .withSymbolConfiguration(Chrome.glyph))
+        dotColor = dot
+        toolTip = tip
+        setAccessibilityLabel(tip)
+    }
+}
+#endif
 
 // MARK: - Keeping the rows current
 

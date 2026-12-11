@@ -92,7 +92,9 @@ final class VoiceToolServer {
                 guard let self else { return connection.cancel() }
                 var buffer = buffer
                 if let data { buffer.append(data) }
-                if let request = Request(buffer) {
+                if Request.hasBadLength(buffer) {
+                    self.reply(connection, status: "400 Bad Request")
+                } else if let request = Request(buffer) {
                     self.handle(request, on: connection)
                 } else if complete || error != nil || buffer.count > 1_000_000 {
                     connection.cancel()
@@ -174,6 +176,24 @@ final class VoiceToolServer {
         let headers: [String: String]
         let body: Data
 
+        /// A tool call's arguments are a sentence or two; a megabyte is ample.
+        static let largestBody = 1_000_000
+
+        /// Headers in, with a length that is no number, negative or too
+        /// large: refused at once, not waited on (`receive`).
+        static func hasBadLength(_ data: Data) -> Bool {
+            guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return false }
+            let head = String(decoding: data[..<end.lowerBound], as: UTF8.self)
+            for line in head.components(separatedBy: "\r\n").dropFirst() {
+                guard let colon = line.firstIndex(of: ":"),
+                      line[..<colon].lowercased() == "content-length" else { continue }
+                let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                guard let length = Int(value) else { return true }
+                return !(0...largestBody).contains(length)
+            }
+            return false
+        }
+
         init?(_ data: Data) {
             guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
             let head = String(decoding: data[..<end.lowerBound], as: UTF8.self)
@@ -185,7 +205,11 @@ final class VoiceToolServer {
                 guard let colon = line.firstIndex(of: ":") else { continue }
                 headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
             }
-            let length = Int(headers["content-length"] ?? "0") ?? 0
+            // Any process on this Mac can reach the port: a negative length
+            // crashed `prefix`. Refused with a 400 before the token is
+            // checked (`hasBadLength`); never read here.
+            guard let length = Int(headers["content-length"] ?? "0"), (0...Self.largestBody).contains(length)
+            else { return nil }
             let body = data[end.upperBound...]
             guard body.count >= length else { return nil }
             self.method = requestLine.first.map(String.init) ?? ""

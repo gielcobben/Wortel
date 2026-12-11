@@ -2817,7 +2817,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// session, or the end of the one going (`VoiceCall`). Debug only.
     @objc func toggleVoiceCall(_ sender: Any?) {
         guard #available(macOS 26.0, *) else { return }
+        VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
         VoiceCall.toggle(for: manager.selected, manager: manager, over: active?.split.mainArea?.view)
+    }
+
+    /// The titlebar's call button (`VoiceCallButton`): a call with the
+    /// session in front, or, during one, asleep or awake again.
+    @objc func voiceCallButton(_ sender: Any?) {
+        guard #available(macOS 26.0, *) else { return }
+        if let call = VoiceCall.current { return call.toggleSleep() }
+        toggleVoiceCall(sender)
+    }
+
+    /// Where the call button is on screen, for the sleeping card to shrink
+    /// into, while it can be seen: Wortel in front and its window showing.
+    /// Nil otherwise, and the whole card stays out (`VoiceText.cardPlace`).
+    private func voiceCallButtonFrame() -> NSRect? {
+        guard NSApp.isActive,
+              let controller = controllers.first(where: { $0.window.isKeyWindow }) ?? active
+        else { return nil }
+        let window = controller.window
+        guard window.isVisible, !window.isMiniaturized, window.occlusionState.contains(.visible) else { return nil }
+        let button = controller.titleBars.windowControls.call
+        guard button.window === window, !button.isHiddenOrHasHiddenAncestor else { return nil }
+        return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
     #endif
 

@@ -130,7 +130,8 @@ talking. For Claude Code, the whole last message is read from its transcript
 - The card is small and quiet (2026-12-11): 420 wide, the transcript one
   stream like a song's lyrics (14pt for every line, four lines high always,
   bottom-aligned and drifting up on a 0.5 s spring, older lines fading by
-  opacity alone towards the top; it was a large line in front and a small
+  opacity alone towards the top, its clip reaching 12pt past the text
+  so a word blurring in at a line's end isn't cut off; it was a large line in front and a small
   one before it, and the card grew with each), on the system's popover material blurring
   what is behind the window (`CardMaterial`, an `NSVisualEffectView`), with
   a faint edge and a soft shadow. It was Liquid Glass, which made a near
@@ -160,6 +161,35 @@ talking. For Claude Code, the whole last message is read from its transcript
   no call to the mind, and one with more is answered by the mind as usual.
   Before, waking waited for the end of the turn and then a reply from the
   mind: about two seconds before anything was heard.
+- Sending to Claude Code (or typing a draft for it) shows in the header, in
+  place of the state, with a paper plane (or a keyboard): "Sending to
+  Claude Code", at least 1.2 s, then the state again. Same place and size,
+  so the card keeps its height. It was a note under the captions with the
+  whole message, and the card jumped taller with each send.
+- The card starts in the bottom-left corner, 16pt in, unless it was left
+  somewhere: not the top right, where the Mac's notifications come in, and
+  not the top middle, where it began. In the lower half of a screen it grows
+  upwards. It can be dragged up to the menu bar: AppKit kept the window's
+  top below it, and the window's top is the clear margin for the shadow, so
+  the card stopped 40pt short (measured 2026-12-11); the panel no longer
+  constrains itself (`CardPanel`), and the drag keeps the card's top at the
+  menu bar at most.
+- The titlebar's trailing corner has a call button (`VoiceCallButton`): a
+  phone that starts a call with the session in front (as ⌃⌘T), filled with
+  a green dot during one, where a click puts the call to sleep, and while
+  asleep a moon with an orange dot (the Mac's mic-in-use colour: the mic
+  is on, listening for the wake phrase), the same still dot as the running
+  list's, where a click
+  wakes it. Asleep, the card shrinks into that button, the window moving to
+  it as the card scales down and fades (`VoiceCallCard.shrink`), and grows
+  back out of it on waking. Only while the button can be seen, Wortel in
+  front with that window showing (`VoiceText.cardPlace`): otherwise the
+  whole card stays, at its size and where it was, dimmed as asleep, and its
+  moon wakes it. Closing Wortel's last window hides it
+  (`../../docs/decisions.md`, 2026-12-11) and the call goes on, awake, the
+  card as it is: closing the window to keep talking is the point. Putting
+  the call to sleep there, and a small pill standing in for the card, were
+  each tried for a build and taken out.
 - The user's first word was sometimes lost (found 2026-12-11, from the
   code). Words heard were checked for echo against the reply for 3 s after
   the voice finished, and while it was paused by someone talking over it,

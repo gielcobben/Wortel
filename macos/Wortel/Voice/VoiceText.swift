@@ -332,6 +332,19 @@ enum VoiceText {
         return dropping(handed.count, wordsFrom: text)
     }
 
+    /// Where a call's card is: out, as it is, or shrunk into the titlebar's
+    /// call button.
+    enum CardPlace: Equatable { case out, inButton }
+
+    /// Shrunk into the call button only while the call is asleep and that
+    /// button can be seen. Otherwise the whole card, at its size and where
+    /// it was: a window closed or hidden, or Wortel behind another app,
+    /// never makes it smaller. A small pill stood in for it for an hour
+    /// (2026-12-11) and was taken out: the owner wants the card as it is.
+    static func cardPlace(asleep: Bool, buttonInView: Bool) -> CardPlace {
+        asleep && buttonInView ? .inButton : .out
+    }
+
     /// Whether `heard` is the voice's echo once the voice is quiet
     /// (finished, or paused by someone talking over it): what recognition
     /// still makes of its last words, so the last words of what it `said`,

@@ -233,6 +233,15 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.dropping(handed: ["a", "b", "c", "d", "e", "f"], from: "a"), "")
     }
 
+    func testTheCardOnlyShrinksIntoAButtonInView() {
+        XCTAssertEqual(VoiceText.cardPlace(asleep: true, buttonInView: true), .inButton)
+        // The last window closed or hidden, or Wortel behind another app:
+        // the whole card, never smaller.
+        XCTAssertEqual(VoiceText.cardPlace(asleep: true, buttonInView: false), .out)
+        XCTAssertEqual(VoiceText.cardPlace(asleep: false, buttonInView: true), .out)
+        XCTAssertEqual(VoiceText.cardPlace(asleep: false, buttonInView: false), .out)
+    }
+
     func testOnceQuietOnlyTheVoicesLastWordsAreEcho() {
         let said = "I can run the tests now. Do you want me to push it?"
         // Its last words, still coming through.

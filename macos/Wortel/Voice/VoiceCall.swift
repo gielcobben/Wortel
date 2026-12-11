@@ -15,10 +15,18 @@ import Speech
 /// voice), are in the branch's notes.
 ///
 /// One call at a time. Main thread, except what `VoiceAudio` says.
+/// Posted when a call starts, changes state or ends: the titlebar's call
+/// button follows it (`VoiceCallButton`).
+enum VoiceCallNotice {
+    static let changed = Notification.Name("WortelVoiceCallChanged")
+}
+
 @available(macOS 26.0, *)
 @MainActor
 final class VoiceCall {
-    private(set) static var current: VoiceCall?
+    private(set) static var current: VoiceCall? {
+        didSet { NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil) }
+    }
 
     /// Start a call with `session`, or end the one going.
     static func toggle(for session: Session?, manager: SessionManager, over area: NSView?) {
@@ -44,7 +52,10 @@ final class VoiceCall {
     }
 
     private(set) var state: State = .starting {
-        didSet { panel.show(state: state) }
+        didSet {
+            panel.show(state: state)
+            NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+        }
     }
 
     private weak var session: Session?
@@ -529,8 +540,8 @@ final class VoiceCall {
         }
     }
 
-    /// The card's moon: asleep at once, whatever the voice was doing, or
-    /// awake again.
+    /// The card's moon or the titlebar's call button: asleep at once,
+    /// whatever the voice was doing, or awake again.
     func toggleSleep() {
         guard state != .ended, state != .starting else { return }
         if state == .sleeping {
@@ -546,7 +557,7 @@ final class VoiceCall {
         replyText = ""
         unspoken = ""
         asked = nil
-        record.append(.init(at: Date(), who: .user, text: "(put the voice to sleep from the card)"))
+        record.append(.init(at: Date(), who: .user, text: "(the voice was put to sleep)"))
         goToSleep()
     }
 
@@ -590,7 +601,8 @@ final class VoiceCall {
             return "No agent is running in this session, so nothing was sent: typed into the shell it would run as a command. Ask the user to start Claude Code there."
         }
         guard let view = manager.warmSurface(of: session) else { return "The session has no terminal right now." }
-        panel.note(pressReturn ? "Sent to Claude Code: \(message)" : "Typed for Claude Code, not sent: \(message)")
+        panel.activity(pressReturn ? .sending : .drafting)
+        defer { panel.activityDone() }
         return await withCheckedContinuation { continuation in
             view.whenPasteReachesProgram(within: 5) { ready in
                 guard ready, view.surface != nil, !view.shellHasExited else {
@@ -742,6 +754,13 @@ final class VoiceCall {
         """
     }
 
+    /// A name for the prompt: one line, without quotes, at most 80 characters.
+    private static func quotable(_ text: String) -> String {
+        let flat = text.components(separatedBy: .newlines).joined(separator: " ")
+            .replacingOccurrences(of: "\"", with: "")
+        return String(flat.prefix(80))
+    }
+
     /// The language the call listens for (Settings, Voice, Language).
     private static var locale: Locale {
         VoiceSettings.locale
@@ -752,13 +771,6 @@ final class VoiceCall {
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
         return status == .authorized
-    }
-
-    /// A name for the prompt: one line, without quotes, at most 80 characters.
-    private static func quotable(_ text: String) -> String {
-        let flat = text.components(separatedBy: .newlines).joined(separator: " ")
-            .replacingOccurrences(of: "\"", with: "")
-        return String(flat.prefix(80))
     }
 
     private static func qualityName(_ voice: AVSpeechSynthesisVoice?) -> String {

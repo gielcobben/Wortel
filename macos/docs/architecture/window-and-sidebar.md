@@ -164,8 +164,13 @@ would draw the session you are in.
   tab drag is.
 - **Closing** a window that isn't the last closes its sessions through
   `requestClose` (the usual question if something runs, worktree sessions
-  archived); it goes when the last has. The last window closes as the one
-  window always did: the app quits and the sessions live on in the keeper.
+  archived); it goes when the last has. The last window shown hides instead
+  (`hideLastWindow`, 2026-12-11): the app stays running, the window's
+  sessions with it, and a click on the Dock icon shows it again as it was
+  (`applicationShouldHandleReopen`). ⌘Q quits. Hidden, it isn't counted as
+  another window: closing the one shown then hides that too. With nothing
+  shown, ⌘W and ⇧⌘W beep. Until 2026-12-11 the app quit there, the sessions
+  living on in the keeper.
 - **Saved** in `windows.json` beside `sessions.json`, in the order opened:
   each window's id, frame and front session. Each session carries its
   `windowID`. An older build drops that field, so the next launch puts

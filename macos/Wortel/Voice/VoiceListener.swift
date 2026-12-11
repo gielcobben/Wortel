@@ -65,11 +65,14 @@ final class VoiceListener {
     /// past where the next stretch begins: the user's next words were taken
     /// for the last turn's and dropped until their stretch was final, 1 to
     /// 14 s at the start of a turn.
-    private var handedOn: (start: CMTime, words: Int)?
+    private var handedOn: (start: CMTime, words: [String])?
     /// Where the stretch in progress began, from its latest guess; nil once
     /// it is final.
     private var openStretch: CMTime?
     private var lastFinalEnd = CMTime.zero
+    /// Whether the voice is playing: its echo can be anywhere in the reply
+    /// then, and only its last words once it is quiet (`VoiceText.isTailEcho`).
+    private(set) var voiceAudible = false
     private var talking = false
     private var endTimer: DispatchWorkItem?
 
@@ -80,6 +83,19 @@ final class VoiceListener {
     /// Where the time goes in the current turn, logged when it ends
     /// (`TurnTiming`, the `voice-call` log category).
     private var timing = TurnTiming()
+
+    /// The voice started or stopped playing (first sound, finished, paused
+    /// by someone talking over it, resumed): raises the gate while it plays.
+    func setVoiceAudible(_ audible: Bool) {
+        voiceIsSpeaking.value = audible
+        voiceAudible = audible
+    }
+
+    /// Whether `heard` is the voice's own words heard back: anywhere in what
+    /// it said while it plays, only its last words once it is quiet.
+    func isEcho(_ heard: String, of said: String) -> Bool {
+        voiceAudible ? VoiceText.isEcho(heard, of: said) : VoiceText.isTailEcho(heard, of: said)
+    }
 
     /// Whether the loudness gate says someone is talking now.
     var isTalking: Bool { talking }
@@ -234,8 +250,8 @@ final class VoiceListener {
     private func markConsumed() {
         if let open = openStretch, !volatileText.isEmpty {
             // Its stretch isn't final yet: the next results are still of it.
-            let words = VoiceText.words(volatileText).count + (handedOn.map { $0.start == open ? $0.words : 0 } ?? 0)
-            handedOn = (open, words)
+            let before = handedOn.flatMap { $0.start == open ? $0.words : nil } ?? []
+            handedOn = (open, before + VoiceText.handedWords(volatileText))
             consumedBefore = open
         } else {
             handedOn = nil
@@ -267,7 +283,7 @@ final class VoiceListener {
         if let handed = handedOn {
             // Still the stretch a turn was handed on from: only the words
             // after those it took.
-            text = VoiceText.dropping(handed.words, wordsFrom: full)
+            text = VoiceText.dropping(handed: handed.words, from: full)
             timing.trimmed += 1
             if result.isFinal {
                 handedOn = nil

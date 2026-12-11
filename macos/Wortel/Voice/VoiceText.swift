@@ -301,6 +301,55 @@ enum VoiceText {
         return text.split(whereSeparator: \.isWhitespace).dropFirst(count).joined(separator: " ")
     }
 
+    /// `text` without the words a turn already took (`handed`, one for each
+    /// of its whitespace-separated words, as `handedWords` gives them): up to
+    /// where the last of them is found, near its place, or by count when it
+    /// isn't. Recognition revises a stretch as it goes,
+    /// now and then making one word of two ("all right" to "alright") or two
+    /// of one, and a count alone then took the user's next first word too.
+    /// The words a turn took from a guess, for `dropping(handed:from:)`: one
+    /// per whitespace-separated word, so they line up with its tokens even
+    /// where `words` would make two of one ("foo/bar").
+    static func handedWords(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isWhitespace).map(token)
+    }
+
+    private static func token(_ word: Substring) -> String {
+        words(String(word)).joined()
+    }
+
+    static func dropping(handed: [String], from text: String) -> String {
+        guard let last = handed.last else { return text }
+        let tokens = text.split(whereSeparator: \.isWhitespace)
+        guard !tokens.isEmpty else { return "" }
+        let place = handed.count - 1
+        let low = max(0, place - 3), high = min(tokens.count - 1, place + 2)
+        guard low <= high else { return dropping(handed.count, wordsFrom: text) }
+        let nearestFirst = (low...high).sorted { abs($0 - place) < abs($1 - place) }
+        if let end = nearestFirst.first(where: { token(tokens[$0]) == last }) {
+            return tokens.dropFirst(end + 1).joined(separator: " ")
+        }
+        return dropping(handed.count, wordsFrom: text)
+    }
+
+    /// Whether `heard` is the voice's echo once the voice is quiet
+    /// (finished, or paused by someone talking over it): what recognition
+    /// still makes of its last words, so the last words of what it `said`,
+    /// in order, three in four matching. Not `isEcho`, which asks only
+    /// whether each word is somewhere in the reply: a first word heard alone
+    /// ("do", "can", "run") usually is, and the user's first word was
+    /// dropped as echo for 3 s after every reply (2026-12-11). Nor where in
+    /// the audio the words end, tried the same day: a guess runs on into
+    /// the silence after it, so the voice's own tail got through.
+    static func isTailEcho(_ heard: String, of said: String) -> Bool {
+        let heardWords = words(heard)
+        let saidWords = words(said)
+        guard !heardWords.isEmpty, heardWords.count <= saidWords.count else { return false }
+        let tail = saidWords.suffix(heardWords.count)
+        let matching = zip(heardWords, tail).filter { $0 == $1 }.count
+        return matching * 4 >= heardWords.count * 3
+    }
+
     /// How long a pause after `turn` ends it: the normal pause, or a longer
     /// one when the turn stops in the middle of a sentence ("so I want to",
     /// "and um,"), so a moment to think isn't taken for the end.

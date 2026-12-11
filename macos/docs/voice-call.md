@@ -160,6 +160,24 @@ talking. For Claude Code, the whole last message is read from its transcript
   no call to the mind, and one with more is answered by the mind as usual.
   Before, waking waited for the end of the turn and then a reply from the
   mind: about two seconds before anything was heard.
+- The user's first word was sometimes lost (found 2026-12-11, from the
+  code). Words heard were checked for echo against the reply for 3 s after
+  the voice finished, and while it was paused by someone talking over it,
+  by whether each word was somewhere in the reply. Recognition often gives
+  a first word alone, and "do", "can" or "run" usually is in the reply, so
+  it was dropped as echo, and the words after it were then trimmed by that
+  count too. Now, once the voice is quiet, only its last words, in order,
+  count as echo (`VoiceText.isTailEcho`, `VoiceListener.isEcho`); while it
+  plays, nothing changed. Where in the audio the words end was tried first
+  and taken out the same day: a guess runs on into the silence after it, so
+  the voice's own tail got through as the user's.
+  And the words a turn already took are dropped from the next guesses up
+  to where the last of them is found (`VoiceText.dropping(handed:from:)`,
+  `handedWords`, one per whitespace-separated word),
+  not by count alone: recognition merging two words into one ("all right",
+  "alright") made a count take the next first word. Nothing gates the audio
+  itself: every mic buffer goes to recognition from the call's start, so
+  there is no pre-roll to lose.
 - Talked to while asleep, without the wake phrase, the card comes forward
   for a moment (a soft lift of its opacity and scale) and says how to wake
   it: once a whole turn has ended without the phrase, and at most every 20 s

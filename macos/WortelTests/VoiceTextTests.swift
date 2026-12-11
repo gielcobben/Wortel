@@ -216,6 +216,44 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.dropping(5, wordsFrom: "only three words"), "")
     }
 
+    func testDroppingHandedWordsFindsTheLastOne() {
+        // As handed on.
+        XCTAssertEqual(VoiceText.dropping(handed: ["thanks", "for", "that"], from: "Thanks for that, now check it"),
+                       "now check it")
+        // Two words became one: a count of three would take "now".
+        XCTAssertEqual(VoiceText.dropping(handed: ["all", "right", "then"], from: "Alright then now please"),
+                       "now please")
+        // One became two: a count would leave "then" in.
+        XCTAssertEqual(VoiceText.dropping(handed: ["alright", "then"], from: "All right then do it"), "do it")
+        // The last word revised away: by count.
+        XCTAssertEqual(VoiceText.dropping(handed: ["run", "the", "test"], from: "Run the tests and push"), "and push")
+        XCTAssertEqual(VoiceText.dropping(handed: [], from: "hello there"), "hello there")
+        XCTAssertEqual(VoiceText.dropping(handed: ["one"], from: ""), "")
+        // Far fewer words than were handed on: nothing new yet.
+        XCTAssertEqual(VoiceText.dropping(handed: ["a", "b", "c", "d", "e", "f"], from: "a"), "")
+    }
+
+    func testOnceQuietOnlyTheVoicesLastWordsAreEcho() {
+        let said = "I can run the tests now. Do you want me to push it?"
+        // Its last words, still coming through.
+        XCTAssertTrue(VoiceText.isTailEcho("me to push it", of: said))
+        XCTAssertTrue(VoiceText.isTailEcho("push it", of: said))
+        XCTAssertTrue(VoiceText.isTailEcho("want me to pull it", of: said))
+        // The user's first word, in the reply but not at its end: kept.
+        XCTAssertFalse(VoiceText.isTailEcho("do", of: said))
+        XCTAssertFalse(VoiceText.isTailEcho("run", of: said))
+        XCTAssertFalse(VoiceText.isTailEcho("can you", of: said))
+        XCTAssertFalse(VoiceText.isTailEcho("", of: said))
+        // While it plays, the looser rule still holds.
+        XCTAssertTrue(VoiceText.isEcho("run", of: said))
+    }
+
+    func testHandedWordsLineUpWithTokens() {
+        let handed = VoiceText.handedWords("check foo/bar now")
+        XCTAssertEqual(handed.count, 3)
+        XCTAssertEqual(VoiceText.dropping(handed: handed, from: "check foo/bar now and push"), "and push")
+    }
+
     func testSearchCallFindsWhatWasSaidInOrder() {
         let start = Date(timeIntervalSince1970: 1_000_000)
         let entries: [VoiceText.CallEntry] = [

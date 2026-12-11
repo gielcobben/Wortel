@@ -2772,6 +2772,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         PermissionsNotice.shared.showFromMenu()
     }
 
+    #if DEBUG
+    /// Session ▸ Start Voice Call (⌃⌘T): a voice call with the selected
+    /// session, or the end of the one going (`VoiceCall`). Debug only.
+    @objc func toggleVoiceCall(_ sender: Any?) {
+        guard #available(macOS 26.0, *) else { return }
+        VoiceCall.toggle(for: manager.selected, manager: manager, over: active?.split.mainArea?.view)
+    }
+    #endif
+
     /// Session ▸ Update Pi…: the selected session's agent is a version too
     /// old to say what it is doing. Opens what the sidebar's warning icon
     /// opens.
@@ -2805,6 +2814,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Show/Hide titles, nothing greyed out, ⌘F never falling through to the
     /// terminal. Found 2026-10-07 from a missing checkmark.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        #if DEBUG
+        if #available(macOS 26.0, *), menuItem.action == #selector(toggleVoiceCall(_:)) {
+            menuItem.title = VoiceCall.current == nil ? "Start Voice Call" : "End Voice Call"
+            return VoiceCall.current != nil || manager.selected != nil
+        }
+        #endif
         if menuItem.action == #selector(toggleSortUnreadFirst(_:)) {
             menuItem.state = manager.sortUnreadFirst ? .on : .off
             return true

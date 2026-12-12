@@ -588,10 +588,13 @@ final class VoiceCall {
         speaker.onFinished = { [weak self] in
             guard let self, self.state != .ended else { return }
             self.panel.model.endClaudeLine()
+            let nod = self.nod
+            self.nod = nil
             if self.brain?.isResponding != true {
                 self.logReply("done")
                 if self.carryOutAfterSpeaking() { return }
                 self.state = .listening
+                if let nod, self.answered(nod) { return }
                 self.deliverUpdates()
             }
         }
@@ -707,7 +710,12 @@ final class VoiceCall {
                 // the user going on, even "yes" (`takesTurnBack`).
                 let takes = VoiceText.takesTurnBack(heard, replyHeard: !held)
                 let echo = takes && self.isEcho(heard, of: speaker.recentlySaid)
-                if takes, !echo {
+                // Ducked, words only the any-word test would drop wait for
+                // their final (`VoiceText.echoVerdict`), which the turn's end
+                // brings if nothing sooner does; until then, or `giveUpAt`,
+                // the voice stays down (and pauses if the sound goes on).
+                let undecided = takes && !echo && self.listener.echoUndecided
+                if takes, !echo, !undecided {
                     if held {
                         VoiceAudio.log.notice("hold: words while it thought, the reply is taken back")
                         self.takeBack()
@@ -715,7 +723,7 @@ final class VoiceCall {
                         VoiceAudio.log.notice("barge-in: words that take the turn, voice stopped")
                         self.interrupt()
                     }
-                } else if self.listener.wordsMayStillCome, Date() < giveUpAt {
+                } else if self.listener.wordsMayStillCome || undecided, Date() < giveUpAt {
                     // A sound still going, or one that stopped less than
                     // `VoiceText.recognitionLag` ago, whose words may still
                     // be on their way. The gate used to stay open 1.2 s after
@@ -726,6 +734,7 @@ final class VoiceCall {
                     self.confirmBargeIn(giveUpAt: giveUpAt)
                 } else {
                     let why = self.listener.isTalking ? "still a sound when it gave up"
+                        : undecided ? "the words still undecided when it gave up"
                         : echo ? "the words were echo" : heard.isEmpty ? "quiet, no words" : "no words that take the turn"
                     // A hang-up or sleep the reply asked for waits for this
                     // (`carryOutAfterSpeaking`); played, it goes ahead.
@@ -795,11 +804,15 @@ final class VoiceCall {
             if speculated { deliverUpdates() }
             return
         }
+        // Ducked, a guess only the any-word test would drop: neither the
+        // user's nor echo until its final says where it began
+        // (`VoiceText.echoVerdict`). Nothing shown, the voice stays down.
+        if listener.echoUndecided { return }
         // Asleep: only a wake phrase matters, and it is looked for when the
         // turn ends (`turnEnded`); nothing is shown meanwhile.
         if state == .sleeping {
             // Woken the moment the phrase is heard, not when the turn ends.
-            if VoiceText.afterWake(words) != nil { wake(byVoice: true) }
+            if VoiceText.afterWake(words, stretches: listener.stretches) != nil { wake(byVoice: true) }
             return
         }
         // Shown once they are known to take the turn. Shown at once, a
@@ -877,8 +890,8 @@ final class VoiceCall {
 
     /// Whether words are the voice's own, heard back (`VoiceListener.isEcho`),
     /// with what it said since a duck while it is ducked.
-    private func isEcho(_ words: String, of said: String) -> Bool {
-        listener.isEcho(words, of: said, duckedSince: speaker?.saidSinceDuck)
+    private func isEcho(_ words: String, of said: String, turnOver: Bool = false) -> Bool {
+        listener.isEcho(words, of: said, duckedSince: speaker?.saidSinceDuck, turnOver: turnOver)
     }
 
     /// Words dropped as the voice's own: which test (anywhere in what it
@@ -900,7 +913,7 @@ final class VoiceCall {
         var thrownAsEcho = false
         if let spec = speculation {
             let said = speaker.recentlySaid
-            if !said.isEmpty, isEcho(turn, of: said) {
+            if !said.isEmpty, isEcho(turn, of: said, turnOver: true) {
                 // Dropped as echo below, as without it.
                 abandonSpeculation(.echo)
                 thrownAsEcho = true
@@ -917,8 +930,9 @@ final class VoiceCall {
                 }
             }
         }
+        let stretches = listener.stretches
         if state == .sleeping {
-            guard VoiceText.afterWake(turn) != nil else {
+            guard VoiceText.afterWake(turn, stretches: stretches) != nil else {
                 VoiceAudio.log.notice("sleep: a turn without a wake phrase, ignored")
                 if lastSleepHint.map({ Date().timeIntervalSince($0) > Self.sleepHintEvery }) ?? true {
                     lastSleepHint = Date()
@@ -930,7 +944,7 @@ final class VoiceCall {
         }
         if wokeThisTurn {
             wokeThisTurn = false
-            let rest = VoiceText.afterWake(turn) ?? turn
+            let rest = VoiceText.afterWake(turn, stretches: stretches) ?? turn
             record.append(.init(at: Date(), who: .user, text: turn))
             panel.you(turn)
             // Only the phrase: answered here at once, without the mind.
@@ -945,7 +959,7 @@ final class VoiceCall {
             return
         }
         let said = speaker.recentlySaid
-        if !said.isEmpty, isEcho(turn, of: said) {
+        if !said.isEmpty, isEcho(turn, of: said, turnOver: true) {
             // The voice's own words, heard back and taken for a turn, made
             // it stop and answer itself: the repeats.
             logEcho("a turn", turn)
@@ -972,12 +986,18 @@ final class VoiceCall {
             // to be heard), or over its end, held for this judgement. A
             // sound, not a turn: let it carry on.
             guard VoiceText.takesTurn(turn) else {
-                VoiceAudio.log.notice("barge-in: the turn was no more than a backchannel, voice carries on")
+                // Kept until the reply ends, which says whether it was an
+                // answer (`VoiceText.nodAnswers`): the piece playing asked
+                // something, or the reply ends within a second.
+                let asked = VoiceText.asks(speaker.pieceInPlay ?? "")
+                nod = (turn, Date(), asked, end)
+                VoiceAudio.log.notice("barge-in: the turn was no more than a backchannel, voice carries on (kept for the reply's end, asked: \(asked ? "yes" : "no", privacy: .public))")
                 resumeVoice()
                 return
             }
             interrupt()
         }
+        nod = nil
         panel.heard(turn)
         panel.you(turn)
         record.append(.init(at: Date(), who: .user, text: turn))
@@ -986,10 +1006,35 @@ final class VoiceCall {
         brain.userSaid(turn, state: sessionState())
     }
 
+    /// A turn that was only a backchannel, said over the reply: its words,
+    /// when it ended, whether the piece playing then asked something, and
+    /// its end. Sent when the reply ends if it was an answer (`answered`).
+    private var nod: (turn: String, at: Date, asked: Bool, end: VoiceListener.TurnEnd)?
+
+    /// The reply ended with a backchannel kept from over it: sent as the
+    /// user's turn if it answered the reply (`VoiceText.nodAnswers`),
+    /// shown and recorded like any turn; otherwise dropped, as a nod.
+    private func answered(_ nod: (turn: String, at: Date, asked: Bool, end: VoiceListener.TurnEnd)) -> Bool {
+        let after = Date().timeIntervalSince(nod.at)
+        guard VoiceText.nodAnswers(asked: nod.asked, endedAfter: after), let brain else {
+            VoiceAudio.log.notice("barge-in: the backchannel was a nod, dropped (the reply ended \(VoiceListener.ms(after), privacy: .public) after it)")
+            return false
+        }
+        VoiceAudio.log.notice("barge-in: the backchannel answered the reply, sent (asked: \(nod.asked ? "yes" : "no", privacy: .public), the reply ended \(VoiceListener.ms(after), privacy: .public) after it)")
+        panel.heard(nod.turn)
+        panel.you(nod.turn)
+        record.append(.init(at: Date(), who: .user, text: nod.turn))
+        asked = .turn(nod.turn)
+        beginReply("turn", end: nod.end)
+        brain.userSaid(nod.turn, state: sessionState())
+        return true
+    }
+
     /// The user talked over the voice: it stops, and the model is told what
     /// was heard and what wasn't.
     private func interrupt() {
         confirmInterruption?.cancel()
+        nod = nil
         guard let speaker, let brain else { return }
         listener.mark("stop")
         // A line of the call's own: the mind never said it, so it is told

@@ -162,8 +162,12 @@ final class VoiceSpeaker {
 
     init(audio: VoiceAudio, language: String) {
         self.audio = audio
+        self.language = language
         self.voice = Self.chosenVoice(for: language)
     }
+    /// The call's language code, for how a range or an arrow is read
+    /// (`VoiceText.speakable`).
+    private let language: String
 
     /// What the voice has said lately, to tell its own words heard back
     /// through the microphone from the user's (`VoiceText.isEcho`): while it
@@ -225,7 +229,7 @@ final class VoiceSpeaker {
     }
 
     func say(_ piece: String) {
-        let text = VoiceText.speakable(piece)
+        let text = VoiceText.speakable(piece, language: language)
         guard !text.isEmpty else { return }
         piecesSaid += 1
         waiting.append((text, piecesSaid))
@@ -497,6 +501,14 @@ final class VoiceSpeaker {
         }
         if from < tokens.count { parts.append(Array(tokens[from...])) }
         return parts.map { $0.joined(separator: " ") }.joined(separator: " \u{2026} ")
+    }
+
+    /// The piece of the reply playing now, or else the last one that began
+    /// playing: what a short answer over the voice answers
+    /// (`VoiceText.asks`). Nil before any has.
+    var pieceInPlay: String? {
+        let played = audio.playedFrames
+        return scheduled.last { $0.frames > 0 && $0.start < played }?.text
     }
 
     /// What the voice said from `VoiceText.duckLookBack` before it ducked

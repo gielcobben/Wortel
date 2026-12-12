@@ -236,6 +236,20 @@ talking. For Claude Code, the whole last message is read from its transcript
   echo's words come, up to a second late, its tail has moved past them.
   Words that begin before the run were spoken over the voice at full
   volume, and with no start known, the any-word test holds, as before.
+  Where words begin is the turn's earliest result, or the latest result
+  once it is a stretch's final (its words' own time): a guess starts where
+  recognition's stretch began, often before the run, and judged by that
+  alone "the build" still got the any-word test and was dropped, and a
+  real "stop" with it (review, 2026-12-12). So a guess only the any-word
+  test would drop is `undecidedDucked`: neither dropped nor a turn, not
+  shown, and the voice stays ducked (pausing at 0.5 s if the sound goes
+  on, as always) until its final decides, by the final's own start, with
+  the run rule. `confirmBargeIn` keeps looking while it is undecided, up
+  to its 4 s; the turn's end, which waits for recognition to catch up,
+  judges what it has as final. Until that review the run rule's drop
+  counted for nothing (`VoiceListener.isEcho` returned only the any-word
+  and tail drops), so the ducked voice's own echo stopped it. Pinned by
+  tests with guess-then-final sequences; not tried in a call.
   Counting ducked as quiet was the other way, and was not taken: the
   gate's threshold would fall to -42 dBFS under a voice still playing, and
   the tail test would let its echo through. `isUndecided` is true, as for a pause: acting
@@ -275,10 +289,14 @@ talking. For Claude Code, the whole last message is read from its transcript
   "cancel", "nee", "wacht") and nothing the voice said in the last three
   seconds; longer ones share at most a third of their words with it, and no
   two words in a row that it said in a row. A stop word counts as said when
-  the voice said a form of it ("stopped", "holding", "cancelled"), a word
-  it begins ("now" for "no", "no" for "nope") or one recognition could make
-  it of ("quite", "know", "weight", "whole"; `VoiceText.saidLike`): its
-  echo comes back as the stop word (2026-12-11). Words with a stop word
+  the voice said a form of it ("stops", "stopped", "holding",
+  "cancelled", "paused"), its pair ("nope" for "no", "held" for "hold") or
+  a word recognition could make it of ("quite", "know", "now", "weight",
+  "whole"; `VoiceText.saidLike`): its echo comes back as the stop word
+  (2026-12-11). Only those, as whole words: matched as a beginning either
+  way until the review of 2026-12-12, "not", "nothing", "note", "node" and
+  "north" counted as "no", "can" as "cancel", "so" as "sorry" and "en" as
+  "enough", and a real stop over them didn't stop the voice. Words with a stop word
   that the echo test drops with the gate shut log `echo: dropped words
   with a stop word, gate shut (words=N voice=on|off)`, to see whether a
   real "stop" is lost there. A stopped send is refused as
@@ -378,7 +396,12 @@ talking. For Claude Code, the whole last message is read from its transcript
   turn's blocks are noted, wanted or not, so the warm-up's calls, a queued
   turn's, two in one turn and one after its turn's result each find their
   own turn. A call whose block hasn't been read waits for it up to
-  `streamLeadLimit` (0.5 s) and is no turn's if it never comes. Without an
+  `streamLeadLimit` (0.5 s) and is no turn's if it never comes. A call
+  whose id was already answered, or is being answered, gets that answer
+  again and nothing is done (`VoiceBrain.answer`, the latest 64 ids): a
+  client that sends a call twice can't type twice (review, 2026-12-12;
+  the stand-in sending each call twice at once and once more, 60 calls,
+  20 tool runs, three equal answers each). Without an
   id (a `claude` that stops sending it), every call logs that the ids are
   missing, and:
   - A reading tool takes a block of the running turn's that no call has
@@ -395,31 +418,65 @@ talking. For Claude Code, the whole last message is read from its transcript
     not withdrawn ran every call. With the next turn starting a block that
     asks for exactly the same thing, one of the two calls ran and the
     other was refused, every round: the action the wanted turn asked for,
-    once. Left over: when the withdrawn call is the one that runs, its
-    result goes to the withdrawn turn, and the wanted turn's own call is
-    told it was refused, so the mind may say it didn't happen. That needs
-    a `claude` without ids and a withdrawn call asking for the very same
-    thing; the id, which `claude` sends, rules it out.
+    once. Since the review of 2026-12-12 the second gets the first one's
+    answer (`VoiceBrain.identicalAnswer`, waited for up to 30 s) instead
+    of a refusal, so the mind hears what was done: in the same harness,
+    40 calls in 20 rounds, 20 tool runs, each answer given to both calls.
+    Before that, when the withdrawn call was the one that ran, its
+    result went to the withdrawn turn, and the wanted turn's own call was
+    told it was refused, so the mind could say it didn't happen. Left
+    over: when the withdrawn call is the one that ran, the action is still
+    counted as the withdrawn turn's, though the wanted turn asked for the
+    same. That needs a `claude` without ids; the id, which `claude` sends,
+    rules it out.
 - **What is spoken, and what stops it** (2026-12-12, step F of the plan).
   Each was measured against the real `VoiceText` the day before, and is
   pinned by `VoiceTextTests` now; none tried in a call.
   - A dash between clauses (an em or en dash, or a hyphen with spaces
-    round it) is spoken as a comma, a dash between numbers and an arrow as
-    "to", and emoji not at all (`VoiceText.speakable`): the prompt forbids
-    the dash, and the card shows what is spoken, so this is the net under
-    it. A hyphen inside a word stays.
+    round it) is spoken as a comma, a dash between numbers with no space
+    as a range ("to", in Dutch "tot"), an arrow as "to" ("naar"), and emoji
+    not at all (`VoiceText.speakable`): the prompt forbids the dash, and
+    the card shows what is spoken, so this is the net under it. A hyphen
+    inside a word stays. In another language a range keeps a plain hyphen
+    and an arrow is a pause (a comma), as English words in it were wrong;
+    how its voice reads "3-5" is not checked. A dash with spaces between
+    numbers ("in 2026 — 5 more") is between clauses. A space is taken out
+    before punctuation only where a space or the end follows: ".env" and
+    ".5" are words, and "Add .env" became "Add.env" (review, 2026-12-12).
   - A backchannel is up to three words, every one of them from a list of
     English and Dutch ones ("got it", "I see", "oh", "right, right",
     "okay okay", "ja ja", "precies", "klopt", "ik snap het"), alone or in
     one of its phrases (`VoiceText.takesTurn`). Before, only one or two
     words from a short list were, and "got it" stopped the voice.
-  - A wake phrase must open the turn, after at most two sounds like "uh"
-    or "okay"; a greeting (hey, hi, okay, hé, hoi and a few more, accents
-    taken off) with the name as recognition writes it (Claude, Claud,
-    cloud, clawed and a few more), or "wake up", "hey Wortel", "I'm back".
-    Before, the phrase anywhere woke the call ("I told Claude to wake up
-    the server") and "hey cloud", "hey Claud" and "hé Claude" didn't. A
-    near-miss costs a wake that says "I'm here."
+  - A turn that is only a backchannel, over the reply or as it gives way,
+    is kept until the reply ends and then sent as the user's turn, shown
+    and recorded, if the piece playing then (or the last one that played)
+    asked something (ends in "?", `VoiceText.asks`) or the reply ended
+    within a second of it (`nodAnswers`, `nodBeforeEnd`): "yes" over the
+    end of "Shall I run the tests?" was dropped as a nod and never sent
+    (review, 2026-12-12). Otherwise it is dropped, as before: a "yeah"
+    in the middle of an explanation is a nod. Logged `kept for the
+    reply's end, asked: yes|no`, then `answered the reply, sent` or `was
+    a nod, dropped`, with how long after it the reply ended. Words that
+    take the turn, or a stop, drop it.
+  - A wake phrase must open the turn, after at most two sounds like "uh",
+    "okay", "yeah", "hmm", "right", "ja" or "nou"; the name as recognition
+    writes it (Claude, Claud, cloud, clawed and a few more, "'s" taken
+    off), alone or after a greeting (hey, hi, okay, hé, hoi and a few more,
+    accents taken off), or "wake up", "hey Wortel", "I'm back"; a wake
+    phrase right after the name is part of it ("Claude, wake up" says
+    "I'm here."). Before, the phrase anywhere woke the call ("I told
+    Claude to wake up the server") and "hey cloud", "hey Claud" and "hé
+    Claude" didn't. "Opens the turn" also means opens a sentence in it
+    (after recognition's full stop or question mark) or one of its
+    stretches (`VoiceListener.stretches`, recognition's results split
+    where the speaker paused): the first rule missed "Claude, wake up",
+    "Claude, I'm back", "yeah, hey Claude", the late words of a turn
+    ignored before joined in front of the new one, and "see you later.
+    Hey Claude" said with no pause (review, 2026-12-12). Asleep, a miss
+    strands the user, so it errs towards waking: "Claude" opening a
+    stretch by chance after a pause mid-sentence wakes it, which costs a
+    reply; said in one breath, "I told Claude to wake up" still doesn't.
   - A full stop, question or exclamation mark followed by closing quotes
     or brackets ends the sentence after them, and letters each with a full
     stop ("U.S.", "a.m.") are a word, not an end (`VoiceText.pieces`).
@@ -686,8 +743,8 @@ talking. For Claude Code, the whole last message is read from its transcript
 - The voice's own tools, beside the two for Claude Code and the search
   (2026-12-11): `end_call` hangs up once its goodbye has been spoken;
   `sleep` stops taking turns once its last sentence has been spoken, until a
-  turn opens with a wake phrase (`VoiceText.afterWake`: a greeting and the
-  name, wake up, I'm back and a few more), or until Claude Code reports, which wakes it to say
+  turn opens with a wake phrase (`VoiceText.afterWake`: the name, alone or
+  after a greeting, wake up, I'm back and a few more), or until Claude Code reports, which wakes it to say
   so (since the same day; "Call back" below); what the user says while
   asleep is sent nowhere, and the audio is heard on this Mac only, as
   always. Talking over the goodbye or the sleep line calls either off.

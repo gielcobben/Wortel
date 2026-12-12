@@ -270,9 +270,24 @@ final class VoiceListener {
     /// earliest start of the results they came from. Earliest, so words
     /// that run on from before an opening put the whole turn before it.
     private var turnStart: Double?
+    /// Where the latest result with words began, its own range's start,
+    /// and whether it was final: a stretch's final carries its words' own
+    /// time, as the turn's earliest guess may not (`VoiceText.echoVerdict`).
+    private var latestWords: (start: Double, isFinal: Bool)?
     /// What the echo rule last decided, for the `echo-result` line of the
     /// result that asked it.
     private var lastVerdict: VoiceText.EchoVerdict?
+
+    /// The ducked echo test waits for a stretch's final to judge the words
+    /// (`VoiceText.EchoVerdict.undecidedDucked`): they are neither dropped
+    /// nor a turn yet.
+    var echoUndecided: Bool { lastVerdict == .undecidedDucked }
+
+    /// The texts of the turn's stretches, in order (`VoiceText.Heard`):
+    /// where a wake phrase may open it (`VoiceText.afterWake`). The ended
+    /// turn's while it is handed on.
+    var stretches: [String] { endedStretches ?? heard.stretches }
+    private var endedStretches: [String]?
 
     /// Results with words so far, and the gate's opening in progress: where
     /// in the fed audio, whether over the voice, and that count then. For
@@ -298,13 +313,19 @@ final class VoiceListener {
     /// what it said since the duck, nil when not ducked), a run of what it
     /// said since, for words that began with the sound that ducked it
     /// (`VoiceText.echoVerdict`).
-    func isEcho(_ heard: String, of said: String, duckedSince: String? = nil) -> Bool {
+    ///
+    /// `turnOver` when the turn has ended: its words are as final as they
+    /// will get, and nothing is left undecided.
+    func isEcho(_ heard: String, of said: String, duckedSince: String? = nil, turnOver: Bool = false) -> Bool {
         let ducked = duckedSince.flatMap { since in duckRunStart.map { (since: since, runStart: $0) } }
+        let latest = latestWords.map { (start: $0.start, isFinal: $0.isFinal || turnOver) }
         let verdict = VoiceText.echoVerdict(heard, of: said, voiceAudible: voiceAudible, gateOpenedSince: gateOpenedSinceVoice,
                                             wordsStart: turnStart, openingStart: openingStart, margin: VoiceText.openingMargin,
-                                            ducked: ducked)
+                                            ducked: ducked, latest: latest)
         lastVerdict = verdict
-        return verdict == .droppedAny || verdict == .droppedTail
+        // The run rule's drop counts too: until the review of 2026-12-12 it
+        // didn't, and the voice's own echo while ducked stopped it.
+        return verdict == .droppedAny || verdict == .droppedTail || verdict == .droppedDucked
     }
 
     /// Whether the loudness gate says someone is talking now.
@@ -656,6 +677,7 @@ final class VoiceListener {
         let fed = fedSeconds
         _ = heard.handOn(fed: fed, through: fed, remember: false)
         turnStart = nil
+        latestWords = nil
         forgetWhole()
         // Nothing of Smart Turn's judgements of the voice's echo is kept;
         // the user's own sound, if the gate is open, starts the turn.
@@ -825,7 +847,10 @@ final class VoiceListener {
             timing.lateWords = after
             VoiceAudio.log.notice("timing: late words \(Self.ms(after), privacy: .public) after the hand-on, \(VoiceText.words(text).count, privacy: .public) words, joined to the turn handed on")
         }
-        if !text.isEmpty { turnStart = min(turnStart ?? .infinity, start) }
+        if !text.isEmpty {
+            turnStart = min(turnStart ?? .infinity, start)
+            latestWords = (start, result.isFinal)
+        }
         if result.isFinal, !text.isEmpty { lastFinalEnd = max(lastFinalEnd ?? end, end) }
         lastVerdict = nil
         // As the echo test sees it: a drop clears it.
@@ -1170,6 +1195,7 @@ final class VoiceListener {
         restartedThrough = nil
         pauseStartedAt = nil
         forgetWhole()
+        endedStretches = heard.stretches
         _ = heard.handOn(fed: fed, through: through, remember: true)
         // Handed on before the finalize for its end returned (at the limit):
         // its last words may come once it does.
@@ -1177,8 +1203,10 @@ final class VoiceListener {
         lastHandOn = (Date(), end, out, nil)
         onTurn?(turn, end)
         // After the turn is handed on, as its echo test still needs where
-        // its words began.
+        // its words began, and the wake test its stretches.
         turnStart = nil
+        latestWords = nil
+        endedStretches = nil
     }
 
     // MARK: Smart Turn

@@ -103,6 +103,19 @@ final class VoiceBrain {
     private var streamBlocks: [StreamBlock] = []
     private var openBlocks: [Int: Int] = [:]
 
+    /// The answers given to tool calls by their id, the latest 64, and the
+    /// ids being answered now: a call that comes again with an id already
+    /// answered (or being answered) gets the same answer, and nothing is
+    /// done twice (`answer(toolCall:name:input:)`).
+    private var answered: [String: String] = [:]
+    private var answeredOrder: [String] = []
+    private var answering: Set<String> = []
+    /// Acting calls without an id that claimed a stream block, the latest
+    /// 16: the block's turn, tool and input, and the answer once given. A
+    /// call refused only because an identical call claimed that block gets
+    /// that answer (`identicalAnswer`).
+    private var claims: [(turn: Int, name: String, input: [String: Any], answer: String?)] = []
+
     /// The turn a tool call over the tool server belongs to: the one whose
     /// stream had the `tool_use` block it comes from (`toolUseId`), or 0
     /// when none did. The turn running when the call is read, as it was
@@ -158,6 +171,8 @@ final class VoiceBrain {
                 return 0
             }
             streamBlocks[found].claimed = true
+            claims.append((streamBlocks[found].turn, name, input, nil))
+            if claims.count > 16 { claims.removeFirst(claims.count - 16) }
             VoiceAudio.log.notice("mind: an acting tool call with no id, matched to the wanted turn's block by its tool and input (tool ids missing)")
             return streamBlocks[found].turn
         }
@@ -183,6 +198,73 @@ final class VoiceBrain {
             return 0
         }
         return turn
+    }
+
+    /// The answer to a tool call over the tool server: its turn's
+    /// (`turnOf`), given by `onTool`. A call with an id already answered,
+    /// or being answered, gets that answer and does nothing (a client that
+    /// sends a call twice); an acting call without an id refused only
+    /// because an identical call claimed its block gets that call's answer
+    /// (`identicalAnswer`). Either way the tool runs once and both calls
+    /// hear what it did (review of 2026-12-12).
+    private func answer(toolCall id: String?, name: String, input: [String: Any]) async -> String {
+        if let id {
+            while answering.contains(id) {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            if let answer = answered[id] {
+                VoiceAudio.log.notice("mind: a tool call with an id already answered, the same answer again, nothing done")
+                return answer
+            }
+            answering.insert(id)
+        }
+        let turn = await turnOf(toolCall: id, name: name, input: input)
+        let answer: String
+        if turn > 0, turn == warmUpTurn {
+            // The warm-up's: never run, whatever the tool.
+            VoiceAudio.log.notice("mind: a tool call from the warm-up, refused")
+            answer = "Not done: this is the warm-up, before the call."
+        } else if turn == 0, id == nil, VoiceText.toolKind(name) == .acting,
+                  let earlier = await identicalAnswer(name: name, input: input) {
+            answer = earlier
+        } else {
+            answer = await onTool?(name, input, turn) ?? "The call has ended."
+            if turn > 0, id == nil, let index = claims.firstIndex(where: {
+                $0.turn == turn && $0.answer == nil && $0.name == name && NSDictionary(dictionary: $0.input).isEqual(to: input)
+            }) {
+                claims[index].answer = answer
+            }
+        }
+        if let id {
+            answering.remove(id)
+            answered[id] = answer
+            answeredOrder.append(id)
+            if answeredOrder.count > 64 { answered[answeredOrder.removeFirst()] = nil }
+        }
+        return answer
+    }
+
+    /// For an acting call without an id that no block was left for: the
+    /// answer of an identical call (tool and input) that claimed a block of
+    /// the wanted turn, waited for while that call is still being answered
+    /// (up to `VoiceText.identicalAnswerLimit`). Nil when there is none: the
+    /// call is refused, as before. Refused, the turn's own call (or the
+    /// withdrawn turn's, whichever came second) heard "not done" for what
+    /// was done, and Claude said so (review of 2026-12-12).
+    private func identicalAnswer(name: String, input: [String: Any]) async -> String? {
+        let wanted = wantedTurn
+        func claim() -> Int? {
+            claims.lastIndex { $0.turn == wanted && $0.name == name && NSDictionary(dictionary: $0.input).isEqual(to: input) }
+        }
+        guard wanted > 0, claim() != nil else { return nil }
+        let began = Date()
+        while let index = claim(), claims[index].answer == nil,
+              Date().timeIntervalSince(began) < VoiceText.identicalAnswerLimit {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        guard let index = claim(), let answer = claims[index].answer else { return nil }
+        VoiceAudio.log.notice("mind: an acting tool call with no id, identical to one that ran for the wanted turn, given its answer, nothing done (tool ids missing)")
+        return answer
     }
 
     /// Whether a block's tool, as the stream names it
@@ -228,13 +310,7 @@ final class VoiceBrain {
         }
         server.onTool = { [weak self] name, input, id in
             guard let self else { return "The call has ended." }
-            let turn = await self.turnOf(toolCall: id, name: name, input: input)
-            // The warm-up's: never run, whatever the tool.
-            if turn > 0, turn == self.warmUpTurn {
-                VoiceAudio.log.notice("mind: a tool call from the warm-up, refused")
-                return "Not done: this is the warm-up, before the call."
-            }
-            return await self.onTool?(name, input, turn) ?? "The call has ended."
+            return await self.answer(toolCall: id, name: name, input: input)
         }
         try await server.start()
 

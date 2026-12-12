@@ -1604,7 +1604,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   server"), and "hey cloud" didn't: the phrase must now open the turn,
   after at most two sounds like "uh", and the name's usual mishearings
   count. A false wake costs an "I'm here"; a missed one, a user talking to
-  nobody. The user's words over the voice show on the card only once they
+  nobody. Changed after a review the same day, towards waking: the name
+  alone counts, "yeah", "hmm", "ja" and the like may come first, and the
+  phrase may open a later sentence or stretch of the turn (late words of
+  an ignored turn in front, no pause after talking to someone else); a
+  stretch that opens with the name by chance mid-sentence wakes it too.
+  A backchannel over the reply is kept and sent once the reply ends if
+  the piece playing asked something or the reply ended within a second
+  of it: "yes" to a question is an answer, not a nod. The user's words
+  over the voice show on the card only once they
   take the turn. The prompt gains `docs/voice.md`'s plain tone and "ask,
   don't guess" at words it couldn't make out; "say nothing to speech not
   meant for you" was left out, as the one empty reply read back was
@@ -1616,7 +1624,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   complete block of the wanted turn with the same tool and input, or it is
   refused; reading calls keep the looser match. The worst left is a
   withdrawn call that asks for exactly what the next turn asks, which runs
-  once, as wanted.
+  once, as wanted; since a review the same day the other of the two is
+  given its answer rather than a refusal, and a call whose id was already
+  answered gets that answer again without acting.
 - **2026-12-12. A voice call has Smart Turn, converted to Core ML by us, in
   Debug builds only, and it only watches.** The pause rule can't tell a
   finished sentence from a pause mid-thought except by its last words.

@@ -98,10 +98,11 @@ enum VoiceText {
     /// `piece` with what a voice would read out wrongly taken out: Markdown's
     /// emphasis, headings, list markers and code marks, a link's address (its
     /// words stay), and a bare address altogether. A dash between clauses
-    /// becomes a comma, one between numbers "to", as does an arrow, and
-    /// emoji go. The model is asked not to write any of it; this is for what
-    /// gets through, and the card shows what is spoken.
-    static func speakable(_ piece: String) -> String {
+    /// becomes a comma, one between numbers with no space a range in the
+    /// call's `language` ("to", "tot"), an arrow "to" ("naar"), and emoji
+    /// go. The model is asked not to write any of it; this is for what gets
+    /// through, and the card shows what is spoken.
+    static func speakable(_ piece: String, language: String = "en") -> String {
         var text = piece
         // A link keeps its words: [the docs](https://…) is "the docs".
         text = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
@@ -111,21 +112,37 @@ enum VoiceText {
         for mark in ["**", "__", "`", "*"] {
             text = text.replacingOccurrences(of: mark, with: "")
         }
-        // An arrow, and a dash between numbers ("3\u{2013}5"), read as "to".
-        text = text.replacingOccurrences(of: #"\s*(->|=>|[\x{2192}\x{21D2}\x{27F6}\x{27F9}])\s*"#, with: " to ", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"(\d)\s*[\x{2013}\x{2014}]\s*(\d)"#, with: "$1 to $2", options: .regularExpression)
+        // An arrow, and a dash between numbers with no space ("3\u{2013}5"),
+        // in the call's language: English "to" went into a Dutch reply
+        // (2026-12-12). In a language without words here, an arrow is a
+        // pause and a range keeps a plain hyphen, which the voice reads
+        // its own way (not checked). With a space ("in 2026 \u{2014} 5
+        // more") the dash is between clauses, below.
+        let words = rangeWords[language]
+        text = text.replacingOccurrences(of: #"\s*(->|=>|[\x{2192}\x{21D2}\x{27F6}\x{27F9}])\s*"#,
+                                         with: words.map { " \($0.arrow) " } ?? ", ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(\d)[\x{2013}\x{2014}](\d)"#,
+                                         with: words.map { "$1 \($0.range) $2" } ?? "$1-$2", options: .regularExpression)
         // A dash between clauses: an em or en dash, or a hyphen with a space
         // on both sides. Not a hyphen inside a word ("follow-up").
         text = text.replacingOccurrences(of: #"\s*[\x{2013}\x{2014}]+\s*|\s+-{1,2}\s+"#, with: ", ", options: .regularExpression)
         text = String(text.filter { !isEmoji($0) })
         text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         // What a dash or an emoji left: a comma next to other punctuation,
-        // a space before it, or a comma at either end.
-        text = text.replacingOccurrences(of: #",\s*([,.!?;:])"#, with: "$1", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"\s+([,.!?;:])"#, with: "$1", options: .regularExpression)
+        // a space before it, or a comma at either end. Punctuation only
+        // where a space or the end follows: ".env" and ".5" are words, and
+        // "Add .env" was "Add.env" (2026-12-12).
+        text = text.replacingOccurrences(of: #",\s*([,.!?;:])(?=\s|$)"#, with: "$1", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\s+([,.!?;:])(?=\s|$)"#, with: "$1", options: .regularExpression)
         text = text.replacingOccurrences(of: #"^[,\s]+|[,\s]+$"#, with: "", options: .regularExpression)
         return text
     }
+
+    /// How a range and an arrow are read, by the call's language code.
+    private static let rangeWords: [String: (range: String, arrow: String)] = [
+        "en": ("to", "to"),
+        "nl": ("tot", "naar"),
+    ]
 
     /// A picture character: one shown as an emoji by default, or made one by
     /// its variation selector. Not a digit, "#" or "*", which are emoji only
@@ -208,6 +225,29 @@ enum VoiceText {
             index += length
         }
         return false
+    }
+
+    /// How soon after a turn that was only a backchannel the reply may end
+    /// for it to be the answer to the reply's last words (`nodAnswers`).
+    static let nodBeforeEnd: TimeInterval = 1
+
+    /// Whether a turn that was only a backchannel, said over the reply or
+    /// as it gave way, is sent once the reply ends: it was an answer, not a
+    /// nod. So when the piece playing as it ended (or the reply's last
+    /// sentence so far) asked something (`asked`), or the reply ended
+    /// within `nodBeforeEnd` of it (`endedAfter`, nil while it hasn't).
+    /// "Yes" over the end of "Shall I run the tests?" was dropped as a nod
+    /// and never sent (review of 2026-12-12). A "yeah" in the middle of an
+    /// explanation is still a nod: dropped, as before.
+    static func nodAnswers(asked: Bool, endedAfter: TimeInterval?) -> Bool {
+        asked || (endedAfter.map { $0 <= nodBeforeEnd } ?? false)
+    }
+
+    /// Whether `piece` asks something: it ends in a question mark, before
+    /// any closing quote or bracket.
+    static func asks(_ piece: String) -> Bool {
+        let end = piece.trimmingCharacters(in: .whitespacesAndNewlines).reversed().drop { closers.contains($0) }
+        return end.first == "?" || end.first == "\u{FF1F}"
     }
 
     /// Whether `text`, heard over a reply, takes the turn back from it. Over
@@ -305,7 +345,7 @@ enum VoiceText {
     /// as the stop word (`saidLike`).
     private static let soundAlikes: [String: Set<String>] = [
         "quiet": ["quite", "quit"],
-        "no": ["know", "knew", "known"],
+        "no": ["know", "knew", "known", "now"],
         "nope": ["know", "nobe"],
         "wait": ["weight", "weighed", "way", "weigh"],
         "hold": ["whole", "hole", "holed", "old"],
@@ -321,17 +361,39 @@ enum VoiceText {
         "ho": ["oh", "hoe"],
     ]
 
+    /// Other words that are the same stop word: "no" and "nope", and the
+    /// forms no ending makes ("held").
+    private static let stopPairs: [String: Set<String>] = [
+        "no": ["nope"],
+        "nope": ["no"],
+        "hold": ["held"],
+        "wacht": ["wachten", "wachtte"],
+        "stop": ["stoppen", "stopte"],
+    ]
+
     /// Whether the voice saying `said` could come back as the stop word
-    /// `stop`: the word itself, a form of it ("stopped", "holding",
-    /// "cancelled", "paused"), one it begins ("no" in "nope"), or a word
-    /// that sounds like it ("quite", "know", "weight", "whole"). The shared
-    /// count of `ungatedStop`, for stop words: compared as they were
-    /// written, "stop" over "it stopped" was a stop word the voice never
-    /// said.
+    /// `stop`: the word itself, a form of it ("stops", "stopped",
+    /// "holding", "cancelled", "paused"), its pair ("nope" for "no"), or a
+    /// word that sounds like it ("quite", "know", "weight", "whole"). The
+    /// shared count of `ungatedStop`, for stop words: compared as they
+    /// were written, "stop" over "it stopped" was a stop word the voice
+    /// never said. Only those: matched as a beginning either way, "not",
+    /// "nothing", "note" and "north" were "no", "can" was "cancel", "so"
+    /// "sorry" and "en" "enough", and a real stop was taken for echo
+    /// (2026-12-12).
     static func saidLike(_ stop: String, _ said: String) -> Bool {
-        if said.hasPrefix(stop) { return true }
-        if said.count >= 2, stop.hasPrefix(said) { return true }
-        return soundAlikes[stop]?.contains { said.hasPrefix($0) } ?? false
+        if said == stop || forms(of: stop).contains(said) { return true }
+        if stopPairs[stop]?.contains(said) ?? false { return true }
+        return soundAlikes[stop]?.contains(said) ?? false
+    }
+
+    /// A word with "s", "ed" and "ing": as written ("holds", "holding"),
+    /// with its last letter doubled ("stopped", "cancelled") or its "e"
+    /// dropped ("paused", "pausing").
+    private static func forms(of word: String) -> Set<String> {
+        if word.hasSuffix("e") { return [word + "s", word + "d", word.dropLast() + "ing"] }
+        let doubled = word + String(word.suffix(1))
+        return Set([word, doubled].flatMap { stem in ["s", "ed", "ing"].map { stem + $0 } })
     }
 
     /// Whether `text` has a word that stops the voice without the gate
@@ -392,40 +454,81 @@ enum VoiceText {
     // MARK: - Sleep
 
     /// What wakes a sleeping call (the `sleep` tool), as the user would say
-    /// it, besides a greeting and the name (`wakeGreetings`, `wakeNames`).
-    /// "Wortel" is easily misheard, so it isn't the only one.
+    /// it, besides the name (`wakeNames`, with a greeting or alone). "Wortel"
+    /// is easily misheard, so it isn't the only one.
     static let wakePhrases = ["wake up", "hey wortel", "i'm back", "im back"]
     /// "Hey" and the like, before the name, accents taken off ("hé").
     static let wakeGreetings: Set<String> = ["hey", "hi", "hello", "okay", "ok", "oke", "he", "hee", "hoi", "hallo", "hay", "hej"]
     /// The name as recognition writes it, said in English or with a Dutch
     /// accent: "hey cloud", "hey Claud" didn't wake the call (2026-12-12).
+    /// "Claude's" is "claude" once its "'s" is taken off (`afterWake`).
     static let wakeNames: Set<String> = ["claude", "claud", "claudes", "cloud", "clawed", "claw", "clod", "clode", "klod", "klaud", "klaude"]
     /// Sounds a turn may open with before the wake phrase ("uh, hey
-    /// Claude", "okay, wake up"), at most two of them.
-    private static let wakeLeadIns: Set<String> = ["um", "uh", "uhm", "eh", "ehm", "oh", "ah", "so", "well", "okay", "ok", "oke", "hey", "hi", "hello", "hoi", "hallo", "he", "nou"]
+    /// Claude", "okay, wake up", "yeah, I'm back"), at most two of them.
+    private static let wakeLeadIns: Set<String> = [
+        "um", "uh", "uhm", "eh", "ehm", "oh", "ah", "so", "well", "okay", "ok", "oke", "hey", "hi", "hello", "hoi",
+        "hallo", "he", "nou", "hmm", "hm", "mm", "mmm", "yeah", "yes", "alright", "right", "ja",
+    ]
 
     /// Whether a turn heard while sleeping wakes the call, and if so what
     /// was said after the wake phrase (empty when nothing was): nil when it
-    /// doesn't wake it. The phrase must open the turn, after at most two
-    /// sounds like "uh": found anywhere, "I told Claude to wake up the
-    /// server" woke the call (2026-12-12).
-    static func afterWake(_ turn: String) -> String? {
-        let spoken = turn.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    /// doesn't wake it. The phrase is the name, after a greeting or alone
+    /// ("Claude, I'm back"), or one of `wakePhrases`, and a wake phrase
+    /// after the name is part of it ("Claude, wake up" is all phrase). It
+    /// must open something, after at most two sounds like "uh": the turn,
+    /// a sentence in it (recognition's full stop or question mark), or one
+    /// of its `stretches` (the listener's results, split where the speaker
+    /// paused). Found anywhere, "I told Claude to wake up the server" woke
+    /// the call (2026-12-12); only at the turn's start, "Claude, wake up",
+    /// a "yeah" first, the late words of a turn ignored before, or talk to
+    /// someone else with no pause before "hey Claude" kept it asleep. Asleep
+    /// is where a miss strands the user, so it errs towards waking: a
+    /// stretch that opens with the name by chance after a pause mid-sentence
+    /// wakes it too, which costs a reply; a miss costs the call.
+    static func afterWake(_ turn: String, stretches: [String] = []) -> String? {
+        var candidates = [turn]
+        // Every sentence after the first, to the turn's end.
+        var rest = Substring(turn)
+        while let stop = rest.firstIndex(where: { ".?!".contains($0) }) {
+            rest = rest[rest.index(after: stop)...]
+            if rest.contains(where: \.isLetter) { candidates.append(String(rest)) }
+        }
+        // Every stretch after the first, with the ones after it.
+        for index in stretches.indices.dropFirst() {
+            candidates.append(stretches[index...].joined(separator: " "))
+        }
+        for candidate in candidates {
+            if let after = wakeAt(candidate) { return after }
+        }
+        return nil
+    }
+
+    /// `afterWake` for a phrase that opens `text`.
+    private static func wakeAt(_ text: String) -> String? {
+        let spoken = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
             .replacingOccurrences(of: "\u{2019}", with: "'")
             .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted)
             .filter { !$0.isEmpty }
-        let original = turn.split(whereSeparator: \.isWhitespace)
+            .map { $0.hasSuffix("'s") ? String($0.dropLast(2)) : $0 }
+        let original = text.split(whereSeparator: \.isWhitespace)
         let phrases = wakePhrases.map { $0.split(separator: " ").map(String.init) }
+        func phrase(at index: Int) -> Int? {
+            phrases.first { index + $0.count <= spoken.count && Array(spoken[index..<index + $0.count]) == $0 }?.count
+        }
         for start in 0...min(2, spoken.count) {
             if start > 0, !wakeLeadIns.contains(spoken[start - 1]) { break }
             var length: Int?
             if start + 1 < spoken.count, wakeGreetings.contains(spoken[start]), wakeNames.contains(spoken[start + 1]) {
                 length = 2
-            } else if let words = phrases.first(where: { start + $0.count <= spoken.count && Array(spoken[start..<start + $0.count]) == $0 }) {
-                length = words.count
+            } else if start < spoken.count, wakeNames.contains(spoken[start]) {
+                length = 1
+            } else if let words = phrase(at: start) {
+                length = words
             }
-            guard let length else { continue }
+            guard var length else { continue }
+            // "Claude, wake up": the phrase after the name is the wake too.
+            if wakeNames.contains(spoken[start + length - 1]), let more = phrase(at: start + length) { length += more }
             // The rest, as said, if the words line up one to one.
             let after = start + length
             guard original.count == spoken.count else {
@@ -643,8 +746,9 @@ enum VoiceText {
     /// What the echo rule made of some words (`echoVerdict`): kept as the
     /// user's, dropped as echo while the voice was audible (`isEcho`) or
     /// once it was quiet (`isTailEcho`), or kept because their audio began
-    /// after the user opened the gate, without the tail test.
-    enum EchoVerdict: String { case kept, droppedAny, droppedTail, skippedTail, keptDucked, droppedDucked }
+    /// after the user opened the gate, without the tail test. While ducked,
+    /// kept or dropped by the run rule, or `undecidedDucked`: neither yet.
+    enum EchoVerdict: String { case kept, droppedAny, droppedTail, skippedTail, keptDucked, droppedDucked, undecidedDucked }
 
     /// Whether `heard` is the voice's own words coming back. While the voice
     /// is audible, `isEcho`, as always. Once it is quiet, its tail
@@ -682,12 +786,29 @@ enum VoiceText {
     /// at full volume and get the any-word test, as always. Not the tail
     /// test: the ducked voice plays on, so by the time its echo's words
     /// come, up to a second late, its tail has moved past them.
+    ///
+    /// Where the words begin is the turn's earliest result (`wordsStart`),
+    /// or the latest result (`latest`) once it is a stretch's final: a
+    /// guess starts where recognition's stretch began, often before the
+    /// run, and a final carries its own words' time. Judged by the turn's
+    /// earliest alone, the first guess put almost every answer under the
+    /// any-word test, and "the build" was dropped as echo (review of
+    /// 2026-12-12). So a guess that only the any-word test would drop is
+    /// `undecidedDucked`: neither dropped nor taken as a turn, until its
+    /// final says where it began. `latest` with `isFinal` is also how the
+    /// end of a turn is judged, its words as final as they will be.
     static func echoVerdict(_ heard: String, of said: String, voiceAudible: Bool, gateOpenedSince: Bool,
                             wordsStart: Double?, openingStart: Double?, margin: Double,
-                            ducked: (since: String, runStart: Double)? = nil) -> EchoVerdict {
+                            ducked: (since: String, runStart: Double)? = nil,
+                            latest: (start: Double, isFinal: Bool)? = nil) -> EchoVerdict {
         if voiceAudible {
-            if let ducked, let wordsStart, wordsStart >= ducked.runStart - margin {
-                return isRunEcho(heard, of: ducked.since) ? .droppedDucked : .keptDucked
+            if let ducked {
+                let afterRun = { (start: Double?) in start.map { $0 >= ducked.runStart - margin } ?? false }
+                if afterRun(wordsStart) || (latest?.isFinal == true && afterRun(latest?.start)) {
+                    return isRunEcho(heard, of: ducked.since) ? .droppedDucked : .keptDucked
+                }
+                guard isEcho(heard, of: said) else { return .kept }
+                return latest?.isFinal == false ? .undecidedDucked : .droppedAny
             }
             return isEcho(heard, of: said) ? .droppedAny : .kept
         }
@@ -1014,9 +1135,10 @@ enum VoiceText {
         /// Seconds within which two times from recognition are the same.
         private static let sameTime = 0.001
 
-        var text: String {
-            (parts.map(\.text) + [guess]).filter { !$0.isEmpty }.joined(separator: " ")
-        }
+        var text: String { stretches.joined(separator: " ") }
+
+        /// The words of each stretch, in order, the open one's guess last.
+        var stretches: [String] { (parts.map(\.text) + [guess]).filter { !$0.isEmpty } }
 
         /// `finalize(through:)` was asked for: a result after `time` is of
         /// a new stretch.
@@ -1447,6 +1569,12 @@ enum VoiceText {
     /// by then, so a stream that never says a tool starts costs each send
     /// this much and no more.
     static let streamLeadLimit: TimeInterval = 0.5
+
+    /// The longest an acting tool call without an id waits for the answer
+    /// of an identical call that claimed its block (`VoiceBrain`): what
+    /// ask_claude_code takes to type and send, with room. Past it, it is
+    /// refused, as before.
+    static let identicalAnswerLimit: TimeInterval = 30
 
     /// Whether the stream has caught up with an acting tool's call, the
     /// `ordinal`th of its turn: it said that many tools were starting, or

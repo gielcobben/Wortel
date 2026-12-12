@@ -298,6 +298,9 @@ call's recording, not yet tried in a call). With Record This Call on:
    then answer only "okay" or "yes": it goes ahead, it doesn't stay
    silent. Then, after it has finished something, say "okay, thanks":
    silence is right there.
+6. Say "so I was thinking we could." and stop: the card says "Waiting
+   for you to go on", as it does after a comma. Then say "that's it" or
+   click the line to send it.
 
 **An answer while background agents run** (built 2026-12-12, the rules
 tested, not yet tried in a call). With the log open: in a call, ask the

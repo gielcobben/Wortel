@@ -1765,6 +1765,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   names when a short word is an answer (after a question, an offer, a
   wait for a go-ahead, a reply cut off), and the withdrawn note ends
   "What follows here is new and stands on its own: answer it."
+- **2026-12-12. The word rule knows English modals and the other words a
+  sentence can't end on**, whatever the punctuation recognition adds, so
+  "...we could." is held like "...we could,". Measured first on the
+  day's six recordings: 2 turn ends newly called unfinished out of 77,
+  both really unfinished. Dutch modals stay out, as Dutch sentences end
+  on them.
 - **2026-12-12. Nothing said while a voice call is muted or asleep is
   ever heard.** In the owner's fifth call a sentence said muted was sent
   to the mind when the card unmuted: recognition runs on for the wake

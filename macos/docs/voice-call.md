@@ -2099,6 +2099,24 @@ reached the hold. The two finished turns that were held in the fourth
 call aren't in a recording; at 12 s they would wait about 12.5 s, unless
 sent from the card or with "that's it".
 
+**A word that can't end a sentence** (2026-12-12, after the fifth call).
+The owner tried the hold twice. The first, "...we could", went through as
+finished: the model heard it unfinished (p 0.008), but "could" wasn't a
+word the rule knew to go on after, and the hold needs both. The second
+ended on a comma and was held. The word rule (`VoiceText.continuing`)
+now also knows English modals, a few more prepositions and conjunctions,
+"I" and "we", the contractions that open a clause ("it's", "let's"), and
+Dutch "ik", "wij", "te", "omdat", "want", "zodat", "als", "toen",
+whatever the punctuation after them. Dutch modals stay out: a Dutch
+sentence often ends on one. Measured first over the day's six recordings,
+replayed in full (77 turns with words): it newly calls 2 turn ends
+unfinished, both really unfinished, and Smart Turn called both
+incomplete, so both are now held; in one the owner went on 9.7 s later,
+inside the 12 s. The turns of the fifth call that Smart Turn called
+incomplete but ended in 0.7 to 1.5 s were finished sentences (one of them
+no words), so not holding them was right. All six recordings are English;
+the Dutch words are untested on a call.
+
 - **What it hears.** `VoiceTurnDetector` keeps the last 12 s of what speech
   recognition is fed, in a ring made once: the feeder copies each buffer
   in on the audio thread right after the recorder has it, under a lock,

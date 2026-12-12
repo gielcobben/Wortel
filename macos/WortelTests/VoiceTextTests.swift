@@ -392,6 +392,15 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "So I want to"), 1.5)
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "and um"), 1.5)
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "first the tests,"), 1.5)
+        // A word that can't end a sentence, whatever the punctuation
+        // after it (2026-12-12), in English and Dutch.
+        for turn in ["So I was thinking we could.", "Then I.", "Could you tell me about.", "En toen zei hij dat ik.",
+                     "Het moet af zijn omdat."] {
+            XCTAssertEqual(VoiceText.pauseToEndTurn(after: turn), 1.5, turn)
+        }
+        for turn in ["Yes.", "Thank you.", "Dat kan.", "That's how it works."] {
+            XCTAssertEqual(VoiceText.pauseToEndTurn(after: turn), 0.7, turn)
+        }
     }
 
     // MARK: - The timing line

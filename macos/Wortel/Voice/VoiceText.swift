@@ -327,12 +327,34 @@ enum VoiceText {
     }
 
     /// Words a sentence goes on after: a turn that ends on one of them is
-    /// a pause for thought, not the end.
+    /// a pause for thought, not the end, whatever the punctuation
+    /// recognition put after it ("we could." is as unfinished as "we
+    /// could").
+    ///
+    /// The second group (2026-12-12): English modals, a few more
+    /// prepositions and conjunctions, "I" and "we", the contractions that
+    /// open a clause, and Dutch words that can't close one. In the owner's
+    /// fifth call "...we could." went through as finished while Smart Turn
+    /// heard it unfinished (p 0.008), so it wasn't held. Over the six
+    /// recordings of that day (77 turns with words, replayed) the group
+    /// newly calls 2 turn ends unfinished, both really unfinished ("...we
+    /// could." and "...from the uh, I..."), and the model called both
+    /// incomplete, so both are now held. Dutch modals stay out: a Dutch
+    /// sentence often ends on one ("dat kan", "dat zou kunnen"). The cost
+    /// is an English answer cut short to its modal ("yes, I can"): the
+    /// long pause, 0.8 s more, and held only if the model also hears it
+    /// unfinished.
     private static let continuing: Set<String> = [
         "and", "but", "so", "or", "because", "then", "the", "a", "an", "to", "of", "for",
         "with", "in", "on", "at", "from", "that", "which", "if", "is", "are", "was", "my",
         "your", "this", "um", "uh", "uhm", "like", "maybe", "also", "en", "maar", "dus",
         "de", "het", "een", "van", "met", "dat", "die", "eh", "ehm",
+
+        "could", "would", "should", "can", "will", "must", "might", "may", "shall", "about",
+        "into", "by", "as", "than", "without", "between", "onto", "when", "while", "although",
+        "unless", "until", "whether", "nor", "cause", "i", "we", "i'm", "we're", "it's",
+        "that's", "there's", "they're", "you're", "let's", "gonna", "wanna", "ik", "wij",
+        "te", "omdat", "want", "zodat", "als", "toen",
     ]
 
     // MARK: - Giving way

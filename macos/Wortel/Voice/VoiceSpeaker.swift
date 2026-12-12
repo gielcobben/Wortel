@@ -142,8 +142,12 @@ final class VoiceSpeaker {
         // A reply in progress counts in a gap too: the words before a tool
         // call have played and the rest waits for the tool, so nothing is
         // being made or played, yet those words are what echoes now. They
-        // go into `said` only when the reply ends.
-        guard isSpeaking || !scheduled.isEmpty else { return earlier }
+        // go into `said` only when the reply ends. Not before its first
+        // sound: a reply held (a speculation, or a sound while thinking)
+        // has played nothing, and its first 0.3 s of words, counted from a
+        // stopped player's 0, would drop the user's words that matched
+        // them as echo.
+        guard isSpeaking || !scheduled.isEmpty, firstAudioSent else { return earlier }
         // A little past the speaker, for markers that run a few ms early.
         let now = heard(upTo: audio.playedFrames + frames(0.3), margin: 0).heard
         return [earlier, now].filter { !$0.isEmpty }.joined(separator: " ")
@@ -217,7 +221,8 @@ final class VoiceSpeaker {
 
     /// Nothing of the reply starts playing until `release`; what comes is
     /// still made. For a sound while the reply is being thought of, before
-    /// any of it was heard: it may be the user going on.
+    /// any of it was heard: it may be the user going on. And for a reply
+    /// started before the turn was confirmed (a speculation), until it is.
     func hold() {
         lastProgress = Date()
         isHeld = true
@@ -242,6 +247,16 @@ final class VoiceSpeaker {
         // Paused in a gap, the reply may have finished meanwhile.
         finishIfDone()
         noteAudible()
+    }
+
+    /// A held reply that never played, dropped (a speculation thrown away,
+    /// `VoiceCall.abandonSpeculation`): nothing of it was heard, so it adds
+    /// nothing to what the voice said lately (`recentlySaid`), and isn't
+    /// logged as cut off. Its pieces are over, so a tool waiting on them
+    /// asks again (`onPlayed`), and the hold's end wakes the rest
+    /// (`onSettled`).
+    func discard() {
+        reset()
     }
 
     /// Stop for good: what was heard, and what was not said.

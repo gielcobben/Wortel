@@ -36,6 +36,10 @@ final class VoiceBrain {
     /// A tool call: its name, its input, and the turn it belongs to
     /// (`runningTurn` when it came; 0 for none), answered with its result.
     var onTool: ((String, [String: Any], Int) async -> String)?
+    /// Every turn sent has its `result`: nothing runs or waits in `claude`,
+    /// so a speculation may start (`VoiceCall.speculate` starts one only
+    /// then, as a turn queued behind another can't be stopped reliably).
+    var onIdle: (() -> Void)?
 
     private let system: String
     private let server = VoiceToolServer()
@@ -234,7 +238,9 @@ final class VoiceBrain {
     /// A new call carrying on with this mind (`VoiceCall.keepMind`): said
     /// with whatever it is sent first.
     func newCall(_ note: String) {
-        pendingNote = note
+        // After any note still waiting: a speculation thrown away as the
+        // last call ended left one (`withdraw`).
+        pendingNote = [pendingNote, note].compactMap { $0 }.joined(separator: "\n")
     }
 
     func interrupt(heard: String, unsaid: String) {
@@ -250,6 +256,22 @@ final class VoiceBrain {
     /// next words go in the next message with a note.
     func dropReply() {
         interrupt(heard: "", unsaid: replyText)
+    }
+
+    /// A speculation thrown away (`VoiceCall.abandonSpeculation`): stopped
+    /// if it is still running, no longer wanted, and the next message opens
+    /// with `note` (`VoiceText.speculationNote`). Its turn was the running
+    /// one when it was sent (`VoiceCall` sends one only when nothing else
+    /// runs), so the interrupt reaches it, as a barge-in's does. Measured
+    /// 2026-12-11 (`claude` 2.1.346): its `result` comes within 20 ms of
+    /// the interrupt, and a second interrupt written straight after, as the
+    /// turn's own send does when it follows at once, is answered
+    /// `still_queued: []` and leaves the next message answered as usual.
+    func withdraw(note: String) {
+        stopRunningTurn()
+        wanted = 0
+        replyText = ""
+        pendingNote = note
     }
 
     func cancel() {
@@ -335,6 +357,8 @@ final class VoiceBrain {
                 return
             }
             finished += 1
+            // Last, after the reply's own callbacks below.
+            defer { if finished == sent { onIdle?() } }
             if finished == warmUpTurn, let at = warmUpSentAt {
                 // Times and token counts only: whether the cache was filled.
                 let usage = event["usage"] as? [String: Any]

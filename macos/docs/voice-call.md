@@ -287,7 +287,9 @@ talking. For Claude Code, the whole last message is read from its transcript
 - What counts as the voice's own words, for the echo check, is only what has
   been played (`recentlySaid`). It used to include pieces still queued, so
   the user's words that matched what the voice was about to say were dropped
-  as echo.
+  as echo. A reply that has played nothing (held, or a speculation) counts
+  for nothing: its first 0.3 s of words, counted from a stopped player's
+  zero, used to be taken as played (2026-12-11).
 - Every message to the model starts with a `<session_state>` note: Claude
   Code working (for how long, and its latest step from the transcript, with
   its age), waiting for the user, or idle (since when). The voice used to
@@ -338,7 +340,13 @@ talking. For Claude Code, the whole last message is read from its transcript
   in the stream: after `text` when it spoke first), `tools` (tool calls of
   the reply that ran), `waited` (the longest an acting tool waited for the
   words before it to be heard and the cancel window), `holds` (times a
-  sound held it while it was thought of) and
+  sound held it while it was thought of), then the turn's speculations
+  (below): `spec` (`kept` when the reply is one, `lost` when all were
+  thrown away, `-` for none), `specAt` (when the first started), `thrown`
+  (how many), `why` (the last one's end) and `gain` (how much sooner a kept
+  one's first audio was made than a reply sent at the turn's end would
+  have made it: `end` less `sent`, or `made` less `sent` when the audio
+  was ready first), and
   `outcome` (done, interrupted, takenBack, error, asleep, replaced, ended).
   Every time is whole ms after the gate closed (`ref=gate`), or the turn's
   end when the gate never closed (a voice too quiet for it), or the send
@@ -350,6 +358,78 @@ talking. For Claude Code, the whole last message is read from its transcript
   stopping to the first sound: expect 250 to 350. `-` for what didn't
   happen. A gate close before words whose audio begins after it (a cough, then a voice too quiet
   for the gate) isn't theirs: the turn is timed from its end instead.
+- **Speculative replies** (2026-12-11, `VoiceCall.speculate`, behind the
+  private switch `VoiceCall.speculates`). The reply is started while the
+  pause still runs, once the turn's words look whole, and its audio made
+  but held (`VoiceSpeaker.hold`); it plays when the turn ends with the same
+  words (`VoiceText.sameWords`: without case or punctuation), and is thrown
+  away otherwise. The pause and the mind then take their time side by side.
+  The gate's close is too early to start: it comes 0.25 to 0.35 s after
+  the user stops, and in the first call a stretch's final came about 0.5 s
+  after its last word, guesses up to a second apart, so "run the" would be
+  sent and "tests" come after. So it starts (`VoiceText.wordsLookWhole`,
+  asked by the listener at the close, at each result and on a timer) with
+  the gate shut, the pause running from the close and not restarted by
+  words, a turn that doesn't sound unfinished (the short pause: never after
+  a comma, "and", "so" or "um"), and either a final whose words end within
+  0.1 s of the turn's last sound (about 0.2 s after the close), or half a
+  second of audio since the close (`lateWordsBound`: words after that are
+  the user going on anyway). And only with nothing else under way: the
+  call listening, no reply in the speaker, no turn running or queued in
+  the mind. A turn queued behind another (the warm-up among them) can't be
+  stopped reliably, so a speculation waits for the mind to be free
+  (`VoiceBrain.onIdle` asks the listener again); the first turn of a call
+  whose warm-up is still running is sent at its end, as before. Two at most
+  a turn. Expected gain on a plain turn (first text 0.55 to 0.75 s after
+  the send, first audio 0.3 s after that): the turn is handed on about 1.1
+  s after the user stops, so a reply sent then sounds at about 2.0 to 2.2
+  s; started by the final rule (about 0.5 s after the user stops) it is
+  ready at about 1.35 to 1.55 s and sounds as the turn ends, about 0.6 s
+  sooner; by the quiet rule (about 0.8 s) about 0.3 s sooner. Not yet
+  measured in a call.
+  Nothing of it shows or sounds until it is committed: the card stays on
+  Listening, a reading tool shows no label, the record and the timing line
+  get nothing, acting tools wait (`mayAct`, as for a held reply), a session
+  update waits (`deliverUpdates`), and its words don't count for the echo
+  test. Committed, the card and the record get the turn (and the reply, if
+  the mind has finished it), the state goes to Thinking, the audio plays,
+  and the waiting tools go on. Thrown away, the mind no longer wants it
+  and stops it if it still runs (`VoiceBrain.withdraw`), its audio is
+  dropped unheard (`VoiceSpeaker.discard`), its waiting tools are refused,
+  and the next message opens with a note (`VoiceText.speculationNote`):
+  the reply was never heard and the message is the whole turn so far, or,
+  when the turn didn't go on, that the message was withdrawn. Measured with
+  `claude -p` (2026-12-11): an interrupted turn's result comes 4 to 15 ms
+  after the interrupt, a second interrupt in a row is harmless, and after
+  the note the mind answered the whole turn without mentioning the reply
+  thrown away. How one ends (`why`, `VoiceText.SpeculationEnd`):
+  - the turn ends with the same words: committed;
+  - a sound with no words: kept, and the pause starts again;
+  - the words change with the gate shut (recognition revising them, or the
+    catch-up bringing a late word): `revised`; with the gate opened since:
+    `wentOn`. Either way the turn goes on, and is speculated on again when
+    its words look whole, or sent at its end;
+  - the turn ends with other words: thrown away and the turn sent, as
+    without one;
+  - its words or its turn taken for the voice's echo: `echo`;
+  - put to sleep: `sleep`; the call hung up or switched (End & Answer):
+    `ended`, the note waiting in a kept mind for the next call; the call
+    failing: `failed`;
+  - the mind answering with an error, or its process gone: `error`, not
+    said; the turn is sent again at its end, which says it then;
+  - no end of the turn 4 s after it started (`speculationLimit`, a sound
+    that keeps the gate open): `timeout`;
+  - a session update or a call waiting: nothing; it is told once the
+    speculation is over.
+  Each start logs `speculation: started N ms after the gate closed (final
+  or quiet), try k`, each throw `speculation: thrown away (why), started N
+  ms after the gate closed, M ms before this, text yes|no, audio made
+  yes|no, try k`. Read from a call's log: the share thrown away is the
+  thrown-away lines over the started lines; the head start is the timing
+  lines' `gain` where `spec=kept`. If more than about one in four is thrown
+  away, wait for Smart Turn (plan step 6) and turn it off
+  (`../../docs/decisions.md`). Known cost: a final that writes "two" as
+  "2" after a guess said "two" is a revision, and thrown away.
 - **Decisions are logged at `.notice`**, since macOS keeps `.notice` and
   above and drops `.info`: a day's log had none of the barge-in, interrupted
   or echo lines (2026-12-11). Logged: the voice paused by a sound, resumed

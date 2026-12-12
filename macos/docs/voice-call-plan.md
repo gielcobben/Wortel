@@ -25,8 +25,9 @@ really stopped:
 A plain turn was a median 2.9 s from the user stopping to the first sound
 (seven turns): 1.9 s of it before the mind was even sent the turn. Step I
 (built 2026-12-11) takes about a second off that, less whatever the wait for
-recognition to catch up costs; step 4 then runs the pause and the mind side
-by side.
+recognition to catch up costs; step 4 (built the same day,
+`voice-call.md`, "Speculative replies") then runs the pause and the mind
+side by side.
 
 ## Order
 
@@ -37,8 +38,7 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 2. Fast | 4 | Speculative replies | medium | The pause and the mind side by side; needs 1 and I, done |
-| | 5 | Barge-in and the stop gate | small to medium | Needed A and B, done: stopping on words leans on the echo test |
+| 2. Fast | 5 | Barge-in and the stop gate | small to medium | Needed A and B, done: stopping on words leans on the echo test |
 | 3. Smart | D | Recorded turns, replayed | medium | Smart Turn can only be judged on real turns |
 | | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
 | | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
@@ -47,11 +47,8 @@ of each phase, with the list under "The owner checks" for that phase.
 | | H | Scroll back through the call | medium | Asked for by the owner in the first call |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
-Sonnet stays the default model throughout (step 4 makes its speed matter
-less). Write that down in `docs/decisions.md` with step 4, with the reason:
-in the review's timing (three turns each, 2026-12-11) Haiku 5.5 was not
-quicker than Sonnet 5.5 to its first words, and the latency work targets
-the pause, not the model.
+Sonnet stays the default model throughout (`docs/decisions.md`,
+2026-12-11).
 
 Each step is a commit on `voice-timing`. Each one: the app builds without a
 new warning, `./scripts/check.sh macos` passes, and `voice-call.md` is kept
@@ -99,60 +96,6 @@ over and reporting a failed send later. It takes the paste wait off the
 turn, but "Sent" would then mean "being sent", and the words before the
 tool now cover the wait. Decide only once the timing lines (`text`, `tool`,
 `waited`, `sound`) show a tool turn still slow.
-
-## 4. Speculative replies
-
-Start the reply when the user stops talking, not when the pause has run out,
-and play it only once the pause confirms the turn ended. The mind and the
-pause then run at the same time: first sound at about the longer of the two
-instead of their sum. The review's estimate: 1.9 s to 1.2 s.
-
-**When it starts.** The gate closes with words in the turn, and the turn
-doesn't sound unfinished (`pauseToEndTurn` would give the short pause: no
-trailing comma, no "and", "so", "um"). From step 6, when Smart Turn says
-complete instead.
-
-**While it runs.** A `speculation` held by `VoiceCall` (not a new `State`:
-the card stays on Listening and shows nothing of the reply):
-
-- `brain.userSaid` sends the turn as now.
-- Its text goes to the speaker in a held mode: pieces are made into chunks,
-  but `startPlayingIfReady` waits for a release. Making audio is local and
-  free to throw away. Built with step 1 for a sound while thinking:
-  `VoiceSpeaker.hold`, `release`, `isHeld` and `onSettled`. A held
-  reply that finishes with nothing to play stays held until released.
-- Acting tools wait for the commit; reading tools run. Built with step 1:
-  `VoiceText.toolDecision` answers `.wait` for a wanted turn that isn't
-  committed, and `VoiceCall.mayAct` waits on `undecidedWaiters` until the
-  hold or pause ends (`settled`). Today "committed" is "neither held nor
-  paused" (`VoiceSpeaker.isUndecided`); the speculation joins it.
-- `deliverUpdates` doesn't send while one is open.
-
-**Commit**: the pause runs out and recognition has caught up with the
-gate's close (`VoiceListener.catchUp`, step I) with the same turn (compared
-as `VoiceCallModel.same` compares, without case or punctuation). The speaker is
-released, the state goes to Thinking or Speaking, the record gets the turn,
-waiting tools run. If recognition changed the words in between, treat it as
-an abort and send the turn again.
-
-**Abort**: words that take a turn (`VoiceText.takesTurn`, not echo) before
-the commit. The mind is stopped, the held audio dropped, and the next
-message starts with a new note: the last reply wasn't heard, the user hadn't
-finished, and their whole turn so far is this. `claude` keeps the
-conversation and can't be rewritten, so the note repeats the whole turn
-rather than only what came after. A sound with no words (a cough, a breath)
-doesn't abort: the pause starts again and the speculation stays.
-
-**What it costs.** Every abort is a turn on the subscription and a note in
-the mind's context. Log speculations, commits and aborts in the timing line;
-if more than about one in four is thrown away, wait for step 6 before
-turning it on by default.
-
-Touches: `VoiceCall.swift` (the speculation, `talkingChanged`,
-`wordsArrived`, `turnEnded`, `deliverUpdates`), `VoiceListener.swift`
-(a "stopped, probably finished" callback before `onTurn`), `VoiceSpeaker.swift`
-(held mode and release, built), `VoiceText.swift` (the continued-turn note, tested),
-`VoiceBrain.swift` (nothing new beyond step 1).
 
 ## 5. Barge-in and the stop gate
 
@@ -307,7 +250,8 @@ ONNX Runtime on an M5 Pro in a third party's benchmark.
   up to about 3 s, running again at each new pause. The word rule in
   `pauseToEndTurn` stays as the fallback for a language the model doesn't
   have, or if it fails to load.
-- Speculation (step 4) starts on "complete".
+- Speculation (built, `voice-call.md`) starts on "complete" too: one more
+  way for `VoiceText.wordsLookWhole` to say the words are whole.
 
 **How to run it.** Core ML, converted by us from the official ONNX, its hash
 pinned, bundled with the app (8 MB, no download at run time). Core ML needs
@@ -489,8 +433,6 @@ line before the voices and the receptionist depend on it.
 - Should a call work with a session that isn't Claude Code? `type()` takes
   any running agent, the voice calls it Claude Code, and its reports go to
   Anthropic through the mind.
-- Step 4: on as soon as fewer than one in four speculations is thrown away
-  (the plan's default), or off until Smart Turn lands?
 - Step 6: FluidAudio as a dependency (VAD now, Kokoro later), or convert
   Silero ourselves and decide on Kokoro separately?
 - Step 7: names for the voices, or sessions only? The receptionist's

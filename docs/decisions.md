@@ -1456,6 +1456,39 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   Tested on synthetic envelopes, synthetic typing and result sequences;
   not yet tried in a call.
 
+- **2026-12-11. A voice call starts its reply before the pause has
+  confirmed the turn, and plays it only if it does.** A plain turn spent
+  about 1.1 s from the user stopping to the mind being sent it (the gate's
+  close, the 0.7 s pause, recognition catching up), and then 0.85 to 1.05
+  s more to the first audio. The reply is now started once the words look
+  whole and held until the turn ends with the same words; otherwise it is
+  thrown away and the turn sent as it ends, with a note that the reply
+  before was never heard. Starting at the gate's close was turned down:
+  the turn's last word often comes after it (a stretch's final about 0.5 s
+  after its last word in the first call), so it waits for a final reaching
+  the last sound, or half a second of audio. Expected: the first sound
+  about 0.6 s sooner on a plain turn, 0.3 s when it waited for the half
+  second. It doesn't start while the mind has a turn running or queued,
+  the warm-up included, as a queued turn can't be stopped reliably and
+  thrown away would cost a whole unwanted reply; so the first turn of a
+  call that comes during the warm-up gains nothing. Finalizing recognition
+  early was turned down too: done at every gap it cuts sentences into
+  separately recognised pieces (the entry on the gate, above). The cost is
+  a `claude` turn on the user's subscription and a note in the mind's
+  context for every one thrown away, two at most a turn. The judgement: if
+  the next calls' logs show more than about one in four thrown away
+  (`speculation: thrown away` lines over `speculation: started` lines),
+  turn it off (`VoiceCall.speculates`) until Smart Turn says when a turn
+  is complete. Proved by tests of the rules, the speaker and the mind
+  driven against a stand-in `claude`, and the note against the real one;
+  not yet tried in a call, where the timing line's `gain` measures it.
+- **2026-12-11. A voice call's mind stays Sonnet by default.** In the
+  review's timing (three turns each, 2026-12-11) Haiku 5.5 was not quicker
+  than Sonnet 5.5 to its first words, and the latency work targets the
+  pause, not the model; a reply started before the pause ends (the entry
+  above) makes the mind's speed matter less still. Settings still offers
+  Haiku and Opus.
+
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since
   2026-11-19 the terminal is opaque and draws the page itself, in the page's

@@ -185,7 +185,7 @@ final class VoiceTextTests: XCTestCase {
         timing.tools = 1
         timing.waited = 2.31
         XCTAssertEqual(VoiceText.timingLine(timing, outcome: "done"),
-                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tool=1620 tools=1 waited=2310 holds=0 outcome=done")
+                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tool=1620 tools=1 waited=2310 holds=0 spec=- specAt=- thrown=0 why=- gain=- outcome=done")
     }
 
     /// What didn't happen is a dash; with no gate close the turn's end is
@@ -195,13 +195,145 @@ final class VoiceTextTests: XCTestCase {
         let quiet = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: nil, quietBeforeGate: nil,
                                           turnEndedAt: end, sentAt: end)
         XCTAssertEqual(VoiceText.timingLine(quiet, outcome: "takenBack"),
-                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tool=- tools=0 waited=- holds=0 outcome=takenBack")
+                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tool=- tools=0 waited=- holds=0 spec=- specAt=- thrown=0 why=- gain=- outcome=takenBack")
         var update = VoiceText.ReplyTiming(kind: "update", gateClosedAt: nil, quietBeforeGate: nil,
                                            turnEndedAt: nil, sentAt: end)
         update.firstTextAt = end.addingTimeInterval(0.9)
         update.holds = 1
         XCTAssertEqual(VoiceText.timingLine(update, outcome: "interrupted"),
-                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tool=- tools=0 waited=- holds=1 outcome=interrupted")
+                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tool=- tools=0 waited=- holds=1 spec=- specAt=- thrown=0 why=- gain=- outcome=interrupted")
+    }
+
+    /// A kept speculation's line: sent before the turn ended, and the head
+    /// start it gave the first sound: the head start itself when the audio
+    /// was made after the commit, the time it took to make when it was
+    /// ready before and waited for the commit.
+    func testTheTimingLineOfASpeculation() {
+        let gate = Date(timeIntervalSince1970: 3_000)
+        var kept = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: gate, quietBeforeGate: 0.3,
+                                         turnEndedAt: gate.addingTimeInterval(0.85), sentAt: gate.addingTimeInterval(0.2))
+        kept.speculative = true
+        kept.speculatedAt = gate.addingTimeInterval(0.2)
+        kept.firstTextAt = gate.addingTimeInterval(0.8)
+        kept.firstChunkAt = gate.addingTimeInterval(1.1)
+        kept.firstSoundAt = gate.addingTimeInterval(1.11)
+        XCTAssertEqual(VoiceText.timingLine(kept, outcome: "done"),
+                       "kind=turn ref=gate quiet=300 end=850 sent=200 text=800 made=1100 sound=1110 total=1410 tool=- tools=0 waited=- holds=0 spec=kept specAt=200 thrown=0 why=- gain=650 outcome=done")
+        // Audio ready before the commit: the time it took to make, which a
+        // reply sent at the turn's end would have taken after it.
+        kept.firstChunkAt = gate.addingTimeInterval(0.7)
+        XCTAssertTrue(VoiceText.timingLine(kept, outcome: "done").contains(" gain=500 "))
+        kept.firstChunkAt = gate.addingTimeInterval(0.9)
+        kept.turnEndedAt = gate.addingTimeInterval(1.5)
+        XCTAssertTrue(VoiceText.timingLine(kept, outcome: "done").contains(" gain=700 "))
+        // One thrown away, then one kept: the first one's start.
+        kept.thrown = 1
+        kept.thrownWhy = .revised
+        kept.speculatedAt = gate.addingTimeInterval(0.1)
+        XCTAssertTrue(VoiceText.timingLine(kept, outcome: "done").contains(" spec=kept specAt=100 thrown=1 why=revised gain=700 "))
+        // All thrown away: sent at the turn's end, no gain.
+        var lost = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: gate, quietBeforeGate: 0.3,
+                                         turnEndedAt: gate.addingTimeInterval(2), sentAt: gate.addingTimeInterval(2))
+        lost.speculatedAt = gate.addingTimeInterval(0.2)
+        lost.thrown = 2
+        lost.thrownWhy = .wentOn
+        XCTAssertTrue(VoiceText.timingLine(lost, outcome: "done").hasSuffix(" spec=lost specAt=200 thrown=2 why=wentOn gain=- outcome=done"))
+    }
+
+    // MARK: - Speculative replies
+
+    /// The words look whole once a final runs to the last sound the gate
+    /// heard, or once half a second of audio has passed the close without
+    /// one; never with the gate open, a turn that sounds unfinished, or
+    /// someone going on too quietly for the gate.
+    func testWhenTheWordsLookWhole() {
+        func look(_ turn: String = "Can you run the tests?", shut: Bool = true, fromClose: Bool = true,
+                  restarted: Bool = false, open: Bool = false, finalEnd: Double? = 4.9, sound: Double? = 5.0,
+                  fed: Double = 0.2) -> VoiceText.Wholeness {
+            VoiceText.wordsLookWhole(turn, gateShut: shut, pauseFromClose: fromClose, pauseRestarted: restarted,
+                                     stretchOpen: open, lastFinalEnd: finalEnd, lastSound: sound, fedSinceClose: fed)
+        }
+        // The common case: the stretch's final came about 0.2 s after the
+        // close, its words running to the last sound.
+        XCTAssertEqual(look(), .whole(.final))
+        XCTAssertEqual(look(finalEnd: 5.08), .whole(.final))
+        // A final that stops short of the last sound: a word is still to
+        // come ("run the" before "tests"). Wait for the quiet rule.
+        XCTAssertEqual(look(finalEnd: 4.7, fed: 0.2), .checkAgain(after: 0.3))
+        // A guess still open: its final may yet change it.
+        XCTAssertEqual(look(open: true, fed: 0.1), .checkAgain(after: 0.4))
+        XCTAssertEqual(look(finalEnd: nil, fed: 0), .checkAgain(after: VoiceText.lateWordsBound))
+        // Half a second of audio past the close: words after it would be the
+        // user going on, by the pause's own rule.
+        XCTAssertEqual(look(open: true, fed: 0.5), .whole(.quiet))
+        XCTAssertEqual(look(finalEnd: nil, fed: 0.8), .whole(.quiet))
+        // Never: the gate open, the pause from words with no close or
+        // restarted by words after it, no words, no close heard.
+        XCTAssertEqual(look(shut: false), .notYet)
+        XCTAssertEqual(look(fromClose: false), .notYet)
+        XCTAssertEqual(look(restarted: true), .notYet)
+        XCTAssertEqual(look(""), .notYet)
+        XCTAssertEqual(look("..."), .notYet)
+        XCTAssertEqual(look(sound: nil), .notYet)
+        // A turn that sounds unfinished gets the long pause, and no
+        // speculation: the user likely goes on.
+        XCTAssertEqual(look("So I want to"), .notYet)
+        XCTAssertEqual(look("run the tests and"), .notYet)
+        XCTAssertEqual(look("first the tests,", fed: 1), .notYet)
+        XCTAssertEqual(look("and um", fed: 1), .notYet)
+    }
+
+    /// The same words are the same turn without case or punctuation; a
+    /// word more, a word changed or a number written as digits is not.
+    func testTheSameWords() {
+        XCTAssertTrue(VoiceText.sameWords("run the tests", "Run the tests."))
+        XCTAssertTrue(VoiceText.sameWords("Can you, please, run it?", "can you please run it"))
+        XCTAssertTrue(VoiceText.sameWords("don\u{2019}t stop", "Don't stop."))
+        XCTAssertFalse(VoiceText.sameWords("run the test", "run the tests"))
+        XCTAssertFalse(VoiceText.sameWords("run the tests", "run the tests please"))
+        XCTAssertFalse(VoiceText.sameWords("what is two plus two", "What is 2 + 2?"))
+        XCTAssertFalse(VoiceText.sameWords("yes", ""))
+        XCTAssertTrue(VoiceText.sameWords("", " "))
+    }
+
+    /// A speculation is kept through a sound and through the same words,
+    /// committed when the turn ends with them, and thrown away when they
+    /// change: the user going on once the gate opened, recognition revising
+    /// them while it stayed shut.
+    func testWhatBecomesOfASpeculation() {
+        func step(_ event: VoiceText.SpeculationEvent, opened: Bool = false) -> VoiceText.SpeculationStep {
+            VoiceText.speculationStep(event, spoken: "run the tests", gateOpenedSince: opened)
+        }
+        XCTAssertEqual(step(.sound), .keep)
+        XCTAssertEqual(step(.sound, opened: true), .keep)
+        XCTAssertEqual(step(.words("Run the tests.")), .keep)
+        XCTAssertEqual(step(.words("Run the tests."), opened: true), .keep)
+        XCTAssertEqual(step(.words("run the tests please")), .abort(.revised))
+        XCTAssertEqual(step(.words("run the tests and")), .abort(.revised))
+        XCTAssertEqual(step(.words("run the tests and the build"), opened: true), .abort(.wentOn))
+        XCTAssertEqual(step(.words("")), .abort(.revised))
+        XCTAssertEqual(step(.turnEnded("Run the tests.")), .commit)
+        XCTAssertEqual(step(.turnEnded("Run the tests."), opened: true), .commit)
+        XCTAssertEqual(step(.turnEnded("Run the test.")), .abort(.revised))
+        XCTAssertEqual(step(.turnEnded("Run the tests, then the build."), opened: true), .abort(.wentOn))
+    }
+
+    /// After a speculation thrown away while the turn goes on, the next
+    /// message is the whole turn; otherwise the message it answered is
+    /// withdrawn. Neither has a dash, as the mind copies what it reads.
+    func testTheNoteAfterASpeculation() {
+        let goesOn = VoiceText.speculationNote(turnGoesOn: true)
+        let withdrawn = VoiceText.speculationNote(turnGoesOn: false)
+        XCTAssertTrue(goesOn.contains("never heard"))
+        XCTAssertTrue(goesOn.contains("whole turn so far"))
+        XCTAssertTrue(withdrawn.contains("never heard"))
+        XCTAssertTrue(withdrawn.contains("withdrawn"))
+        for note in [goesOn, withdrawn] {
+            XCTAssertFalse(note.contains("\u{2014}") || note.contains("\u{2013}"), note)
+            XCTAssertTrue(note.hasPrefix("(") && note.hasSuffix(")"), note)
+        }
+        for why in [VoiceText.SpeculationEnd.revised, .wentOn, .timeout, .error] { XCTAssertTrue(why.turnGoesOn, why.rawValue) }
+        for why in [VoiceText.SpeculationEnd.echo, .sleep, .ended, .failed] { XCTAssertFalse(why.turnGoesOn, why.rawValue) }
     }
 
     // MARK: - Withdrawn turns

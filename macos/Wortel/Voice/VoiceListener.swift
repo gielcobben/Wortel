@@ -29,6 +29,19 @@ final class VoiceListener {
     /// A whole turn, once it has ended, and when it ended (`TurnEnd`), for
     /// the reply's timing line.
     var onTurn: ((String, TurnEnd) -> Void)?
+    /// Before `onTurn`: the gate is shut and the turn's words look whole
+    /// (`VoiceText.wordsLookWhole`), so the reply may be started on them
+    /// while the pause runs (`VoiceCall`'s speculation). Said again at each
+    /// result and on `considerWhole` while that holds; `onTurn` says
+    /// whether the turn really ended with these words.
+    var onProbablyFinished: ((ProbablyFinished) -> Void)?
+
+    struct ProbablyFinished {
+        let words: String
+        let by: VoiceText.WholeBy
+        /// When the gate closed, on the close the pause runs from.
+        let closedAt: Date
+    }
 
     /// Where a turn ended in time: the gate closing (nil when the turn ended
     /// on words alone, from a voice too quiet for the gate), how much quiet
@@ -99,6 +112,13 @@ final class VoiceListener {
     private var catchUpLimit: DispatchWorkItem?
     /// The short wait after `finalize` returned (`VoiceText.finalizeGrace`).
     private var catchUpGrace: DispatchWorkItem?
+    /// Where in the fed audio the last sound before the gate's close ended
+    /// (its quiet run's start), and where the latest final with words of
+    /// this turn ends: the turn looks whole once a final runs to that sound
+    /// (`considerWhole`). And the look again `wordsLookWhole` asked for.
+    private var lastSoundAudio: Double?
+    private var lastFinalEnd: Double?
+    private var wholeCheck: DispatchWorkItem?
     /// The `finalize(through:)` asked for and not yet returned: its number,
     /// where it runs to, and when it was asked. One at a time: a turn ending
     /// while one is out waits for it, and asks for its own once it returns
@@ -281,6 +301,7 @@ final class VoiceListener {
 
     func stop() {
         endTimer?.cancel()
+        wholeCheck?.cancel()
         stopCatchingUp()
         inputs?.finish()
         resultsTask?.cancel()
@@ -404,6 +425,47 @@ final class VoiceListener {
         let fed = fedSeconds
         _ = heard.handOn(fed: fed, through: fed, remember: false)
         turnStart = nil
+        forgetWhole()
+    }
+
+    /// The turn's words are gone (handed on, or dropped as echo): nothing
+    /// of them is looked at for `considerWhole` any more.
+    private func forgetWhole() {
+        wholeCheck?.cancel()
+        wholeCheck = nil
+        lastSoundAudio = nil
+        lastFinalEnd = nil
+    }
+
+    /// Whether the turn's words look whole (`VoiceText.wordsLookWhole`):
+    /// said with `onProbablyFinished` if they do, looked at again when the
+    /// rule says, if nothing else asks first. Asked at the gate's close, at
+    /// each result while it is shut, and by the call when the mind is free
+    /// again (`VoiceBrain.onIdle`). Never once the turn is handed on: the
+    /// pause no longer runs then.
+    func considerWhole() {
+        wholeCheck?.cancel()
+        wholeCheck = nil
+        guard onProbablyFinished != nil, let closedAt = gateClosedAt else { return }
+        let words = currentTurn
+        let whole = VoiceText.wordsLookWhole(words, gateShut: !talking, pauseFromClose: pauseFrom != nil,
+                                             pauseRestarted: restartedThrough != nil, stretchOpen: heard.open != nil,
+                                             lastFinalEnd: lastFinalEnd, lastSound: lastSoundAudio,
+                                             fedSinceClose: pauseFrom.map { fedSeconds - $0 } ?? 0)
+        switch whole {
+        case .whole(let by):
+            onProbablyFinished?(ProbablyFinished(words: words, by: by, closedAt: closedAt))
+        case .checkAgain(let after):
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.considerWhole() }
+            }
+            wholeCheck = work
+            // The audio it counts is fed a buffer at a time, so the look
+            // may find a little still to come, and ask again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + after + 0.01, execute: work)
+        case .notYet:
+            break
+        }
     }
 
     // MARK: Turns
@@ -442,6 +504,7 @@ final class VoiceListener {
         if nowTalking {
             // The turn goes on: no pause, and no wait for recognition.
             endTimer?.cancel()
+            wholeCheck?.cancel()
             stopCatchingUp()
             pauseFrom = nil
             restartedThrough = nil
@@ -450,6 +513,8 @@ final class VoiceListener {
             scheduleEndOfTurn(from: at)
             if let opened = opening { noteOpening(opened, closedAt: at, loudest: loudest) }
             opening = nil
+            lastSoundAudio = at - run
+            considerWhole()
         }
     }
 
@@ -516,6 +581,7 @@ final class VoiceListener {
             VoiceAudio.log.notice("timing: late words \(Self.ms(after), privacy: .public) after the hand-on, \(VoiceText.words(text).count, privacy: .public) words, joined to the turn handed on")
         }
         if !text.isEmpty { turnStart = min(turnStart ?? .infinity, start) }
+        if result.isFinal, !text.isEmpty { lastFinalEnd = max(lastFinalEnd ?? end, end) }
         lastVerdict = nil
         // As the echo test sees it: a drop clears it.
         let wordsStart = turnStart
@@ -571,6 +637,8 @@ final class VoiceListener {
         if let wait = catchingUp, catchUpGrace != nil, result.isFinal, heard.open == nil {
             caughtUp(id: wait.id, end: .caughtUp)
         }
+        // Unless that handed the turn on.
+        if pauseFrom != nil { considerWhole() }
     }
 
     /// Whether a late final may still join the turn handed on last: within
@@ -813,6 +881,7 @@ final class VoiceListener {
         pauseFrom = nil
         restartedThrough = nil
         pauseStartedAt = nil
+        forgetWhole()
         _ = heard.handOn(fed: fed, through: through, remember: true)
         // Handed on before the finalize for its end returned (at the limit):
         // its last words may come once it does.

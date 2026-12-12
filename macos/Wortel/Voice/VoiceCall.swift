@@ -138,6 +138,41 @@ final class VoiceCall {
     /// (`sessionState`).
     private var activity: VoiceText.ClaudeActivity?
 
+    /// Speculative replies (`docs/voice-call.md`): the reply is started when
+    /// the turn's words look whole, before the pause has confirmed the turn,
+    /// made but held, and played once it does. False takes the whole of it
+    /// out: every turn is then sent when it ends, as before 2026-12-11.
+    private static let speculates = true
+
+    /// A reply started before its turn was confirmed (`speculate`): its
+    /// words, its turn in the mind, when it was sent and on which close,
+    /// whether the gate has opened since, and the reply's text once the
+    /// mind has finished it. The card, the record and the timing line know
+    /// nothing of it until it is committed (`commitSpeculation`); thrown
+    /// away (`abandonSpeculation`), it was never said.
+    private struct Speculation {
+        let words: String
+        var turn = 0
+        let startedAt: Date
+        let closedAt: Date
+        var gateOpened = false
+        var done = false
+        var reply: String?
+    }
+    private var speculation: Speculation?
+    /// Gives it up at `VoiceText.speculationLimit`, if its turn hasn't
+    /// ended by then.
+    private var speculationTimeout: DispatchWorkItem?
+    /// The turn's speculations so far, kept or thrown away, for the start
+    /// rule's limit and the timing line of the reply the turn gets.
+    private struct Tally {
+        var tried = 0
+        var thrown = 0
+        var firstAt: Date?
+        var why: VoiceText.SpeculationEnd?
+    }
+    private var tally = Tally()
+
     private init(session: Session, manager: SessionManager, over area: NSView?,
                  incoming: VoiceIncoming? = nil, ringing: Bool = false, card: VoiceCallCard? = nil) {
         self.session = session
@@ -362,6 +397,7 @@ final class VoiceCall {
         guard state != .ended else { return panel.close() }
         state = .ended
         confirmInterruption?.cancel()
+        abandonSpeculation(.ended)
         logReply("ended")
         keepMind()
         speaker?.stop()
@@ -399,6 +435,7 @@ final class VoiceCall {
         brain.onError = nil
         brain.onTool = nil
         brain.onToolStarting = nil
+        brain.onIdle = nil
         let id = session.id
         if let old = Self.kept.removeValue(forKey: id) {
             old.timer.invalidate()
@@ -443,6 +480,7 @@ final class VoiceCall {
         panel.show(state: .ended)
         panel.failed(message)
         confirmInterruption?.cancel()
+        abandonSpeculation(.failed)
         logReply("ended")
         brain?.end()
         speaker?.stop()
@@ -460,6 +498,7 @@ final class VoiceCall {
         listener.onTalkingChanged = { [weak self] talking in self?.talkingChanged(talking) }
         listener.onWords = { [weak self] words in self?.wordsArrived(words) }
         listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }
+        listener.onProbablyFinished = { [weak self] finished in self?.speculate(finished) }
 
         speaker.onFirstChunk = { [weak self] in
             if self?.clock?.firstChunkAt == nil { self?.clock?.firstChunkAt = Date() }
@@ -497,10 +536,21 @@ final class VoiceCall {
             self.settled()
         }
         brain.onReplyDone = { [weak self] in self?.replyDone() }
+        // A speculation waits for the mind to be free (`speculate`): the
+        // words may have looked whole while it wasn't.
+        brain.onIdle = { [weak self] in self?.listener.considerWhole() }
         brain.onError = { [weak self] message in
             guard let self else { return }
             // Ringing, there is no call to say it in: a missed call (`fail`).
             if self.state == .ringing { return self.fail(message) }
+            // A speculation's error is not said: nothing of it was to be
+            // heard yet, and its turn is sent again when it ends, which says
+            // the error then if it is still there (a stopped process always
+            // is: `VoiceBrain.send`).
+            if self.speculation != nil {
+                VoiceAudio.log.notice("speculation: the mind answered it with an error")
+                return self.abandonSpeculation(.error)
+            }
             self.logReply("error")
             self.panel.status("Claude ran into a problem", detail: message, for: 6)
             self.speaker?.stop()
@@ -520,6 +570,17 @@ final class VoiceCall {
         guard nowTalking else { return }
         // Read now, so the turn this starts carries a fresh state.
         Task { await refreshActivity() }
+        // A new turn's first sound (no words yet, none kept from before):
+        // its speculations are counted afresh. A turn can end with no
+        // words, and then no reply takes its count (`turnEnded`).
+        if speculation == nil, listener.currentTurn.isEmpty { tally = Tally() }
+        // A sound alone doesn't throw a speculation away: the pause starts
+        // again, and words, if they come, decide (`wordsArrived`). Noted,
+        // so changed words then say the user went on.
+        if speculation != nil {
+            speculation?.gateOpened = true
+            return
+        }
         switch state {
         case .speaking:
             // Silent at once; whether it was a turn or only a sound decides
@@ -559,7 +620,8 @@ final class VoiceCall {
         confirmInterruption?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, let speaker = self.speaker, speaker.isUndecided else { return }
+                // A speculation's hold is not a sound's: its turn decides.
+                guard let self, self.speculation == nil, let speaker = self.speaker, speaker.isUndecided else { return }
                 let held = speaker.isHeld
                 let heard = self.listener.currentTurn
                 // Held, none of the reply has been heard: any words are
@@ -615,7 +677,13 @@ final class VoiceCall {
         if !said.isEmpty, listener.isEcho(words, of: said) {
             // The voice's own words, heard back: not the user's turn.
             logEcho("words", words)
+            let speculated = speculation != nil
+            abandonSpeculation(.echo)
+            tally = Tally()
             listener.discardHeard()
+            // An update held back for the speculation goes now, if nothing
+            // else holds it.
+            if speculated { deliverUpdates() }
             return
         }
         // Asleep: only a wake phrase matters, and it is looked for when the
@@ -627,6 +695,16 @@ final class VoiceCall {
         }
         panel.heard(words)
         listener.noteShown()
+        // A speculation is held too, but the same words keep it: words that
+        // differ throw it away (`VoiceText.speculationStep`), and the
+        // listener says when they look whole again.
+        if let spec = speculation {
+            if case .abort(let why) = VoiceText.speculationStep(.words(words), spoken: spec.words,
+                                                                gateOpenedSince: spec.gateOpened) {
+                abandonSpeculation(why)
+            }
+            return
+        }
         // Held by a sound before any of the reply was heard: any words take
         // it back, as the user talking on always did. Not only words that
         // take a turn: "yes" to the question before is the user's answer,
@@ -663,6 +741,27 @@ final class VoiceCall {
 
     private func turnEnded(_ turn: String, end: VoiceListener.TurnEnd) {
         guard state != .ended, let speaker, let brain else { return }
+        // The next turn's speculations are counted afresh; a reply begun
+        // below takes this one's count first (`beginReply`).
+        defer { tally = Tally() }
+        if let spec = speculation {
+            let said = speaker.recentlySaid
+            if !said.isEmpty, listener.isEcho(turn, of: said) {
+                // Dropped as echo below, as without it.
+                abandonSpeculation(.echo)
+            } else {
+                switch VoiceText.speculationStep(.turnEnded(turn), spoken: spec.words, gateOpenedSince: spec.gateOpened) {
+                case .commit:
+                    return commitSpeculation(turn, end: end)
+                case .abort(let why):
+                    // The turn ended with other words: sent below as it is,
+                    // with the note that the reply before wasn't heard.
+                    abandonSpeculation(why)
+                case .keep:
+                    break
+                }
+            }
+        }
         if state == .sleeping {
             guard VoiceText.afterWake(turn) != nil else {
                 VoiceAudio.log.notice("sleep: a turn without a wake phrase, ignored")
@@ -797,6 +896,124 @@ final class VoiceCall {
         state = .listening
     }
 
+    // MARK: Speculation
+
+    /// The turn's words look whole (`VoiceListener.onProbablyFinished`):
+    /// the reply is started on them now, while the pause runs, and held, so
+    /// the mind and the pause take their time side by side rather than one
+    /// after the other. Only with nothing else going on: listening, no reply
+    /// in progress or held, nothing running or queued in the mind (a turn
+    /// queued behind another, the warm-up among them, can't be stopped
+    /// reliably, so this waits for `VoiceBrain.onIdle`), and fewer than
+    /// `VoiceText.speculationsPerTurn` this turn. Not on words the turn's
+    /// end would drop as echo, nor after a wake phrase.
+    ///
+    /// Nothing of it shows or sounds: the card stays on Listening, its
+    /// tools show no label, the record and the timing line get nothing
+    /// until the commit (`commitSpeculation`), and acting tools wait for
+    /// that, as for a held reply (`mayAct`).
+    private func speculate(_ finished: VoiceListener.ProbablyFinished) {
+        guard Self.speculates, speculation == nil, tally.tried < VoiceText.speculationsPerTurn,
+              state == .listening, !wokeThisTurn, afterSpeaking == nil,
+              let speaker, !speaker.isInReply, !speaker.isUndecided,
+              let brain, brain.isAlive, !brain.isResponding, brain.runningTurn == 0 else { return }
+        let said = speaker.recentlySaid
+        if !said.isEmpty, listener.isEcho(finished.words, of: said) { return }
+        tally.tried += 1
+        if tally.firstAt == nil { tally.firstAt = Date() }
+        // A check of a sound from before can't judge this hold.
+        confirmInterruption?.cancel()
+        logReply("replaced")
+        clock = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: finished.closedAt, quietBeforeGate: nil,
+                                      turnEndedAt: nil, sentAt: Date())
+        replyText = ""
+        replyEntry = nil
+        unspoken = ""
+        firstPieceOfReply = true
+        speaker.beginReply()
+        speaker.hold()
+        let started = Date()
+        speculation = Speculation(words: finished.words, startedAt: started, closedAt: finished.closedAt)
+        VoiceAudio.log.notice("speculation: started \(VoiceListener.ms(started.timeIntervalSince(finished.closedAt)), privacy: .public) after the gate closed (\(finished.by.rawValue, privacy: .public)), try \(self.tally.tried, privacy: .public)")
+        brain.userSaid(finished.words, state: sessionState())
+        // Unless sending it failed (`onError`).
+        guard speculation != nil else { return }
+        speculation?.turn = brain.wantedTurn
+        let timeout = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.speculation?.startedAt == started else { return }
+                self.abandonSpeculation(.timeout)
+            }
+        }
+        speculationTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + VoiceText.speculationLimit, execute: timeout)
+    }
+
+    /// The turn ended with the words the speculation was started on: it is
+    /// the reply. The card and the record get the turn, and the reply if the
+    /// mind has finished it, the state goes to Thinking, and the held audio
+    /// plays (Speaking at its first sound); acting tools that waited go on
+    /// (`release` ends the hold: `onSettled`).
+    private func commitSpeculation(_ turn: String, end: VoiceListener.TurnEnd) {
+        guard let spec = speculation, let speaker else { return }
+        speculation = nil
+        speculationTimeout?.cancel()
+        panel.heard(turn)
+        panel.you(turn)
+        record.append(.init(at: Date(), who: .user, text: turn))
+        if let reply = spec.reply {
+            record.append(.init(at: Date(), who: .voice, text: reply))
+            replyEntry = record.count - 1
+        }
+        asked = spec.done ? nil : .turn(turn)
+        // Timed from the turn's own close, as any reply: a cough after the
+        // start moved it, and `sent` is then before it.
+        clock?.gateClosedAt = end.gateClosedAt
+        clock?.quietBeforeGate = end.quietBeforeGate
+        clock?.turnEndedAt = end.endedAt
+        clock?.speculative = true
+        takeTally()
+        state = .thinking
+        speaker.release()
+    }
+
+    /// The speculation is thrown away (`why`): no longer wanted by the mind,
+    /// stopped there if it still runs, and the next message opens with a
+    /// note that its reply wasn't heard (`VoiceText.speculationNote`); its
+    /// audio dropped unheard; acting tools waiting on it refused; its timing
+    /// gone, with one line in the log. Nothing else changes: the card was on
+    /// Listening throughout, and the turn, if it goes on, is sent when it
+    /// ends, or speculated on again.
+    private func abandonSpeculation(_ why: VoiceText.SpeculationEnd) {
+        guard let spec = speculation else { return }
+        speculation = nil
+        speculationTimeout?.cancel()
+        tally.thrown += 1
+        tally.why = why
+        let now = Date()
+        let text = clock?.firstTextAt != nil ? "yes" : "no"
+        let made = clock?.firstChunkAt != nil ? "yes" : "no"
+        VoiceAudio.log.notice("speculation: thrown away (\(why.rawValue, privacy: .public)), started \(VoiceListener.ms(spec.startedAt.timeIntervalSince(spec.closedAt)), privacy: .public) after the gate closed, \(VoiceListener.ms(now.timeIntervalSince(spec.startedAt)), privacy: .public) before this, text \(text, privacy: .public), audio made \(made, privacy: .public), try \(self.tally.tried, privacy: .public)")
+        // Unwanted before the audio goes, so a tool the drop wakes finds its
+        // turn gone and is refused.
+        brain?.withdraw(note: VoiceText.speculationNote(turnGoesOn: why.turnGoesOn))
+        speaker?.discard()
+        clock = nil
+        replyText = ""
+        replyEntry = nil
+        unspoken = ""
+        settled()
+    }
+
+    /// The turn's speculations, into the timing line of the reply it gets,
+    /// and counted afresh.
+    private func takeTally() {
+        clock?.speculatedAt = tally.firstAt
+        clock?.thrown = tally.thrown
+        clock?.thrownWhy = tally.why
+        tally = Tally()
+    }
+
     // MARK: The reply
 
     /// A reply is asked for: `kind` is what asked it (a turn, a wake turn
@@ -805,6 +1022,8 @@ final class VoiceCall {
         logReply("replaced")
         clock = VoiceText.ReplyTiming(kind: kind, gateClosedAt: end?.gateClosedAt, quietBeforeGate: end?.quietBeforeGate,
                                       turnEndedAt: end?.endedAt, sentAt: Date())
+        // A turn's reply says what became of its speculations.
+        if end != nil { takeTally() }
         replyText = ""
         replyEntry = nil
         unspoken = ""
@@ -826,7 +1045,8 @@ final class VoiceCall {
     }
 
     private func streamed(_ text: String) {
-        guard state == .thinking || state == .speaking, let speaker else { return }
+        // A speculation's text is made into audio too, and held.
+        guard state == .thinking || state == .speaking || speculation != nil, let speaker else { return }
         if clock?.firstTextAt == nil { clock?.firstTextAt = Date() }
         unspoken += text
         replyText += text
@@ -847,7 +1067,7 @@ final class VoiceCall {
     /// that event: the words are queued before any tool acts, and nothing
     /// waits for them to be heard.
     private func speakWhatIsHeld() {
-        guard state == .thinking || state == .speaking, let speaker else { return }
+        guard state == .thinking || state == .speaking || speculation != nil, let speaker else { return }
         if let last = VoiceText.lastPiece(unspoken) {
             speaker.say(last)
             firstPieceOfReply = false
@@ -859,7 +1079,12 @@ final class VoiceCall {
         guard state != .ended, let speaker else { return }
         if let last = VoiceText.lastPiece(unspoken) { speaker.say(last) }
         let said = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !said.isEmpty {
+        if speculation != nil {
+            // Recorded at the commit, after the turn; never, if it is
+            // thrown away.
+            speculation?.done = true
+            if !said.isEmpty { speculation?.reply = said }
+        } else if !said.isEmpty {
             record.append(.init(at: Date(), who: .voice, text: said))
             replyEntry = record.count - 1
         }
@@ -956,7 +1181,8 @@ final class VoiceCall {
     /// the gate still open, a second on): nothing else would, and a cough
     /// kept an update back until the next turn.
     private func deliverUpdates() {
-        guard state == .listening, listener.currentTurn.isEmpty,
+        // Not over a speculation: it is the user's turn, not yet confirmed.
+        guard state == .listening, speculation == nil, listener.currentTurn.isEmpty,
               brain?.isResponding == false, !pendingUpdates.isEmpty, let brain else { return }
         guard !listener.wordsMayStillCome else {
             updateRetry?.cancel()
@@ -1007,8 +1233,8 @@ final class VoiceCall {
             guard !message.isEmpty else { return "The message was empty, so nothing was sent." }
             return await type(message, pressReturn: true, turn: turn)
         case VoiceBrain.checkTool:
-            panel.activity(.checking)
-            defer { panel.activityDone() }
+            let shown = showActivity(.checking, turn: turn)
+            defer { if shown { panel.activityDone() } }
             return await check()
         case VoiceBrain.draftTool:
             let message = (input["message"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1038,18 +1264,27 @@ final class VoiceCall {
         case VoiceBrain.readSessionTool:
             let query = input["query"] as? String ?? ""
             let last = (input["last"] as? Int) ?? (input["last"] as? Double).map { Int($0) } ?? (query.isEmpty ? 6 : 8)
-            panel.activity(.reading)
-            defer { panel.activityDone() }
+            let shown = showActivity(.reading, turn: turn)
+            defer { if shown { panel.activityDone() } }
             return await readSession(query: query, last: last)
         case VoiceBrain.searchTool:
             let query = input["query"] as? String ?? ""
-            panel.activity(.searching)
-            defer { panel.activityDone() }
+            let shown = showActivity(.searching, turn: turn)
+            defer { if shown { panel.activityDone() } }
             VoiceAudio.log.notice("search: \(VoiceBrain.searchTool, privacy: .public) over \(self.record.count, privacy: .public) entries")
             return VoiceText.searchCall(record, for: query, now: Date())
         default:
             return "There is no tool called \(name)."
         }
+    }
+
+    /// A reading tool's label in the row, unless the tool is a
+    /// speculation's (`speculate`): nothing of a reply shows before it is
+    /// committed. Whether it showed, so only a label shown is taken down.
+    private func showActivity(_ activity: VoiceCallModel.Activity, turn: Int) -> Bool {
+        guard speculation?.turn != turn else { return false }
+        panel.activity(activity)
+        return true
     }
 
     /// Whether an acting tool of the mind's turn `turn` may go ahead now:
@@ -1117,7 +1352,8 @@ final class VoiceCall {
                 VoiceAudio.log.notice("tools: refused \(shown, privacy: .public), \(why, privacy: .public)")
                 return false
             case .wait:
-                let why = speaker.isUndecided ? "the reply is \(speaker.isHeld ? "held" : "paused") by a sound"
+                let why = speculation?.turn == turn ? "its reply is a speculation, not yet committed"
+                    : speaker.isUndecided ? "the reply is \(speaker.isHeld ? "held" : "paused") by a sound"
                     : !marked ? "its start in the stream"
                     : overAt == nil ? "its words are still to be heard" : "the cancel window"
                 if why != logged {
@@ -1125,7 +1361,9 @@ final class VoiceCall {
                     VoiceAudio.log.notice("tools: \(shown, privacy: .public) waits, \(why, privacy: .public)")
                 }
                 // Nothing else may come: look again at the stream's limit,
-                // the window's end or the stall limit.
+                // the window's end or the stall limit. A speculation's hold
+                // ends with its commit or its drop (`settled`), or at
+                // `VoiceText.speculationLimit`.
                 let wake: Date? = !marked ? began.addingTimeInterval(VoiceText.streamLeadLimit)
                     : speaker.isUndecided || mark == nil ? nil
                     : VoiceText.announcementWake(overAt: overAt, lastProgress: speaker.lastProgress)
@@ -1190,6 +1428,8 @@ final class VoiceCall {
             return
         }
         dropAfterSpeaking()
+        // Nothing of a speculation was heard: thrown away, not interrupted.
+        abandonSpeculation(.sleep)
         // In a gap of the reply too (`isInReply`), so the mind is told what
         // was heard of it.
         if speaker?.isInReply == true { interrupt() }

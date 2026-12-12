@@ -478,10 +478,15 @@ enum VoiceText {
     /// "and um,"), so a moment to think isn't taken for the end.
     static func pauseToEndTurn(after turn: String) -> TimeInterval {
         let trimmed = turn.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let last = words(trimmed).last else { return 0.7 }
-        if trimmed.hasSuffix(",") || continuing.contains(last) { return 1.5 }
-        return 0.7
+        guard let last = words(trimmed).last else { return turnPause }
+        if trimmed.hasSuffix(",") || continuing.contains(last) { return longTurnPause }
+        return turnPause
     }
+
+    /// The pause after a turn that sounds finished, and the longer one after
+    /// one that stops mid-sentence (`pauseToEndTurn`).
+    static let turnPause: TimeInterval = 0.7
+    static let longTurnPause: TimeInterval = 1.5
 
     /// How long after the audio speech recognition may still hand over its
     /// words: a first value. In the owner's first call (2026-12-11) guesses
@@ -1105,6 +1110,167 @@ enum VoiceText {
         toolKind(name) == .acting && !actsOnceSpoken.contains(name)
     }
 
+    // MARK: - Speculative replies
+
+    /// How the turn's words came to look whole (`wordsLookWhole`): a final
+    /// result ran to the turn's last sound, or the audio after the gate's
+    /// close passed `lateWordsBound` without one.
+    enum WholeBy: String { case final, quiet }
+
+    /// What `wordsLookWhole` makes of the turn so far.
+    enum Wholeness: Equatable {
+        /// Worth starting the reply on now.
+        case whole(WholeBy)
+        /// Not yet; ask again after this many seconds if nothing else does.
+        case checkAgain(after: TimeInterval)
+        /// Not on this close: the gate is open, the turn sounds unfinished,
+        /// or someone went on too quietly for the gate. A new close or a
+        /// new result asks again.
+        case notYet
+    }
+
+    /// How close to the turn's last sound a final result's words must end
+    /// for the turn to look whole by it: recognition's times are within
+    /// about 50 ms of the loud run in the first call's finals, and a word
+    /// shorter than this is rare. A first value.
+    static let wholeFinalMargin: TimeInterval = 0.1
+
+    /// Whether the turn's words look whole, so the reply can be started on
+    /// them before the pause has confirmed the turn (`VoiceCall`'s
+    /// speculation). Thrown away, a speculation costs a `claude` turn on the
+    /// user's subscription and a note in the mind's memory, and gains
+    /// nothing, so it waits until the words are probably all there:
+    /// - the gate is shut and the pause runs from its close, not restarted
+    ///   by words after it (someone going on too quietly for the gate);
+    /// - the turn doesn't sound unfinished (`pauseToEndTurn` gives the
+    ///   short pause: no comma, no "and", "so" or "um" at its end); and
+    /// - either no stretch is open and the last final's words end within
+    ///   `wholeFinalMargin` of the last sound the gate heard (`lastSound`,
+    ///   in the fed audio), or `lateWordsBound` of audio has been fed since
+    ///   the close (`fedSinceClose`): words after that are taken for the
+    ///   user going on anyway (`pauseAfterWords`), so only a revision of
+    ///   the open guess is left to come.
+    ///
+    /// When the gate closes, 0.25 to 0.35 s after the user stops, the turn's
+    /// last word has often not come yet: a stretch's final came about 0.5 s
+    /// after its last word in the first call (2026-12-11), and guesses came
+    /// up to a second apart. Started at the close, a speculation on "run the"
+    /// would be thrown away when "tests" came. The final rule waits for
+    /// that final, about 0.2 s after the close; the quiet rule is for a
+    /// stretch whose final doesn't come on its own.
+    static func wordsLookWhole(_ turn: String, gateShut: Bool, pauseFromClose: Bool, pauseRestarted: Bool,
+                               stretchOpen: Bool, lastFinalEnd: Double?, lastSound: Double?,
+                               fedSinceClose: Double) -> Wholeness {
+        guard gateShut, pauseFromClose, !pauseRestarted, let lastSound, !words(turn).isEmpty else { return .notYet }
+        guard pauseToEndTurn(after: turn) <= turnPause else { return .notYet }
+        if !stretchOpen, let end = lastFinalEnd, end >= lastSound - wholeFinalMargin { return .whole(.final) }
+        let left = lateWordsBound - fedSinceClose
+        return left <= 1e-6 ? .whole(.quiet) : .checkAgain(after: left)
+    }
+
+    /// Speculations a turn may have, the first and one more: after a
+    /// revision that leaves the words whole again, or after the user went
+    /// on and stopped again. A user who keeps pausing mid-thought costs at
+    /// most this many thrown away a turn.
+    static let speculationsPerTurn = 2
+
+    /// How long a speculation may wait for its turn to end before it is
+    /// thrown away. Its turn ends at most about 1.5 s after it starts (the
+    /// rest of the pause, and `recognitionLag` for recognition to catch up);
+    /// a sound that keeps the gate open (typing) holds the turn's end off,
+    /// and with it a reply held and its acting tools waiting. Thrown away,
+    /// the turn is sent when it ends, as without a speculation.
+    static let speculationLimit: TimeInterval = 4
+
+    /// Whether two versions of a turn are the same words: without case or
+    /// punctuation (`words`), as the card compares them
+    /// (`VoiceCallModel.same`), with a curly apostrophe as a straight one.
+    /// A speculation is kept only for the same words: "2 + 2" for "two
+    /// plus two" is not, and throws it away.
+    static func sameWords(_ a: String, _ b: String) -> Bool {
+        func plain(_ text: String) -> [String] { words(text.replacingOccurrences(of: "\u{2019}", with: "'")) }
+        return plain(a) == plain(b)
+    }
+
+    /// Why a speculation was thrown away: fixed words, for the log.
+    enum SpeculationEnd: String {
+        /// Recognition changed the words with the gate shut since it began:
+        /// a late word, a revised guess, the catch-up's final.
+        case revised
+        /// The gate opened since it began, and the words changed: the user
+        /// went on (a trailing "and" gives the long pause, and no restart).
+        case wentOn
+        /// The turn was the voice's own words, heard back.
+        case echo
+        /// Its turn didn't end within `speculationLimit`.
+        case timeout
+        /// The mind answered with an error, or its process stopped.
+        case error
+        case sleep
+        /// Hung up, or switched to a call waiting.
+        case ended
+        case failed
+
+        /// Whether the user's turn goes on to be sent after it, so the next
+        /// message holds their whole turn (`speculationNote`).
+        var turnGoesOn: Bool {
+            switch self {
+            case .revised, .wentOn, .timeout, .error: return true
+            case .echo, .sleep, .ended, .failed: return false
+            }
+        }
+    }
+
+    /// What happens to a speculation that is running.
+    enum SpeculationEvent: Equatable {
+        /// The gate opened: a sound, perhaps with no words.
+        case sound
+        /// The turn's words so far, as recognition now has them.
+        case words(String)
+        /// The pause ran out and recognition caught up: the turn, whole.
+        case turnEnded(String)
+    }
+
+    enum SpeculationStep: Equatable {
+        case keep
+        /// The turn ended with the words it was started on: it plays.
+        case commit
+        case abort(SpeculationEnd)
+    }
+
+    /// A speculation started on `spoken`: kept while the words stay the
+    /// same, committed when the turn ends with them, thrown away when they
+    /// change. A sound alone never throws it away: a cough starts the pause
+    /// again, and it waits. `gateOpenedSince` tells the user going on from
+    /// recognition revising the words. Thrown away while the turn goes on,
+    /// it may start again once the words look whole (`wordsLookWhole`), up
+    /// to `speculationsPerTurn`; thrown away at the turn's end, the turn is
+    /// sent as it is.
+    static func speculationStep(_ event: SpeculationEvent, spoken: String, gateOpenedSince: Bool) -> SpeculationStep {
+        let changed: SpeculationEnd = gateOpenedSince ? .wentOn : .revised
+        switch event {
+        case .sound: return .keep
+        case .words(let heard): return sameWords(heard, spoken) ? .keep : .abort(changed)
+        case .turnEnded(let turn): return sameWords(turn, spoken) ? .commit : .abort(changed)
+        }
+    }
+
+    /// The note that opens the next message after a speculation was thrown
+    /// away. `claude` keeps the conversation and can't be rewritten, so its
+    /// reply stays in the mind's memory, unheard. When the user's turn goes
+    /// on (`turnGoesOn`), the next message is their whole turn so far, not
+    /// what came after, and the mind answers it as one. Measured
+    /// 2026-12-11 (`claude` 2.1.346, Sonnet 5.5): after "What is two plus"
+    /// answered in full and "...two times" cut off, "...two times three?"
+    /// with this note was answered "Eight" with no word of the replies
+    /// before. Otherwise (echo, sleep, the call ending) the message it
+    /// answered was never the user's to answer.
+    static func speculationNote(turnGoesOn: Bool) -> String {
+        turnGoesOn
+            ? "(The user hadn't finished: your last reply was never heard, so don't refer to it. Their whole turn so far is this message: answer it as one.)"
+            : "(Your last reply was never heard, and the message it answered was withdrawn: don't act on it or mention it.)"
+    }
+
     // MARK: - The timing line
 
     /// The moments of one reply, from the user stopping to its first sound
@@ -1130,10 +1296,20 @@ enum VoiceText {
         var waited: TimeInterval?
         /// Times a sound held the reply while it was being thought of.
         var holds = 0
+        /// The reply was a speculation, kept: `sentAt` is its send, before
+        /// the turn ended (`turnEndedAt`, the commit).
+        var speculative = false
+        /// When the turn's first speculation was sent, kept or not.
+        var speculatedAt: Date?
+        /// The turn's speculations thrown away before this reply, and why
+        /// the last one was.
+        var thrown = 0
+        var thrownWhy: SpeculationEnd?
     }
 
     /// One reply as one line of `key=value`, always in this order:
-    /// `kind ref quiet end sent text made sound total tool tools waited holds outcome`. Every
+    /// `kind ref quiet end sent text made sound total tool tools waited holds
+    /// spec specAt thrown why gain outcome`. Every
     /// time is whole milliseconds after `ref`: the gate closing (`gate`), or
     /// with no gate close the turn's end (`end`), or for a session update the
     /// send (`sent`). `quiet` is the quiet the gate waited through, and the
@@ -1141,6 +1317,17 @@ enum VoiceText {
     /// it is whole), so `total` (quiet plus sound) runs from the user
     /// stopping to the first sound. `-` for what didn't happen. Times and counts only: the line
     /// never carries what was said.
+    ///
+    /// `spec` is `kept` for a speculation that played (`sent` is then before
+    /// `end`), `lost` when the turn had speculations and all were thrown
+    /// away (this reply was sent at the turn's end), `-` for none; `specAt`
+    /// when the turn's first speculation was sent, `thrown` how many were
+    /// thrown away and `why` the last one's reason. `gain` is the head start
+    /// a kept one gave the first sound: the reply would otherwise have been
+    /// sent at `end` and taken as long to make its first audio, so it is the
+    /// head start (`end` less `sent`) when the audio was made after the
+    /// commit, and the time it took to make (`made` less `sent`) when it was
+    /// ready before and waited: whichever is less.
     static func timingLine(_ timing: ReplyTiming, outcome: String) -> String {
         let ref: String
         let origin: Date
@@ -1159,11 +1346,18 @@ enum VoiceText {
         if ref == "gate", let quiet = timing.quietBeforeGate, let sound = timing.firstSoundAt {
             total = quiet + sound.timeIntervalSince(origin)
         }
+        let spec = timing.speculative ? "kept" : timing.thrown > 0 ? "lost" : "-"
+        var gain: TimeInterval?
+        if timing.speculative, let end = timing.turnEndedAt {
+            gain = min(timing.firstChunkAt ?? end, end).timeIntervalSince(timing.sentAt)
+        }
         return [
             "kind=\(timing.kind)", "ref=\(ref)", "quiet=\(ms(timing.quietBeforeGate))",
             "end=\(at(timing.turnEndedAt))", "sent=\(at(timing.sentAt))", "text=\(at(timing.firstTextAt))",
             "made=\(at(timing.firstChunkAt))", "sound=\(at(timing.firstSoundAt))", "total=\(ms(total))",
-            "tool=\(at(timing.toolAt))", "tools=\(timing.tools)", "waited=\(ms(timing.waited))", "holds=\(timing.holds)", "outcome=\(outcome)",
+            "tool=\(at(timing.toolAt))", "tools=\(timing.tools)", "waited=\(ms(timing.waited))", "holds=\(timing.holds)",
+            "spec=\(spec)", "specAt=\(at(timing.speculatedAt))", "thrown=\(timing.thrown)",
+            "why=\(timing.thrownWhy?.rawValue ?? "-")", "gain=\(ms(gain))", "outcome=\(outcome)",
         ].joined(separator: " ")
     }
 

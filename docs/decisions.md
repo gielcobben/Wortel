@@ -1667,6 +1667,50 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the loudness gate was planned with it and is not built: the gate's close
   asks the model well enough to judge it.
 
+- **2026-12-12. After the owner's first real calls, a voice call wakes by
+  where the words' sound began, takes a misheard name after a greeting,
+  keeps recording asleep, stops on a gate-shut guess only when it asks,
+  never answers with no words, and lets Smart Turn hold one kind of
+  turn.** Each from that morning's log:
+  - The owner's "hey Claude" 3 s after the sleep line was taken for the
+    line's echo, twice, because the echo window went by the clock (5 s
+    after the sleep). Its sound began 1.2 s after the voice went quiet.
+    Words are the line's echo now only if their own start is while the
+    voice played or within 0.24 s of its going quiet: the echo rule's own
+    tail (`voiceTailGrace`) and its slack for recognition's start
+    (`openingMargin`). Later is the user, whatever the words.
+  - A misheard "hey Claude" left it asleep. After a greeting (with what
+    recognition makes of "hey": hay, hei, he, eh, a, ay) any word that
+    sounds like the name wakes it: c, k or g, l, one of its vowels, one of
+    its endings, as a rule rather than a list, which missed the next
+    mishearing each time. "Glad" fits and is left out. The name alone
+    stays as strict as it was. The cost is a rare ordinary phrase that
+    fits ("a cloud of...", "he glowed" opening a turn).
+  - A recording ended at sleep, so the failed wakes weren't in it. It
+    now runs until the call ends or the owner unticks it, with `sleep`,
+    `wake` and the shape of each ignored turn in its events.
+  - A guess of two words with the gate shut stopped a reply, and its
+    final had none (someone else in the room, most likely). A guess now
+    stops the voice with the gate shut only if it holds a word that asks
+    (stop, wait, no, hold on, hang on, the name, wacht, nee, ho); any
+    other waits for its final or the gate. A quiet "no, stop" still stops
+    at once.
+  - Turns of no words (recognition's "." alone) were kept as nods over a
+    reply, which could have been sent as answers, and one after a cut-in
+    went to the mind as ".", and it guessed. A turn of no words is never
+    a nod or an answer; after a cut-in the mind is told plainly that no
+    words were made out, so it asks.
+  - Smart Turn heard real pauses mid-sentence as unfinished, and also
+    finished sentences (p 0.019, 0.236; 0.047 on a replay of a pause the
+    call had at 0.754). Deciding on its "incomplete" alone would have cost
+    those turns 2.3 s of silence, so `smartTurnActs` stays off. Only where
+    the words also sound unfinished does its "incomplete" hold the turn
+    for its 3 s (`smartTurnHolds`): one turn end of that morning's 47.
+  - The gate's levels are to be chosen from calls: each turn's loudness,
+    the loudness around gate-shut words, the input's gain control,
+    microphone mode and kind of device (never its name) are logged and
+    in a recording's events. Nothing is changed on them yet.
+
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since
   2026-11-19 the terminal is opaque and draws the page itself, in the page's

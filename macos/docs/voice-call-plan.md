@@ -152,6 +152,22 @@ in it, if one comes, is spoken with a pause and without the emoji. Saying
 nothing to speech meant for someone else in the room is not built (no
 safe way yet, `voice-call.md`): decide whether it should be.
 
+**After the first real calls** (built 2026-12-12). With Record This Call
+on: put it to sleep and say "hey Claude" two or three seconds after the
+sleep line ends: it wakes (the log says `sleep: woken by voice`, not `in
+the sleep line's echo`), and the recording runs on through the sleep
+and the wake, red dot on the sleeping card. Say "hey cloud" or "hay
+Claude": it wakes; "hey, glad you're back": it stays asleep, and the log
+gives the turn's shape (`opens with a greeting: yes, a name-like word
+second: no`). Over an announcement, a quiet "no, stop" stops it at once;
+someone else talking quietly in the room doesn't (a `voice carries on
+(guess)` line). When a cut-in's words come to nothing (the log's `the
+turn that cut in had no words`), the mind asks what you said rather than
+answering a guess. Pause mid-sentence after "and" for two seconds: when
+Smart Turn heard it unfinished (a `held:` line) the turn waits for you,
+and goes on as one. Read the `level:` lines and `audio: input gain
+control ...` after the call.
+
 **After phase 4**: listed with its steps.
 
 ---
@@ -243,7 +259,40 @@ off mid-thought and aren't kept waiting after a finished one.
 recogniser is fed; the model asked at each gate close after words; the
 policy in `VoiceText.smartTurnPause`, tested; its lines in the log, the
 recording's events and the replay (`--smart`). It decides nothing:
-`VoiceListener.smartTurnActs` is false. What is left:
+`VoiceListener.smartTurnActs` is false. Since the first real call it may
+hold one kind of turn open (`VoiceListener.smartTurnHolds`, below).
+
+**First real-call evidence** (the owner's two calls of 2026-12-12,
+English, 7 and 40 turn ends, the second recorded from 10:07:52 to
+10:11:30):
+
+- **It heard real pauses mid-sentence as unfinished.** Three turns the
+  word rule ended were pauses mid-sentence, and the owner talked on 1.0
+  to 2.3 s after the close: p 0.006, 0.005 and 0.169. Acting, the policy
+  would have waited 3 s and kept each whole.
+- **It also heard finished sentences as unfinished.** In the recording,
+  a complete question at 19.49 s had p 0.236 and a complete statement at
+  81.06 s p 0.019; and replaying the recording, the pause at 3.46 s had
+  p 0.047 where the call itself had had p 0.754 for the same pause, so
+  its answer isn't stable between runs on the same sound. Acting on any
+  of those would have cost the owner 2.3 s of silence before the reply.
+- So "incomplete" alone is not enough to wait on. The one place it is
+  used (`smartTurnHolds`, on): where the words also sound unfinished
+  (the word rule's long pause), the pause is the policy's 3 s. On this
+  call that is one turn end, the second of the three above (p 0.005,
+  today's 1.5 s), which the owner went on from 2.3 s after its close and
+  which became a take-back. The other two ended with words that looked
+  finished and still end at 0.7 s: the hold doesn't catch them, and
+  nothing yet does without the false "incomplete"s.
+- Once a pause it heard complete wasn't: p 0.749, and the owner went on
+  0.501 s after the close, 1 ms after the policy's 0.5 s (the first
+  call's one `would have cut off`). The floor is that close to real
+  pauses.
+- Several answers came after the word rule's pause had run out
+  (`answer late`, policy `no answer` with a p): deciding would have
+  changed nothing on those turns.
+
+What is left:
 
 - **Judge it on the owner's recorded turns**, Dutch and English, with the
   pauses mid-thought marked by hand ("The owner checks", "Smart Turn,

@@ -16,7 +16,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | --- | --- | --- |
 | Sound | `Wortel/Voice/VoiceAudio.swift` | `AVAudioEngine` with voice processing on the input (echo cancellation), and a player node on the same engine for the voice, so the echo canceller hears what is played. The mixer feeds the speakers in mono at the mic's rate: left to the hardware's layout, voice processing refuses to start on a multichannel device (below). Built again on a change of device ("A change of device") |
 | Ears | `Wortel/Voice/VoiceListener.swift` | `SpeechAnalyzer` transcribing on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
-| Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Only watches for now, and logs what it would have done ("Smart Turn, watching") |
+| Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift` | `AVSpeechSynthesizer` writing each piece of the reply to buffers, resampled and gathered into 100 ms chunks on the synthesizer's queue, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
@@ -43,7 +43,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   extra second was a bug that happened to be forgiving: a pause in the
   middle of a thought now ends the turn sooner, and more turns will be cut
   short until a model hears whether a sentence is finished (Smart Turn, the
-  plan's step 6, which only watches so far: "Smart Turn, watching"). The
+  plan's step 6, which only watches so far, and holds a turn whose words
+  sound unfinished: "Smart Turn, watching"). The
   Settings pause (0.7, 1 or 1.5 times) is the way to lengthen it. Each reply's timing line (below) says what it really was.
 - **The loudness gate counts time** (2026-12-11). The microphone's tap
   measures each buffer in windows of about 20 ms (`VoiceAudio`,
@@ -321,6 +322,18 @@ talking. For Claude Code, the whole last message is read from its transcript
   numbers. Not tried on the Mac's speakers, where echo lives: read those
   lines after a call, and a stop on the voice's own words would show as a
   `stopped it` line with `shared` above 0 or a reply cut off for nothing.
+  **A guess needs a word that asks** (2026-12-12): words that pass all that
+  stop the voice at once only if they hold "stop", "wait", "no", "nope",
+  "hold on", "hang on", "wacht", "nee", "ho" or the name
+  (`VoiceText.asksToStop`); any other guess waits for its final, which
+  stops it if the words are still there, or for the gate
+  (`voice carries on (guess)`). In the owner's call that morning a guess
+  of two words with the gate shut stopped a reply and its final had no
+  words: someone else in the room, most likely. A quiet "no, stop" over an
+  announcement, what this is for, still stops at its first guess; "sorry",
+  "cancel" or a longer "actually, don't" wait about half a second more
+  for their final. How loud the sound around such words was is logged
+  (`level: words with the gate shut`, below in the recording's events).
 - While the voice is paused, what it had played is the player's sample
   time at the pause, held by `VoiceAudio.pausePlayer` (only `VoiceAudio`
   pauses, plays and stops the player). The player itself gives no time
@@ -474,12 +487,29 @@ talking. For Claude Code, the whole last message is read from its transcript
     `kept for the reply's end, over a question: yes|no`, then `answered
     the reply's closing question, sent` or `was a nod, dropped (why)`.
     Words that take the turn, or a stop, drop it.
+  - **A turn of no words** (2026-12-12): recognition sometimes makes only
+    punctuation (".") of a sound, or revises a guess's words away. Such a
+    turn is never an answer and never a nod (`VoiceCall.turnOfNoWords`):
+    in the owner's call three were kept as nods over a reply, which the
+    reply's end could have sent as the user's turn, and one, after the
+    owner had cut in over an announcement, went to the mind as "." with
+    the note that it was cut off, and the mind guessed. Now, if the voice
+    was stopped or the reply taken back for that turn, the mind is sent
+    `VoiceText.noWordsNote` (the user cut in, none of their words were
+    made out: ask, don't guess) after the cut-off note; otherwise the
+    turn is dropped (`turn: a turn with no words, dropped`) and a voice
+    that gave way for it carries on. No speculation starts on one, and
+    `answered` refuses one as a second lock.
   - The wake rule (`VoiceText.afterWake`, the cautious form after a
     second review, 2026-12-12). After at most two sounds like "uh",
     "okay", "yeah", "hmm", "right", "ja" or "nou":
-    - a greeting and the name (hey, hi, hello, okay, yo, hé, hoi, "hey
-      there", "excuse me", accents taken off; Claude as recognition writes
-      it, cloud, claw, clawed and clod among them, "'s" taken off), or a
+    - a greeting and the name (hey, hi, hello, hallo, okay, yo, hé, hoi,
+      "hey there", "excuse me", accents taken off, and what recognition
+      makes of "hey": hay, hei, he, eh, a, ay), the name being any word
+      that sounds like it (`VoiceText.soundsLikeTheName`: c, k or g, then
+      l, then a, au, aw, o, ou, ow, oa or y, then nothing, d, de, des,
+      ds, ed, t, te, th or dy, "'s" taken off; so claud, clawd, cloud,
+      clout, clot, cloth, clyde, klaut, glowed, but not "glad"), or a
       wake phrase ("wake up", "are you there", "I'm back", "hey Wortel",
       "Wortel, wake up"), opening the turn, a later sentence in it, or a
       later stretch of it (`VoiceListener.stretches`: late words of a turn
@@ -499,12 +529,29 @@ talking. For Claude Code, the whole last message is read from its transcript
     said in one breath with no comma from recognition. The loosened rule
     of the first review woke on all of those, and a call woken by mistake
     listens to the room and may act, so a phrase said again is the
-    cheaper miss. Only a final wakes it, never a guess: the echo test
-    has then had the whole words (up to about half a second asleep for
-    it). Within 5 s of going to sleep, words that are mostly the sleep
-    line's own don't wake it (`wakeIsTheSleepLine`), and waking words
-    dropped as echo don't leave the next turn marked as the one that
-    woke it.
+    cheaper miss. The tolerant name is only after a greeting: in the
+    owner's call of 2026-12-12 a "hey Claude", misheard, left the call
+    asleep, and a list of spellings misses the next mishearing. A greeting and an ordinary
+    word ("hey, glad you're back", "hello class", "a lot of clouds")
+    still don't wake it; the cost is a rare ordinary phrase that fits
+    ("a cloud of dust", "he glowed" at a turn's start). Only a final wakes it,
+    never a guess: the echo test has then had the whole words (up to
+    about half a second asleep for it). Words that are mostly the sleep
+    line's own don't wake it when their sound began while the voice
+    played or within `VoiceText.sleepEchoTail` (0.24 s: the echo rule's
+    tail, `voiceTailGrace`, and its slack for where recognition places a
+    start, `openingMargin`) of its going quiet
+    (`wakeIsTheSleepLine`, the latest result's own start against
+    `VoiceListener.voiceWentQuietAt`). Words begun later are the user's,
+    whatever they say. It went by the clock until 2026-12-12, 5 s after
+    the sleep, and the owner's "hey Claude" 3 s after the sleep line,
+    its sound begun 1.2 s after the voice went quiet, was taken for the
+    line, twice; the clock is left only for words with no start. Waking
+    words dropped as echo don't leave the next turn marked as the one
+    that woke it. A turn heard asleep that doesn't wake it logs its
+    shape, never its words: `sleep: a turn without a wake phrase,
+    ignored (N words, opens with a greeting: yes|no, a name-like word
+    second: yes|no)`.
   - A full stop, question or exclamation mark followed by closing quotes
     or brackets ends the sentence after them, and letters each with a full
     stop ("U.S.", "a.m.") are a word, not an end (`VoiceText.pieces`).
@@ -1186,16 +1233,20 @@ real gate and turn end. Debug builds only, as the call is.
   (`VoiceCall.setRecording`), while the call is on and awake (listening,
   thinking or speaking). Every call starts unrecorded and nothing about it
   is stored. On starts a file there; off closes it, and on again starts
-  another. Going to sleep ends it (asleep, nothing is a turn), and so do
-  the call ending, failing, a hang-up and End & Answer
-  (`VoiceListener.stop`), and a quit: the call isn't ended at a quit, so
-  the recording waits for its writer at `willTerminate`, 2 s at most.
+  another. It goes on through sleep and waking (2026-12-12: it used to end
+  at sleep, and the owner's failed wakes that morning weren't in it), and
+  can be unticked asleep. The call ending, failing, a hang-up and End &
+  Answer end it (`VoiceListener.stop`), and so does a quit: the call isn't
+  ended at a quit, so the recording waits for its writer at
+  `willTerminate`, 2 s at most.
 - **The person sees it** for as long as it lasts: a small steady red dot in
   the card's row, beside the meter, whatever the label says (Speaking, a
-  tool, a status), and the label says "Recording this call" where it would
-  say Listening. The label's tooltip says it is kept on this Mac for 30
-  days and never sent anywhere. VoiceOver reads ", recording this call"
-  after the row's label, and the start and the stop are announced.
+  tool, a status, asleep), and the label says "Recording this call" where
+  it would say Listening. The label's tooltip says it is kept on this Mac
+  for 30 days and never sent anywhere; asleep the label is the sleeping
+  one, and its tooltip opens with "Recording this call." (the dot's own
+  tooltip says it too). VoiceOver reads ", recording this call" after the
+  row's label, and the start and the stop are announced.
 - **What is recorded** is what speech recognition is fed, as it is fed it:
   the microphone after voice processing (echo cancellation), its first
   channel, converted by the listener's feeder to the analyzer's format
@@ -1232,12 +1283,24 @@ real gate and turn end. Debug builds only, as the call is.
   - `speculation started by=final|quiet`, `speculation kept`,
     `speculation thrown why=`;
   - `echo dropped words=N`;
+  - `sleep`, `wake by=voice|card`, and `asleep ignored words=N
+    greeting=yes|no name=yes|no` for each turn heard asleep that didn't
+    wake it (its shape, `VoiceText.wakeShape`);
+  - `level turn median= peak= windows=` at a turn's end: how loud the
+    microphone's windows were while the gate was open for it, in whole
+    dBFS; `level shut median= peak= windows= voice=on|off words=N` for
+    words heard with the gate shut, over the voice or begun after the
+    gate's last close, over the windows of the result's range (a guess's
+    range is its whole stretch, so its peak says more than its median).
+    Measured only (2026-12-12), to choose the gate's levels from calls;
+    the same in the log, `level:` lines;
   - Smart Turn's (below), all at the close they are about:
     `smart p= ms= wait= asked= heard=` (its answer: the prediction, the
     wait from the ask, the ask from the close, in ms), `smart pause
     wentOn= would= why= late= cutoff=yes|perhaps|no` (the user went on)
-    and `smart turn ended= rule= would= why= late= cutoffs=` (the turn
-    ended), `would` the pause as deciding would have timed it;
+    and `smart turn ended= rule= would= why= late= cutoffs= held=` (the
+    turn ended), `would` the pause as deciding would have timed it, `rule`
+    today's pause, a hold's when `held=yes` (`smartTurnHolds`);
   - `end seconds= dropped=` when it closes.
   The gate's lines are at the place the gate found; the rest at the moment
   the main thread acted, placed in the audio by `VoiceListener.audioNow`
@@ -1295,12 +1358,13 @@ and says how many of the call's own gate changes its gate found within
   lines and the turn ends come from the listener itself (`onMark`, the
   same lines a recording's events are). Real time because the listener's
   waits are timers on the clock: a ten-minute call takes ten minutes. It
-  needs Speech Recognition allowed for the app it runs in (a Wortel
-  terminal, once Wortel has made a call), and asks for nothing: without it
-  it says so and stops. It gives recognition the fixed hints (Claude Code,
+  gives recognition the fixed hints (Claude Code,
   Claude, Wortel); a call adds the session's name and folder, which are
   not recorded. `--words` prints each turn's words, to the terminal only.
-  Never run yet: a program started from a shell here has no permission.
+  It asks for no permission and checks none: it was run on 2026-12-12 on
+  a 218 s recording from a plain shell, Speech Recognition's status
+  undetermined, and `SpeechAnalyzer` ran. Where the permission was
+  refused it hasn't been tried.
   The seam is the one a call already has: `VoiceListener.hear`, which the
   microphone's tap calls with each buffer and its windows' loudness, and
   which takes a file's buffers the same way. All it needed was
@@ -1560,12 +1624,33 @@ Core ML model, `Contents/Resources/SmartTurn.mlmodelc` (9 MB, from
 nothing leaves. A release doesn't carry it (`project.yml` leaves it out of
 the Release configuration).
 
-**It only watches.** `VoiceListener.smartTurnActs` is false: every turn
-ends as it did without the model, to the millisecond, and the model's
-lines say what its policy would have done. On synthetic speech it took a
-sentence cut off mid-clause for finished, so it decides nothing until the
-owner's own recorded turns say it cuts off less and keeps the user waiting
-less (`../../docs/decisions.md`, 2026-12-12).
+**It only watches, and may hold one kind of turn open.**
+`VoiceListener.smartTurnActs` is false: it never ends a turn sooner, and
+the model's lines say what its policy would have done. On synthetic
+speech it took a sentence cut off mid-clause for finished, and on the
+owner's first real calls it took finished sentences for unfinished, so it
+decides nothing until recorded turns say it cuts off less and keeps the
+user waiting less (`../../docs/decisions.md`, 2026-12-12).
+
+`VoiceListener.smartTurnHolds` is true (2026-12-12, after those calls):
+where the words sound unfinished (the word rule's long pause, 1.5 s times
+the setting, after "and", "so", "um" or a comma) and the model heard the
+turn not complete, before that pause ran out, the pause is the policy's
+long wait instead (3 s, `VoiceText.smartTurnWait`, or the rule's pause
+if the setting makes that longer), by the same sum as
+deciding (`VoiceText.smartTurnHold`, tested; `Judged.hold`). Every other
+turn ends by the word rule to the millisecond. The policy is read again
+at the answer and at each result that times the pause again, with the
+words as they are then. Its lines: `held: the words unfinished and heard
+not complete, today's pause N ms after the close` on the pause, `today's
+pause N ms (held)` on the turn, `held=yes` in the events. Worked out on
+those calls' log lines, it would have held one of the 47 turn ends of the owner's two calls that
+morning: the only one where the words
+stopped mid-sentence and the model answered in time, p 0.005, which the
+owner went on from 2.3 s after the close and which became a take-back.
+It catches nothing where the words looked whole: two real mid-sentence
+pauses of that call (p 0.006 and 0.169) ended with words that looked
+finished, and still end at 0.7 s.
 
 - **What it hears.** `VoiceTurnDetector` keeps the last 12 s of what speech
   recognition is fed, in a ring made once: the feeder copies each buffer
@@ -1715,6 +1800,37 @@ less (`../../docs/decisions.md`, 2026-12-12).
   words held back past the rule's 0.7 s, the turn ended on the rule and
   its pause said `not answered yet`. A change of device while a pause was
   pending made its line say `a device change held its end, not counted`.
+
+## Loudness, measured for the gate (2026-12-12)
+
+The gate's levels (-42 dBFS in silence, -32 over the voice) are first
+values. To choose them from real calls, the call measures, and changes
+nothing:
+
+- **Each turn's sound** while the gate was open for it: the median and
+  the peak window, in whole dBFS, at its end (`level: the turn's sound
+  with the gate open, median -31 dBFS, peak -18 dBFS over 140 windows`,
+  or `never opened the gate`; `level turn` in a recording's events).
+  The windows are counted per whole dBFS on the audio thread, in a tally
+  made once (`VoiceText.Levels`, under `VoiceListener.loudness`'s lock),
+  taken and emptied at each turn's end, and emptied by a sound with no
+  words and by words dropped as echo.
+- **Words heard with the gate shut**, over the voice or begun after the
+  gate's last close: the windows of the result's range, kept for the last
+  512 (about 10 s), once each time the turn has more words (`level: words
+  with the gate shut (voice on, 2 words), median ... peak ...`; `level
+  shut`). A guess's range is its whole stretch, quiet and all, so its
+  peak says more than its median.
+- **At the call's start and after each change of device**, read only:
+  whether voice processing's automatic gain control is on
+  (`isVoiceProcessingAGCEnabled`), the system's microphone mode and the
+  one asked for (`AVCaptureDevice.activeMicrophoneMode`,
+  `preferredMicrophoneMode`: standard, voice isolation, wide spectrum),
+  and the input's transport as a fixed word (built-in, Bluetooth, USB,
+  other), never its name: `audio: input gain control on, microphone mode
+  standard (preferred standard), device built-in`.
+
+Numbers and fixed words only, as every line. Not yet seen in a call.
 
 ## What was measured
 

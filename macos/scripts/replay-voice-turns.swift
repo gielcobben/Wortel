@@ -34,11 +34,10 @@
 // at a time in real time, through `SpeechAnalyzer` as a call feeds it, with
 // the voice's sound set when the events file says it was. A recording of
 // ten minutes takes ten minutes: the listener's waits are timers on the
-// clock. It needs Speech Recognition allowed for the app it runs from: run it
-// in a Wortel terminal (Wortel has it once it has made a call) or allow your
-// terminal in System Settings, Privacy & Security, Speech Recognition. It
-// asks for nothing itself: without the permission it says so and stops. The
-// hints recognition is given are the fixed ones (Claude Code, Claude,
+// clock. It asks for no permission: `SpeechAnalyzer` ran from a plain shell
+// with Speech Recognition's status undetermined (2026-12-12, a 218 s
+// recording), so nothing is checked first. Where Speech Recognition was
+// refused it hasn't been tried. The hints recognition is given are the fixed ones (Claude Code, Claude,
 // Wortel): the session's name and folder, which a call adds, aren't
 // recorded. The first run for a language may download its model.
 //
@@ -322,13 +321,6 @@ func judge(_ smart: Smart, from: Double, close: Double, heardAt: Double, scale: 
 
 @MainActor
 func full(_ samples: [Float], rate: Double, events: Events, pause: String, words: Bool, smartModel: URL?) async -> Replay {
-    // Asks nothing: only reads whether it was allowed.
-    guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
-        fail("""
-            Speech recognition isn't allowed for the app this runs in, so only --gate-only can run.
-            Run it in a Wortel terminal, or allow your terminal in System Settings, Privacy & Security, Speech Recognition.
-            """)
-    }
     // The pause the listener reads (`VoiceSettings.pause`), in memory only.
     UserDefaults.standard.register(defaults: [VoiceSettings.Key.pause: pause])
     let listener = VoiceListener()

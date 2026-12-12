@@ -188,6 +188,13 @@ enum VoiceText {
         return "(The user cut you off, having heard up to: \"\(heard)\". You didn't get to say: \"\(unsaid)\")"
     }
 
+    /// What the mind is sent as the user's turn when they cut in and none
+    /// of their words were made out (`VoiceCall.turnOfNoWords`), after the
+    /// note that it was cut off: plainly that, so it asks rather than
+    /// guesses. It was sent ".", recognition's whole text, in the owner's
+    /// call of 2026-12-12.
+    static let noWordsNote = "(The user cut in, but none of their words were made out. Ask them what they said, briefly. Don't guess.)"
+
     // MARK: - Backchannels
 
     /// What a listener says to show they are listening, not to take a turn,
@@ -406,6 +413,21 @@ enum VoiceText {
         words(text).contains(where: stopWords.contains)
     }
 
+    /// Words that ask the voice to stop, in English and Dutch, as one word
+    /// or two ("hold on", "hang on"), or the name: what a guess heard with
+    /// the gate shut must hold to stop the voice before its final
+    /// (`ungatedStop`). Fewer than `stopWords`: "sorry", "quiet", "pause"
+    /// or "cancel" in a guess wait for the final.
+    private static let askingWords: Set<String> = ["stop", "wait", "no", "nope", "wacht", "nee", "ho"]
+    private static let askingPairs = [["hold", "on"], ["hang", "on"]]
+
+    /// Whether `heard` asks the voice to stop (`askingWords`, `askingPairs`,
+    /// or the name as `bareNames` spells it).
+    static func asksToStop(_ heard: [String]) -> Bool {
+        if heard.contains(where: { askingWords.contains($0) || bareNames.contains($0) }) { return true }
+        return zip(heard, heard.dropFirst()).contains { pair in askingPairs.contains([pair.0, pair.1]) }
+    }
+
     /// Why words heard over the voice with the gate shut do or don't stop
     /// it (`ungatedStop`): fixed words for the log.
     enum UngatedStop: String {
@@ -420,6 +442,9 @@ enum VoiceText {
         /// Two words in a row that the voice said in a row: a fragment of
         /// its echo.
         case fragment
+        /// A guess that would stop it, without a word that asks for that
+        /// (`asksToStop`): it waits for its final, or for the gate.
+        case guess
     }
 
     /// Whether words heard over the voice while the gate is shut stop it.
@@ -435,7 +460,16 @@ enum VoiceText {
     /// and those fail; the cost is a real "no, don't run the tests" that
     /// shares "run the tests" with what it said, which waits for the gate
     /// or the turn's end, as before.
-    static func ungatedStop(_ heard: String, said: String) -> UngatedStop {
+    ///
+    /// `final`: whether these words are a stretch's final, or a guess. A
+    /// guess stops the voice only when it asks for that (`asksToStop`:
+    /// "stop", "wait", "no", "hold on", the name); any other waits for its
+    /// final, still there, or for the gate (`guess`). In the owner's call
+    /// of 2026-12-12 a guess of two words with the gate shut stopped a
+    /// reply, and its final had none: someone else talking in the room,
+    /// most likely. A quiet "no, stop" over an announcement, what this was
+    /// made for, still stops at its first guess.
+    static func ungatedStop(_ heard: String, said: String, final: Bool = true) -> UngatedStop {
         let heardWords = words(heard)
         guard takesTurn(heard) else { return .backchannel }
         let saidWords = words(said)
@@ -445,35 +479,65 @@ enum VoiceText {
         let shared = heardWords.filter { word in
             saidSet.contains(word) || (stopWords.contains(word) && saidSet.contains { saidLike(word, $0) })
         }.count
+        let verdict: UngatedStop
         if heardWords.count <= 2 {
-            guard heardWords.contains(where: stopWords.contains) else { return .short }
-            return shared == 0 ? .stops : .shared
+            if !heardWords.contains(where: stopWords.contains) {
+                verdict = .short
+            } else {
+                verdict = shared == 0 ? .stops : .shared
+            }
+        } else if shared * 3 > heardWords.count {
+            verdict = .shared
+        } else {
+            let pairs = Set(zip(saidWords, saidWords.dropFirst()).map { "\($0) \($1)" })
+            let fragment = zip(heardWords, heardWords.dropFirst()).contains { pairs.contains("\($0) \($1)") }
+            verdict = fragment ? .fragment : .stops
         }
-        guard shared * 3 <= heardWords.count else { return .shared }
-        let pairs = Set(zip(saidWords, saidWords.dropFirst()).map { "\($0) \($1)" })
-        if zip(heardWords, heardWords.dropFirst()).contains(where: { pairs.contains("\($0) \($1)") }) { return .fragment }
-        return .stops
+        guard verdict == .stops, !final, !asksToStop(heardWords) else { return verdict }
+        return .guess
     }
 
     // MARK: - Sleep
 
     /// What wakes a sleeping call (the `sleep` tool), as the user would say
-    /// it, besides the name after a greeting (`wakeGreetings`, `wakeNames`)
-    /// or alone (`bareNames`). "Wortel" is easily misheard, so it isn't the
-    /// only one.
+    /// it, besides the name after a greeting (`wakeGreetings`,
+    /// `soundsLikeTheName`) or alone (`bareNames`). "Wortel" is easily
+    /// misheard, so it isn't the only one.
     static let wakePhrases = ["wake up", "are you there", "hey wortel", "wortel wake up", "i'm back", "im back"]
-    /// "Hey" and the like, before the name, accents taken off ("hé"), and
-    /// the two-word ones (`wakeGreetingPairs`).
-    static let wakeGreetings: Set<String> = ["hey", "hi", "hello", "okay", "ok", "oke", "he", "hee", "hoi", "hallo", "hay", "hej", "yo"]
+    /// "Hey" and the like, before the name, accents taken off ("hé" is
+    /// "he"), and the two-word ones (`wakeGreetingPairs`). With what
+    /// recognition may make of "hey" ("hay", "hei", "he", "eh", "a", "ay"):
+    /// in the owner's call of 2026-12-12 a "hey Claude" heard asleep,
+    /// misheard, left it asleep.
+    static let wakeGreetings: Set<String> = [
+        "hey", "hi", "hello", "okay", "ok", "oke", "he", "hee", "hoi", "hallo", "hay", "hei", "hej", "yo", "eh", "a", "ay",
+    ]
     static let wakeGreetingPairs = [["hey", "there"], ["excuse", "me"]]
-    /// The name as recognition writes it after a greeting, said in English
-    /// or with a Dutch accent: "hey cloud", "hey Claud" didn't wake the
-    /// call (2026-12-12). "Claude's" counts here, its "'s" taken off.
-    static let wakeNames: Set<String> = ["claude", "claud", "claudes", "cloud", "clawed", "claw", "clod", "clode", "klod", "klaud", "klaude"]
     /// The name alone, spelled as the name: the near-misses ("cloud",
     /// "claw", "clawed", "clod") are ordinary words, and wake only after a
     /// greeting.
     static let bareNames: Set<String> = ["claude", "claud", "klaud", "klaude"]
+
+    /// The vowels and endings of `soundsLikeTheName`, longest first.
+    private static let nameVowels = ["au", "aw", "ou", "ow", "oa", "a", "o", "y"]
+    private static let nameEndings: Set<String> = ["", "d", "de", "des", "ds", "ed", "t", "te", "th", "dy"]
+
+    /// Whether a word after a greeting is the name as recognition may write
+    /// it, said in English or with a Dutch accent: "c", "k" or "g", then
+    /// "l", then a vowel ("a", "au", "aw", "o", "ou", "ow", "oa", "y"), then
+    /// nothing or "d", "de", "des", "ds", "ed", "t", "te", "th", "dy", a
+    /// possessive "'s" taken off first. So "claude", "claud", "clawd",
+    /// "clawed", "claw", "cloud", "clout", "clod", "clot", "cloth",
+    /// "clyde", "klaut", "glowed". A list missed the next mishearing each
+    /// time ("hey cloud", "hey Claud", 2026-12-12). "Glad" fits and is an
+    /// ordinary word after "okay" or "hey", so it is left out.
+    static func soundsLikeTheName(_ word: String) -> Bool {
+        var word = Substring(word)
+        if word.hasSuffix("'s") { word = word.dropLast(2) }
+        guard word != "glad", let first = word.first, "ckg".contains(first), word.dropFirst().first == "l" else { return false }
+        let rest = word.dropFirst(2)
+        return nameVowels.contains { vowel in rest.hasPrefix(vowel) && nameEndings.contains(String(rest.dropFirst(vowel.count))) }
+    }
     /// Sounds a turn may open with before the wake phrase ("uh, hey
     /// Claude", "okay, wake up", "yeah, I'm back"), at most two of them.
     private static let wakeLeadIns: Set<String> = [
@@ -554,12 +618,14 @@ enum VoiceText {
         func phrase(at index: Int) -> Int? {
             phrases.first { index + $0.count <= spoken.count && Array(spoken[index..<index + $0.count]) == $0 }?.count
         }
-        /// The name at `index`, not "Claude Code".
-        func name(at index: Int, in names: Set<String>, possessive: Bool) -> Bool {
+        /// The name at `index`, not "Claude Code": after a greeting
+        /// anything that sounds like it (`soundsLikeTheName`), alone only
+        /// the name as it is spelled (`bareNames`).
+        func name(at index: Int, greeted: Bool) -> Bool {
             guard index < spoken.count else { return false }
-            var word = spoken[index]
-            if possessive, word.hasSuffix("'s") { word = String(word.dropLast(2)) }
-            return names.contains(word) && (index + 1 >= spoken.count || spoken[index + 1] != "code")
+            let word = spoken[index]
+            let named = greeted ? soundsLikeTheName(word) : bareNames.contains(word)
+            return named && (index + 1 >= spoken.count || spoken[index + 1] != "code")
         }
         func greeting(at index: Int) -> Int? {
             if let pair = wakeGreetingPairs.first(where: { index + 2 <= spoken.count && Array(spoken[index..<index + 2]) == $0 }) {
@@ -570,11 +636,11 @@ enum VoiceText {
         for start in 0...min(2, spoken.count) {
             if start > 0, !wakeLeadIns.contains(spoken[start - 1]) { break }
             var length: Int?
-            if let greeted = greeting(at: start), name(at: start + greeted, in: wakeNames, possessive: true) {
+            if let greeted = greeting(at: start), name(at: start + greeted, greeted: true) {
                 length = greeted + 1
             } else if let words = phrase(at: start) {
                 length = words
-            } else if turnStart, name(at: start, in: bareNames, possessive: false) {
+            } else if turnStart, name(at: start, greeted: false) {
                 // Said to someone, or it isn't the name being called.
                 let next = start + 1
                 let marked = aligned && original[start].last.map { ",?!".contains($0) } == true
@@ -583,7 +649,7 @@ enum VoiceText {
             guard var length else { continue }
             // "Claude, wake up": the phrase after the name is the wake too.
             if let more = phrase(at: start + length), start + length > 0,
-               wakeNames.contains(spoken[start + length - 1]) || bareNames.contains(spoken[start + length - 1]) {
+               soundsLikeTheName(spoken[start + length - 1]) || bareNames.contains(spoken[start + length - 1]) {
                 length += more
             }
             // The rest, as said, if the words line up one to one.
@@ -598,18 +664,55 @@ enum VoiceText {
     }
 
     /// How long after the call went to sleep words that are its sleep
-    /// line's echo don't wake it (`wakeIsTheSleepLine`): the 3 s the echo
-    /// test keeps what was said (`VoiceSpeaker.recentlySaid`), and room.
+    /// line's echo don't wake it (`wakeIsTheSleepLine`), when where their
+    /// sound began isn't known: the 3 s the echo test keeps what was said
+    /// (`VoiceSpeaker.recentlySaid`), and room.
     static let sleepEchoWindow: TimeInterval = 5
 
+    /// How long after the voice went quiet a sound can still be its own:
+    /// the tail the echo rule already allows it (`voiceTailGrace`: the
+    /// microphone a buffer behind the speaker, and the room's ring), and
+    /// the slack recognition's start times are given against the gate
+    /// (`openingMargin`). Words whose sound began later are the user's.
+    static let sleepEchoTail: TimeInterval = voiceTailGrace + openingMargin
+
     /// Whether words that would wake the call are its own sleep line come
-    /// back: within `sleepEchoWindow` of going to sleep, mostly words of
-    /// that line (`isEcho`). A sleep reply whose last sentence opened with
-    /// the name, guessed in part, failed the tail test and woke the call
-    /// (review of 2026-12-12). The cost: a "hey Claude" in that time,
-    /// when the line said those words, has to be said again.
-    static func wakeIsTheSleepLine(_ words: String, line: String, after: TimeInterval) -> Bool {
-        after < sleepEchoWindow && isEcho(words, of: line)
+    /// back: mostly words of that line (`isEcho`), whose sound began
+    /// (`wordsStart`, the latest result's own start, in the fed audio)
+    /// while the voice could be heard or within `sleepEchoTail` of its going
+    /// quiet (`voiceQuietAt`, nil while it is audible). A sleep reply
+    /// whose last sentence opened with the name, guessed in part, failed
+    /// the tail test and woke the call (review of 2026-12-12).
+    ///
+    /// By the clock, for `sleepEchoWindow` after the sleep, the owner's
+    /// "hey Claude" 3 s after the sleep line, its sound begun 1.2 s after
+    /// the voice went quiet, was taken for the line (call of 2026-12-12).
+    /// The clock stays only for words with no start, which the listener
+    /// always has.
+    static func wakeIsTheSleepLine(_ words: String, line: String, wordsStart: Double?, voiceQuietAt: Double?,
+                                   after: TimeInterval) -> Bool {
+        if let wordsStart {
+            if let voiceQuietAt, wordsStart >= voiceQuietAt + sleepEchoTail { return false }
+        } else if after >= sleepEchoWindow {
+            return false
+        }
+        return isEcho(words, of: line)
+    }
+
+    /// The shape of a turn heard asleep that didn't wake the call, for the
+    /// log: how many words, whether it opens with a greeting
+    /// (`wakeGreetings`, after at most two lead-ins), and whether the word
+    /// after it sounds like the name (`soundsLikeTheName`). No words of it.
+    static func wakeShape(_ turn: String) -> (words: Int, greeting: Bool, nameSecond: Bool) {
+        let spoken = wakeWords(turn)
+        var start = 0
+        while start < min(2, spoken.count), wakeLeadIns.contains(spoken[start]), !wakeGreetings.contains(spoken[start]) {
+            start += 1
+        }
+        let pair = wakeGreetingPairs.first { start + 2 <= spoken.count && Array(spoken[start..<start + 2]) == $0 }
+        let greeted = pair?.count ?? (start < spoken.count && wakeGreetings.contains(spoken[start]) ? 1 : 0)
+        let next = start + greeted
+        return (spoken.count, greeted > 0, greeted > 0 && next < spoken.count && soundsLikeTheName(spoken[next]))
     }
 
     // MARK: - Searching the call
@@ -1088,6 +1191,28 @@ enum VoiceText {
         guard let answeredAfter, let policy else { return SmartTurnEnd(seconds: rule, late: false) }
         guard answeredAfter < rule else { return SmartTurnEnd(seconds: rule, late: true) }
         return SmartTurnEnd(seconds: max(policy.seconds, answeredAfter), late: false)
+    }
+
+    /// When the pause runs out while Smart Turn only watches but may hold a
+    /// turn open (`VoiceListener.smartTurnHolds`): the word rule's pause
+    /// (`rule`), unless the words sound unfinished (`wordsUnfinished`: the
+    /// rule's long pause, after "and" or a comma) and the model heard the
+    /// turn not complete (`policy` incomplete), in time: then the policy's
+    /// long wait, by the same sum as deciding (`smartTurnEnd`). Only where
+    /// the words and the model agree the user isn't done does it wait
+    /// longer; it never ends a turn sooner.
+    ///
+    /// In the owner's call of 2026-12-12 the model called finished
+    /// sentences unfinished too (p 0.019 and 0.236, and 0.047 on a replay
+    /// where the call had 0.754): acting on its "incomplete" alone would
+    /// have cost those turns 2.3 s of silence. With the words also
+    /// unfinished, of that call's turn ends only one is held: one whose
+    /// words stopped mid-sentence (p 0.005), where the owner went on about
+    /// 2.3 s after the close and became a take-back.
+    static func smartTurnHold(rule: TimeInterval, policy: SmartTurnPause?, wordsUnfinished: Bool,
+                              answeredAfter: TimeInterval?) -> SmartTurnEnd {
+        guard wordsUnfinished, policy?.why == .incomplete else { return SmartTurnEnd(seconds: rule, late: false) }
+        return smartTurnEnd(rule: rule, policy: policy, answeredAfter: answeredAfter)
     }
 
     /// A probability as the log and a recording's events write it: whole
@@ -1596,6 +1721,88 @@ enum VoiceText {
             run = 0
             loudest = spanLoudest
             return Change(talking: true, run: firstLoud, at: elapsed, loudest: spanLoudest)
+        }
+    }
+
+    /// How loud the microphone's windows were, measured only, to choose
+    /// the gate's levels from calls rather than guess them (2026-12-12):
+    /// the windows the gate was open for since the last turn (`open`, a
+    /// count per whole dBFS from -100 to 0, for a median without keeping
+    /// them), and the latest windows, where in the fed audio each ended
+    /// and how loud, for the level around words heard with the gate shut.
+    /// Made once; stepping writes in place, so the audio thread allocates
+    /// nothing.
+    struct Levels {
+        static let lowest: Float = -100
+        static let kept = 512
+        private var open = [Int](repeating: 0, count: 101)
+        private var openCount = 0
+        private var openPeak: Float = -160
+        private var ends = [Double](repeating: -1, count: kept)
+        private var levels = [Float](repeating: -160, count: kept)
+        private var newest = 0
+
+        /// One window: where it ended in the fed audio, how loud, and
+        /// whether the gate was open after it.
+        mutating func add(_ level: Float, endingAt end: Double, gateOpen: Bool) {
+            newest = (newest + 1) % Self.kept
+            ends[newest] = end
+            levels[newest] = level
+            guard gateOpen else { return }
+            open[Self.bin(level)] += 1
+            openCount += 1
+            openPeak = max(openPeak, level)
+        }
+
+        private static func bin(_ level: Float) -> Int {
+            Int((min(0, max(lowest, level)) - lowest).rounded())
+        }
+
+        /// The open windows' median and peak, and how many, then none.
+        mutating func takeOpen() -> Loudness? {
+            defer {
+                for index in open.indices { open[index] = 0 }
+                openCount = 0
+                openPeak = -160
+            }
+            guard openCount > 0 else { return nil }
+            var seen = 0
+            var median = Self.lowest
+            for (index, count) in open.enumerated() {
+                seen += count
+                if seen * 2 >= openCount {
+                    median = Float(index) + Self.lowest
+                    break
+                }
+            }
+            return Loudness(median: median, peak: openPeak, windows: openCount)
+        }
+
+        /// The kept windows that ended in `from...through` of the fed
+        /// audio (and the one they began in): median and peak. Nil when
+        /// none are kept there, the range older than `kept` windows. On
+        /// main; allocates there.
+        func around(from: Double, through: Double) -> Loudness? {
+            var picked: [Float] = []
+            for index in 0..<Self.kept where ends[index] >= from && ends[index] <= through + Gate.window {
+                picked.append(levels[index])
+            }
+            guard let peak = picked.max() else { return nil }
+            picked.sort()
+            return Loudness(median: picked[(picked.count - 1) / 2], peak: peak, windows: picked.count)
+        }
+    }
+
+    /// A stretch of sound's loudness: the median and peak window, in dBFS,
+    /// over how many windows.
+    struct Loudness: Equatable {
+        let median: Float
+        let peak: Float
+        let windows: Int
+
+        /// For a log line or an event: whole dBFS.
+        var description: String {
+            "median=\(Int(median.rounded())) peak=\(Int(peak.rounded())) windows=\(windows)"
         }
     }
 

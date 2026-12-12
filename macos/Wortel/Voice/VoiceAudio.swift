@@ -1,6 +1,8 @@
 #if DEBUG
 import AppKit
 import AVFAudio
+import AVFoundation
+import CoreAudio
 import Foundation
 import os
 
@@ -150,6 +152,51 @@ final class VoiceAudio {
         engine.prepare()
         try engine.start()
         formats = Formats(input: format, output: engine.outputNode.outputFormat(forBus: 0))
+        logInput(input)
+    }
+
+    /// What shapes the microphone's level before the gate hears it, read
+    /// only, at the call's start and after each change of device: whether
+    /// voice processing's automatic gain control is on, the system's
+    /// microphone mode (Control Centre's Mic Mode: standard, voice
+    /// isolation, wide spectrum) and the one asked for, and what kind of
+    /// device the input is, as a fixed word, never its name. Measured to
+    /// choose the gate's levels from calls (2026-12-12); nothing is set.
+    private func logInput(_ input: AVAudioInputNode) {
+        let gain = input.isVoiceProcessingAGCEnabled ? "on" : "off"
+        let active = Self.word(AVCaptureDevice.activeMicrophoneMode)
+        let preferred = Self.word(AVCaptureDevice.preferredMicrophoneMode)
+        Self.log.notice("audio: input gain control \(gain, privacy: .public), microphone mode \(active, privacy: .public) (preferred \(preferred, privacy: .public)), device \(Self.inputTransport(), privacy: .public)")
+    }
+
+    private static func word(_ mode: AVCaptureDevice.MicrophoneMode) -> String {
+        switch mode {
+        case .standard: "standard"
+        case .voiceIsolation: "voice-isolation"
+        case .wideSpectrum: "wide-spectrum"
+        @unknown default: "other"
+        }
+    }
+
+    /// The default input device's transport, as one fixed word.
+    private static func inputTransport() -> String {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+              device != kAudioObjectUnknown else { return "unknown" }
+        address.mSelector = kAudioDevicePropertyTransportType
+        var transport: UInt32 = 0
+        size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &transport) == noErr else { return "unknown" }
+        switch transport {
+        case kAudioDeviceTransportTypeBuiltIn: return "built-in"
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return "Bluetooth"
+        case kAudioDeviceTransportTypeUSB: return "USB"
+        default: return "other"
+        }
     }
 
     /// What a call that can't open the microphone or the speakers says.

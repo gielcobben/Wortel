@@ -265,6 +265,33 @@ final class VoiceTextTests: XCTestCase {
 
     /// A stop word counts as said when the voice said a form of it, a word
     /// it begins, or a word recognition could make it of: its echo.
+    /// With the gate shut, a guess stops the voice only with a word that
+    /// asks for that; any other waits for its final, which stops it, or for
+    /// the gate. In the owner's call of 2026-12-12 a guess of two words
+    /// stopped a reply, and its final had none.
+    func testAGuessWithTheGateShutStopsTheVoiceOnlyWhenItAsks() {
+        let said = "Sure. I'll ask Claude Code to run the tests and tell you when they finish."
+        // What it was made for: a quiet "no, stop" over an announcement.
+        XCTAssertEqual(VoiceText.ungatedStop("no, stop", said: said, final: false), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("wait", said: said, final: false), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("hold on", said: said, final: false), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("hang on a second", said: said, final: false), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("nee, wacht", said: said, final: false), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("ho, stop", said: said, final: false), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("Claude, actually the build first", said: "Done. The tests all pass.",
+                                             final: false), .stops)
+        // No such word: the guess waits, its final stops it.
+        XCTAssertEqual(VoiceText.ungatedStop("actually don't do that please", said: said, final: false), .guess)
+        XCTAssertEqual(VoiceText.ungatedStop("actually don't do that please", said: said, final: true), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("sorry", said: "So that's done.", final: false), .guess)
+        XCTAssertEqual(VoiceText.ungatedStop("sorry", said: "So that's done.", final: true), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("cancel", said: "I can do that.", final: false), .guess)
+        // What didn't stop it before doesn't now.
+        XCTAssertEqual(VoiceText.ungatedStop("tests", said: said, final: false), .short)
+        XCTAssertEqual(VoiceText.ungatedStop("yeah", said: said, final: false), .backchannel)
+        XCTAssertEqual(VoiceText.ungatedStop("no tests", said: said, final: false), .shared)
+    }
+
     func testAStopWordTheVoiceSaidAFormOfIsShared() {
         let pairs: [(heard: String, said: String)] = [
             ("quiet", "That's quite a long test run."),
@@ -591,6 +618,67 @@ final class VoiceTextTests: XCTestCase {
     }
 
     /// Its languages by code, from the recogniser's identifiers.
+    /// Watching, Smart Turn holds a turn open only where the words sound
+    /// unfinished and it heard the turn not complete, in time; by the same
+    /// sum as deciding. Everything else is the word rule's pause.
+    func testSmartTurnHoldsOnlyWhereTheWordsAndTheModelAgree() {
+        func pause(_ probability: Float?, unfinished: Bool) -> VoiceText.SmartTurnPause {
+            VoiceText.smartTurnPause(probability: probability, wordsUnfinished: unfinished, speechHeard: true,
+                                     languageHeard: true, scale: 1)
+        }
+        let long = VoiceText.longTurnPause, short = VoiceText.turnPause
+        // The call's 10:13:37: unfinished words, p 0.005, answered at once.
+        let held = VoiceText.smartTurnHold(rule: long, policy: pause(0.005, unfinished: true), wordsUnfinished: true,
+                                           answeredAfter: 0.011)
+        XCTAssertEqual(held, VoiceText.SmartTurnEnd(seconds: VoiceText.smartTurnWait, late: false))
+        XCTAssertEqual(held, VoiceText.smartTurnEnd(rule: long, policy: pause(0.005, unfinished: true), answeredAfter: 0.011))
+        // Words that look whole: the rule's, whatever the model heard (the
+        // call's finished sentences at p 0.019 and 0.236).
+        XCTAssertEqual(VoiceText.smartTurnHold(rule: short, policy: pause(0.019, unfinished: false), wordsUnfinished: false,
+                                               answeredAfter: 0.01).seconds, short)
+        // Heard complete: the rule's, never shorter.
+        XCTAssertEqual(VoiceText.smartTurnHold(rule: long, policy: pause(0.9, unfinished: true), wordsUnfinished: true,
+                                               answeredAfter: 0.01).seconds, long)
+        XCTAssertEqual(VoiceText.smartTurnHold(rule: short, policy: pause(0.9, unfinished: false), wordsUnfinished: false,
+                                               answeredAfter: 0.01).seconds, short)
+        // No answer, or one after the rule's pause ran out: the rule's.
+        XCTAssertEqual(VoiceText.smartTurnHold(rule: long, policy: pause(nil, unfinished: true), wordsUnfinished: true,
+                                               answeredAfter: nil).seconds, long)
+        XCTAssertEqual(VoiceText.smartTurnHold(rule: long, policy: pause(0.005, unfinished: true), wordsUnfinished: true,
+                                               answeredAfter: 1.6).seconds, long)
+        // An answer that came late in the pause: never before it came.
+        XCTAssertEqual(VoiceText.smartTurnHold(rule: long, policy: pause(0.005, unfinished: true), wordsUnfinished: true,
+                                               answeredAfter: 1.4).seconds, VoiceText.smartTurnWait)
+    }
+
+    /// The loudness measured for the log: the open windows' median and
+    /// peak, taken once, and the windows around words by where they ended.
+    func testLevelsMeasuredForTheLog() {
+        var levels = VoiceText.Levels()
+        XCTAssertNil(levels.takeOpen())
+        for (index, level) in [-50, -40, -30, -20, -45].enumerated() {
+            levels.add(Float(level), endingAt: Double(index + 1) * 0.02, gateOpen: index > 0)
+        }
+        XCTAssertEqual(levels.takeOpen(), VoiceText.Loudness(median: -40, peak: -20, windows: 4))
+        XCTAssertNil(levels.takeOpen())
+        XCTAssertEqual(levels.around(from: 0.03, through: 0.06), VoiceText.Loudness(median: -30, peak: -20, windows: 3))
+        XCTAssertNil(levels.around(from: 5, through: 6))
+        // Silence counts at the floor.
+        levels.add(-160, endingAt: 0.12, gateOpen: true)
+        XCTAssertEqual(levels.takeOpen()?.median, VoiceText.Levels.lowest)
+        XCTAssertEqual(VoiceText.Loudness(median: -31.4, peak: -18.6, windows: 7).description, "median=-31 peak=-19 windows=7")
+    }
+
+    /// A turn of punctuation alone has no words, and what the mind is told
+    /// for one that cut in says so plainly, without a dash.
+    func testATurnOfNoWords() {
+        XCTAssertTrue(VoiceText.words(".").isEmpty)
+        XCTAssertTrue(VoiceText.words(" ... ").isEmpty)
+        XCTAssertFalse(VoiceText.takesTurn("."))
+        XCTAssertFalse(VoiceText.noWordsNote.contains("\u{2014}"))
+        XCTAssertFalse(VoiceText.noWordsNote.contains("\u{2013}"))
+    }
+
     func testSmartTurnLanguages() {
         for identifier in ["en-US", "en_GB", "nl-NL", "nl", "de-DE", "zh-Hans-CN", "nb-NO", "pt-BR"] {
             XCTAssertTrue(VoiceText.smartTurnHears(language: identifier), identifier)
@@ -934,15 +1022,80 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertNil(VoiceText.afterWake("Claude what's the status", stretches: ["Claude what's the status"]))
     }
 
-    /// The sleep line's echo doesn't wake it for a few seconds; after that,
-    /// and with other words, it does.
+    /// The sleep line's echo doesn't wake it: by where the words' sound
+    /// began against where the voice went quiet, and by the clock only
+    /// when that isn't known. The owner's call of 2026-12-12: asleep, the
+    /// voice quiet at 225.502 s, a final of two words from 226.670 to
+    /// 227.810 (the gate open at 226.916, the voice off), 3 s after the
+    /// sleep line: the user, and it wakes.
     func testTheSleepLinesEchoDoesNotWakeIt() {
         let line = "Okay, I'll be quiet. Say hey Claude when you need me."
-        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude when you need me", line: line, after: 1.5))
-        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, after: 4))
-        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, after: VoiceText.sleepEchoWindow))
-        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude, what's the status", line: line, after: 2))
-        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: "", after: 1))
+        let quiet = 225.502
+        // The call's numbers: begun 1.2 s after the voice went quiet.
+        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: 226.670, voiceQuietAt: quiet, after: 2.9))
+        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: quiet + VoiceText.sleepEchoTail,
+                                                     voiceQuietAt: quiet, after: 1))
+        // Begun while the voice played, or in its tail: the line come back.
+        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude when you need me", line: line, wordsStart: 223.010,
+                                                    voiceQuietAt: quiet, after: 1.5))
+        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: quiet + VoiceText.sleepEchoTail - 0.01,
+                                                    voiceQuietAt: quiet, after: 1))
+        // The voice still playing: the echo test alone.
+        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: 225.0, voiceQuietAt: nil, after: 0.5))
+        // Other words, or no line: not the line.
+        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude, what's the status", line: line, wordsStart: 225.0,
+                                                     voiceQuietAt: quiet, after: 2))
+        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: "", wordsStart: 225.0, voiceQuietAt: quiet, after: 1))
+        // No start: by the clock, as before.
+        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: nil, voiceQuietAt: quiet, after: 4))
+        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: nil, voiceQuietAt: quiet,
+                                                     after: VoiceText.sleepEchoWindow))
+        // The tail is the echo rule's own.
+        XCTAssertEqual(VoiceText.sleepEchoTail, VoiceText.voiceTailGrace + VoiceText.openingMargin, accuracy: 1e-9)
+    }
+
+    /// After a greeting, a word that sounds like the name wakes it, and the
+    /// greeting may be misheard too; a greeting and an ordinary word don't,
+    /// and the name alone stays as strict as it was.
+    func testAMisheardNameWakesItAfterAGreeting() {
+        let wakes = [
+            "Hay Claude", "Hei Claude", "He Claude", "Eh Claude", "A Claude", "Ay Claude", "H\u{00E9} clod",
+            "Hello cloud", "Hallo Klaut", "Hey clawd", "Hey clawed", "Hey claw", "Hey clout", "Hey clot", "Hey cloth",
+            "Hey Clyde", "Hey glowed", "A cloud", "Hey Claudes", "Hey Clode", "Hey klaude", "Uh, a cloud",
+        ]
+        for turn in wakes {
+            XCTAssertEqual(VoiceText.afterWake(turn), "", turn)
+        }
+        XCTAssertEqual(VoiceText.afterWake("A cloud, what's the status?"), "what's the status")
+        XCTAssertEqual(VoiceText.afterWake("So that was it. Hay clod, are the tests done?"), "are the tests done")
+        XCTAssertEqual(VoiceText.afterWake("so that was it hey clyde are the tests done",
+                                           stretches: ["so that was it", "hey clyde are the tests done"]), "are the tests done")
+        let asleep = [
+            "Hey there", "Hey, glad you're back", "Okay glad that's done", "Hey close the door", "Hello class",
+            "A clock is ticking", "Hey Clay", "Hey, color me surprised", "Hello world", "Hey clue", "A lot of clouds",
+            "Hey, can you hear me", "Eh, never mind",
+            // A name-like word only after a greeting, and only at a start.
+            "Cloud, wake up", "Clod?", "Clyde", "Glowed", "I said hey cloud", "The sky said a cloud",
+        ]
+        for turn in asleep {
+            XCTAssertNil(VoiceText.afterWake(turn), turn)
+        }
+        XCTAssertTrue(VoiceText.soundsLikeTheName("claude's"))
+        XCTAssertFalse(VoiceText.soundsLikeTheName("glad"))
+        XCTAssertFalse(VoiceText.soundsLikeTheName("code"))
+    }
+
+    /// The shape a turn heard asleep is logged with: counts and yes or no.
+    func testTheShapeOfATurnHeardAsleep() {
+        func shape(_ turn: String) -> [Int] {
+            let found = VoiceText.wakeShape(turn)
+            return [found.words, found.greeting ? 1 : 0, found.nameSecond ? 1 : 0]
+        }
+        XCTAssertEqual(shape("uh hey Clay what's up"), [5, 1, 0])
+        XCTAssertEqual(shape("Hey Claude Code is slow"), [5, 1, 1])
+        XCTAssertEqual(shape("excuse me clod"), [3, 1, 1])
+        XCTAssertEqual(shape("The tests pass"), [3, 0, 0])
+        XCTAssertEqual(shape(""), [0, 0, 0])
     }
 
     func testDroppingTheWordsATurnTook() {

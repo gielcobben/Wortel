@@ -896,7 +896,9 @@ final class VoiceCall {
         // weren't enough are logged with why when the reason changes, not
         // at every guess, afresh for each reply.
         guard state == .speaking, !speaker.isOwnLine else { return }
-        let verdict = VoiceText.ungatedStop(words, said: said)
+        // A guess stops it only with a word that asks for that; any other
+        // waits for its final or the gate (`VoiceText.UngatedStop.guess`).
+        let verdict = VoiceText.ungatedStop(words, said: said, final: listener.latestWordsFinal)
         let count = VoiceText.words(words).count
         let shared = Set(VoiceText.words(said)).intersection(VoiceText.words(words)).count
         let closed = listener.lastGateClose.map { VoiceListener.ms(Date().timeIntervalSince($0)) } ?? "-"
@@ -933,8 +935,12 @@ final class VoiceCall {
     private func turnEnded(_ turn: String, end: VoiceListener.TurnEnd) {
         guard state != .ended, let speaker, let brain else { return }
         // The next turn's speculations are counted afresh; a reply begun
-        // below takes this one's count first (`beginReply`).
-        defer { tally = Tally() }
+        // below takes this one's count first (`beginReply`). Whether it cut
+        // the voice off is this turn's alone.
+        defer {
+            tally = Tally()
+            cutInThisTurn = false
+        }
         var thrownAsEcho = false
         if let spec = speculation {
             let said = speaker.recentlySaid
@@ -958,7 +964,12 @@ final class VoiceCall {
         let stretches = listener.stretches
         if state == .sleeping {
             guard wakes(turn, stretches: stretches) else {
-                VoiceAudio.log.notice("sleep: a turn without a wake phrase, ignored")
+                // Its shape, never its words: whether a misheard wake
+                // phrase is what keeps the call asleep.
+                let shape = VoiceText.wakeShape(turn)
+                let greeting = shape.greeting ? "yes" : "no", name = shape.nameSecond ? "yes" : "no"
+                VoiceAudio.log.notice("sleep: a turn without a wake phrase, ignored (\(shape.words, privacy: .public) words, opens with a greeting: \(greeting, privacy: .public), a name-like word second: \(name, privacy: .public))")
+                listener.mark("asleep ignored words=\(shape.words) greeting=\(greeting) name=\(name)")
                 if lastSleepHint.map({ Date().timeIntervalSince($0) > Self.sleepHintEvery }) ?? true {
                     lastSleepHint = Date()
                     panel.hintAsleep()
@@ -1003,6 +1014,8 @@ final class VoiceCall {
             if thrownAsEcho { deliverUpdates() }
             return
         }
+        // No words: never an answer, a nod or a turn of its own.
+        if VoiceText.words(turn).isEmpty { return turnOfNoWords(end: end) }
         if state == .thinking {
             // Said while the reply was being thought of, before any of it was
             // heard: the user went on talking, whatever the words. Even "yes"
@@ -1040,6 +1053,37 @@ final class VoiceCall {
         brain.userSaid(turn, state: sessionState())
     }
 
+    /// A turn that ended with no words: recognition made nothing but
+    /// punctuation of its sound ("."), or revised its guesses' words away.
+    /// In the owner's call of 2026-12-12 three were kept as nods over a
+    /// reply (a backchannel takes no turn, and no words take none either),
+    /// which `answered` could have sent as the user's turn, and one, after
+    /// the user had cut in over the voice, went to the mind as "." with
+    /// the note that it was cut off, and the mind guessed. Now: if the voice
+    /// was stopped or the reply taken back for this turn (`cutInThisTurn`),
+    /// the mind is told plainly that no words were made out, so it asks;
+    /// otherwise the turn is dropped, and a voice that gave way for it
+    /// carries on.
+    private func turnOfNoWords(end: VoiceListener.TurnEnd) {
+        guard let speaker, let brain else { return }
+        guard cutInThisTurn, state == .listening else {
+            VoiceAudio.log.notice("turn: a turn with no words, dropped\(speaker.isGivingWay ? ", voice carries on" : "", privacy: .public)")
+            brain.turnDropped()
+            if speaker.isInReply || speaker.isGivingWay { resumeVoice() }
+            return
+        }
+        VoiceAudio.log.notice("turn: the turn that cut in had no words, the mind is told none were made out")
+        record.append(.init(at: Date(), who: .user, text: "(cut in, no words made out)"))
+        asked = .turn(VoiceText.noWordsNote)
+        beginReply("turn", end: end)
+        brain.userSaid(VoiceText.noWordsNote, state: sessionState())
+    }
+
+    /// The voice was stopped, or the reply taken back, for the turn in
+    /// progress (`interrupt`, `takeBack`): a turn that then ends with no
+    /// words asks the mind to ask (`turnOfNoWords`).
+    private var cutInThisTurn = false
+
     /// A turn that was only a backchannel, said over the reply: its words,
     /// the piece playing as its sound began, and its end. Sent when the
     /// reply ends if it was an answer (`answered`).
@@ -1055,8 +1099,12 @@ final class VoiceCall {
     private func answered(_ nod: (turn: String, over: (number: Int, text: String)?, end: VoiceListener.TurnEnd)) -> Bool {
         let goingOn = listener.isTalking || !listener.currentTurn.isEmpty
         let last = speaker?.piecesSaid ?? 0
-        guard VoiceText.nodAnswers(over: nod.over, lastPiece: last, userGoingOn: goingOn), let brain else {
-            let why = goingOn ? "the user is going on" : nod.over?.number != last ? "not over the reply's last piece" : "not over a question"
+        // A turn of no words is never sent as an answer (`turnOfNoWords`
+        // keeps none as a nod; this is the second lock).
+        let spoken = !VoiceText.words(nod.turn).isEmpty
+        guard spoken, VoiceText.nodAnswers(over: nod.over, lastPiece: last, userGoingOn: goingOn), let brain else {
+            let why = !spoken ? "no words" : goingOn ? "the user is going on"
+                : nod.over?.number != last ? "not over the reply's last piece" : "not over a question"
             VoiceAudio.log.notice("barge-in: the backchannel was a nod, dropped (\(why, privacy: .public))")
             return false
         }
@@ -1087,6 +1135,7 @@ final class VoiceCall {
             return
         }
         logReply("interrupted")
+        cutInThisTurn = true
         callOffAfterSpeaking()
         let (heard, unsaid) = speaker.stop()
         noteHeard(heard)
@@ -1140,6 +1189,7 @@ final class VoiceCall {
         VoiceAudio.log.notice("thinking: \(lateWords ? "late words of the turn, the reply is taken back and the turn sent whole" : "the user talked on, the reply is taken back", privacy: .public)")
         confirmInterruption?.cancel()
         logReply("takenBack")
+        cutInThisTurn = true
         // A goodbye or a sleep line the user never heard doesn't hang up.
         callOffAfterSpeaking()
         speaker?.stop()
@@ -1172,6 +1222,8 @@ final class VoiceCall {
               state == .listening, !wokeThisTurn, afterSpeaking == nil,
               let speaker, !speaker.isInReply, !speaker.isUndecided,
               let brain, brain.isAlive, !brain.isResponding, brain.runningTurn == 0 else { return }
+        // Not on a turn of no words ("."): nothing of it is an answer.
+        guard !VoiceText.words(finished.words).isEmpty else { return }
         let said = speaker.recentlySaid
         if !said.isEmpty, isEcho(finished.words, of: said) { return }
         tally.tried += 1
@@ -1725,10 +1777,22 @@ final class VoiceCall {
         sleptAt = Date()
         // A turn under way goes with the sleep: the mind isn't told it goes on.
         brain?.turnDropped()
-        // Asleep, nothing is a turn: a recording ends here, whole.
-        listener.stopRecording()
+        // A recording goes on through sleep and waking, until the call ends
+        // or the owner unticks it: what was heard asleep, and whether a
+        // wake was missed, is what a recording of a sleeping call is for.
+        // It used to end here, and the failed wakes of 2026-12-12 weren't
+        // in it.
+        listener.mark("sleep")
         state = .sleeping
-        panel.status("Sleeping. Say \u{201C}Hey Claude\u{201D} to wake", detail: "Wakes by itself when Claude Code is done or needs you.")
+        showAsleep()
+    }
+
+    /// The sleeping card's label, and its tooltip, which says the call is
+    /// being recorded while it is (the red dot shows it too).
+    private func showAsleep() {
+        let wakes = "Wakes by itself when Claude Code is done or needs you."
+        panel.status("Sleeping. Say \u{201C}Hey Claude\u{201D} to wake",
+                     detail: listener.isRecording ? "Recording this call. " + wakes : wakes)
     }
 
     /// What the voice said as it went to sleep, and when: its echo doesn't
@@ -1738,10 +1802,13 @@ final class VoiceCall {
 
     /// Whether words heard asleep wake the call: a wake phrase
     /// (`VoiceText.afterWake`), and not the sleep line's own echo
-    /// (`VoiceText.wakeIsTheSleepLine`).
+    /// (`VoiceText.wakeIsTheSleepLine`), which goes by where in the audio
+    /// the latest result's sound began against where the voice went quiet.
     private func wakes(_ words: String, stretches: [String]) -> Bool {
         guard VoiceText.afterWake(words, stretches: stretches) != nil else { return false }
-        if let sleptAt, VoiceText.wakeIsTheSleepLine(words, line: sleepLine, after: Date().timeIntervalSince(sleptAt)) {
+        if let sleptAt, VoiceText.wakeIsTheSleepLine(words, line: sleepLine, wordsStart: listener.latestWordsStart,
+                                                     voiceQuietAt: listener.voiceWentQuietAt,
+                                                     after: Date().timeIntervalSince(sleptAt)) {
             VoiceAudio.log.notice("sleep: a wake phrase in the sleep line's echo, ignored")
             return false
         }
@@ -1753,6 +1820,7 @@ final class VoiceCall {
     private func wake(byVoice: Bool) {
         guard state == .sleeping else { return }
         VoiceAudio.log.notice("sleep: woken \(byVoice ? "by voice" : "from the card", privacy: .public)")
+        listener.mark("wake by=\(byVoice ? "voice" : "card")")
         wokeThisTurn = byVoice
         state = .listening
         panel.status("Awake", for: 2)
@@ -1955,6 +2023,8 @@ final class VoiceCall {
     /// The card shows a recording while it lasts, however it ended.
     private func recordingChanged(_ on: Bool) {
         panel.recording(on)
+        // Unticked asleep: the sleeping label's tooltip stops saying so.
+        if state == .sleeping { showAsleep() }
         NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
     }
 

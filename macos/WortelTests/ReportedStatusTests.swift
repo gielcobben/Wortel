@@ -206,6 +206,72 @@ final class ReportedStatusTests: XCTestCase {
         XCTAssertEqual(ReportedStatus.effects(from: listed, to: cleared), [])
     }
 
+    /// Claude Code answers while a subagent it started still runs: the row
+    /// stays working and nothing is announced, but a voice call is told the
+    /// answer once (2026-12-12). Work reporting while it stays held, or one
+    /// of two agents ending, is not a second answer; going back to work and
+    /// saying `done` again is. The end of the hold is the ordinary
+    /// announcement.
+    func testAnAnswerWhileAgentsRunIsToldOnceToAVoiceCall() {
+        func claude(_ state: ProgramStatus.State, id: String? = nil) -> ProgramStatus {
+            ProgramStatus(state: state, app: "claude-code", id: id)
+        }
+        let working = records(claude(.working), claude(.working, id: "a3k9x2m1q"),
+                              claude(.working, id: "a7f3k2p9z"))
+        var answered = working
+        answered.apply(.status(claude(.done)))
+        XCTAssertTrue(answered.answeredWhileHeld)
+        XCTAssertEqual(answered.holdingWork, 2)
+        XCTAssertTrue(ReportedStatus.answersWhileHeld(from: working, to: answered, replayed: false))
+        // The sidebar's half is as it was: still working, nothing said.
+        XCTAssertEqual(ReportedStatus.effects(from: working, to: answered), [])
+        // Old news from a replay is not an answer to tell.
+        XCTAssertFalse(ReportedStatus.answersWhileHeld(from: nil, to: answered, replayed: true))
+
+        var oneLeft = answered
+        oneLeft.apply(.clearRecord("a3k9x2m1q"))
+        XCTAssertEqual(oneLeft.holdingWork, 1)
+        XCTAssertFalse(ReportedStatus.answersWhileHeld(from: answered, to: oneLeft, replayed: false))
+
+        // An agent reports back, Claude Code takes it up and answers again.
+        var carriesOn = oneLeft
+        carriesOn.apply(.status(claude(.working)))
+        XCTAssertFalse(carriesOn.answeredWhileHeld)
+        var answeredAgain = carriesOn
+        answeredAgain.apply(.status(claude(.done)))
+        XCTAssertTrue(ReportedStatus.answersWhileHeld(from: carriesOn, to: answeredAgain, replayed: false))
+        // The same `done` said again is not.
+        var repeated = answeredAgain
+        repeated.apply(.status(claude(.done)))
+        XCTAssertFalse(ReportedStatus.answersWhileHeld(from: answeredAgain, to: repeated, replayed: false))
+
+        // The last agent ends: no longer held, and the turn's end is the
+        // ordinary one.
+        var ended = answeredAgain
+        ended.apply(.clearRecord("a7f3k2p9z"))
+        XCTAssertFalse(ended.answeredWhileHeld)
+        XCTAssertFalse(ReportedStatus.answersWhileHeld(from: answeredAgain, to: ended, replayed: false))
+        XCTAssertEqual(ReportedStatus.effects(from: answeredAgain, to: ended),
+                       [.resting, .announceAfterWork(.turnDone)])
+    }
+
+    /// Only a `done` held open by work is an answer while held: a turn done
+    /// with nothing running, one stopped with Esc, one beside a server, and
+    /// an agent started after the turn was over are not.
+    func testOnlyAHeldDoneIsAnAnswerWhileHeld() {
+        func claude(_ state: ProgramStatus.State, id: String? = nil) -> ProgramStatus {
+            ProgramStatus(state: state, app: "claude-code", id: id)
+        }
+        XCTAssertFalse(records(claude(.done)).answeredWhileHeld)
+        XCTAssertFalse(records(claude(.working, id: "a3k9x2m1q"), claude(.idle)).answeredWhileHeld)
+        XCTAssertFalse(records(claude(.working, id: "b3k9x2m1q"), claude(.done)).answeredWhileHeld)
+        let finished = records(claude(.done))
+        var later = finished
+        later.apply(.status(claude(.working, id: "a3k9x2m1q")))
+        XCTAssertFalse(later.answeredWhileHeld)
+        XCTAssertFalse(ReportedStatus.answersWhileHeld(from: finished, to: later, replayed: false))
+    }
+
     /// A turn stopped with Esc is stopped, background work or not.
     func testAStoppedTurnIsNotHeld() {
         let stopped = records(status(.working, id: "bash_1"), status(.idle))

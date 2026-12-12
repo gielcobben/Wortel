@@ -528,6 +528,18 @@ final class SessionManager {
     func busyTimes(of session: Session) -> (since: Date?, quietSince: Date?) {
         (busyStartedAt[session.id], lastBusyInterval[session.id]?.cleared)
     }
+    /// When each session's program answered while its own work held the
+    /// turn open (`ProgramRecords.answeredWhileHeld`), for as long as it
+    /// stays so. Absent for one heard only in a replay: when is not known.
+    @ObservationIgnored private var heldAnswerSince: [Session.ID: Date] = [:]
+    /// `session`'s program has answered and its background agents still
+    /// run (since when, if known, and how many): what a voice call tells
+    /// the model in place of "working" (`VoiceCall.sessionState`). nil
+    /// otherwise. The row's spinner stays either way.
+    func answeredWhileHeld(_ session: Session) -> (since: Date?, pieces: Int)? {
+        guard let records = programRecords[session.id], records.answeredWhileHeld else { return nil }
+        return (heldAnswerSince[session.id], records.holdingWork)
+    }
     /// Re-arming busy within this window of the last clear counts as a
     /// continuation (see `lastBusyInterval`).
     private static let busyContinuationWindow: TimeInterval = 3.0
@@ -2780,6 +2792,7 @@ final class SessionManager {
         turnOutcomes.removeValue(forKey: session.id)
         lastBusyReports.removeValue(forKey: session.id)
         programRecords.removeValue(forKey: session.id)
+        heldAnswerSince.removeValue(forKey: session.id)
         saidDone.remove(session.id)
         reportRaised.removeValue(forKey: session.id)
         blockTimers.removeValue(forKey: session.id)?.cancel()
@@ -4831,6 +4844,11 @@ final class SessionManager {
             after?.apply(report)
         }
         programRecords[id] = after
+        if after?.answeredWhileHeld == true {
+            if before?.answeredWhileHeld != true { heldAnswerSince[id] = replayed ? nil : Date() }
+        } else if heldAnswerSince[id] != nil {
+            heldAnswerSince[id] = nil
+        }
         noteReportedConversation(session, report)
         // Since when it has been at rest, and when it last set to work: what
         // ending it to repaint it goes by (`sleepCandidate`). A replay's
@@ -4903,6 +4921,14 @@ final class SessionManager {
                 clearBusy(session)
             }
         }
+        #if DEBUG
+        // The answer has landed while background agents run: news for a
+        // voice call alone (`ReportedStatus.answersWhileHeld`).
+        if #available(macOS 26.0, *), let call = VoiceCall.current,
+           ReportedStatus.answersWhileHeld(from: before, to: after, replayed: replayed) {
+            call.answeredWhileHeld(session)
+        }
+        #endif
         updateAgentActivityAssertion()
     }
 

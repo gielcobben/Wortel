@@ -1297,6 +1297,22 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
+- **2026-12-12. A voice call is told Claude Code's answer while its
+  background agents still run; the sidebar is not.** In a call Claude
+  Code wrote its answer and said `done`, but two subagents it had started
+  were still running, so the turn was held open (`ProgramRecords
+  .finishHeld`) and the voice said "still working" for more than eight
+  minutes with the answer on screen. Holding the turn is right for the
+  row: Claude Code carries on by itself with what the agents leave, and
+  a "finished" dot followed by the spinner again would be wrong. For
+  someone listening it is the other way round: the answer is what they
+  asked for, and "it answered, its agents are still going" is news. So
+  the root's `done` while held is told to the call at once
+  (`ReportedStatus.answersWhileHeld`), its `<session_state>` says
+  answered with N agents running, and `check_claude_code` gives the last
+  message. The sidebar, dots, notifications, `wortel wait` and telemetry
+  go on as before. When the hold ends, the call is told the message again
+  only if it is new; else one short line that the agents finished.
 - **2026-12-12. The voice card remembers a place by its name, and is
   always whole in view.** It opened behind the Dock: its place was a
   point, saved at the bottom of a screen that had no Dock, and only its

@@ -601,6 +601,33 @@ talking. For Claude Code, the whole last message is read from its transcript
   when the user starts talking and when the session reports, so a turn never
   waits on the file; busy and its duration are live
   (`SessionManager.busyTimes`).
+- **An answer while background agents run** (2026-12-12). Claude Code says
+  `done` while subagents it started are still running; the row keeps its
+  spinner and "finished its turn" comes only when the last one ends
+  (`docs/agent-signals.md`, "Records"). In a call that was eight minutes of
+  "still working" with the answer on screen. Now the `done` itself is told
+  (`SessionManager.programStatus` → `VoiceCall.answeredWhileHeld`, once per
+  `done`, never from a replay), after the same 0.4 s settle as a finished
+  turn and only if it still stands: "Claude Code answered. N background
+  agents it started are still running, so it may add more. Its message:"
+  and the message (`VoiceText.heldAnswerUpdate`). Meanwhile
+  `<session_state>` says it has answered, how long ago and how many agents
+  run (`SessionManager.answeredWhileHeld`, `VoiceText.heldAnswerState`), in
+  place of "working", the system prompt tells the mind to say it has
+  answered, and `check_claude_code` gives the last message as for a session
+  at rest. Claude Code goes back to `working` when an agent reports and may
+  say `done` again: a new message is told again, the same one never
+  (`heldAnswerTold`). When the hold ends, the finished turn is told with its
+  message if that is new, else in one short line that the agents finished
+  and nothing new was said (`VoiceText.turnDoneUpdate`): the mind was told
+  "it may add more", so the end of that is worth a sentence. "Say when
+  Claude Code finishes" governs it as it governs a finished turn; muted and asleep
+  it goes through `queueUpdate` like any update. Its log lines: `update:
+  answered while N background agents run, told (message read)`, `update:
+  answered again while held, nothing new, not told`, `update: the answer
+  while held did not stand, not told`, `update: the held turn ended with
+  nothing new since the answer told`, and the `check_claude_code` line ends
+  with `background agents holding N`.
 - Timing, once a turn, to the `voice-call` log category ("timing:" lines): gate
   to first words, how far the recogniser runs behind the audio (what was fed
   less the end of each result: for `SpeechTranscriber` a guess's end is the

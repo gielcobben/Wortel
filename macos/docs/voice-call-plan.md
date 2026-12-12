@@ -295,6 +295,19 @@ call's recording, not yet tried in a call). With Record This Call on:
    answered.
 4. The same with the moon instead of the mic.
 
+**An answer while background agents run** (built 2026-12-12, the rules
+tested, not yet tried in a call). With the log open: in a call, ask the
+voice to have Claude Code start two background agents that take a few
+minutes (for example two research subagents run in the background) and
+answer you meanwhile. When its answer is written, the voice tells you it
+answered and that agents are still running, with the gist of the answer
+(`update: answered while 2 background agents run, told`), while the row
+keeps its spinner. Ask "is it done?": it says it has answered and agents
+are still going, not "still working"; ask it to check: the answer, not "so
+far this turn". When the agents finish: if Claude Code adds something, you
+hear it; if not, one short line that they finished. No answer is told
+twice. The sidebar, its dot and the banner behave as before.
+
 **After phase 4**: listed with its steps.
 
 **After languages, step 1**, in the order to try them:

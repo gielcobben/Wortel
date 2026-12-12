@@ -2484,6 +2484,40 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.spokenDuration(3900), "1 h 5 min")
     }
 
+    // MARK: An answer while background agents run
+
+    /// Told like a finished turn, with its message, and that agents still
+    /// run; the state says answered, not working (2026-12-12).
+    func testAnAnswerWhileAgentsRunIsToldAsAnswered() {
+        let update = VoiceText.heldAnswerUpdate(message: "The header is fixed.", agents: 2)
+        XCTAssertEqual(update, """
+            Claude Code answered. 2 background agents it started are still running, so it may add more. Its message:
+            The header is fixed.
+            """)
+        XCTAssertEqual(VoiceText.heldAnswerUpdate(message: nil, agents: 1),
+                       "Claude Code answered. 1 background agent it started is still running, so it may add more.")
+        XCTAssertEqual(VoiceText.heldAnswerState(agents: 1, ago: 34),
+                       "Claude Code has answered, 34 s ago. 1 background agent it started is still running, so it may add more when they finish.")
+        // Heard only in a replay: when is not known.
+        XCTAssertEqual(VoiceText.heldAnswerState(agents: 3, ago: nil),
+                       "Claude Code has answered. 3 background agents it started are still running, so it may add more when they finish.")
+        for text in [update, VoiceText.heldAnswerState(agents: 2, ago: 5)] {
+            XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)
+            XCTAssertFalse(text.contains("working"), text)
+        }
+    }
+
+    /// The turn's end after that: the message again only if it is new.
+    func testATurnEndAfterAHeldAnswerTellsOnlyWhatIsNew() {
+        XCTAssertEqual(VoiceText.turnDoneUpdate(message: "Done.", toldWhileHeld: nil),
+                       "Claude Code finished its turn. Its last message:\nDone.")
+        XCTAssertEqual(VoiceText.turnDoneUpdate(message: "Both agents agree.", toldWhileHeld: "Done."),
+                       "Claude Code finished its turn. Its last message:\nBoth agents agree.")
+        let nothingNew = VoiceText.turnDoneUpdate(message: "Done.", toldWhileHeld: "Done.")
+        XCTAssertFalse(nothingNew.contains("Done."), nothingNew)
+        XCTAssertTrue(nothingNew.contains("nothing new"), nothingNew)
+    }
+
     // MARK: Calling back
 
     func testACallbackRingsOnlyWhenNothingElseTakesIt() {

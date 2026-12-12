@@ -344,6 +344,19 @@ struct ProgramRecords: Equatable {
         children.values.contains { Self.holdsTurnOpen($0, program: root?.app) }
     }
 
+    /// The program has answered, and its turn is held open by its own work
+    /// (`standing`): its root says `done` while a background agent it
+    /// started still runs. The row keeps its spinner, rightly; a voice call
+    /// is told the answer now (2026-12-12, `ReportedStatus.answersWhileHeld`).
+    var answeredWhileHeld: Bool {
+        root?.state == .done && finishHeld && hasUnfinishedWork
+    }
+
+    /// How many pieces of work hold the turn open (`holdsTurnOpen`).
+    var holdingWork: Int {
+        children.values.filter { Self.holdsTurnOpen($0, program: root?.app) }.count
+    }
+
     /// Whether a piece of work keeps a turn that said `done` open.
     ///
     /// One blocked on the person always does: that is a question, and the

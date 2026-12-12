@@ -162,6 +162,16 @@ carries on by itself with what a background agent left. Only a `done` is
 held (an `idle` is a stop, Esc), and work listed after a turn was over changes
 nothing.
 
+A voice call is the one place told at the `done` itself (2026-12-12): the
+answer has landed, and someone listening asked for it. The moment the root
+says `done` while work holds the turn (`ProgramRecords.answeredWhileHeld`,
+`ReportedStatus.answersWhileHeld`, once per `done`, never from a replay),
+`SessionManager.programStatus` tells `VoiceCall.answeredWhileHeld`, and the
+call reports the answer with its message and how many agents still run
+(`docs/voice-call.md`). It is not one of `effects`: the row, its dot, the
+banner, `wortel wait` and telemetry see the held turn exactly as above, and
+the call hears the turn's ordinary end later too.
+
 Of Claude Code's work, only a subagent holds a turn open
 (`ProgramRecords.holdsTurnOpen`, 2026-11-21). Its record ids name the kind
 of task, a letter and eight of `[0-9a-z]`: `a`, `r`, `t` and `w` are its

@@ -2898,6 +2898,43 @@ enum VoiceText {
         return m == 0 ? "\(total / 3600) h" : "\(total / 3600) h \(m) min"
     }
 
+    // MARK: - An answer while background agents run
+
+    /// "1 background agent it started is still running", or the plural.
+    private static func backgroundAgents(_ count: Int) -> String {
+        count == 1 ? "1 background agent it started is still running"
+            : "\(count) background agents it started are still running"
+    }
+
+    /// The update for Claude Code answering while its background agents
+    /// still hold the turn open (`ProgramRecords.answeredWhileHeld`): told
+    /// like a finished turn, with its message (nil: it couldn't be read).
+    static func heldAnswerUpdate(message: String?, agents: Int) -> String {
+        var text = "Claude Code answered. " + backgroundAgents(agents) + ", so it may add more."
+        if let message { text += " Its message:\n" + message }
+        return text
+    }
+
+    /// The `<session_state>` line while it is so, in place of "working":
+    /// `ago` is how long since it answered, nil when not known (heard only
+    /// in a replay).
+    static func heldAnswerState(agents: Int, ago: TimeInterval?) -> String {
+        var line = "Claude Code has answered"
+        if let ago { line += ", " + spokenDuration(ago) + " ago" }
+        return line + ". " + backgroundAgents(agents) + ", so it may add more when they finish."
+    }
+
+    /// The update for a finished turn. `toldWhileHeld` is the message
+    /// already passed on when it answered while its background agents ran
+    /// (`heldAnswerUpdate`); a turn that ends with that same message has
+    /// nothing new to tell, so it is one short line, not the message again.
+    static func turnDoneUpdate(message: String, toldWhileHeld: String?) -> String {
+        if let toldWhileHeld, toldWhileHeld == message {
+            return "Claude Code's background agents have finished, and it has said nothing new since the answer you were told."
+        }
+        return "Claude Code finished its turn. Its last message:\n\(message)"
+    }
+
     // MARK: Calling back
 
     /// What a report does for a callback the user asked for

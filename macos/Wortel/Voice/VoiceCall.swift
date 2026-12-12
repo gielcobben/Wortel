@@ -124,6 +124,10 @@ final class VoiceCall {
     private enum Asked { case turn(String), update(String) }
     private var asked: Asked?
     private var pendingUpdates: [String] = []
+    /// Claude Code's message as told when it answered while its background
+    /// agents ran (`answeredWhileHeld`), until its turn's end is reported:
+    /// that same message is not told again.
+    private var heldAnswerTold: String?
     /// One more try at `deliverUpdates`, once the words of a sound can no
     /// longer be on their way.
     private var updateRetry: DispatchWorkItem?
@@ -1543,9 +1547,54 @@ final class VoiceCall {
         }
         Task { await refreshActivity() }
         if kind == .turnDone, !VoiceSettings.announcesTurns { return }
+        if kind == .turnDone {
+            // A turn whose answer was told while its background agents ran:
+            // the message again only if it is a new one.
+            Task {
+                let message = await lastMessage() ?? body
+                guard state != .ended else { return }
+                let told = heldAnswerTold
+                heldAnswerTold = nil
+                if told == message {
+                    VoiceAudio.log.notice("update: the held turn ended with nothing new since the answer told")
+                }
+                queueUpdate(VoiceText.turnDoneUpdate(message: message, toldWhileHeld: told))
+            }
+            return
+        }
         Task {
             guard let text = await updateText(kind: kind, body: body), state != .ended else { return }
             queueUpdate(text)
+        }
+    }
+
+    /// Claude Code answered while background agents it started still run
+    /// (`SessionManager.programStatus`, `ReportedStatus.answersWhileHeld`).
+    /// Its row keeps the spinner until they end, and only then is "finished
+    /// its turn" reported; the call is told the answer now, the way a
+    /// finished turn is, after the same settle (one that carries on at once
+    /// passed through). The same message is never told twice: Claude Code
+    /// goes back to work when an agent reports and may say `done` again
+    /// with nothing new.
+    func answeredWhileHeld(_ reportingSession: Session) {
+        guard reportingSession === session, state != .ended, state != .ringing,
+              VoiceSettings.announcesTurns else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(ReportedStatus.settle))
+            guard state != .ended, manager.answeredWhileHeld(reportingSession) != nil else {
+                VoiceAudio.log.notice("update: the answer while held did not stand, not told")
+                return
+            }
+            await refreshActivity()
+            let message = await lastMessage()
+            guard state != .ended, let held = manager.answeredWhileHeld(reportingSession) else { return }
+            if let message, message == heldAnswerTold {
+                VoiceAudio.log.notice("update: answered again while held, nothing new, not told")
+                return
+            }
+            heldAnswerTold = message
+            VoiceAudio.log.notice("update: answered while \(held.pieces, privacy: .public) background agents run, told (message \(message == nil ? "unread" : "read", privacy: .public))")
+            queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: held.pieces))
         }
     }
 
@@ -1554,7 +1603,7 @@ final class VoiceCall {
         switch kind {
         case .turnDone:
             let message = await lastMessage() ?? body
-            return "Claude Code finished its turn. Its last message:\n\(message)"
+            return VoiceText.turnDoneUpdate(message: message, toldWhileHeld: nil)
         case .needsInput:
             return """
                 Claude Code is waiting for the user: \(body)
@@ -2188,9 +2237,12 @@ final class VoiceCall {
         guard let session else { return "The session has closed." }
         await refreshActivity()
         let status = sessionState()
-        VoiceAudio.log.notice("status: check_claude_code called (busy \(session.isBusy, privacy: .public), last step \(self.activityAge(), privacy: .public) ago)")
+        let held = manager.answeredWhileHeld(session)
+        VoiceAudio.log.notice("status: check_claude_code called (busy \(session.isBusy, privacy: .public), last step \(self.activityAge(), privacy: .public) ago, background agents holding \(held?.pieces ?? 0, privacy: .public))")
         guard session.runningAgent == "claude" else { return status }
-        if session.isBusy, session.attention != .needsInput {
+        // Answered, with background agents still running: its last message,
+        // as for a session at rest, not what it has said so far this turn.
+        if session.isBusy, session.attention != .needsInput, held == nil {
             guard let said = activity?.messageThisTurn else {
                 return status + "\nIt hasn't said anything yet this turn."
             }
@@ -2213,6 +2265,9 @@ final class VoiceCall {
         let times = manager.busyTimes(of: session)
         if session.attention == .needsInput {
             return "Claude Code is waiting for the user to answer something in the terminal."
+        }
+        if let held = manager.answeredWhileHeld(session) {
+            return VoiceText.heldAnswerState(agents: held.pieces, ago: held.since.map { now.timeIntervalSince($0) })
         }
         if session.isBusy {
             var line = "Claude Code is working"
@@ -2360,7 +2415,9 @@ final class VoiceCall {
         a tool result, an older update or what you said yourself, may be out of date. \
         When the user asks whether Claude Code is done, still working or what it is doing, answer from the newest \
         <session_state>, or call \(VoiceBrain.checkTool) for the latest step and what it has said this turn. \
-        Never say it is done unless the state says it is idle or a session update says it finished.
+        Never say it is done unless the state says it is idle or a session update says it finished. \
+        When the state or an update says Claude Code has answered while background agents it started are still running, \
+        say it has answered, not that it is still working; it may add more when they finish.
 
         When the user asks whether something came up earlier in this call, or what was said about it, \
         look it up with \(VoiceBrain.searchTool) instead of answering from memory. It searches this call, \

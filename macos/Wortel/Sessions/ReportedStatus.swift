@@ -110,6 +110,22 @@ enum ReportedStatus {
         return effects
     }
 
+    /// Whether going from `before` to `after` is the program's root saying
+    /// `done` while its own work holds the turn open
+    /// (`ProgramRecords.answeredWhileHeld`): the answer has landed and the
+    /// background work goes on. Not one of `effects`, because for the
+    /// sidebar, notifications and `wortel wait` it is no news: the turn is
+    /// announced when the last piece ends. Only a voice call is told
+    /// (2026-12-12). Once per `done`: work reporting while it stays held,
+    /// or a piece of it ending with more still going, is not a second
+    /// answer; going back to `working` and saying `done` again is. A
+    /// replay is old news.
+    static func answersWhileHeld(from before: ProgramRecords?, to after: ProgramRecords?,
+                                 replayed: Bool) -> Bool {
+        guard !replayed, after?.answeredWhileHeld == true else { return false }
+        return before?.answeredWhileHeld != true
+    }
+
     /// The longest a program's own line is shown at. It may send 2048 bytes;
     /// a banner holds a sentence.
     static let bannerLength = 180

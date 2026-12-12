@@ -40,7 +40,7 @@ of each phase, with the list under "The owner checks" for that phase.
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
 | 3. Smart | D | The echo rule on final results | small | Recording and replay are built (2026-12-11); this waits for recorded calls with the voice's echo in them |
-| | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
+| | 6 | Smart Turn: judge it on recorded turns, then turn it on | small | Built and watching (2026-12-12); deciding waits for the owner's recorded turns. Silero VAD not built |
 | 4. Polish | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
 | | H | Scroll back through the call | medium | Asked for by the owner in the first call |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
@@ -82,6 +82,24 @@ gate shut` lines say why each time).
 menu bar's call section): the red dot and "Recording this call" show at
 once, and the file plays in QuickTime. Then replay it in both modes
 (`voice-call.md`, "Replaying it") with a marks file.
+
+**Smart Turn, watching** (step 6, built 2026-12-12, `voice-call.md`,
+"Smart Turn, watching"). Record a call (Record This Call) with the log
+open (`log stream --level debug --predicate 'category == "voice-call"'`),
+in English and in Dutch: finished requests, pauses mid-thought ("so I
+want to... change the header"), a short "yes", a cough. At the start the
+log says `smart-turn: on for this call, watching only` and `the model
+loaded in N ms`; nothing about the call is different. After each turn
+there is one `smart-turn: turn ...` line: `p` is high (over 500) after a
+finished sentence and low after a pause mid-thought; `would have cut off`
+marks a pause where the policy would have ended the turn and today's rule
+didn't, and `would have saved` or `kept the user waiting` how much sooner
+or later the policy would have ended it. At the end, `smart-turn: the
+call, ...` has the totals. Worth writing down: the cut-offs, the time
+saved and the time cost, per language, and the judgement time. Then
+replay the recording with `--gate-only --smart --marks` against a marks
+file written while listening: the two "Marks" blocks count the cut-offs
+and the time to turn end for today's rule and for the policy.
 
 **After phase 3**: pausing mid-thought ("so I want to... hmm... change the
 header") isn't cut off; a finished sentence is answered sooner than before.
@@ -200,8 +218,8 @@ card's pure parts (`pacedWords`, `sameWord`, `mergeWords`) moved into
   is band-limited to the analyzer's rate, the call's gate isn't), and
   whether the full replay's turn ends match the call's own `turn end`
   lines. The full mode has never run.
-- **Smart Turn in the replay** comes with step 6: the same counts for its
-  turn ends beside the fixed pause's.
+- **Smart Turn in the replay** came with step 6 (`--smart`, 2026-12-12):
+  the same counts for its turn ends beside the fixed pause's.
 
 Touches: `VoiceListener.swift`, `VoiceText.swift`, `VoiceTextTests.swift`,
 `voice-call.md`.
@@ -213,50 +231,33 @@ A small model that hears whether the user has finished, from the sound
 short when they have finished and long when they haven't, so they aren't cut
 off mid-thought and aren't kept waiting after a finished one.
 
-**The model** (from its own pages, checked 2026-12-11): Smart Turn v3.x from
-the Pipecat project, BSD-2-Clause, an int8 ONNX of about 8 MB (32 MB full),
-23 languages; Dutch is on its list, to be tried on the owner's Dutch. It takes
-up to 8 s of 16 kHz mono, the end of the turn, run when a speech detector
-reports a pause. About 12 ms on a modern CPU by Daily's figure, 36 ms with
-ONNX Runtime on an M5 Pro in a third party's benchmark.
+**Built, watching** (2026-12-12, `voice-call.md`, "Smart Turn, watching";
+`docs/decisions.md`): Smart Turn v3.2 converted to Core ML by us
+(`scripts/smart-turn/`), in the Debug app only; a ring of what the
+recogniser is fed; the model asked at each gate close after words; the
+policy in `VoiceText.smartTurnPause`, tested; its lines in the log, the
+recording's events and the replay (`--smart`). It decides nothing:
+`VoiceListener.smartTurnActs` is false. What is left:
 
-**The pieces.**
-
-- A speech detector: Silero VAD, 32 ms frames, on the echo-cancelled mic. It
-  replaces the loudness gate for start and stop, over the voice too.
-- The last 8 s of audio at 16 kHz, kept in a ring on the audio path (the
-  `Feeder` already converts for the recogniser).
-- Smart Turn, run on each pause the detector reports.
-- The policy, pure and tested: complete (above about 0.5) ends the turn after
-  a short grace (about 250 ms, times the Settings pause); not complete waits
-  up to about 3 s, running again at each new pause. The word rule in
-  `pauseToEndTurn` stays as the fallback for a language the model doesn't
-  have, or if it fails to load.
-- Speculation (built, `voice-call.md`) starts on "complete" too: one more
-  way for `VoiceText.wordsLookWhole` to say the words are whole.
-
-**How to run it.** Core ML, converted by us from the official ONNX, its hash
-pinned, bundled with the app (8 MB, no download at run time). Core ML needs
-no new runtime and can use the Neural Engine. Community Core ML conversions
-exist; use them to check ours, not as the source. FluidAudio (Swift, Core ML)
-ships Silero VAD and Kokoro, which `voice-call.md` names for a better voice;
-it doesn't ship Smart Turn as far as found. Whether to take FluidAudio for
-the VAD (and later Kokoro, which step 7 wants) or convert Silero too is a
-decision for `docs/decisions.md`, with `THIRD-PARTY-NOTICES.md` either way.
-
-**Threads.** The detector and the ring run off main, on the audio thread or
-a serial queue of their own. That is a new exception to "main-thread only"
-and goes in the list in `macos/AGENTS.md`.
-
-**How to judge it.** A set of the owner's own recorded turns, Dutch and
-English, with the places they paused mid-thought marked by hand. Kept on
-this Mac, never in the repo. Count the cut-offs and the time to turn end
-with the fixed pause and with Smart Turn.
-
-Touches: `VoiceListener.swift` (the gate, the ring, the turn end),
-`VoiceAudio.swift` (if the detector taps there), a new
-`Voice/VoiceTurnDetector.swift`, `VoiceText.swift` (the policy, tested),
-`project.yml` (the model resource, a package if FluidAudio), `voice-call.md`.
+- **Judge it on the owner's recorded turns**, Dutch and English, with the
+  pauses mid-thought marked by hand ("The owner checks", "Smart Turn,
+  watching"). Kept on this Mac, never in the repo. On synthetic speech it
+  took a sentence cut off mid-clause with a falling tone for finished
+  (0.82 to 0.99), so the question is whether a person's real pauses
+  mid-thought sound unfinished to it. Count the cut-offs and the time to
+  turn end for today's rule and the policy, in the call's own lines and
+  in the replay.
+- **Turn it on** if they say it cuts off less and keeps the user waiting
+  less: `static let smartTurnActs = true` in `VoiceListener.swift`. Tune
+  the policy's numbers (`VoiceText.smartTurnComplete`, `smartTurnGrace`,
+  `smartTurnWait`) on the same recordings first, if they say so.
+- **A speech detector (Silero VAD) in place of the loudness gate, not
+  built.** The gate's close is what asks the model now. Silero would hear
+  speech rather than loudness, over the voice too; whether through
+  FluidAudio or a conversion of our own is a decision for
+  `docs/decisions.md`, with `THIRD-PARTY-NOTICES.md` either way. Worth it
+  only if the recorded calls show the gate opening on what isn't speech or
+  closing inside words.
 
 ## G. The card at rest: what is left
 

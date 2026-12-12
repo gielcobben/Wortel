@@ -150,6 +150,12 @@ Skills are in `../.agents/skills/` (Claude Code reads them through
   beside it, and sweeps old recordings, one at a time and in order. A full
   ring drops audio, counted, rather than growing; the events come from main
   as finished lines, and nothing of the call's state is touched there.
+  The eighth is a voice call's Smart Turn (`VoiceTurnDetector`): the
+  microphone's tap copies the same buffers into a ring made once, under a
+  lock, and a queue of its own (`sh.wortel.voice-turn-detector`) loads the
+  model and runs it on a stretch of that ring when main asks, one at a
+  time and in order. Only a probability and its timings come back to main;
+  nothing of the call's state is touched there.
 - **Nothing about the user's work leaves the machine.** Wortel reports anonymous
   feature usage (`Wortel/Telemetry/`, opt-out, `docs/telemetry.md`) and that is
   the whole of it. No case in `TelemetryEvent` takes a `String`, which is what

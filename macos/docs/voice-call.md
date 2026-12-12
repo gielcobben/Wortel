@@ -16,6 +16,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | --- | --- | --- |
 | Sound | `Wortel/Voice/VoiceAudio.swift` | `AVAudioEngine` with voice processing on the input (echo cancellation), and a player node on the same engine for the voice, so the echo canceller hears what is played. The mixer feeds the speakers in mono at the mic's rate: left to the hardware's layout, voice processing refuses to start on a multichannel device (below). Built again on a change of device ("A change of device") |
 | Ears | `Wortel/Voice/VoiceListener.swift` | `SpeechAnalyzer` transcribing on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
+| Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Only watches for now, and logs what it would have done ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift` | `AVSpeechSynthesizer` writing each piece of the reply to buffers, resampled and gathered into 100 ms chunks on the synthesizer's queue, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
@@ -42,8 +43,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   extra second was a bug that happened to be forgiving: a pause in the
   middle of a thought now ends the turn sooner, and more turns will be cut
   short until a model hears whether a sentence is finished (Smart Turn, the
-  plan's step 6). The Settings pause (0.7, 1 or 1.5 times) is the way to
-  lengthen it. Each reply's timing line (below) says what it really was.
+  plan's step 6, which only watches so far: "Smart Turn, watching"). The
+  Settings pause (0.7, 1 or 1.5 times) is the way to lengthen it. Each reply's timing line (below) says what it really was.
 - **The loudness gate counts time** (2026-12-11). The microphone's tap
   measures each buffer in windows of about 20 ms (`VoiceAudio`,
   `VoiceText.Gate.windows`: five in a 100 ms buffer, one in a 21 ms one)
@@ -1125,6 +1126,10 @@ real gate and turn end. Debug builds only, as the call is.
   - `speculation started by=final|quiet`, `speculation kept`,
     `speculation thrown why=`;
   - `echo dropped words=N`;
+  - Smart Turn's (below), all at the close they are about:
+    `smart p= ms= heard=` (its answer), `smart pause wentOn= policy= why=
+    cutoff=yes|perhaps|no` (the user went on) and `smart turn ended= rule=
+    policy= why= cutoffs=` (the turn ended);
   - `end seconds= dropped=` when it closes.
   The gate's lines are at the place the gate found; the rest at the moment
   the main thread acted, placed in the audio by `VoiceListener.audioNow`
@@ -1193,6 +1198,21 @@ and says how many of the call's own gate changes its gate found within
   which takes a file's buffers the same way. All it needed was
   `VoiceAudio.windowLoudness` no longer private, and `onMark` to read the
   gate's changes and the turn ends; neither changes what a call does.
+- **`--smart`**: Smart Turn as well. The wrapper compiles
+  `Resources/SmartTurn.mlpackage` (into the temp folder, again only when
+  it changed) and the app's own `VoiceTurnDetector` runs it. Under each
+  turn it prints each pause the model judged: `smart at the close 11.780:
+  p=7 (3 ms, 3.42 s heard), policy 3.000 s (incomplete)`. Then the turn
+  ends the policy would have made (`VoiceText.smartTurnPause`), and with a
+  marks file the marks are counted twice, for today's rule and for the
+  policy. A recording at the model's 16 kHz only. In `--gate-only` it asks
+  at every close the gate hears, on the turn's audio from its first sound
+  (less 0.2 s) to the close, the turn being today's rule's as in a call;
+  with no words every sound is taken for speech whose words sound
+  finished, so the model alone decides the policy, and it is asked about
+  coughs and keys a call never asks it about (it waits for words). In
+  full mode the listener judges as in a call and its `smart` events are
+  read back.
 - **The marks file** is written by hand after listening: a time a line in
   seconds (or minutes:seconds) where you paused mid-thought, `end` after
   the time where a turn really ended, `#` for a comment:
@@ -1366,6 +1386,128 @@ built again and the call carries on.
   running when the notification comes. The owner's checks are in the
   plan.
 
+## Smart Turn, watching (2026-12-12)
+
+The pause rule ends a turn on how long the user has been quiet and how
+their last words look. Smart Turn v3.2 (Daily's, for Pipecat) hears from
+the sound itself, its rhythm and its pitch, whether the user has finished,
+in 23 languages including English and Dutch. It is in the Debug app as a
+Core ML model, `Contents/Resources/SmartTurn.mlmodelc` (9 MB, from
+`Resources/SmartTurn.mlpackage`; how it was made and checked:
+`scripts/smart-turn/README.md`), and runs on the Mac: nothing is fetched,
+nothing leaves. A release doesn't carry it (`project.yml` leaves it out of
+the Release configuration).
+
+**It only watches.** `VoiceListener.smartTurnActs` is false: every turn
+ends as it did without the model, to the millisecond, and the model's
+lines say what its policy would have done. On synthetic speech it took a
+sentence cut off mid-clause for finished, so it decides nothing until the
+owner's own recorded turns say it cuts off less and keeps the user waiting
+less (`../../docs/decisions.md`, 2026-12-12).
+
+- **What it hears.** `VoiceTurnDetector` keeps the last 12 s of what speech
+  recognition is fed, in a ring made once: the feeder copies each buffer
+  in on the audio thread right after the recorder has it, under a lock,
+  no allocation (16-bit samples are scaled through 512 floats on the
+  stack). Only when that is 16 kHz mono, the model's own: otherwise, or
+  with no model in the build, the call has no detector and the log says
+  why once (`smart-turn: off for this call, ...`). A change of device feeds
+  the ring the same silence it feeds the analyzer and the recorder, so its
+  samples keep counting with the fed audio. Made at the call's start, with
+  the model loaded and run once on its own queue; let go at the end.
+- **When it is asked.** At each gate close after the turn has words, or
+  when its first words come while that pause still runs (a short "yes"'s
+  words often come after its own close); once a pause. Never on a sound
+  with no words, never on a close made by a change of device, never when
+  words under the gate's threshold restarted the pause, never in a
+  language not on its list (the call says so at its start), and not once
+  4 s have passed since the close. It hears the turn from 0.2 s before its
+  first sound up to the close, the last 8 s of it, zero-padded at the
+  front, as Smart Turn's own recorder gives it; never the turn before, and
+  never the voice. It answers on its own queue (`sh.wortel.voice-turn-detector`)
+  in about 10 to 15 ms, and the answer comes back to main.
+- **The policy** (`VoiceText.smartTurnPause`, tested):
+  - complete (0.5 or more): the turn ends 0.25 s times the Settings pause
+    after the close, never under 0.5 s (`VoiceText.smartTurnFloor`, the
+    time recognition's words keep coming after the close) and never longer
+    than the word rule's own pause;
+  - not complete: it waits up to 3 s (or the word rule's pause, if that is
+    longer), and asks again at the next pause;
+  - the word rule's pause, unchanged, when the words stop mid-sentence
+    ("and", "so", a comma: the model alone doesn't shorten those), when
+    the turn has no words yet, when the model has no answer (not loaded,
+    failed, too late), and in a language it doesn't know.
+
+  Deciding, a "complete" also counts as the words looking whole for a
+  speculation (`VoiceText.wordsLookWhole`, `by=smart`), and a "not
+  complete" holds one off on that close.
+- **Its lines**, at `.notice` in the `voice-call` category, numbers and
+  fixed words only:
+  - at the call's start, `smart-turn: on for this call, watching only`
+    (or `deciding the pause`; `, but not in this language: the word rule
+    decides`) and `smart-turn: the model loaded in 120 ms, warmed up in 70
+    ms` (the first load after a build is about a second);
+  - for each turn handed on with a judged pause:
+
+    ```
+    smart-turn: turn ended 716 ms after its last close (today's pause 700 ms),
+    the policy's pause 3000 ms (incomplete): would have kept the user waiting
+    2300 ms longer; would-be cut-offs 0; pauses: 1) p=6 (14 ms, 3.42 s heard),
+    policy 3000 ms incomplete, went on at 1200 ms: kept; 2) p=15 (14 ms,
+    5.54 s heard), policy 3000 ms incomplete, went on at 100 ms: kept; 3)
+    p=161 (10 ms, 7.34 s heard), policy 3000 ms incomplete, ended
+    ```
+
+    (one line in the log; from the check below, a turn of "First I want
+    to look at the failing test, and then", a pause, "Thanks, that is all I
+    needed for now.")
+
+    `ended` is from the last close to the turn handed on (today's pause
+    and the wait for recognition after it), `today's pause` the word
+    rule's, `the policy's pause` what the policy would have waited and
+    why. `saved` or `kept the user waiting` is the difference of the two
+    pauses, the wait for recognition taken to be the same. Each pause of
+    the turn follows: `p` the model's answer in thousandths, how long the
+    judgement took and how much of the turn it heard, or `p=-` and why not
+    (`no words`, `no answer`, `device change`, `too late`, `language`),
+    the policy's pause, and when the user went on: `would have cut off`
+    when the policy's pause had run out by then and today's hadn't;
+    `perhaps` when both had and only the wait for recognition kept the
+    turn (the policy's would have started that wait sooner).
+  - at the call's end: `smart-turn: the call, 5 turns, 8 pauses judged,
+    would have cut off 0 (perhaps 0 more), would have saved 800 ms and kept
+    the user waiting 2300 ms longer, a judgement took 13 ms (median)`.
+
+  The recording's events have the same as `smart` lines (above).
+- **To turn it on**: `static let smartTurnActs = true` in
+  `VoiceListener.swift`, and build. The pause is then the policy's, its
+  "complete" may start a speculation, and the lines are the same (`ended`
+  is then the policy's pause plus the wait).
+- **Memory** (2026-12-12, the process's footprint, in programs, not the
+  app): on the listener's own path 7 MB before the call, 28 to 32 MB with
+  the detector loaded and through the call, 21 to 25 MB after it (two
+  runs). A detector made,
+  asked three times and let go five times over: 2 MB before, 62 to 63 MB
+  while each lived, 23 to 24 MB after each, the detector itself freed
+  every time. What stays (about 21 MB) is Core ML's own, kept by the
+  process once it has loaded a model, and doesn't grow call by call.
+- **Checked** (2026-12-12) without a call, in a program running a copy of
+  `VoiceListener` with three seams (no analyzer; words handed in by the
+  second as recognition would; its pause and the model's window printed),
+  fed a synthetic recording (macOS voices with pauses, a noise burst, a
+  "yes" whose words come after its close) in real time: the lines came out
+  as above; each window's probability matched the model run on the same
+  stretch of the recording from the command line, to 0.001, before and
+  after a change of device (the ring's sample count equal to the fed
+  audio's at every ask); nothing was asked about the noise burst; with
+  `smartTurnActs` false every pause scheduled, every turn end's kind and
+  words and every text were those of a run without the model (their times
+  within 11 ms of each other, as two runs without it are); with it true the
+  turns ended where the policy says (0.5 s into the pause after a complete
+  close, and a 3 s wait carrying the pause after "Thanks, that is all I
+  needed for now", which the model heard as not complete, into the next
+  turn). Not yet in a call.
+
 ## What was measured
 
 - **-10875 at the start (2026-12-11, Studio Display).** The system log said
@@ -1386,8 +1528,9 @@ built again and the call carries on.
 
 ## Phase 2, next
 
-- End of turn: a model that hears whether a sentence is finished (Smart Turn
-  v3.2, on the Mac) on top of a speech detector, instead of a fixed pause.
+- End of turn: Smart Turn deciding, once the owner's recorded turns say
+  so ("Smart Turn, watching"); a speech detector (Silero VAD) in place of
+  the loudness gate, not built.
 - A better local voice (Kokoro via FluidAudio), with a cloud voice as the
   fallback if it still sounds robotic.
 

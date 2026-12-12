@@ -744,6 +744,107 @@ enum VoiceText {
     static let turnPause: TimeInterval = 0.7
     static let longTurnPause: TimeInterval = 1.5
 
+    // MARK: - Smart Turn
+
+    /// The languages Smart Turn v3.2 was trained on, by language code (its
+    /// README: Arabic, Bengali, Chinese, Danish, Dutch, German, English,
+    /// Finnish, French, Hindi, Indonesian, Italian, Japanese, Korean,
+    /// Marathi, Norwegian, Polish, Portuguese, Russian, Spanish, Turkish,
+    /// Ukrainian, Vietnamese). In any other the word rule decides.
+    static let smartTurnLanguages: Set<String> = [
+        "ar", "bn", "zh", "da", "nl", "de", "en", "fi", "fr", "hi", "id", "it", "ja", "ko", "mr",
+        "no", "nb", "nn", "pl", "pt", "ru", "es", "tr", "uk", "vi",
+    ]
+
+    /// Whether Smart Turn hears `identifier`'s language ("nl-NL", "en_US").
+    static func smartTurnHears(language identifier: String) -> Bool {
+        let code = identifier.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map { $0.lowercased() } ?? ""
+        return smartTurnLanguages.contains(code)
+    }
+
+    /// The model's own line between complete and not.
+    static let smartTurnComplete: Float = 0.5
+    /// The pause after a turn the model hears as complete, times the
+    /// Settings pause (the plan's value, a first one).
+    static let smartTurnGrace: TimeInterval = 0.25
+    /// The shortest pause "complete" gives, whatever the setting: half a
+    /// second of audio after the close is when a result bringing new words
+    /// stops being taken for words from before it, come late, and is taken
+    /// for the user going on (`lateWordsBound`, `pauseAfterWords`); a turn
+    /// ended sooner is handed on before recognition could show someone
+    /// going on under the gate's threshold. It also keeps a mid-thought
+    /// pause of up to about 0.75 s from being cut off when the model takes
+    /// a clause cut with a falling tone for a finished one, which it did on
+    /// synthetic speech (0.82 to 0.99, 2026-12-12). With the Settings pause
+    /// as it is (0.7 to 1.5) the floor, not the grace, decides.
+    static let smartTurnFloor: TimeInterval = lateWordsBound
+    /// The pause after a turn the model hears as not complete: it waits
+    /// this long for the user to go on, and asks again at the next pause.
+    static let smartTurnWait: TimeInterval = 3
+    /// What the model hears before the turn's first sound, as Smart Turn's
+    /// own recording example keeps (`record_and_predict.py`, 200 ms).
+    static let smartTurnPreRoll: TimeInterval = 0.2
+
+    /// Why the pause is what it is (`smartTurnPause`).
+    enum SmartTurnWhy: String {
+        /// The model heard the turn complete, and the words don't sound
+        /// unfinished: the short pause.
+        case complete
+        /// The model heard it not complete: the long wait.
+        case incomplete
+        /// The model heard it complete, but the words stop mid-sentence
+        /// ("and", a comma): the word rule's long pause.
+        case unfinishedWords = "unfinished words"
+        /// No words in the turn yet: the model means nothing on a sound
+        /// that isn't speech (a cough, typing), so it isn't asked.
+        case noWords = "no words"
+        /// Not asked, not answered yet, or it failed.
+        case noAnswer = "no answer"
+        /// The call's language isn't one of the model's.
+        case language
+    }
+
+    /// A pause that ends a turn: how long, counted from where it began
+    /// (the gate's close), and why.
+    struct SmartTurnPause: Equatable {
+        let seconds: TimeInterval
+        let why: SmartTurnWhy
+        /// Whether the model's judgement decided it, not the word rule.
+        var byModel: Bool { why == .complete || why == .incomplete }
+    }
+
+    /// The pause that ends a turn, from Smart Turn's `probability` that it
+    /// is complete (nil: no answer), what the words so far say
+    /// (`wordsUnfinished`: `pauseToEndTurn` gives the long pause;
+    /// `speechHeard`: the turn has words), whether the model has the call's
+    /// language, and the Settings pause's `scale`.
+    /// - Complete: `smartTurnGrace` times the setting, never under
+    ///   `smartTurnFloor`, and never longer than the word rule's own pause:
+    ///   the model hearing it finished never makes the wait longer.
+    /// - Not complete: `smartTurnWait`, and asked again at the next pause.
+    /// - The word rule (`pauseToEndTurn`, times the setting), as before
+    ///   Smart Turn: no words yet, no answer, a language it doesn't have,
+    ///   and a "complete" whose words sound unfinished, which the model
+    ///   alone doesn't shorten.
+    static func smartTurnPause(probability: Float?, wordsUnfinished: Bool, speechHeard: Bool, languageHeard: Bool,
+                               scale: Double) -> SmartTurnPause {
+        let rule = (wordsUnfinished ? longTurnPause : turnPause) * scale
+        guard languageHeard else { return SmartTurnPause(seconds: rule, why: .language) }
+        guard speechHeard else { return SmartTurnPause(seconds: rule, why: .noWords) }
+        guard let probability, probability.isFinite else { return SmartTurnPause(seconds: rule, why: .noAnswer) }
+        guard probability >= smartTurnComplete else {
+            return SmartTurnPause(seconds: max(smartTurnWait, rule), why: .incomplete)
+        }
+        guard !wordsUnfinished else { return SmartTurnPause(seconds: rule, why: .unfinishedWords) }
+        return SmartTurnPause(seconds: min(rule, max(smartTurnGrace * scale, smartTurnFloor)), why: .complete)
+    }
+
+    /// A probability as the log and a recording's events write it: whole
+    /// thousandths.
+    static func perMille(_ probability: Float) -> Int {
+        Int((probability * 1000).rounded())
+    }
+
     /// How long after the audio speech recognition may still hand over its
     /// words: a first value. In the owner's first call (2026-12-11) guesses
     /// came in bursts about a second apart, each reaching the audio fed by
@@ -1378,9 +1479,11 @@ enum VoiceText {
     // MARK: - Speculative replies
 
     /// How the turn's words came to look whole (`wordsLookWhole`): a final
-    /// result ran to the turn's last sound, or the audio after the gate's
-    /// close passed `lateWordsBound` without one.
-    enum WholeBy: String { case final, quiet }
+    /// result ran to the turn's last sound, the audio after the gate's
+    /// close passed `lateWordsBound` without one, or Smart Turn heard the
+    /// turn complete (only once it decides the pause,
+    /// `VoiceListener.smartTurnActs`).
+    enum WholeBy: String { case final, quiet, smart }
 
     /// What `wordsLookWhole` makes of the turn so far.
     enum Wholeness: Equatable {
@@ -1423,12 +1526,21 @@ enum VoiceText {
     /// would be thrown away when "tests" came. The final rule waits for
     /// that final, about 0.2 s after the close; the quiet rule is for a
     /// stretch whose final doesn't come on its own.
+    ///
+    /// `smartTurn` is Smart Turn's verdict on this close (`smartTurnPause`'s
+    /// reason), given only while it decides the pause
+    /// (`VoiceListener.smartTurnActs`): heard complete, the words look
+    /// whole at once (`smart`), as the plan has it, a final or not; heard
+    /// not complete, not on this close, as the user likely goes on and the
+    /// pause waits `smartTurnWait` for it.
     static func wordsLookWhole(_ turn: String, gateShut: Bool, pauseFromClose: Bool, pauseRestarted: Bool,
                                stretchOpen: Bool, lastFinalEnd: Double?, lastSound: Double?,
-                               fedSinceClose: Double) -> Wholeness {
+                               fedSinceClose: Double, smartTurn: SmartTurnWhy? = nil) -> Wholeness {
         guard gateShut, pauseFromClose, !pauseRestarted, let lastSound, !words(turn).isEmpty else { return .notYet }
         guard pauseToEndTurn(after: turn) <= turnPause else { return .notYet }
+        if smartTurn == .incomplete { return .notYet }
         if !stretchOpen, let end = lastFinalEnd, end >= lastSound - wholeFinalMargin { return .whole(.final) }
+        if smartTurn == .complete { return .whole(.smart) }
         let left = lateWordsBound - fedSinceClose
         return left <= 1e-6 ? .whole(.quiet) : .checkAgain(after: left)
     }

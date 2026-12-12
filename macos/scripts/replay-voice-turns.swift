@@ -10,7 +10,7 @@
 // copy:
 //
 //   scripts/replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>]
-//                                 [--pause short|normal|long] [--words]
+//                                 [--pause short|normal|long] [--words] [--smart]
 //
 // The recordings are in the app's data folder, in `voice-recordings/`:
 // `~/Library/Application Support/Wortel Dev/voice-recordings/` for a Debug
@@ -56,6 +56,20 @@
 // before the quiet began until the sound came back. A pause mark is a
 // cut-off when a turn ended in its pause; an end mark gets the time from the
 // last sound to the turn's end in its pause, or "not ended there".
+//
+// --smart: Smart Turn (`VoiceTurnDetector`, the app's own, with the model
+// from `Resources/SmartTurn.mlpackage`, compiled by the wrapper) judges each
+// pause, and its policy (`VoiceText.smartTurnPause`) ends turns of its own
+// beside today's rule; with a marks file both are counted. In --gate-only it
+// is asked at every close the gate hears, on the turn's audio from its first
+// sound (less `VoiceText.smartTurnPreRoll`) to the close, the turn being
+// today's rule's, as the app's watching mode has it. With no words, every
+// sound is taken for speech whose words sound finished, so the policy is
+// the model's: "complete" its short pause, "not complete" its long wait.
+// That asks the model about every sound, which the app never does (it waits
+// for words): a cough's or a key's probability means nothing. In full mode
+// the listener judges as in a call, and its `smart` events are read back:
+// the policy's turn ends are placed at the close plus the policy's pause.
 
 import AVFAudio
 import Foundation
@@ -81,6 +95,20 @@ struct Mark {
     let end: Bool
 }
 
+/// A pause Smart Turn judged: where the gate closed and when that was heard
+/// (the end of the buffer it closed in), the answer in thousandths, how
+/// long it took (ms) and how much of the turn it heard (s), and the policy's
+/// pause from then and why.
+struct Judgement {
+    let close: Double
+    let heardAt: Double
+    var probability: Int?
+    var took: Int?
+    var heard: Double?
+    var policy: Double?
+    var why: String?
+}
+
 /// What the events file says.
 struct Events {
     var rate: Double?
@@ -90,6 +118,8 @@ struct Events {
     var voice: [(at: Double, audible: Bool)] = []
     var gate: [GateChange] = []
     var turns: [TurnEnd] = []
+    /// The call's own Smart Turn judgements (`smart p=` lines).
+    var smart: [(at: Double, probability: Int)] = []
 
     init(_ text: String) {
         for line in text.split(separator: "\n") where !line.hasPrefix("#") {
@@ -112,6 +142,7 @@ struct Events {
             case "gate open": gate.append(GateChange(at: at, open: true, run: Double(values["run"] ?? "") ?? 0))
             case "gate close": gate.append(GateChange(at: at, open: false, run: Double(values["quiet"] ?? "") ?? 0))
             case "turn end": turns.append(TurnEnd(at: at, kind: values["kind"] ?? "?", words: values["words"].flatMap(Int.init)))
+            case "smart": if let p = values["p"].flatMap(Int.init) { smart.append((at, p)) }
             default: break
             }
         }
@@ -184,55 +215,109 @@ func pcm(_ samples: [Float], _ range: (start: Int, frames: Int), rate: Double) -
 
 // MARK: - Gate only
 
+/// What a replay found: the gate's changes and today's turn ends, and with
+/// --smart the pauses Smart Turn judged and the policy's own turn ends.
+struct Replay {
+    var gate: [GateChange] = []
+    var turns: [TurnEnd] = []
+    var judgements: [Judgement] = []
+    var policyTurns: [TurnEnd]?
+}
+
+/// Smart Turn for a replay: the app's detector on the model the wrapper
+/// compiled, and the call's language.
+struct Smart {
+    let detector: VoiceTurnDetector
+    let languageHeard: Bool
+}
+
 /// The gate and the pause, as `VoiceListener` runs them, without words:
 /// each buffer measured as the microphone's tap does
 /// (`VoiceAudio.windowLoudness`), the gate stepped once a window, its change
 /// heard at the end of the buffer it happened in, and the pause timed from
 /// then (`VoiceText.pauseToEndTurn` of no words: the short pause). A gate
 /// that opens again before the pause runs out keeps the turn going; a tie
-/// is said, as in a call it goes either way.
-func gateOnly(_ samples: [Float], rate: Double, events: Events, scale: Double) -> (gate: [GateChange], turns: [TurnEnd]) {
+/// is said, as in a call it goes either way. With `smart`, the detector's
+/// ring is fed each buffer as the listener's feeder feeds it, the model is
+/// asked at each close, and the policy's pause runs beside today's.
+@MainActor
+func gateOnly(_ samples: [Float], rate: Double, events: Events, scale: Double, smart: Smart?) async -> Replay {
     var gate = VoiceText.Gate()
     let levels = UnsafeMutableBufferPointer<Float>.allocate(capacity: VoiceText.Gate.maxWindows)
     defer { levels.deallocate() }
     let pause = VoiceText.pauseToEndTurn(after: "") * scale
-    var changes: [GateChange] = []
-    var turns: [TurnEnd] = []
+    var result = Replay()
+    if smart != nil { result.policyTurns = [] }
     var deadline: Double?
+    var policyDeadline: Double?
+    // Where today's turn's first sound began, for the model's window.
+    var soundStart: Double?
     for range in buffers(count: samples.count, rate: rate, seconds: events.bufferSeconds) {
         let buffer = pcm(samples, range, rate: rate)
         let start = Double(range.start) / rate
         let end = Double(range.start + range.frames) / rate
         // The pause ran out before this buffer's changes were heard.
         if let due = deadline, due < end - 1e-9 {
-            turns.append(TurnEnd(at: due, kind: "pause ran out", words: nil))
+            result.turns.append(TurnEnd(at: due, kind: "pause ran out", words: nil))
             deadline = nil
+            soundStart = nil
         }
+        if let due = policyDeadline, due < end - 1e-9 {
+            result.policyTurns?.append(TurnEnd(at: due, kind: "policy", words: nil))
+            policyDeadline = nil
+        }
+        smart?.detector.append(buffer)
         let count = VoiceAudio.windowLoudness(of: buffer, into: levels)
         guard count > 0 else { continue }
         let overVoice = events.voiceAudible(at: start)
         let window = Double(range.frames) / rate / Double(count)
         for index in 0..<count {
             guard let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice) else { continue }
-            changes.append(GateChange(at: change.at, open: change.talking, run: change.run))
+            result.gate.append(GateChange(at: change.at, open: change.talking, run: change.run))
             if change.talking {
                 if let due = deadline, abs(due - end) < 1e-9 {
-                    turns.append(TurnEnd(at: due, kind: "pause ran out (a tie with the gate opening again: in a call, either)", words: nil))
+                    result.turns.append(TurnEnd(at: due, kind: "pause ran out (a tie with the gate opening again: in a call, either)", words: nil))
+                    soundStart = nil
                 }
                 deadline = nil
+                policyDeadline = nil
+                if soundStart == nil { soundStart = change.runStart }
             } else {
                 deadline = end + pause
+                if let smart, let from = soundStart {
+                    let judged = await judge(smart, from: from, close: change.at, heardAt: end, scale: scale)
+                    result.judgements.append(judged)
+                    policyDeadline = end + (judged.policy ?? pause)
+                }
             }
         }
     }
-    if let due = deadline { turns.append(TurnEnd(at: due, kind: "pause ran out", words: nil)) }
-    return (changes, turns)
+    if let due = deadline { result.turns.append(TurnEnd(at: due, kind: "pause ran out", words: nil)) }
+    if let due = policyDeadline { result.policyTurns?.append(TurnEnd(at: due, kind: "policy", words: nil)) }
+    return result
+}
+
+/// The model asked about the pause closed at `close`, on the turn's audio
+/// from `from` (less the pre-roll) to the close, and the policy's pause:
+/// every sound taken for speech whose words sound finished.
+@MainActor
+func judge(_ smart: Smart, from: Double, close: Double, heardAt: Double, scale: Double) async -> Judgement {
+    let rate = Double(VoiceTurnDetector.sampleRate)
+    let answer = await withCheckedContinuation { (done: CheckedContinuation<VoiceTurnDetector.Answer?, Never>) in
+        smart.detector.complete(from: Int(((from - VoiceText.smartTurnPreRoll) * rate).rounded()),
+                                through: Int((close * rate).rounded())) { done.resume(returning: $0) }
+    }
+    let policy = VoiceText.smartTurnPause(probability: answer?.probability, wordsUnfinished: false, speechHeard: true,
+                                          languageHeard: smart.languageHeard, scale: scale)
+    return Judgement(close: close, heardAt: heardAt, probability: answer.map { VoiceText.perMille($0.probability) },
+                     took: answer.map { Int(($0.seconds * 1000).rounded()) }, heard: answer?.heard,
+                     policy: policy.seconds, why: policy.why.rawValue)
 }
 
 // MARK: - Full: the real listener
 
 @MainActor
-func full(_ samples: [Float], rate: Double, events: Events, pause: String, words: Bool) async -> (gate: [GateChange], turns: [TurnEnd]) {
+func full(_ samples: [Float], rate: Double, events: Events, pause: String, words: Bool, smartModel: URL?) async -> Replay {
     // Asks nothing: only reads whether it was allowed.
     guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
         fail("""
@@ -243,9 +328,13 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     // The pause the listener reads (`VoiceSettings.pause`), in memory only.
     UserDefaults.standard.register(defaults: [VoiceSettings.Key.pause: pause])
     let listener = VoiceListener()
+    // Smart Turn only with --smart: a program has no bundled model.
+    listener.turnDetectorModel = smartModel
     var changes: [GateChange] = []
     var turns: [TurnEnd] = []
     var texts: [String] = []
+    var judgements: [Judgement] = []
+    var policyTurns: [TurnEnd] = []
     listener.onMark = { event, at in
         let parts = event.split(separator: " ")
         func value(_ key: String) -> String? {
@@ -257,6 +346,20 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             changes.append(GateChange(at: at, open: false, run: Double(value("quiet") ?? "") ?? 0))
         } else if event.hasPrefix("turn end") {
             turns.append(TurnEnd(at: at, kind: value("kind") ?? "?", words: value("words").flatMap(Int.init)))
+        } else if event.hasPrefix("smart p=") {
+            judgements.append(Judgement(close: at, heardAt: at, probability: value("p").flatMap(Int.init),
+                                        took: value("ms").flatMap(Int.init), heard: value("heard").flatMap(Double.init)))
+        } else if event.hasPrefix("smart pause") || event.hasPrefix("smart turn") {
+            // The policy's pause for the pause judged at `at`; it ends a turn
+            // there when it would have cut the user off, or the turn ended.
+            let policy = value("policy").flatMap(Double.init)
+            if let index = judgements.lastIndex(where: { abs($0.close - at) < 1e-6 }) {
+                judgements[index].policy = policy
+                judgements[index].why = value("why")
+            }
+            if let policy, policy >= 0, event.hasPrefix("smart turn") || value("cutoff") == "yes" {
+                policyTurns.append(TurnEnd(at: at + policy, kind: "policy", words: nil))
+            }
         }
     }
     listener.onTurn = { turn, _ in texts.append(turn) }
@@ -306,7 +409,7 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             next += 1
         }
     }
-    return (changes, turns)
+    return Replay(gate: changes, turns: turns, judgements: judgements, policyTurns: smartModel == nil ? nil : policyTurns)
 }
 
 // MARK: - The report
@@ -334,12 +437,21 @@ func gap(for t: Double, in gaps: [Gap]) -> Gap? {
     gaps.filter { $0.quietFrom - 0.5 <= t && t <= $0.resumed }.min { abs($0.quietFrom - t) < abs($1.quietFrom - t) }
 }
 
-func report(_ result: (gate: [GateChange], turns: [TurnEnd]), events: Events, length: Double, marks: [Mark]?) {
+/// A judged pause as the report prints it.
+func describe(_ judged: Judgement) -> String {
+    var line = "smart at the close \(seconds(judged.close)): p=" + (judged.probability.map { "\($0)" } ?? "-")
+    if let took = judged.took, let heard = judged.heard { line += String(format: " (%d ms, %.2f s heard)", took, heard) }
+    if let policy = judged.policy { line += ", policy \(seconds(policy)) s" + (judged.why.map { " (\($0))" } ?? "") }
+    return line
+}
+
+func report(_ result: Replay, events: Events, length: Double, marks: [Mark]?) {
     let pauses = gaps(result.gate, end: length)
     func lastSound(before t: Double) -> Double? {
         pauses.last { $0.quietFrom <= t && t <= $0.resumed + 1e-9 }?.quietFrom
     }
     var changes = result.gate[...]
+    var judged = result.judgements[...]
     for (number, turn) in result.turns.enumerated() {
         var line = "turn \(number + 1):"
         var gateParts: [String] = []
@@ -354,9 +466,19 @@ func report(_ result: (gate: [GateChange], turns: [TurnEnd]), events: Events, le
         if let sound = lastSound(before: turn.at) { line += ", \(seconds(turn.at - sound)) s after the last sound" }
         print(line)
         if let text = turn.text { print("        \"\(text)\"") }
+        while let next = judged.first, next.close <= turn.at + 1e-9 {
+            judged = judged.dropFirst()
+            print("        " + describe(next))
+        }
     }
     for change in changes {
         print("after the last turn: gate \(change.open ? "opened" : "closed") \(seconds(change.at))")
+    }
+    for next in judged { print("after the last turn: " + describe(next)) }
+    if let policy = result.policyTurns {
+        print("\nThe policy's turn ends (Smart Turn): " + (policy.isEmpty ? "none"
+            : policy.map { end in seconds(end.at) + (lastSound(before: end.at).map { " (\(seconds(end.at - $0)) s after the last sound)" } ?? "") }
+                .joined(separator: ", ")))
     }
     // How near the replay's gate came to the call's own, from the events file.
     if !events.gate.isEmpty {
@@ -365,9 +487,21 @@ func report(_ result: (gate: [GateChange], turns: [TurnEnd]), events: Events, le
         }.count
         print("\nIn the call: \(events.gate.count) gate changes, \(matched) of them within 0.06 s in this replay (\(result.gate.count) here).")
         print("In the call, turns ended at: " + events.turns.map { "\(seconds($0.at)) (\($0.kind), \($0.words ?? 0) words)" }.joined(separator: ", "))
+        if !events.smart.isEmpty {
+            print("In the call, Smart Turn judged: " + events.smart.map { "\(seconds($0.at)) p=\($0.probability)" }.joined(separator: ", "))
+        }
     }
     guard let marks else { return }
-    print("\nMarks:")
+    count(marks, turns: result.turns, pauses: pauses, title: "Marks, today's rule")
+    if let policy = result.policyTurns {
+        count(marks, turns: policy, pauses: pauses, title: "Marks, the policy (Smart Turn)")
+    }
+}
+
+/// The marks against one rule's turn ends: each pause mark kept or cut off,
+/// each end mark's time from the last sound to the turn's end.
+func count(_ marks: [Mark], turns: [TurnEnd], pauses: [Gap], title: String) {
+    print("\n\(title):")
     var cutOffs = 0, pauseMarks = 0, endMarks = 0
     var delays: [Double] = []
     for mark in marks {
@@ -376,7 +510,7 @@ func report(_ result: (gate: [GateChange], turns: [TurnEnd]), events: Events, le
             if mark.end { endMarks += 1 } else { pauseMarks += 1 }
             continue
         }
-        let ended = result.turns.first { $0.at >= gap.quietFrom && $0.at < gap.resumed }
+        let ended = turns.first { $0.at >= gap.quietFrom && $0.at < gap.resumed }
         if mark.end {
             endMarks += 1
             if let ended {
@@ -412,7 +546,7 @@ enum ReplayVoiceTurns {
     @MainActor
     static func main() async {
         var arguments = Array(CommandLine.arguments.dropFirst())
-        var gateOnlyMode = false, words = false
+        var gateOnlyMode = false, words = false, smart = false
         var marksURL: URL?, pause: String?
         var recording: URL?
         while !arguments.isEmpty {
@@ -420,6 +554,7 @@ enum ReplayVoiceTurns {
             switch argument {
             case "--gate-only": gateOnlyMode = true
             case "--words": words = true
+            case "--smart": smart = true
             case "--marks":
                 guard !arguments.isEmpty else { fail("--marks needs a file.") }
                 marksURL = URL(fileURLWithPath: arguments.removeFirst())
@@ -429,7 +564,7 @@ enum ReplayVoiceTurns {
                 }
                 pause = arguments.removeFirst()
             case "-h", "--help":
-                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words]")
+                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart]")
                 exit(0)
             default:
                 guard recording == nil, !argument.hasPrefix("-") else { fail("Unknown argument: \(argument)") }
@@ -447,9 +582,26 @@ enum ReplayVoiceTurns {
         let length = Double(samples.count) / rate
         let marks = marksURL.map(readMarks)
         print("\(recording.lastPathComponent): \(seconds(length)) s at \(Int(rate)) Hz, \(seconds(events.bufferSeconds)) s buffers, pause \(pauseName) (\(scale)), \(gateOnlyMode ? "gate only" : "speech recognition, \(events.language)").\n")
-        let result = gateOnlyMode
-            ? gateOnly(samples, rate: rate, events: events, scale: scale)
-            : await full(samples, rate: rate, events: events, pause: pauseName, words: words)
+        // The model the wrapper compiled (`SmartTurn.mlmodelc`).
+        var smartModel: URL?
+        if smart {
+            guard let path = ProcessInfo.processInfo.environment["WORTEL_SMART_TURN_MODEL"] else {
+                fail("--smart needs the compiled model: run this through replay-voice-turns.sh.")
+            }
+            guard Int(rate) == VoiceTurnDetector.sampleRate else {
+                fail("--smart needs a recording at \(VoiceTurnDetector.sampleRate) Hz, as the model hears; this one is \(Int(rate)) Hz.")
+            }
+            smartModel = URL(fileURLWithPath: path)
+        }
+        let result: Replay
+        if gateOnlyMode {
+            let judge = smartModel.map {
+                Smart(detector: VoiceTurnDetector(modelURL: $0), languageHeard: VoiceText.smartTurnHears(language: events.language))
+            }
+            result = await gateOnly(samples, rate: rate, events: events, scale: scale, smart: judge)
+        } else {
+            result = await full(samples, rate: rate, events: events, pause: pauseName, words: words, smartModel: smartModel)
+        }
         report(result, events: events, length: length, marks: marks)
         exit(0)
     }

@@ -1595,6 +1595,34 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   refused; reading calls keep the looser match. The worst left is a
   withdrawn call that asks for exactly what the next turn asks, which runs
   once, as wanted.
+- **2026-12-12. A voice call has Smart Turn, converted to Core ML by us, in
+  Debug builds only, and it only watches.** The pause rule can't tell a
+  finished sentence from a pause mid-thought except by its last words.
+  Smart Turn v3.2 (Daily's, for Pipecat, BSD-2-Clause, 23 languages with
+  Dutch among them) hears it from the sound: a Whisper Tiny encoder and a
+  small classifier, 8 s of 16 kHz in, a probability out. Core ML rather
+  than the ONNX file it ships as: no runtime to add (onnxruntime would be
+  the app's first large dependency for one model), and it can use the
+  Neural Engine. Our own conversion, as nobody publishes one for it: the
+  model rebuilt in PyTorch from the unquantised ONNX weights at a pinned
+  revision, the log-mel front end inside it so Swift hands it raw samples,
+  the front end in fp32 and the encoder in fp16, the weights palettised to
+  8 bits, 9 MB (`macos/scripts/smart-turn/README.md` has the hashes and
+  the checks: within 0.046 of the original on 22 test clips, none on the
+  other side of 0.5). The int8 ONNX was not the source: it is up to 0.69
+  away from the full model on the same clips. In the Debug app only, as
+  the call is: `project.yml` leaves it out of the Release configuration,
+  so a release doesn't grow by 9 MB for a feature it doesn't have. It
+  watches first: it is asked at each pause and its policy (complete: end
+  0.25 s after the close, never under 0.5 s; not complete: wait up to 3 s)
+  is logged beside what the word rule did, cut-offs and time saved or
+  cost, while every turn ends exactly as before. On synthetic speech it
+  took sentences cut off mid-clause with a falling tone for finished (0.82
+  to 0.99), and its job is exactly those pauses, so it decides only once
+  the owner's recorded turns, Dutch and English, say it cuts off less and
+  keeps the user waiting less. A speech detector (Silero VAD) in place of
+  the loudness gate was planned with it and is not built: the gate's close
+  asks the model well enough to judge it.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

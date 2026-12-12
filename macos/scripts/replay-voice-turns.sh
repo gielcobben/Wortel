@@ -5,13 +5,17 @@
 # What it does, the modes, the marks file: the header of the .swift file.
 #
 #   scripts/replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>]
-#                                 [--pause short|normal|long] [--words]
+#                                 [--pause short|normal|long] [--words] [--smart]
+#
+# With --smart it also compiles the app's Smart Turn model
+# (Resources/SmartTurn.mlpackage, again only when it changed) and hands it on.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 app="$here/../Wortel"
 bin="${TMPDIR:-/tmp}/wortel-replay-voice-turns"
 set -- "$here/replay-voice-turns.swift" \
     "$app/Voice/VoiceText.swift" "$app/Voice/VoiceAudio.swift" "$app/Voice/VoiceListener.swift" \
+    "$app/Voice/VoiceTurnDetector.swift" \
     "$app/Voice/VoiceSettings.swift" "$app/DataDirectory.swift" \
     "$app/Sessions/AgentAnswer.swift" "$app/Sessions/AgentFiles.swift" -- "$@"
 build=no
@@ -30,4 +34,16 @@ if [ "$build" = yes ]; then
 fi
 while [ "$1" != "--" ]; do shift; done
 shift
+for argument in "$@"; do
+    if [ "$argument" = "--smart" ]; then
+        package="$here/../Resources/SmartTurn.mlpackage"
+        compiled="${TMPDIR:-/tmp}/wortel-replay-smart-turn"
+        if [ ! -d "$compiled/SmartTurn.mlmodelc" ] || [ -n "$(find "$package" -newer "$compiled/SmartTurn.mlmodelc" -print -quit)" ]; then
+            rm -rf "$compiled"
+            mkdir -p "$compiled"
+            xcrun coremlcompiler compile "$package" "$compiled" >/dev/null
+        fi
+        export WORTEL_SMART_TURN_MODEL="$compiled/SmartTurn.mlmodelc"
+    fi
+done
 exec "$bin" "$@"

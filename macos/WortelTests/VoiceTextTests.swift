@@ -444,6 +444,99 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(look("and um", fed: 1), .notYet)
     }
 
+    /// Once Smart Turn decides, its "complete" makes the words look whole
+    /// at the close, before a final has come; its "not complete" holds a
+    /// speculation off on that close. A final still says `final` first, and
+    /// nothing it says overrides the rule's own refusals.
+    func testSmartTurnInTheWordsLookingWhole() {
+        func look(_ turn: String = "Can you run the tests?", shut: Bool = true, restarted: Bool = false,
+                  open: Bool = true, finalEnd: Double? = nil, fed: Double = 0.01,
+                  smart: VoiceText.SmartTurnWhy?) -> VoiceText.Wholeness {
+            VoiceText.wordsLookWhole(turn, gateShut: shut, pauseFromClose: true, pauseRestarted: restarted,
+                                     stretchOpen: open, lastFinalEnd: finalEnd, lastSound: 5.0, fedSinceClose: fed,
+                                     smartTurn: smart)
+        }
+        // Without it, as before: a guess open just after the close waits.
+        XCTAssertEqual(look(smart: nil), .checkAgain(after: VoiceText.lateWordsBound - 0.01))
+        XCTAssertEqual(look(smart: .complete), .whole(.smart))
+        XCTAssertEqual(look(open: false, finalEnd: 4.95, smart: .complete), .whole(.final))
+        // Not complete: not on this close, even with half a second gone or
+        // a final run to the last sound.
+        XCTAssertEqual(look(fed: 0.8, smart: .incomplete), .notYet)
+        XCTAssertEqual(look(open: false, finalEnd: 4.95, smart: .incomplete), .notYet)
+        // The word rule's reasons leave it as without the model.
+        XCTAssertEqual(look(smart: .noAnswer), .checkAgain(after: VoiceText.lateWordsBound - 0.01))
+        XCTAssertEqual(look(smart: .unfinishedWords), .checkAgain(after: VoiceText.lateWordsBound - 0.01))
+        // Never with the gate open, the pause restarted, words that sound
+        // unfinished, or no words.
+        XCTAssertEqual(look(shut: false, smart: .complete), .notYet)
+        XCTAssertEqual(look(restarted: true, smart: .complete), .notYet)
+        XCTAssertEqual(look("run the tests and", smart: .complete), .notYet)
+        XCTAssertEqual(look("", smart: .complete), .notYet)
+    }
+
+    // MARK: - Smart Turn
+
+    /// The pause that ends a turn by Smart Turn's policy, each branch: the
+    /// model's complete and not, and every way the word rule keeps it.
+    func testSmartTurnPause() {
+        func pause(_ p: Float?, unfinished: Bool = false, speech: Bool = true, language: Bool = true,
+                   scale: Double = 1) -> VoiceText.SmartTurnPause {
+            VoiceText.smartTurnPause(probability: p, wordsUnfinished: unfinished, speechHeard: speech,
+                                     languageHeard: language, scale: scale)
+        }
+        func check(_ got: VoiceText.SmartTurnPause, _ seconds: TimeInterval, _ why: VoiceText.SmartTurnWhy,
+                   line: UInt = #line) {
+            XCTAssertEqual(got.seconds, seconds, accuracy: 1e-9, line: line)
+            XCTAssertEqual(got.why, why, line: line)
+        }
+        // Complete: the grace, never under the floor, and never longer than
+        // the word rule's own pause at that setting.
+        check(pause(0.97), 0.5, .complete)
+        check(pause(0.5), 0.5, .complete)
+        check(pause(0.97, scale: 1.5), 0.5, .complete)
+        check(pause(0.97, scale: 0.7), 0.49, .complete)
+        check(pause(0.97, scale: 3), 0.75, .complete)
+        XCTAssertTrue(pause(0.97).byModel)
+        // Not complete: the long wait, whatever the words; a setting whose
+        // word rule waits longer keeps that.
+        check(pause(0.499), 3, .incomplete)
+        check(pause(0.02, unfinished: true), 3, .incomplete)
+        check(pause(0.02, unfinished: true, scale: 2.5), 3.75, .incomplete)
+        XCTAssertTrue(pause(0.1).byModel)
+        // Complete, but the words stop mid-sentence: the model alone
+        // doesn't shorten it.
+        check(pause(0.99, unfinished: true), 1.5, .unfinishedWords)
+        check(pause(0.99, unfinished: true, scale: 0.7), 1.05, .unfinishedWords)
+        XCTAssertFalse(pause(0.99, unfinished: true).byModel)
+        // No words yet (a cough, typing, or words still to come): never the
+        // model's, whatever it said.
+        check(pause(0.99, speech: false), 0.7, .noWords)
+        check(pause(0.01, speech: false), 0.7, .noWords)
+        check(pause(nil, unfinished: true, speech: false), 1.5, .noWords)
+        // No answer, or one that isn't a number.
+        check(pause(nil), 0.7, .noAnswer)
+        check(pause(nil, unfinished: true, scale: 1.5), 2.25, .noAnswer)
+        check(pause(.nan), 0.7, .noAnswer)
+        // A language it doesn't have, before anything else.
+        check(pause(0.99, language: false), 0.7, .language)
+        check(pause(0.01, speech: false, language: false), 0.7, .language)
+        XCTAssertFalse(pause(0.99, language: false).byModel)
+    }
+
+    /// Its languages by code, from the recogniser's identifiers.
+    func testSmartTurnLanguages() {
+        for identifier in ["en-US", "en_GB", "nl-NL", "nl", "de-DE", "zh-Hans-CN", "nb-NO", "pt-BR"] {
+            XCTAssertTrue(VoiceText.smartTurnHears(language: identifier), identifier)
+        }
+        for identifier in ["sv-SE", "he-IL", "", "eng"] {
+            XCTAssertFalse(VoiceText.smartTurnHears(language: identifier), identifier)
+        }
+        XCTAssertEqual(VoiceText.perMille(0.9304), 930)
+        XCTAssertEqual(VoiceText.perMille(0.0005), 1)
+        XCTAssertEqual(VoiceText.perMille(1), 1000)
+    }
+
     /// The same words are the same turn without case or punctuation; a
     /// word more, a word changed or a number written as digits is not.
     func testTheSameWords() {

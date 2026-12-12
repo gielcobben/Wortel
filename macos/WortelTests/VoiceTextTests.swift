@@ -827,6 +827,34 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(user.floor, VoiceText.UserLevel.ceiling)
     }
 
+    /// The card opens, and stays, whole on its screen: clear of the Dock
+    /// and the menu bar, moved the least that does it.
+    func testTheCardIsFittedIntoView() {
+        // A 2560 by 1440 screen with a 90pt Dock and a 30pt menu bar.
+        let visible = CGRect(x: 0, y: 90, width: 2560, height: 1320)
+        // Left at the bottom of a screen with no Dock: its lower part is
+        // under this one's Dock. It comes up to 16pt above it, and stays
+        // where it was across.
+        XCTAssertEqual(VoiceText.cardFitted(CGRect(x: 44, y: 31, width: 420, height: 134), in: visible, inset: 16),
+                       CGPoint(x: 44, y: 106))
+        // In view already: left alone, against an edge or not.
+        XCTAssertEqual(VoiceText.cardFitted(CGRect(x: 0, y: 90, width: 420, height: 134), in: visible, inset: 16),
+                       CGPoint(x: 0, y: 90))
+        XCTAssertEqual(VoiceText.cardFitted(CGRect(x: 900, y: 600, width: 420, height: 134), in: visible, inset: 16),
+                       CGPoint(x: 900, y: 600))
+        // Past the right edge and up under the menu bar: in from both.
+        XCTAssertEqual(VoiceText.cardFitted(CGRect(x: 2300, y: 1350, width: 420, height: 134), in: visible, inset: 16),
+                       CGPoint(x: 2560 - 16 - 420, y: 1410 - 16 - 134))
+        // Left of a screen that begins elsewhere.
+        XCTAssertEqual(VoiceText.cardFitted(CGRect(x: -500, y: 300, width: 420, height: 134),
+                                            in: CGRect(x: -400, y: 0, width: 800, height: 600), inset: 16).x, -384)
+        // Barely room: the gap is what there is, shared. No room: from the low side.
+        XCTAssertEqual(VoiceText.cardFitted(CGRect(x: -50, y: 0, width: 420, height: 100),
+                                            in: CGRect(x: 0, y: 0, width: 430, height: 600), inset: 16).x, 5)
+        XCTAssertEqual(VoiceText.cardFitted(CGRect(x: 50, y: 0, width: 420, height: 100),
+                                            in: CGRect(x: 0, y: 0, width: 400, height: 600), inset: 16).x, 0)
+    }
+
     /// The loudness measured for the log: the open windows' median and
     /// peak, taken once, and the windows around words by where they ended.
     func testLevelsMeasuredForTheLog() {

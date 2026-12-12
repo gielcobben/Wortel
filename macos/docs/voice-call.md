@@ -928,6 +928,23 @@ talking. For Claude Code, the whole last message is read from its transcript
   lurched after the pointer. A 120 Hz timer runs only while something is
   held. Driven off screen only; the catch distance, the speed and the
   pull are for the owner's hand to judge.
+- The card opens, and stays, whole on its screen (2026-12-12). It used
+  to open wherever its top-left corner had last been, checked only for
+  that corner being in view and for its right side. A place left at the
+  bottom of a screen with no Dock then opened behind the Dock of another:
+  the card's window floats over ordinary windows and under the Dock, and
+  the owner started a call with the card's lower half behind it. Now a
+  card left on a place is remembered by the place's name
+  (`VoiceCallCardPlace`) and opens on that place of the screen it was
+  left on, or of the one the call starts on, 16pt clear of whatever Dock
+  is there. A card left anywhere else opens where it was, moved the least
+  that puts all of it in view (`VoiceText.cardFitted`): an edge that was
+  out of view comes 16pt in, one in view is left alone. And when the
+  screen changes under a call (the Dock shown, hidden or resized, a
+  display plugged in or taken away) the card is fitted again 0.4 s later,
+  on its place if it had one, and where a card asleep in the call button
+  comes back out to is fitted too. The rule is tested; the opening and
+  the screen change are not yet seen in the app.
 - The card comes back out of the call button by moving its own window
   (2026-12-12). Asleep with Wortel in front it shrinks into the titlebar's
   button, top right, and grows back out when Wortel goes behind or the

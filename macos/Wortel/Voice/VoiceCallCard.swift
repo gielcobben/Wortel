@@ -69,6 +69,11 @@ final class VoiceCallCard {
     /// Where the card's top-left corner was left, in screen points, for the
     /// next call, across launches. Debug builds only, like the call.
     private static let placeKey = "VoiceCallCardTopLeft"
+    /// The place the card was left on, by name, when it was on one
+    /// (`Place`): bottom left is bottom left of whatever screen the next
+    /// call opens on, clear of a Dock that wasn't there before. The point
+    /// under `placeKey` is where it was otherwise.
+    private static let placeNameKey = "VoiceCallCardPlace"
     /// The size the card was dragged to (`CardEdges`): its width in points
     /// and its history's rows, two plain numbers. Not there at the
     /// standard size, which a double-click on an edge goes back to.
@@ -165,6 +170,53 @@ final class VoiceCallCard {
                 MainActor.assumeIsolated { self?.placeSoon() }
             }
         }
+        // The Dock shown, hidden or resized, a display plugged in or taken
+        // away: the card stays in view, and on its place if it had one.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refitSoon() }
+        })
+    }
+
+    // MARK: In view
+
+    private var refitting = false
+
+    /// After the screens have settled: the Dock slides, and a display's
+    /// arrival moves windows about for a moment.
+    private func refitSoon() {
+        guard !refitting else { return }
+        refitting = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.refitting = false
+            self?.refit()
+        }
+    }
+
+    /// The card whole on its screen again after the screen changed under
+    /// it: on its place by the new visible frame, or moved the least that
+    /// brings it clear of the Dock and the menu bar. Not while it is held.
+    /// In the call button, it is where it comes back out to that moves.
+    private func refit() {
+        guard let panel, model.shown, dragFrom == nil, resize == nil else { return }
+        let margin = CardHostingView.margin
+        let from = inButton ? (restingOrigin ?? panel.frame.origin) : panel.frame.origin
+        let card = NSRect(x: from.x + margin, y: from.y + margin,
+                          width: panel.frame.width - 2 * margin, height: restingHeight - 2 * margin)
+        let screen = Self.screen(at: NSPoint(x: card.midX, y: card.midY)) ?? panel.screen ?? NSScreen.main
+        guard let visible = screen?.visibleFrame else { return }
+        let at = placed?.origin(card.size, in: visible)
+            ?? VoiceText.cardFitted(card, in: visible, inset: Place.inset)
+        let origin = NSPoint(x: at.x - margin, y: at.y - margin)
+        guard abs(origin.x - from.x) > 0.5 || abs(origin.y - from.y) > 0.5 else { return }
+        if inButton {
+            restingOrigin = origin
+            UserDefaults.standard.set(NSStringFromPoint(NSPoint(x: origin.x, y: origin.y + restingHeight)), forKey: Self.placeKey)
+            return
+        }
+        settle(panel, at: origin, on: screen)
+        savePlace(at: origin)
     }
 
     // MARK: Asleep
@@ -261,20 +313,32 @@ final class VoiceCallCard {
         return NSScreen.screens.first { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(card) }
     }
 
+    /// Where the card's window opens, by its top-left corner: on the place
+    /// it was left on, by that place's name, on the screen it was left on
+    /// if that is still there and otherwise the one the call starts on;
+    /// or where it was left, moved the least that puts all of it in view;
+    /// or bottom left. All of the card, not its corner alone: a place left
+    /// at the bottom of a screen with no Dock opened behind another's Dock
+    /// (`VoiceText.cardFitted`).
     private static func startingTopLeft(size: NSSize, screen: NSScreen?) -> NSPoint {
-        if let saved = UserDefaults.standard.string(forKey: placeKey), let on = cornerScreen() {
-            // Only where some screen still has the card's top-left corner in
-            // view. A card made wider than there is room for to its right
-            // comes back left, whole on that screen.
-            var point = NSPointFromString(saved)
-            let margin = CardHostingView.margin
-            point.x = max(on.visibleFrame.minX - margin, min(point.x, on.visibleFrame.maxX - size.width + margin))
-            return point
+        let margin = CardHostingView.margin
+        let defaults = UserDefaults.standard
+        let card = NSSize(width: size.width - 2 * margin, height: size.height - 2 * margin)
+        // The window's corner from the card's: its clear margin past it.
+        func topLeft(_ origin: NSPoint) -> NSPoint { NSPoint(x: origin.x - margin, y: origin.y - margin + size.height) }
+        let left = cornerScreen()
+        let visible = (left ?? screen)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        if let place = defaults.string(forKey: placeNameKey).flatMap(Place.init(rawValue:)) {
+            return topLeft(place.origin(card, in: visible))
         }
-        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        // The card on its bottom-left place, its window's clear margin past it.
-        let inset = Place.inset - CardHostingView.margin
-        return NSPoint(x: visible.minX + inset, y: visible.minY + inset + size.height)
+        if let saved = defaults.string(forKey: placeKey), left != nil {
+            // Only where some screen still has the card's top-left corner
+            // in view.
+            let point = NSPointFromString(saved)
+            let at = NSRect(x: point.x + margin, y: point.y - size.height + margin, width: card.width, height: card.height)
+            return topLeft(VoiceText.cardFitted(at, in: visible, inset: Place.inset))
+        }
+        return topLeft(Place.bottomLeft.origin(card, in: visible))
     }
 
     /// Dragged anywhere on the card: the window follows the pointer, measured
@@ -408,6 +472,11 @@ final class VoiceCallCard {
         let origin = origin ?? panel.frame.origin
         let topLeft = NSPoint(x: origin.x, y: origin.y + restingHeight)
         UserDefaults.standard.set(NSStringFromPoint(topLeft), forKey: Self.placeKey)
+        if let placed {
+            UserDefaults.standard.set(placed.rawValue, forKey: Self.placeNameKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.placeNameKey)
+        }
     }
 
     // MARK: Places
@@ -418,7 +487,7 @@ final class VoiceCallCard {
     /// bar and the Dock, as the card first opens, bottom left. By the card
     /// at rest: an open history above it gives up rows where there is no
     /// room, as when dragged there by hand.
-    enum Place: CaseIterable {
+    enum Place: String, CaseIterable {
         case bottomLeft, bottom, bottomRight, topLeft, top, topRight, middle
 
         /// The side it keeps as the card's width changes.

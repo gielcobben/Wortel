@@ -190,6 +190,13 @@ size is as it was left. Try it with the card over another app's window,
 and on the second screen if there is one. Your own turns are in the text
 colour now, lighter in weight than the voice's.
 
+**The card and the Dock** (built 2026-12-12, the rule tested, not seen
+in the app). Start a call: the card is whole above the Dock, where it was
+left. Put it bottom left, end the call, make the Dock bigger or move to
+another display, start a call: bottom left again, 16pt above the Dock.
+During a call, turn Dock hiding off and on, or resize the Dock under a
+card at the bottom: it moves clear within half a second.
+
 **The card, snapping** (built 2026-12-12, proved off screen only: its
 feel is the owner's to judge). Move the card slowly into each corner and
 the middles of the top and bottom: it is pulled onto the place a little

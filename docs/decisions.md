@@ -1274,6 +1274,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
+- **2026-12-12. The voice card remembers a place by its name, and is
+  always whole in view.** It opened behind the Dock: its place was a
+  point, saved at the bottom of a screen that had no Dock, and only its
+  top-left corner was checked on opening. A card on a place is now saved
+  as that place, so bottom left is bottom left of any screen, clear of
+  its Dock; any other position is moved the least that shows all of it;
+  and a change of screen or Dock during a call fits it again. Raising the
+  card's window over the Dock was not considered: nothing of Wortel's
+  covers the Dock.
 - **2026-12-12. The voice card snaps to places, and its edges only at
   sizes that mean something.** The owner's idea after resizing it by hand:
   corners, the middles of the top and bottom, the centre, 16pt in; a

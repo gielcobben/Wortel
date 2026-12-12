@@ -998,6 +998,29 @@ enum VoiceText {
     /// (2026-12-11) and was taken out: the owner wants the card as it is.
     /// Muted, it stays out wherever Wortel is: the mute is read at a glance
     /// from the card (2026-12-12).
+    /// Where the card goes so that all of it is in view: `card` moved the
+    /// least that puts it inside `visible`, the screen clear of the menu
+    /// bar and the Dock. An edge that was out of view comes `inset` in
+    /// from that side, so a card brought back doesn't sit against the
+    /// Dock; one already in view is left where it is, against an edge or
+    /// not. Where the card doesn't fit at all, it starts at the low side.
+    ///
+    /// The card used to open wherever its top-left corner had last been,
+    /// checked only for that corner: a place left at the bottom of a
+    /// screen with no Dock opened behind the Dock of another (2026-12-12),
+    /// the card's window being under the Dock's.
+    static func cardFitted(_ card: CGRect, in visible: CGRect, inset: CGFloat) -> CGPoint {
+        func fit(_ at: CGFloat, _ length: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            guard length <= high - low else { return low }
+            let gap = min(inset, (high - low - length) / 2)
+            if at < low { return low + gap }
+            if at + length > high { return high - gap - length }
+            return at
+        }
+        return CGPoint(x: fit(card.minX, card.width, visible.minX, visible.maxX),
+                       y: fit(card.minY, card.height, visible.minY, visible.maxY))
+    }
+
     static func cardPlace(quiet: Quiet?, buttonInView: Bool) -> CardPlace {
         quiet == .asleep && buttonInView ? .inButton : .out
     }

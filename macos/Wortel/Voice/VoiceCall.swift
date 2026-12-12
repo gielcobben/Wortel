@@ -98,6 +98,9 @@ final class VoiceCall {
     private enum Asked { case turn(String), update(String) }
     private var asked: Asked?
     private var pendingUpdates: [String] = []
+    /// One more try at `deliverUpdates`, once the words of a sound can no
+    /// longer be on their way.
+    private var updateRetry: DispatchWorkItem?
     /// What has been said in this call, for `search_this_call`. In memory
     /// only, and gone when the call ends: earlier calls are never searched
     /// (asked for 2026-12-11).
@@ -701,8 +704,10 @@ final class VoiceCall {
             // they answer the voice's question), never a backchannel to a
             // reply they haven't heard. It is taken back, and this turn goes
             // with a note. Kept as a backchannel for a while (2026-12-11), a
-            // "yes" was never sent.
-            takeBack()
+            // "yes" was never sent. A turn whose last words came late
+            // (`TurnEnd.late`) is the turn before, whole, so the mind gets
+            // the sentence and not its last word alone.
+            takeBack(lateWords: end.late)
         }
         if speaker.isInReply {
             // Said over the voice, or in a gap of its reply (a tool waiting
@@ -718,7 +723,7 @@ final class VoiceCall {
         panel.you(turn)
         record.append(.init(at: Date(), who: .user, text: turn))
         asked = .turn(turn)
-        beginReply("turn", end: end)
+        beginReply(end.late ? "late" : "turn", end: end)
         brain.userSaid(turn, state: sessionState())
     }
 
@@ -773,10 +778,12 @@ final class VoiceCall {
     }
 
     /// The user carried on talking before the reply began: it is dropped, and
-    /// their next words go to the mind with a note that they cut in.
-    private func takeBack() {
+    /// their next words go to the mind with a note that they cut in. Or the
+    /// last words of the turn it answers came late (`lateWords`), and the
+    /// whole turn goes again.
+    private func takeBack(lateWords: Bool = false) {
         guard let brain else { return }
-        VoiceAudio.log.notice("thinking: the user talked on, the reply is taken back")
+        VoiceAudio.log.notice("thinking: \(lateWords ? "late words of the turn, the reply is taken back and the turn sent whole" : "the user talked on, the reply is taken back", privacy: .public)")
         confirmInterruption?.cancel()
         logReply("takenBack")
         // A goodbye or a sleep line the user never heard doesn't hang up.
@@ -945,9 +952,22 @@ final class VoiceCall {
     /// over a reply. Nor in the second after a sound, when its words may
     /// still be on their way (`wordsMayStillCome`): the gate used to stay
     /// open that long after a sound, and now closes in a quarter second.
+    /// Held back for that alone, it tries again when the second is over (or,
+    /// the gate still open, a second on): nothing else would, and a cough
+    /// kept an update back until the next turn.
     private func deliverUpdates() {
-        guard state == .listening, !listener.wordsMayStillCome, listener.currentTurn.isEmpty,
+        guard state == .listening, listener.currentTurn.isEmpty,
               brain?.isResponding == false, !pendingUpdates.isEmpty, let brain else { return }
+        guard !listener.wordsMayStillCome else {
+            updateRetry?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.deliverUpdates() }
+            }
+            updateRetry = work
+            let at = listener.wordsMayComeUntil ?? Date().addingTimeInterval(VoiceText.recognitionLag)
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, at.timeIntervalSinceNow), execute: work)
+            return
+        }
         let text = pendingUpdates.joined(separator: "\n\n")
         pendingUpdates = []
         record.append(.init(at: Date(), who: .wortel, text: text))

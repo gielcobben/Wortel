@@ -157,8 +157,8 @@ Touches: `VoiceCall.swift` (the speculation, `talkingChanged`,
 ## 5. Barge-in and the stop gate
 
 **What cutting in does now** (`talkingChanged`, `confirmBargeIn`,
-`wordsArrived`): over the voice the gate needs -32 dBFS (not -42) for 0.2 s
-(0.4 s before step I), then the voice pauses and waits 0.8 s for words, then
+`wordsArrived`): over the voice the gate needs -32 dBFS (not -42), 0.12 s of
+it within 0.24 s (an unbroken 0.2 s in step I, 0.4 s before), then the voice pauses and waits 0.8 s for words, then
 every 0.3 s while the gate is open or closed less than a second, up to 4 s.
 Words stop it only while it is paused or the gate is open. A user speaking
 under -32 dBFS never opens the gate over the voice, and is only acted on

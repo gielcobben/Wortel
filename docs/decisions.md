@@ -1390,7 +1390,32 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the gate closes. The echo rule's margin, two buffers (meant as 43 ms, in
   fact 0.2 s), is two windows, 40 ms: the safe side. Tested with synthetic
   loudness; not yet tried in a call, where the `catch-up` part of the
-  turn's timing line measures the wait.
+  turn's timing line measures the wait. The opening rule and the late
+  words were changed after a review the same day (next entry).
+- **2026-12-11. The voice gate opens on loud time within a span, and a
+  turn's late words join it rather than end it or start one.** A review of
+  the entry above found the run rule kept out the words it was for: speech
+  is onset, closure, vowel and decay, and against envelopes shaped so,
+  over the voice the 0.2 s run opened for "no" and "wait" at -22 dBFS only
+  and almost never for "stop", so barge-in waited for the words. It now
+  opens on 0.1 s of loud windows within 0.16 s (over the voice 0.12 s
+  within 0.24 s) with 0.06 s of them unbroken, which typing a key every
+  80 ms has the loud time for but never the unbroken core; the 0.25 s
+  close is unchanged. Every guess after a close re-timed the pause from
+  it, since a guess starts where its stretch began, before the close, so
+  someone trailing off under the threshold was cut off while still
+  talking: a guess's new words now re-time only within 0.5 s of the close
+  (a final says by its own time), and otherwise start the pause again. Not
+  cutting someone off was put first; the cost is up to half a second on a
+  turn whose last word came late. Words of a turn handed on that come
+  within a second of it join it and it goes again whole, taking back a
+  reply still being thought of, rather than the mind getting the last word
+  as a turn. A stretch is taken as over at a result after where it was
+  finalized, so a "yes" heard first as a final isn't stripped as the old
+  turn's words, and a late final replaces the guess that stood for it
+  rather than doubling it. A finalize still out no longer ends the waiting
+  for later turns; they wait for it, as long and no longer. Tested on
+  envelopes and result sequences; not yet tried in a call.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

@@ -615,20 +615,316 @@ final class VoiceTextTests: XCTestCase {
         }
     }
 
-    /// Over the voice it takes -32 dBFS, not -42, for 0.2 s, not 0.1, so its
-    /// own echo is less likely to pause it.
+    /// Over the voice it takes -32 dBFS, not -42, and 0.12 s of sound, not
+    /// 0.1, so its own echo is less likely to pause it.
     func testOverTheVoiceTheGateTakesLouderAndLonger() {
         for frames in bufferSizes {
-            XCTAssertEqual(gateChanges([(0.5, quiet), (0.15, speech), (1, quiet)], frames: frames, overVoice: true), [], "\(frames)")
-            XCTAssertEqual(gateChanges([(0.5, quiet), (0.15, speech), (1, quiet)], frames: frames).map(\.talking),
+            XCTAssertEqual(gateChanges([(0.5, quiet), (0.1, speech), (1, quiet)], frames: frames, overVoice: true), [], "\(frames)")
+            XCTAssertEqual(gateChanges([(0.5, quiet), (0.1, speech), (1, quiet)], frames: frames).map(\.talking),
                            [true, false], "\(frames)")
             let longer = gateChanges([(0.5, quiet), (0.3, speech), (1, quiet)], frames: frames, overVoice: true)
             XCTAssertEqual(longer.map(\.talking), [true, false], "\(frames)")
-            XCTAssertEqual(longer.first?.at ?? 0, 0.7, accuracy: 0.025, "\(frames)")
+            XCTAssertEqual(longer.first?.at ?? 0, 0.62, accuracy: 0.025, "\(frames)")
             XCTAssertEqual(gateChanges([(0.5, quiet), (1, -38), (1, quiet)], frames: frames, overVoice: true), [], "\(frames)")
             XCTAssertEqual(gateChanges([(0.5, quiet), (1, -38), (1, quiet)], frames: frames).map(\.talking),
                            [true, false], "\(frames)")
         }
+    }
+
+    /// A word as it sounds: stretches of (seconds, dB under its peak), nil
+    /// for none of it (the room, or the voice's echo, `bed`). Each stretch
+    /// is the word's sound and the bed added together.
+    private func word(_ shape: [(Double, Float?)], peak: Float, bed: Float) -> [(seconds: Double, level: Float)] {
+        shape.map { seconds, under in
+            guard let under else { return (seconds, bed) }
+            let power = pow(10, Double(peak + under) / 10) + pow(10, Double(bed) / 10)
+            return (seconds, Float(10 * log10(power)))
+        }
+    }
+
+    /// Onset, closure, vowel and decay, from the textbook shapes: an "s"
+    /// 15 dB under the vowel, a stop's closure as silence, its burst, a
+    /// nasal or a glide leading into the vowel.
+    private let words: [String: [(Double, Float?)]] = [
+        "stop": [(0.10, -15), (0.07, nil), (0.01, -6), (0.02, -6), (0.12, 0), (0.03, -6), (0.08, nil), (0.03, -16)],
+        "no": [(0.06, -10), (0.04, -3), (0.14, 0), (0.06, -8), (0.04, -16)],
+        "wait": [(0.06, -8), (0.04, -2), (0.12, 0), (0.04, -6), (0.06, nil), (0.02, -14)],
+        "okay": [(0.03, -6), (0.09, 0), (0.07, nil), (0.015, -8), (0.04, -4), (0.12, -2), (0.06, -12)],
+    ]
+
+    /// When the gate opens after the word begins, or nil, for each buffer
+    /// length, half a second of bed before it.
+    private func openings(_ sound: [(seconds: Double, level: Float)], bed: Float, overVoice: Bool) -> [Double?] {
+        bufferSizes.map { frames in
+            gateChanges([(0.5, bed)] + sound + [(1, bed)], frames: frames, overVoice: overVoice)
+                .first(where: \.talking).map { $0.at - 0.5 }
+        }
+    }
+
+    /// Words shaped as words open it, in silence and over the voice, at a
+    /// normal and a soft voice. Over the voice, an unbroken run of 0.2 s
+    /// (the rule until 2026-12-11) opened for "no" and "wait" at -22 dBFS
+    /// only, and for "stop" only with 100 ms buffers.
+    func testShortWordsOpenTheGate() {
+        // (word, peak, over the voice, when it opens after the word begins)
+        let table: [(String, Float, Bool, Double?)] = [
+            ("stop", -22, false, 0.1), ("stop", -28, false, 0.27), ("stop", -34, false, 0.28),
+            ("no", -22, false, 0.1), ("no", -28, false, 0.1), ("no", -34, false, 0.16),
+            ("wait", -22, false, 0.1), ("wait", -28, false, 0.1), ("wait", -34, false, 0.11),
+            ("okay", -22, false, 0.1), ("okay", -28, false, 0.1), ("okay", -34, false, 0.11),
+            ("stop", -22, true, 0.29), ("stop", -28, true, 0.32), ("stop", -34, true, nil),
+            ("no", -22, true, 0.13), ("no", -28, true, 0.18), ("no", -34, true, nil),
+            ("wait", -22, true, 0.12), ("wait", -28, true, 0.18), ("wait", -34, true, nil),
+            ("okay", -22, true, 0.12), ("okay", -28, true, 0.23), ("okay", -34, true, nil),
+        ]
+        for (name, peak, overVoice, expected) in table {
+            let bed: Float = overVoice ? -40 : quiet
+            let opened = openings(word(words[name]!, peak: peak, bed: bed), bed: bed, overVoice: overVoice)
+            for (frames, at) in zip(bufferSizes, opened) {
+                let label = "\(name) at \(peak) \(overVoice ? "over the voice" : "in silence"), \(frames) frames"
+                guard let expected else {
+                    XCTAssertNil(at, label)
+                    continue
+                }
+                guard let at else {
+                    XCTFail("\(label): never opened")
+                    continue
+                }
+                XCTAssertEqual(at, expected, accuracy: 0.025, label)
+            }
+        }
+    }
+
+    /// A dip of a window or two in the first 0.1 s of a word doesn't start
+    /// the opening over: it opens one window later, not 0.1 s later.
+    func testADipDoesNotStartTheOpeningAgain() {
+        for frames in [4_800, 480] {
+            let dipped = gateChanges([(0.5, quiet), (0.06, speech), (0.02, quiet), (0.2, speech), (1, quiet)], frames: frames)
+            XCTAssertEqual(dipped.first?.at ?? 0, 0.62, accuracy: 0.015, "\(frames)")
+            let twice = gateChanges([(0.5, quiet), (0.06, speech), (0.04, quiet), (0.2, speech), (1, quiet)], frames: frames,
+                                    overVoice: true)
+            XCTAssertEqual(twice.first?.at ?? 0, 0.66, accuracy: 0.015, "\(frames)")
+        }
+    }
+
+    /// A cough opens it, over the voice too; a click doesn't; typing fast,
+    /// a key every 80 to 125 ms, doesn't, wherever the clicks fall in the
+    /// windows; the voice's echo just under the raised threshold never does.
+    func testSoundsThatAreNotWords() {
+        for overVoice in [false, true] {
+            let bed: Float = overVoice ? -40 : quiet
+            let cough: [(seconds: Double, level: Float)] = [(0.02, -24), (0.08, -18), (0.12, -22), (0.1, -30)]
+            for at in openings(cough, bed: bed, overVoice: overVoice) {
+                XCTAssertEqual(at ?? 0, overVoice ? 0.12 : 0.1, accuracy: 0.025)
+            }
+            XCTAssertEqual(openings([(0.015, -10)], bed: bed, overVoice: overVoice), [nil, nil, nil])
+            for gap in [0.08, 0.09, 0.1, 0.11, 0.125] {
+                for offset in [0, 0.003, 0.007, 0.011, 0.016] {
+                    let typing = Array(repeating: [(0.015, Float(-10)), (gap - 0.015, bed)], count: 10).flatMap { $0 }
+                    XCTAssertEqual(openings([(offset, bed)] + typing, bed: bed, overVoice: overVoice), [nil, nil, nil],
+                                   "every \(gap) s, \(offset) s in, \(overVoice ? "over the voice" : "in silence")")
+                }
+            }
+        }
+        // Hovering at -36 to -33 dBFS, in 10 ms steps.
+        let echo = (0..<200).map { step -> (seconds: Double, level: Float) in (0.01, -36 + Float(step * 7 % 4)) }
+        XCTAssertEqual(openings(echo, bed: -40, overVoice: true), [nil, nil, nil])
+    }
+
+    // MARK: - After the gate closes
+
+    /// Words from before the close, come late, keep the pause from the
+    /// close; words someone is still saying start it again.
+    func testWordsAfterTheCloseRetimeOrRestartThePause() {
+        func after(added: Bool = true, final end: Double? = nil, fed: Double, caughtUp: Bool = false) -> VoiceText.PauseAfterWords {
+            VoiceText.pauseAfterWords(added: added, finalEnd: end, closedAt: 10, fedSinceClose: fed, caughtUp: caughtUp)
+        }
+        // A guess that adds nothing (revised), however late.
+        XCTAssertEqual(after(added: false, fed: 2), .retime)
+        // The last word of a sentence in a guess soon after the close.
+        XCTAssertEqual(after(fed: 0.3), .retime)
+        XCTAssertEqual(after(fed: VoiceText.lateWordsBound), .retime)
+        // Words in a guess later than that: maybe someone trailing off under
+        // the threshold, still talking.
+        XCTAssertEqual(after(fed: 0.6), .restart)
+        XCTAssertEqual(after(fed: 1.4), .restart)
+        // Once recognition has handed over everything up to the close, new
+        // words are after it.
+        XCTAssertEqual(after(fed: 0.2, caughtUp: true), .restart)
+        // A final says for itself: words ending before the close, however
+        // late they come, and words after it.
+        XCTAssertEqual(after(final: 9.7, fed: 0.9), .retime)
+        XCTAssertEqual(after(final: 10.4, fed: 0.6), .restart)
+        XCTAssertEqual(after(final: 10.2, fed: 0.3), .restart)
+    }
+
+    /// Results as recognition hands them over: a guess runs from where its
+    /// stretch began, a final carries its words' own range.
+    private struct Results {
+        var heard = VoiceText.Heard()
+        var joinable = true
+        @discardableResult
+        mutating func guess(_ start: Double, _ text: String) -> VoiceText.Heard.Taken {
+            heard.take(isFinal: false, from: start, to: start + 1, text: text, lateMayJoin: joinable)
+        }
+        @discardableResult
+        mutating func final(_ start: Double, _ end: Double, _ text: String) -> VoiceText.Heard.Taken {
+            heard.take(isFinal: true, from: start, to: end, text: text, lateMayJoin: joinable)
+        }
+    }
+
+    /// The flow seen in the first call: guesses, the stretch's final, the
+    /// next stretch's guesses from where it ended.
+    func testHeardPutsStretchesTogether() {
+        var r = Results()
+        r.guess(0, "can you")
+        r.guess(0, "can you run")
+        r.final(0.2, 1.4, "Can you run")
+        r.guess(1.4, "the tests")
+        XCTAssertEqual(r.heard.text, "Can you run the tests")
+        r.final(1.5, 2.1, "the tests.")
+        XCTAssertEqual(r.heard.text, "Can you run the tests.")
+    }
+
+    /// A stretch's final that comes after the next stretch's first guess
+    /// replaces the guess that stood for it, not adds its words again.
+    func testALateFinalForAStretchAlreadyMovedIsNotDoubled() {
+        var r = Results()
+        r.guess(0, "hello there")
+        r.guess(1.2, "how are")
+        XCTAssertEqual(r.heard.text, "hello there how are")
+        r.final(0.1, 1.0, "Hello there.")
+        XCTAssertEqual(r.heard.text, "Hello there. how are")
+        r.final(1.3, 2.0, "How are you?")
+        XCTAssertEqual(r.heard.text, "Hello there. How are you?")
+    }
+
+    /// The turn ended while its stretch was open, and the stretch's final
+    /// comes after: the words the turn took are left out of it.
+    func testTheRestOfAStretchHandedOnIsTheNewTurns() {
+        var r = Results()
+        r.guess(0, "can you run the")
+        XCTAssertEqual(r.heard.handOn(fed: 2, through: 1.8, remember: false), "can you run the")
+        XCTAssertEqual(r.guess(0, "can you run the tests and"), .words("tests and", trimmed: true))
+        r.final(0.1, 2.6, "Can you run the tests and")
+        XCTAssertEqual(r.heard.text, "tests and")
+    }
+
+    /// After a finalize, the stretch that was open may end with no final of
+    /// its own, and the next guess start where the finalize ran to (by the
+    /// documentation) or at the stretch's start (not ruled out). Either
+    /// way, no words are lost or doubled, in a turn or after a hand-on.
+    func testAStretchFinalizedWithoutAFinal() {
+        // In a turn, the user going on: the next guess at the finalize's time.
+        var r = Results()
+        r.guess(0, "hello there")
+        r.heard.finalizing(through: 1.5)
+        r.guess(1.5, "how are you")
+        XCTAssertEqual(r.heard.text, "hello there how are you")
+        // The same, the next guess back at the stretch's start, carrying on.
+        r = Results()
+        r.guess(0, "hello there")
+        r.heard.finalizing(through: 1.5)
+        r.guess(0, "hello there how are you")
+        XCTAssertEqual(r.heard.text, "hello there how are you")
+        // In a turn, the user's next words a final with no guess before it.
+        r = Results()
+        r.guess(0, "hello there")
+        r.heard.finalizing(through: 1.5)
+        r.final(1.8, 2.1, "Yes.")
+        XCTAssertEqual(r.heard.text, "hello there Yes.")
+        // After a hand-on: a guess at the finalize's time is all new.
+        r = Results()
+        r.guess(0, "can you run the tests")
+        r.heard.finalizing(through: 1.5)
+        _ = r.heard.handOn(fed: 1.7, through: 1.5, remember: false)
+        XCTAssertEqual(r.guess(1.5, "yes"), .words("yes", trimmed: false))
+        XCTAssertEqual(r.heard.text, "yes")
+        // Or back at the stretch's start, the turn's words still in it.
+        r = Results()
+        r.guess(0, "can you run the tests")
+        r.heard.finalizing(through: 1.5)
+        _ = r.heard.handOn(fed: 1.7, through: 1.5, remember: false)
+        r.guess(0, "can you run the tests yes")
+        XCTAssertEqual(r.heard.text, "yes")
+        // A short "yes" whose first result is a final: kept whole.
+        r = Results()
+        r.guess(0, "can you run the tests")
+        r.heard.finalizing(through: 1.5)
+        _ = r.heard.handOn(fed: 1.7, through: 1.5, remember: false)
+        XCTAssertEqual(r.final(2.4, 2.7, "Yes."), .words("Yes.", trimmed: false))
+        XCTAssertEqual(r.heard.text, "Yes.")
+        // The same with no finalize asked: from the audio fed at the hand-on.
+        r = Results()
+        r.guess(0, "can you run the tests")
+        _ = r.heard.handOn(fed: 1.7, through: 1.7, remember: false)
+        r.final(2.4, 2.7, "Yes.")
+        XCTAssertEqual(r.heard.text, "Yes.")
+    }
+
+    /// The stretch's own final after a finalize, as usual, adds nothing
+    /// twice; a later stretch's final that starts after the finalize's time
+    /// is its own, not a new stretch's.
+    func testAFinalAfterAFinalizeIsItsStretchs() {
+        var r = Results()
+        r.guess(0, "hello there")
+        r.heard.finalizing(through: 1.5)
+        r.final(0.1, 1.0, "Hello there.")
+        r.guess(1.0, "how")
+        r.final(1.8, 2.2, "How?")
+        XCTAssertEqual(r.heard.text, "Hello there. How?")
+    }
+
+    /// Results for audio of a turn already handed on, adding nothing, are
+    /// dropped.
+    func testResultsOfATurnHandedOnAreLate() {
+        var r = Results()
+        r.final(0.1, 1.0, "Hello there.")
+        _ = r.heard.handOn(fed: 1.6, through: 1.5, remember: true)
+        XCTAssertEqual(r.final(0.1, 1.0, "Hello there."), .late)
+        XCTAssertEqual(r.heard.text, "")
+    }
+
+    /// The last word of a turn that came after it was handed on joins it:
+    /// the turn is that one again, whole, not the word alone. Words after
+    /// its end, or too late, are a new turn's.
+    func testLateWordsJoinTheTurnHandedOn() {
+        var r = Results()
+        r.guess(0, "can you run the")
+        _ = r.heard.handOn(fed: 2, through: 1.8, remember: true)
+        XCTAssertEqual(r.final(0.1, 1.5, "Can you run the tests?"), .lateWords("tests?"))
+        XCTAssertEqual(r.heard.text, "can you run the tests?")
+        // The word in a guess first, then its final.
+        r = Results()
+        r.guess(0, "can you run the")
+        _ = r.heard.handOn(fed: 2, through: 1.8, remember: true)
+        r.guess(0, "can you run the tests")
+        XCTAssertEqual(r.heard.text, "tests")
+        XCTAssertEqual(r.final(0.1, 1.5, "Can you run the tests?"), .lateWords("tests?"))
+        XCTAssertEqual(r.heard.text, "can you run the tests?")
+        // A late stretch of its own, all before the turn's end.
+        r = Results()
+        r.final(0.1, 1.0, "Can you run")
+        _ = r.heard.handOn(fed: 2, through: 1.8, remember: true)
+        XCTAssertEqual(r.final(1.1, 1.5, "the tests?"), .lateWords("the tests?"))
+        XCTAssertEqual(r.heard.text, "Can you run the tests?")
+        // Words that end after the turn's end are the user going on.
+        r = Results()
+        r.guess(0, "can you run the")
+        _ = r.heard.handOn(fed: 2, through: 1.8, remember: true)
+        XCTAssertEqual(r.final(0.1, 2.4, "Can you run the tests please"), .words("tests please", trimmed: true))
+        XCTAssertEqual(r.heard.text, "tests please")
+        // Too long after the hand-on to join.
+        r = Results()
+        r.joinable = false
+        r.guess(0, "can you run the")
+        _ = r.heard.handOn(fed: 2, through: 1.8, remember: true)
+        XCTAssertEqual(r.final(0.1, 1.5, "Can you run the tests?"), .words("tests?", trimmed: true))
+        // Echo dropped isn't a turn to join.
+        r = Results()
+        r.guess(0, "do you want me to")
+        _ = r.heard.handOn(fed: 2, through: 2, remember: false)
+        XCTAssertEqual(r.final(0.1, 1.5, "Do you want me to run it?"), .words("run it?", trimmed: true))
     }
 
     func testHandedWordsLineUpWithTokens() {

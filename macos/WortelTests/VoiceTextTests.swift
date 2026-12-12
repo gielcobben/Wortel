@@ -388,8 +388,10 @@ final class VoiceTextTests: XCTestCase {
                        "now please")
         // One became two: a count would leave "then" in.
         XCTAssertEqual(VoiceText.dropping(handed: ["alright", "then"], from: "All right then do it"), "do it")
-        // The last word revised away: by count.
+        // The last word revised away: by count, as it still begins alike.
         XCTAssertEqual(VoiceText.dropping(handed: ["run", "the", "test"], from: "Run the tests and push"), "and push")
+        // Neither the last word nor the first: new words only, all kept.
+        XCTAssertEqual(VoiceText.dropping(handed: ["hello", "there"], from: "How are you"), "How are you")
         XCTAssertEqual(VoiceText.dropping(handed: [], from: "hello there"), "hello there")
         XCTAssertEqual(VoiceText.dropping(handed: ["one"], from: ""), "")
         // Far fewer words than were handed on: nothing new yet.
@@ -500,22 +502,31 @@ final class VoiceTextTests: XCTestCase {
         for part in sound {
             power += Array(repeating: Float(pow(10, Double(part.level) / 10)), count: Int((part.seconds * rate).rounded()))
         }
+        return gateChanges(power: power, frames: frames, rate: rate, overVoice: overVoice)
+    }
+
+    /// The same for sound given as its power sample by sample, at `rate`:
+    /// each window's loudness as `VoiceAudio` measures it
+    /// (`VoiceText.Gate.level(of:)`).
+    private func gateChanges(power: [Float], frames: Int, rate: Double, overVoice: Bool = false) -> [VoiceText.Gate.Change] {
+        let samples = power.map { $0.squareRoot() }
         var gate = VoiceText.Gate()
         var changes: [VoiceText.Gate.Change] = []
-        var at = 0
-        while at < power.count {
-            let length = min(frames, power.count - at)
-            let count = min(length, VoiceText.Gate.windows(in: Double(length) / rate))
-            for window in 0..<count {
-                let start = at + length * window / count
-                let end = at + length * (window + 1) / count
-                let mean = power[start..<end].reduce(0, +) / Float(end - start)
-                let level = mean > 0 ? 10 * log10(mean) : -160
-                if let change = gate.step(level: level, seconds: Double(length) / rate / Double(count), overVoice: overVoice) {
-                    changes.append(change)
+        samples.withUnsafeBufferPointer { all in
+            var at = 0
+            while at < all.count {
+                let length = min(frames, all.count - at)
+                let count = min(length, VoiceText.Gate.windows(in: Double(length) / rate))
+                for window in 0..<count {
+                    let start = at + length * window / count
+                    let end = at + length * (window + 1) / count
+                    let level = VoiceText.Gate.level(of: UnsafeBufferPointer(rebasing: all[start..<end]))
+                    if let change = gate.step(level: level, seconds: Double(length) / rate / Double(count), overVoice: overVoice) {
+                        changes.append(change)
+                    }
                 }
+                at += length
             }
-            at += length
         }
         return changes
     }
@@ -584,14 +595,17 @@ final class VoiceTextTests: XCTestCase {
     }
 
     /// After speech it closes once a quarter second is quiet, not before:
-    /// a 0.24 s gap between phrases keeps it open.
+    /// a 0.24 s gap between phrases keeps it open. A window half sound and
+    /// half quiet counts as quiet (its quieter half), so the quiet can
+    /// start up to half a window before the sound ends: 5 ms with 21 ms
+    /// windows here.
     func testTheGateClosesAfterAQuarterSecondOfQuiet() {
         for frames in bufferSizes {
             let changes = gateChanges([(0.2, quiet), (0.5, speech), (0.24, quiet), (0.5, speech), (0.6, quiet)],
                                       frames: frames)
             XCTAssertEqual(changes.map(\.talking), [true, false], "\(frames)")
             guard let close = changes.last, !close.talking else { continue }
-            XCTAssertGreaterThanOrEqual(close.at - 1.44, VoiceText.Gate.closeAfter - 1e-6, "\(frames)")
+            XCTAssertGreaterThanOrEqual(close.at - 1.44, VoiceText.Gate.closeAfter - 0.011, "\(frames)")
             XCTAssertLessThanOrEqual(close.at - 1.44, VoiceText.Gate.closeAfter + 0.045, "\(frames)")
             XCTAssertGreaterThanOrEqual(close.run, VoiceText.Gate.closeAfter - 1e-6, "\(frames)")
         }
@@ -615,16 +629,20 @@ final class VoiceTextTests: XCTestCase {
         }
     }
 
-    /// Over the voice it takes -32 dBFS, not -42, and 0.12 s of sound, not
-    /// 0.1, so its own echo is less likely to pause it.
-    func testOverTheVoiceTheGateTakesLouderAndLonger() {
+    /// Over the voice it takes -32 dBFS, not -42, so its own echo is less
+    /// likely to pause it; 0.1 s of loud windows opens it, as in silence. A
+    /// sound of exactly 0.1 s can fall short with 21 ms windows, whose edges
+    /// don't meet its own, sooner over the voice, where less of an edge
+    /// window's half is loud enough: 0.12 s always opens it.
+    func testOverTheVoiceTheGateTakesLouder() {
         for frames in bufferSizes {
-            XCTAssertEqual(gateChanges([(0.5, quiet), (0.1, speech), (1, quiet)], frames: frames, overVoice: true), [], "\(frames)")
+            XCTAssertEqual(gateChanges([(0.5, quiet), (0.12, speech), (1, quiet)], frames: frames, overVoice: true).map(\.talking),
+                           [true, false], "\(frames)")
             XCTAssertEqual(gateChanges([(0.5, quiet), (0.1, speech), (1, quiet)], frames: frames).map(\.talking),
                            [true, false], "\(frames)")
             let longer = gateChanges([(0.5, quiet), (0.3, speech), (1, quiet)], frames: frames, overVoice: true)
             XCTAssertEqual(longer.map(\.talking), [true, false], "\(frames)")
-            XCTAssertEqual(longer.first?.at ?? 0, 0.62, accuracy: 0.025, "\(frames)")
+            XCTAssertEqual(longer.first?.at ?? 0, 0.6, accuracy: 0.025, "\(frames)")
             XCTAssertEqual(gateChanges([(0.5, quiet), (1, -38), (1, quiet)], frames: frames, overVoice: true), [], "\(frames)")
             XCTAssertEqual(gateChanges([(0.5, quiet), (1, -38), (1, quiet)], frames: frames).map(\.talking),
                            [true, false], "\(frames)")
@@ -650,6 +668,8 @@ final class VoiceTextTests: XCTestCase {
         "no": [(0.06, -10), (0.04, -3), (0.14, 0), (0.06, -8), (0.04, -16)],
         "wait": [(0.06, -8), (0.04, -2), (0.12, 0), (0.04, -6), (0.06, nil), (0.02, -14)],
         "okay": [(0.03, -6), (0.09, 0), (0.07, nil), (0.015, -8), (0.04, -4), (0.12, -2), (0.06, -12)],
+        "hey": [(0.06, -14), (0.02, -4), (0.16, 0), (0.06, -8), (0.04, -16)],
+        "um": [(0.03, -6), (0.12, 0), (0.15, -6), (0.05, -14)],
     ]
 
     /// When the gate opens after the word begins, or nil, for each buffer
@@ -662,20 +682,28 @@ final class VoiceTextTests: XCTestCase {
     }
 
     /// Words shaped as words open it, in silence and over the voice, at a
-    /// normal and a soft voice. Over the voice, an unbroken run of 0.2 s
-    /// (the rule until 2026-12-11) opened for "no" and "wait" at -22 dBFS
-    /// only, and for "stop" only with 100 ms buffers.
+    /// normal and a soft voice, between these times after the word begins
+    /// across the three buffer lengths. Over the voice, an unbroken run of
+    /// 0.2 s (the rule until 2026-12-11) opened for "no" and "wait" at -22
+    /// dBFS only, and for "stop" only with 100 ms buffers. "stop" opens on
+    /// its "s" when that is loud enough, else on its vowel 0.2 s in: an "s"
+    /// of exactly 0.1 s falls a window short with 21 ms windows, whose
+    /// edges don't meet its own.
     func testShortWordsOpenTheGate() {
         // (word, peak, over the voice, when it opens after the word begins)
-        let table: [(String, Float, Bool, Double?)] = [
-            ("stop", -22, false, 0.1), ("stop", -28, false, 0.27), ("stop", -34, false, 0.28),
-            ("no", -22, false, 0.1), ("no", -28, false, 0.1), ("no", -34, false, 0.16),
-            ("wait", -22, false, 0.1), ("wait", -28, false, 0.1), ("wait", -34, false, 0.11),
-            ("okay", -22, false, 0.1), ("okay", -28, false, 0.1), ("okay", -34, false, 0.11),
-            ("stop", -22, true, 0.29), ("stop", -28, true, 0.32), ("stop", -34, true, nil),
-            ("no", -22, true, 0.13), ("no", -28, true, 0.18), ("no", -34, true, nil),
-            ("wait", -22, true, 0.12), ("wait", -28, true, 0.18), ("wait", -34, true, nil),
-            ("okay", -22, true, 0.12), ("okay", -28, true, 0.23), ("okay", -34, true, nil),
+        let table: [(String, Float, Bool, ClosedRange<Double>?)] = [
+            ("stop", -22, false, 0.1...0.27), ("stop", -28, false, 0.27...0.28), ("stop", -34, false, 0.27...0.29),
+            ("no", -22, false, 0.1...0.1), ("no", -28, false, 0.1...0.12), ("no", -34, false, 0.16...0.16),
+            ("wait", -22, false, 0.1...0.1), ("wait", -28, false, 0.1...0.12), ("wait", -34, false, 0.1...0.12),
+            ("okay", -22, false, 0.1...0.1), ("okay", -28, false, 0.1...0.12), ("okay", -34, false, 0.1...0.12),
+            ("hey", -22, false, 0.1...0.12), ("hey", -28, false, 0.1...0.12), ("hey", -34, false, 0.16...0.16),
+            ("um", -22, false, 0.1...0.1), ("um", -28, false, 0.1...0.12), ("um", -34, false, 0.1...0.12),
+            ("stop", -22, true, 0.27...0.29), ("stop", -28, true, 0.3...0.31), ("stop", -34, true, nil),
+            ("no", -22, true, 0.1...0.12), ("no", -28, true, 0.16...0.18), ("no", -34, true, nil),
+            ("wait", -22, true, 0.1...0.12), ("wait", -28, true, 0.16...0.16), ("wait", -34, true, nil),
+            ("okay", -22, true, 0.1...0.12), ("okay", -28, true, 0.22...0.24), ("okay", -34, true, nil),
+            ("hey", -22, true, 0.16...0.16), ("hey", -28, true, 0.16...0.18), ("hey", -34, true, nil),
+            ("um", -22, true, 0.1...0.12), ("um", -28, true, 0.13...0.14), ("um", -34, true, nil),
         ]
         for (name, peak, overVoice, expected) in table {
             let bed: Float = overVoice ? -40 : quiet
@@ -690,32 +718,35 @@ final class VoiceTextTests: XCTestCase {
                     XCTFail("\(label): never opened")
                     continue
                 }
-                XCTAssertEqual(at, expected, accuracy: 0.025, label)
+                XCTAssertGreaterThanOrEqual(at, expected.lowerBound - 0.006, label)
+                XCTAssertLessThanOrEqual(at, expected.upperBound + 0.006, label)
             }
         }
     }
 
     /// A dip of a window or two in the first 0.1 s of a word doesn't start
-    /// the opening over: it opens one window later, not 0.1 s later.
+    /// the opening over: the loud time before it still counts. The core
+    /// (0.08 s unbroken) does start again after it, so it opens 0.08 s
+    /// after the dip, a window sooner than starting over.
     func testADipDoesNotStartTheOpeningAgain() {
         for frames in [4_800, 480] {
             let dipped = gateChanges([(0.5, quiet), (0.06, speech), (0.02, quiet), (0.2, speech), (1, quiet)], frames: frames)
-            XCTAssertEqual(dipped.first?.at ?? 0, 0.62, accuracy: 0.015, "\(frames)")
+            XCTAssertEqual(dipped.first?.at ?? 0, 0.66, accuracy: 0.015, "\(frames)")
             let twice = gateChanges([(0.5, quiet), (0.06, speech), (0.04, quiet), (0.2, speech), (1, quiet)], frames: frames,
                                     overVoice: true)
-            XCTAssertEqual(twice.first?.at ?? 0, 0.66, accuracy: 0.015, "\(frames)")
+            XCTAssertEqual(twice.first?.at ?? 0, 0.68, accuracy: 0.015, "\(frames)")
         }
     }
 
-    /// A cough opens it, over the voice too; a click doesn't; typing fast,
-    /// a key every 80 to 125 ms, doesn't, wherever the clicks fall in the
-    /// windows; the voice's echo just under the raised threshold never does.
+    /// A cough opens it, over the voice too; a click doesn't; clicks every
+    /// 80 to 125 ms don't, wherever they fall in the windows; the voice's
+    /// echo just under the raised threshold never does.
     func testSoundsThatAreNotWords() {
         for overVoice in [false, true] {
             let bed: Float = overVoice ? -40 : quiet
             let cough: [(seconds: Double, level: Float)] = [(0.02, -24), (0.08, -18), (0.12, -22), (0.1, -30)]
             for at in openings(cough, bed: bed, overVoice: overVoice) {
-                XCTAssertEqual(at ?? 0, overVoice ? 0.12 : 0.1, accuracy: 0.025)
+                XCTAssertEqual(at ?? 0, 0.1, accuracy: 0.025)
             }
             XCTAssertEqual(openings([(0.015, -10)], bed: bed, overVoice: overVoice), [nil, nil, nil])
             for gap in [0.08, 0.09, 0.1, 0.11, 0.125] {
@@ -729,6 +760,101 @@ final class VoiceTextTests: XCTestCase {
         // Hovering at -36 to -33 dBFS, in 10 ms steps.
         let echo = (0..<200).map { step -> (seconds: Double, level: Float) in (0.01, -36 + Float(step * 7 % 4)) }
         XCTAssertEqual(openings(echo, bed: -40, overVoice: true), [nil, nil, nil])
+    }
+
+    /// Typing as a microphone hears it, as the second review of 2026-12-11
+    /// described it: bursts of 3 to 5 keys at 6 to 10 a second, 0.2 to
+    /// 0.5 s apart; each key a key-down click of 10 to 15 ms and a key-up
+    /// click 6 dB softer 60 to 110 ms later; most pairs rolled, the next key
+    /// 20 to 60 ms after the last; clicks up to 4 dB under `level`. Its
+    /// power sample by sample at `rate`, on a bed. Pseudo-random from
+    /// `seed`, so an opening can be found again. Synthetic: no recorded
+    /// keyboard.
+    private func typing(seed: UInt64, level: Float, bed: Float, seconds: Double, rate: Double) -> [Float] {
+        var state = seed
+        func random() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(state >> 11) / Double(UInt64(1) << 53)
+        }
+        func power(_ db: Float) -> Float { Float(pow(10, Double(db) / 10)) }
+        var sound = Array(repeating: power(bed), count: Int(seconds * rate))
+        func click(_ at: Double, _ db: Float, _ length: Double) {
+            let start = Int(at * rate), end = min(sound.count, start + Int(length * rate))
+            guard start < end else { return }
+            for index in start..<end { sound[index] += power(db) }
+        }
+        var at = 0.3 + random() * 0.02
+        while at < seconds - 0.5 {
+            let keys = 3 + Int(random() * 3)
+            let perSecond = 6 + random() * 4
+            for key in 0..<keys {
+                let hold = 0.06 + random() * 0.05
+                let loudness = level - Float(random() * 4)
+                click(at, loudness, 0.01 + random() * 0.005)
+                click(at + hold, loudness - 6, 0.008 + random() * 0.004)
+                at += key % 2 == 0 && random() < 0.6 ? 0.02 + random() * 0.04 : 1 / perSecond
+            }
+            at += 0.2 + random() * 0.3
+        }
+        return sound
+    }
+
+    /// Fast typing keeps it shut, in silence and over the voice, at -20 to
+    /// -30 dBFS. Judged whole windows by their RMS, with a 0.06 s core, the
+    /// same typing opened it in about two runs of three in silence and over
+    /// the voice at -20: a click made its whole window loud. Each window is
+    /// now the quieter of its halves, and the core 0.08 s. One run here
+    /// still opens it, in silence with 21 ms windows: in a sweep of 400
+    /// seeds at 48 kHz, 2 of 7,200 runs opened it, both this one.
+    func testTypingDoesNotOpenTheGate() {
+        let rate = 16_000.0
+        // 100 ms, 21 ms and 10 ms at this rate.
+        let frameCounts = [1_600, 341, 160]
+        var opened: [String] = []
+        for overVoice in [false, true] {
+            let bed: Float = overVoice ? -40 : quiet
+            for level: Float in [-20, -25, -30] {
+                for seed in 1...20 {
+                    let sound = typing(seed: UInt64(seed), level: level, bed: bed, seconds: 3, rate: rate)
+                    for frames in frameCounts where gateChanges(power: sound, frames: frames, rate: rate,
+                                                                 overVoice: overVoice).contains(where: \.talking) {
+                        opened.append("seed \(seed), \(frames) frames, \(Int(level)) dBFS, \(overVoice ? "over the voice" : "in silence")")
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(opened, ["seed 16, 341 frames, -20 dBFS, in silence", "seed 16, 341 frames, -25 dBFS, in silence"])
+    }
+
+    /// A window keeps its loudness, not its verdict: once the voice starts,
+    /// sound just before it that only the lower threshold took for talking
+    /// doesn't count towards opening over the voice; and the voice's echo,
+    /// under the raised threshold while it played, doesn't count once it
+    /// stops.
+    func testWindowsAreJudgedAgainstTheThresholdNow() {
+        var gate = VoiceText.Gate()
+        for _ in 0..<3 { XCTAssertNil(gate.step(level: -36, seconds: 0.02, overVoice: false)) }
+        // Verdicts kept, these 0.06 s and two windows would have opened it.
+        for _ in 0..<4 { XCTAssertNil(gate.step(level: -25, seconds: 0.02, overVoice: true)) }
+        XCTAssertEqual(gate.step(level: -25, seconds: 0.02, overVoice: true)?.talking, true)
+
+        gate = VoiceText.Gate()
+        for _ in 0..<6 { XCTAssertNil(gate.step(level: -34, seconds: 0.02, overVoice: true)) }
+        for _ in 0..<4 { XCTAssertNil(gate.step(level: -30, seconds: 0.02, overVoice: false)) }
+        XCTAssertEqual(gate.step(level: -30, seconds: 0.02, overVoice: false)?.talking, true)
+    }
+
+    /// A window is as loud as the quieter of its halves: a click in one half
+    /// barely moves it, a steady sound is its own level.
+    func testAWindowIsAsLoudAsItsQuieterHalf() {
+        let steady = [Float](repeating: 0.1, count: 960)
+        steady.withUnsafeBufferPointer { XCTAssertEqual(VoiceText.Gate.level(of: $0), -20, accuracy: 0.01) }
+        var click = [Float](repeating: 0.001, count: 960)
+        for index in 0..<480 { click[index] = 0.3 }
+        click.withUnsafeBufferPointer { XCTAssertEqual(VoiceText.Gate.level(of: $0), -60, accuracy: 0.01) }
+        let silence = [Float](repeating: 0, count: 960)
+        silence.withUnsafeBufferPointer { XCTAssertEqual(VoiceText.Gate.level(of: $0), -160) }
+        [Float]().withUnsafeBufferPointer { XCTAssertEqual(VoiceText.Gate.level(of: $0), -160) }
     }
 
     // MARK: - After the gate closes
@@ -860,6 +986,135 @@ final class VoiceTextTests: XCTestCase {
         _ = r.heard.handOn(fed: 1.7, through: 1.7, remember: false)
         r.final(2.4, 2.7, "Yes.")
         XCTAssertEqual(r.heard.text, "Yes.")
+    }
+
+    /// After a finalize the next guess may come back at the stretch's start
+    /// with only the new words in it: the old words are then the stretch's,
+    /// final with no final result, in a turn and after a hand-on. Until the
+    /// second review of 2026-12-11 the new words replaced them in a turn and
+    /// came twice once their final came, and after a hand-on the user's
+    /// first words were dropped by the count of the old ones.
+    func testANewStretchAtTheOldStart() {
+        // In a turn.
+        var r = Results()
+        r.guess(0, "hello there")
+        r.heard.finalizing(through: 1.5)
+        r.guess(0, "how are")
+        XCTAssertEqual(r.heard.text, "hello there how are")
+        r.final(1.6, 2.2, "How are you?")
+        XCTAssertEqual(r.heard.text, "hello there How are you?")
+        // The old stretch's own final, if it still comes, takes its place.
+        r.final(0.1, 1.0, "Hello there.")
+        XCTAssertEqual(r.heard.text, "Hello there. How are you?")
+        // The repeat form, to its final.
+        r = Results()
+        r.guess(0, "hello there")
+        r.heard.finalizing(through: 1.5)
+        r.guess(0, "hello there how are")
+        r.final(0, 2.2, "Hello there, how are you?")
+        XCTAssertEqual(r.heard.text, "Hello there, how are you?")
+        // After a hand-on: the user's words, all of them.
+        r = Results()
+        r.guess(0, "can you run the tests")
+        r.heard.finalizing(through: 1.5)
+        _ = r.heard.handOn(fed: 1.7, through: 1.5, remember: false)
+        XCTAssertEqual(r.guess(0, "yes please"), .words("yes please", trimmed: false))
+        r.final(1.8, 2.4, "Yes please.")
+        XCTAssertEqual(r.heard.text, "Yes please.")
+        // The repeat form after a hand-on, to its final.
+        r = Results()
+        r.guess(0, "can you run the tests")
+        r.heard.finalizing(through: 1.5)
+        _ = r.heard.handOn(fed: 1.7, through: 1.5, remember: false)
+        XCTAssertEqual(r.guess(0, "can you run the tests yes please"), .words("yes please", trimmed: true))
+        r.final(0, 2.4, "Can you run the tests? Yes, please.")
+        XCTAssertEqual(r.heard.text, "Yes, please.")
+    }
+
+    /// New words that begin with the stretch's first word ("the tests",
+    /// then "the build") can't be told from a revision of it: the guess is
+    /// held, and its final says by its own time. A word shown late, never
+    /// lost or doubled. A one-word stretch is held the same way whatever
+    /// follows: its revision changes its only word.
+    func testNewWordsThatBeginAlikeWaitForTheirFinal() {
+        var r = Results()
+        r.guess(0, "the tests")
+        r.heard.finalizing(through: 1.5)
+        XCTAssertEqual(r.guess(0, "the build is"), .words("", trimmed: false))
+        XCTAssertEqual(r.heard.text, "the tests")
+        r.final(1.6, 2.4, "The build is green.")
+        XCTAssertEqual(r.heard.text, "the tests The build is green.")
+        r.final(0.1, 1.2, "The tests.")
+        XCTAssertEqual(r.heard.text, "The tests. The build is green.")
+        // A revision that begins alike: held, then its final.
+        r = Results()
+        r.guess(0, "the test")
+        r.heard.finalizing(through: 1.5)
+        r.guess(0, "the tests are")
+        XCTAssertEqual(r.heard.text, "the test")
+        r.final(0, 1.4, "The tests are.")
+        XCTAssertEqual(r.heard.text, "The tests are.")
+        // After a hand-on.
+        r = Results()
+        r.guess(0, "the tests")
+        r.heard.finalizing(through: 1.5)
+        _ = r.heard.handOn(fed: 1.7, through: 1.5, remember: false)
+        XCTAssertEqual(r.guess(0, "the build"), .words("", trimmed: true))
+        r.final(1.6, 2.4, "The build is green.")
+        XCTAssertEqual(r.heard.text, "The build is green.")
+        // One word.
+        r = Results()
+        r.guess(0, "no")
+        r.heard.finalizing(through: 1.5)
+        r.guess(0, "know")
+        XCTAssertEqual(r.heard.text, "no")
+        r.final(0, 0.6, "Know.")
+        XCTAssertEqual(r.heard.text, "Know.")
+    }
+
+    /// An `ending` for no stretch goes once a stretch opens, and one for a
+    /// stretch begun after it is let go: no stretch is ended at or before
+    /// its own start, and nothing comes twice.
+    func testAnEndingOutlivedIsLetGo() {
+        // A finalize with nothing open, then a guess from before its time.
+        var r = Results()
+        r.final(0, 1.0, "Hello.")
+        r.heard.finalizing(through: 1.2)
+        r.guess(1.0, "how are")
+        XCTAssertNil(r.heard.ending)
+        r.guess(2.0, "and you")
+        r.final(1.25, 1.9, "How are?")
+        XCTAssertEqual(r.heard.text, "Hello. How are? and you")
+        // A finalize asked while the open stretch began after its time.
+        r = Results()
+        r.final(0, 1.0, "Hello.")
+        r.guess(2.0, "later")
+        r.heard.finalizing(through: 1.5)
+        r.guess(2.0, "later words")
+        XCTAssertEqual(r.heard.parts.count, 1)
+        XCTAssertEqual(r.heard.text, "Hello. later words")
+        r.final(2.0, 2.8, "Later words.")
+        XCTAssertEqual(r.heard.text, "Hello. Later words.")
+    }
+
+    /// A stretch taken as over whose final has no words: its guess goes.
+    func testAnEmptyFinalTakesAMovedGuessAway() {
+        var r = Results()
+        r.guess(0, "uh")
+        r.guess(1.2, "run it")
+        XCTAssertEqual(r.heard.text, "uh run it")
+        r.final(0.1, 0.9, "")
+        XCTAssertEqual(r.heard.text, "run it")
+    }
+
+    func testWhetherAGuessGoesOnFromItsStretch() {
+        XCTAssertEqual(VoiceText.continuation(of: ["hello", "there"], in: "hello there how"), .continues)
+        XCTAssertEqual(VoiceText.continuation(of: ["hello", "there"], in: "yellow there"), .continues)
+        XCTAssertEqual(VoiceText.continuation(of: ["hello", "there"], in: "how are"), .new)
+        XCTAssertEqual(VoiceText.continuation(of: ["the", "tests"], in: "the build"), .unsure)
+        XCTAssertEqual(VoiceText.continuation(of: ["no"], in: "okay go"), .unsure)
+        XCTAssertEqual(VoiceText.continuation(of: [], in: "anything"), .continues)
+        XCTAssertEqual(VoiceText.continuation(of: ["hello"], in: ""), .continues)
     }
 
     /// The stretch's own final after a finalize, as usual, adds nothing

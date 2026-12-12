@@ -328,18 +328,47 @@ enum VoiceText {
         words(String(word)).joined()
     }
 
+    ///
+    /// When the last of them isn't found and `text` doesn't begin with the
+    /// first of them either, nothing is left out: it isn't the stretch they
+    /// came from going on, but new words (`continuation`). Dropped by count,
+    /// the first of the user's words were lost (review of 2026-12-11).
     static func dropping(handed: [String], from text: String) -> String {
-        guard let last = handed.last else { return text }
+        guard !handed.isEmpty else { return text }
         let tokens = text.split(whereSeparator: \.isWhitespace)
         guard !tokens.isEmpty else { return "" }
-        let place = handed.count - 1
-        let low = max(0, place - 3), high = min(tokens.count - 1, place + 2)
-        guard low <= high else { return dropping(handed.count, wordsFrom: text) }
-        let nearestFirst = (low...high).sorted { abs($0 - place) < abs($1 - place) }
-        if let end = nearestFirst.first(where: { token(tokens[$0]) == last }) {
+        if let end = lastHanded(handed, in: tokens) {
             return tokens.dropFirst(end + 1).joined(separator: " ")
         }
+        guard token(tokens[0]) == handed[0] else { return text }
         return dropping(handed.count, wordsFrom: text)
+    }
+
+    /// Where in `tokens` the last of `handed` is, near its place, if it is.
+    private static func lastHanded(_ handed: [String], in tokens: [Substring]) -> Int? {
+        guard let last = handed.last else { return nil }
+        let place = handed.count - 1
+        let low = max(0, place - 3), high = min(tokens.count - 1, place + 2)
+        guard low <= high else { return nil }
+        let nearestFirst = (low...high).sorted { abs($0 - place) < abs($1 - place) }
+        return nearestFirst.first { token(tokens[$0]) == last }
+    }
+
+    /// Whether a guess of a stretch's start, `text`, goes on from the words
+    /// the stretch had (`before`): the last of them is in it near its place
+    /// (`continues`); it begins with another word (`new`); or it begins
+    /// with the same word and the last isn't found, which a revision and
+    /// new words that happen to begin alike ("the tests", then "the build")
+    /// both look like (`unsure`). A stretch of one word is never `new`: a
+    /// revision of it ("no" heard again as "know") changes its first word
+    /// and its last at once.
+    enum Continuation: Equatable { case continues, new, unsure }
+
+    static func continuation(of before: [String], in text: String) -> Continuation {
+        let tokens = text.split(whereSeparator: \.isWhitespace)
+        guard let first = before.first, let head = tokens.first else { return .continues }
+        if lastHanded(before, in: tokens) != nil { return .continues }
+        return token(head) == first || before.count == 1 ? .unsure : .new
     }
 
     /// Where a call's card is: out, as it is, or shrunk into the titlebar's
@@ -466,12 +495,19 @@ enum VoiceText {
     /// this after the gate closed (`VoiceCall.confirmBargeIn`), and a session
     /// update isn't told in that time (`VoiceCall.deliverUpdates`). Words of
     /// a turn already handed on that come within this of the hand-on join
-    /// it (`Heard`).
+    /// it (`Heard`), or later while its `finalize` is still out
+    /// (`VoiceListener.lateMayJoin`). A `finalize` older than this is taken
+    /// as lost when the next turn needs one (`VoiceListener.catchUp`).
     static let recognitionLag: TimeInterval = 1.0
 
+    /// How long a `finalize(through:)` still out keeps the last turn open
+    /// to its late words (`VoiceListener.lateMayJoin`): one out this long
+    /// is stuck, not slow. A first value, three times `recognitionLag`.
+    static let finalizeLost: TimeInterval = 3.0
+
     /// How long after `finalize(through:)` returns its results are given to
-    /// reach the results loop before the turn is handed on, unless the
-    /// stretch has its final by then. By its documentation they "will have
+    /// reach the results loop before the turn is handed on, unless a final
+    /// that leaves no stretch open comes first. By its documentation they "will have
     /// been published" at the return, "but the application may not have
     /// consumed them": the return and the results come to the main thread
     /// by different ways, in no promised order. A first value.
@@ -510,8 +546,14 @@ enum VoiceText {
     /// re-timed, and someone trailing off under the gate's threshold had
     /// the turn ended while still talking. Words in a guess re-time only
     /// within `lateWordsBound` of the close, and never once recognition has
-    /// caught up with it. Never cutting someone off comes first: the cost is
-    /// a turn whose last word came late ending up to half a second later.
+    /// caught up with it. Never cutting someone off comes first. The cost:
+    /// the close is itself a quarter second after the last sound
+    /// (`Gate.closeAfter`), so a guess that brings words more than about
+    /// 0.75 s after the last word restarts the pause, and the turn ends
+    /// later by the time from the close to that guess: half a second at
+    /// least, and with guesses about a second apart often a second or more,
+    /// and the wait for recognition then runs as far as that guess's audio
+    /// (`VoiceListener.received`).
     static func pauseAfterWords(added: Bool, finalEnd: Double?, closedAt: Double, fedSinceClose: Double,
                                 caughtUp: Bool) -> PauseAfterWords {
         guard added else { return .retime }
@@ -536,21 +578,31 @@ enum VoiceText {
     /// was unchanged by finalization" (`resultsFinalizationTime`).
     ///
     /// So a stretch also ends when a result shows a newer one has begun:
-    /// - a guess with another start; or
+    /// - a guess with a later start; or
     /// - a result at or after where the stretch was finalized (`ending`):
     ///   the time given to `finalize(through:)`, or the audio fed when its
     ///   turn was handed on. A guess there always; a final only while the
     ///   stretch it ended is the one open, as a later stretch's own final
     ///   can begin after that time too. "`volatileRange` will post-date
-    ///   the given time" after a finalize, by its documentation; whether
-    ///   the next guess starts there or at the last final's end is not
-    ///   known, and both are handled.
+    ///   the given time" after a finalize, by its documentation; or
+    /// - a guess back at the finalized stretch's own start whose words
+    ///   don't go on from the stretch's (`continuation`): the old words
+    ///   made final with no final result, and only the new ones in it.
+    ///   Whether the next guess after a finalize starts after its time, at
+    ///   the stretch's start repeating its words, or there with only the
+    ///   new ones, is not known; all three are handled. When such a guess
+    ///   begins with the stretch's first word but doesn't go on from its
+    ///   last ("the tests", then "the build"), it can't be told from a
+    ///   revision, and is held until its final, which carries its words'
+    ///   own time, says: a word shown late, never lost or doubled.
     ///
     /// The stretch's guess is then its final words (`moved`), and a final
     /// for it that still comes later replaces them rather than adding them
-    /// again. A stretch open when its turn was handed on has the words that
-    /// went with that turn left out of every result until it ends
-    /// (`handed`).
+    /// again (or takes them away, empty). A stretch is never ended at or
+    /// before its own start: an `ending` for a stretch begun after it, or
+    /// one with no stretch outlived by a new one, is let go. A stretch open
+    /// when its turn was handed on has the words that went with that turn
+    /// left out of every result until it ends (`handed`).
     struct Heard {
         /// A stretch of the turn that is over: its words, and the audio from
         /// where it began to where it ended. `moved` while its words are
@@ -580,6 +632,9 @@ enum VoiceText {
         /// Where the stretch in progress began; nil once it is over. Kept
         /// when its turn is handed on: its later results are still of it.
         private(set) var open: Double?
+        /// The open stretch's words in its latest guess, all of them, for
+        /// `continuation`.
+        private var openWords: [String] = []
         /// The stretch open when a turn was handed on, and the words of it
         /// that went with that turn.
         private var handed: (from: Double, words: [String])?
@@ -632,15 +687,37 @@ enum VoiceText {
 
         /// A result: final or a guess, its range, its words. `lateMayJoin`
         /// while the turn handed on is recent enough for its late words to
-        /// join it (`VoiceText.recognitionLag`).
+        /// join it (`VoiceText.recognitionLag`, `VoiceListener`).
         mutating func take(isFinal: Bool, from start: Double, to end: Double, text full: String,
                            lateMayJoin: Bool) -> Taken {
-            if let ended = ending, start >= ended.at - Self.sameTime, !isFinal || open == ended.stretch {
-                endStretch(at: ended.at)
-                ending = nil
-            } else if !isFinal, let open, start != open {
-                endStretch(at: start)
+            if let ended = ending {
+                if let open, open >= ended.at - Self.sameTime {
+                    // The open stretch began at or after that point: it
+                    // says nothing about it.
+                    ending = nil
+                } else if start >= ended.at - Self.sameTime, !isFinal || open == ended.stretch {
+                    endStretch(at: ended.at, next: ended.at)
+                    ending = nil
+                } else if !isFinal, let open, ended.stretch == open, abs(start - open) < Self.sameTime {
+                    switch VoiceText.continuation(of: openWords, in: full) {
+                    case .continues:
+                        break
+                    case .new:
+                        endStretch(at: ended.at, next: start)
+                        ending = nil
+                    case .unsure:
+                        // Its final will say, by its own time.
+                        return .words("", trimmed: handed != nil)
+                    }
+                }
+            }
+            if !isFinal, let open, start > open + Self.sameTime {
+                endStretch(at: start, next: start)
                 if ending?.stretch == open { ending = nil }
+            }
+            if !isFinal, open == nil, let ended = ending, ended.stretch == nil {
+                // A new stretch with no stretch to end: that point is done.
+                ending = nil
             }
             var text: String
             var trimmed = false
@@ -658,11 +735,16 @@ enum VoiceText {
             } else {
                 text = full
             }
-            if isFinal, !text.isEmpty, let index = parts.lastIndex(where: { $0.moved && start >= $0.from - Self.sameTime && start < $0.to }) {
+            if isFinal, let index = parts.lastIndex(where: { $0.moved && start >= $0.from - Self.sameTime && start < $0.to }) {
                 // The final of a stretch already taken as over: it replaces
-                // the guess that stood for it.
-                parts[index].text = text
-                parts[index].moved = false
+                // the guess that stood for it, or, with no words, takes it
+                // away.
+                if text.isEmpty {
+                    parts.remove(at: index)
+                } else {
+                    parts[index].text = text
+                    parts[index].moved = false
+                }
                 return .words(text, trimmed: trimmed)
             }
             var late = false
@@ -677,27 +759,31 @@ enum VoiceText {
                 if ending?.stretch == open, open != nil { ending = nil }
                 guess = ""
                 open = nil
+                openWords = []
                 lastFinalEnd = max(lastFinalEnd, end)
             } else {
                 guess = text
                 open = start
+                openWords = VoiceText.handedWords(full)
             }
             return late ? .lateWords(text) : .words(text, trimmed: trimmed)
         }
 
-        /// The stretch in progress is over without a final of its own, at
-        /// `boundary`: its guess is its final words, or, if it was handed
-        /// on, the rest of it is the last turn's.
-        private mutating func endStretch(at boundary: Double) {
+        /// The stretch in progress is over without a final of its own: its
+        /// words ran to `boundary`, and the next stretch begins at `next`.
+        /// Its guess is its final words, or, if it was handed on, the rest of
+        /// it is the last turn's.
+        private mutating func endStretch(at boundary: Double, next: Double) {
             if handed != nil {
                 handed = nil
-                consumedBefore = max(consumedBefore, boundary)
+                consumedBefore = max(consumedBefore, next)
             } else if let open, !guess.isEmpty {
                 parts.append(Part(from: open, to: boundary, text: guess, moved: true))
             }
             guess = ""
             open = nil
-            lastFinalEnd = max(lastFinalEnd, boundary)
+            openWords = []
+            lastFinalEnd = max(lastFinalEnd, next)
         }
     }
 
@@ -716,33 +802,48 @@ enum VoiceText {
     /// owner's first call), and a turn ended 1.9 s after the user stopped.
     ///
     /// "Loud" is each window on its own against the threshold. Not a running
-    /// mean: a key click (about 15 ms) is one or two loud windows, where a
-    /// mean would spread it over the mean's length, and a mean would keep
-    /// the last syllable in it and close every turn later by its length.
+    /// mean: a mean would spread a key click over its length, and keep the
+    /// last syllable in it and close every turn later by its length. A
+    /// window's loudness is the quieter of its two 10 ms halves
+    /// (`level(of:)`): a voiced sound fills both (10 ms holds a whole pitch
+    /// period of a voice at 100 Hz or higher), a key click (10 to 15 ms,
+    /// most of it in its first milliseconds) seldom does. Each window's
+    /// loudness is kept and judged against the stricter of the threshold of
+    /// its moment and the one now, so a soft sound just before the voice
+    /// starts doesn't count towards opening over it, and the voice's echo
+    /// doesn't count once it stops.
     ///
     /// It opens on enough loud time within a short span, with one unbroken
-    /// stretch of it as long as a vowel's core (`openSpan`, `openAfter`,
-    /// `openCore`). Until 2026-12-11 it took an unbroken run (0.1 s, over
-    /// the voice 0.2 s), and one window the other way started it again.
-    /// Speech isn't steady: a word is an onset, a closure, a vowel and a
-    /// decay, and against syllable-shaped envelopes (`VoiceTextTests`,
-    /// "stop", "no", "wait", "okay" at peaks of -22, -28 and -34 dBFS) the
-    /// run over the voice opened for "no" and "wait" at -22 only, and for
-    /// "stop" only with 100 ms buffers: barge-in waited for the words. A
-    /// span counts the vowel through a dip of a window or two; the core
-    /// keeps out what has loud time but no vowel, like fast typing (two
-    /// windows a click, three clicks in 0.24 s, the most an 80 ms gap
-    /// allows, are 0.12 s of loud time and never 0.06 s unbroken).
+    /// stretch of it about as long as a vowel's core (`openSpan`,
+    /// `openAfter`, `openCore`). Until 2026-12-11 it took an unbroken run
+    /// (0.1 s, over the voice 0.2 s), and one window the other way started
+    /// it again. Speech isn't steady: a word is an onset, a closure, a
+    /// vowel and a decay, and against syllable-shaped envelopes
+    /// (`VoiceTextTests`) the run over the voice opened for "no" and "wait"
+    /// at -22 dBFS only, and for "stop" only with 100 ms buffers: barge-in
+    /// waited for the words. A span counts the vowel through a dip of a
+    /// window or two. The first span rule judged whole windows by their
+    /// RMS, and fast typing (key-down and key-up clicks, rolled keys 20 to
+    /// 60 ms apart, 6 to 10 keys a second) opened it in about two runs of
+    /// three, in silence and over the voice: a click made its whole window
+    /// loud, and a few made an unbroken core. With the halves and a 0.08 s
+    /// core, 2 of 7,200 four-second runs of synthetic typing opened it (at
+    /// -20, -25 and -30 dBFS, in silence and over the voice), both in
+    /// silence with 21 ms windows; a longer core alone (0.1 s) still let
+    /// about one run in five through.
     ///
     /// It closes on an unbroken run of quiet, as before: the closure of a
     /// stop (up to about 0.1 s) and the dip between syllables are far
-    /// short of the 0.25 s it takes, and one click in it starts the close
-    /// again. The envelopes showed no reason to change it.
+    /// short of the 0.25 s it takes, and one loud window in it starts the
+    /// close again. The envelopes showed no reason to change it. A window
+    /// half sound and half quiet is quiet, so the run can begin up to half
+    /// a window (10 ms) before the sound ends.
     ///
     /// The thresholds were set against the 100 ms buffers' loudness; a
     /// vowel's 20 ms is louder than that and a consonant's quieter, so a
     /// voice near -42 dBFS may open a little later than it did. Every value
-    /// here is a first value, to be set from recorded turns.
+    /// here is a first value, to be set from recorded turns; the typing and
+    /// the words are synthetic.
     struct Gate {
         /// Loudness, in dBFS after voice processing, that counts as talking.
         /// Higher while the voice is speaking, so what the echo cancellation
@@ -751,17 +852,21 @@ enum VoiceText {
         static let talkingLevelOverVoice: Float = -32
         /// It opens once the last `openSpan` holds `openAfter` of loud
         /// windows, `openCore` of them unbroken: 0.1 s within 0.16 s in
-        /// silence. Over the voice 0.12 s within 0.24 s, the cautious side:
-        /// the gate opening on the voice's own echo pauses the voice for
-        /// nothing. Against the envelopes, over the voice: "no" and "wait"
-        /// open 0.12 s into the word at -22 dBFS and 0.18 s in at -28,
-        /// "stop" 0.3 s in (0.1 s into its vowel); nothing at -34, under
-        /// the threshold. In silence everything opens, 0.1 to 0.29 s in.
+        /// silence, 0.1 s within 0.24 s over the voice, where only the
+        /// louder threshold is the cautious side (0.12 s there kept "um" at
+        /// -28 dBFS shut once a window is judged by its quieter half).
+        /// Against the envelopes, over the voice: "no", "wait", "okay" and
+        /// "um" open 0.1 to 0.12 s into the word at -22 dBFS, "hey" 0.16 s,
+        /// "stop" 0.27 to 0.29 s (its vowel comes 0.2 s in); at -28 dBFS
+        /// 0.13 to 0.31 s in; nothing at -34, under the threshold. In
+        /// silence all six open 0.1 to 0.12 s in at -22 and -28 dBFS, "stop"
+        /// up to 0.28 s (on its vowel, when its "s" falls short), and at -34
+        /// 0.1 to 0.16 s in, "stop" 0.29 s.
         static let openAfter: TimeInterval = 0.1
         static let openSpan: TimeInterval = 0.16
-        static let openAfterOverVoice: TimeInterval = 0.12
+        static let openAfterOverVoice: TimeInterval = 0.1
         static let openSpanOverVoice: TimeInterval = 0.24
-        static let openCore: TimeInterval = 0.06
+        static let openCore: TimeInterval = 0.08
         /// How long a run of quiet windows closes it.
         static let closeAfter: TimeInterval = 0.25
         /// About how long a window is, and the most windows a buffer is cut
@@ -780,14 +885,29 @@ enum VoiceText {
             min(maxWindows, max(1, Int((seconds / window).rounded())))
         }
 
+        /// A window's loudness in dBFS: the RMS of the quieter of its two
+        /// halves, -160 for silence. On the audio thread: no allocation.
+        static func level(of samples: UnsafeBufferPointer<Float>) -> Float {
+            guard !samples.isEmpty else { return -160 }
+            let half = samples.count >= 2 ? samples.count / 2 : samples.count
+            var first: Float = 0, second: Float = 0
+            for index in 0..<half { first += samples[index] * samples[index] }
+            for index in half..<samples.count { second += samples[index] * samples[index] }
+            let firstPower = first / Float(half)
+            let power = half < samples.count ? min(firstPower, second / Float(samples.count - half)) : firstPower
+            return power > 0 ? 10 * log10(power) : -160
+        }
+
         /// The gate opened or closed: `run` is how long before the change
         /// the sound began (the first loud window in the span that opened
-        /// it) or the quiet did (before a close), and `at` where it changed,
-        /// in seconds stepped through.
+        /// it) or the quiet did (before a close), `at` where it changed, in
+        /// seconds stepped through, and `loudest` the loudest window (in the
+        /// span that opened it, or while it was open).
         struct Change: Equatable {
             let talking: Bool
             let run: TimeInterval
             let at: TimeInterval
+            var loudest: Float = -160
             /// Where that run began.
             var runStart: TimeInterval { at - run }
         }
@@ -797,54 +917,61 @@ enum VoiceText {
         private(set) var elapsed: TimeInterval = 0
         /// The quiet run towards a close.
         private var run: TimeInterval = 0
-        /// The latest windows, newest at `newest`: their lengths and whether
-        /// each was loud against the threshold of its moment (a window of
-        /// echo under the raised threshold stays quiet once the voice
-        /// stops). Made once; stepping writes in place, so the audio thread
-        /// allocates nothing.
+        /// The loudest window since it opened.
+        private var loudest: Float = -160
+        /// The latest windows, newest at `newest`: their lengths, loudness,
+        /// and whether the voice was speaking then. Made once; stepping
+        /// writes in place, so the audio thread allocates nothing.
         private var lengths = [TimeInterval](repeating: 0, count: Gate.kept)
-        private var louds = [Bool](repeating: false, count: Gate.kept)
+        private var levels = [Float](repeating: -160, count: Gate.kept)
+        private var raised = [Bool](repeating: false, count: Gate.kept)
         private var newest = 0
 
-        /// One window: its loudness in dBFS, its length, and whether the
-        /// voice is speaking. The change it makes, if any.
+        /// One window: its loudness in dBFS (`level(of:)`), its length, and
+        /// whether the voice is speaking. The change it makes, if any.
         mutating func step(level: Float, seconds: TimeInterval, overVoice: Bool) -> Change? {
             elapsed += seconds
-            let loud = level > (overVoice ? Self.talkingLevelOverVoice : Self.talkingLevel)
+            let threshold = overVoice ? Self.talkingLevelOverVoice : Self.talkingLevel
             newest = (newest + 1) % Self.kept
             lengths[newest] = seconds
-            louds[newest] = loud
+            levels[newest] = level
+            raised[newest] = overVoice
             // A hair under, so five windows of 20 ms make 0.1 s whatever
             // the rounding.
             let hair = 1e-6
             if talking {
-                guard !loud else {
+                loudest = max(loudest, level)
+                guard level <= threshold else {
                     run = 0
                     return nil
                 }
                 run += seconds
                 guard run >= Self.closeAfter - hair else { return nil }
                 talking = false
-                let change = Change(talking: false, run: run, at: elapsed)
+                let change = Change(talking: false, run: run, at: elapsed, loudest: loudest)
                 run = 0
                 return change
             }
             // Only a loud window adds loud time to the span.
-            guard loud else { return nil }
+            guard level > threshold else { return nil }
             let (span, needed) = overVoice ? (Self.openSpanOverVoice, Self.openAfterOverVoice) : (Self.openSpan, Self.openAfter)
             var covered: TimeInterval = 0, loudTime: TimeInterval = 0, firstLoud: TimeInterval = 0
             var unbroken: TimeInterval = 0, core: TimeInterval = 0
+            var spanLoudest: Float = -160
             var index = newest
             for _ in 0..<Self.kept {
                 let length = lengths[index]
                 // The newest window always counts, however long.
                 guard length > 0, covered == 0 || covered + length <= span + hair else { break }
                 covered += length
-                if louds[index] {
+                // The stricter of its own moment's threshold and now's.
+                let own = raised[index] ? Self.talkingLevelOverVoice : Self.talkingLevel
+                if levels[index] > max(own, threshold) {
                     loudTime += length
                     firstLoud = covered
                     unbroken += length
                     core = max(core, unbroken)
+                    spanLoudest = max(spanLoudest, levels[index])
                 } else {
                     unbroken = 0
                 }
@@ -853,7 +980,8 @@ enum VoiceText {
             guard loudTime >= needed - hair, core >= Self.openCore - hair else { return nil }
             talking = true
             run = 0
-            return Change(talking: true, run: firstLoud, at: elapsed)
+            loudest = spanLoudest
+            return Change(talking: true, run: firstLoud, at: elapsed, loudest: spanLoudest)
         }
     }
 

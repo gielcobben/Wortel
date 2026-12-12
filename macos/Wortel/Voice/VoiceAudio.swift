@@ -184,7 +184,8 @@ final class VoiceAudio {
         return rms > 0 ? 20 * log10(rms) : -160
     }
 
-    /// The buffer's loudness window by window, as RMS in dBFS, written into
+    /// The buffer's loudness window by window, in dBFS
+    /// (`VoiceText.Gate.level(of:)`, the quieter half's RMS), written into
     /// `levels`; how many windows. The buffer is cut into
     /// `VoiceText.Gate.windows` nearly equal windows: the microphone hands
     /// over 100 ms at a time (measured 2026-12-11), too coarse for the gate
@@ -196,10 +197,7 @@ final class VoiceAudio {
         for window in 0..<count {
             let start = frames * window / count
             let end = frames * (window + 1) / count
-            var sum: Float = 0
-            for frame in start..<end { sum += data[frame] * data[frame] }
-            let rms = (sum / Float(end - start)).squareRoot()
-            levels[window] = rms > 0 ? 20 * log10(rms) : -160
+            levels[window] = VoiceText.Gate.level(of: UnsafeBufferPointer(start: data + start, count: end - start))
         }
         return count
     }

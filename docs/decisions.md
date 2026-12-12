@@ -1406,8 +1406,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   someone trailing off under the threshold was cut off while still
   talking: a guess's new words now re-time only within 0.5 s of the close
   (a final says by its own time), and otherwise start the pause again. Not
-  cutting someone off was put first; the cost is up to half a second on a
-  turn whose last word came late. Words of a turn handed on that come
+  cutting someone off was put first. The cost, as first written here "up
+  to half a second", is more: the close is already 0.25 s after the last
+  sound, so words in a guess more than about 0.75 s after the last word
+  restart the pause, and the turn ends later by the time from the close to
+  that guess, half a second at least and often a second (corrected the same
+  day, below). Words of a turn handed on that come
   within a second of it join it and it goes again whole, taking back a
   reply still being thought of, rather than the mind getting the last word
   as a turn. A stretch is taken as over at a result after where it was
@@ -1416,6 +1420,32 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   rather than doubling it. A finalize still out no longer ends the waiting
   for later turns; they wait for it, as long and no longer. Tested on
   envelopes and result sequences; not yet tried in a call.
+
+- **2026-12-11. The voice gate judges a window by its quieter half, and a
+  finalize that never returns costs one turn.** A second review of the
+  entry above. Fast typing as a microphone hears it (key-down and key-up
+  clicks, rolled keys, bursts at 6 to 10 a second) opened the gate in
+  about two runs of three at -20 dBFS: a click made its whole 20 ms
+  window loud, and a few in a row made the 0.06 s core. A longer core
+  alone (0.1 s) still let about one run in five through. A window is now
+  as loud as the quieter of its 10 ms halves, which a voice fills and a
+  click seldom does, with a 0.08 s core: 2 of 7,200 synthetic runs opened
+  it, and the six short words still open, over the voice the same or
+  sooner (0.1 s of loud time there, not 0.12), in silence up to a window
+  later. Windows keep their loudness rather than a verdict, judged against
+  the stricter threshold of their moment and now. A restart of the pause
+  keeps the close, so a revision re-times instead of restarting again and
+  the turn still waits for recognition. A finalize older than the 1 s
+  limit, or one a turn waited behind to its limit, is taken as lost and
+  its late return ignored; one that never returned used to cost every
+  later turn the full second. The finalize's grace now always runs, as it
+  can publish a final for a stretch that had no guess. A guess back at a
+  finalized stretch's start with only new words in it ends that stretch
+  (it had replaced the old words, and after a hand-on lost the user's
+  first ones); one that begins with the stretch's first word is held
+  until its final says, a word shown late rather than lost or doubled.
+  Tested on synthetic envelopes, synthetic typing and result sequences;
+  not yet tried in a call.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

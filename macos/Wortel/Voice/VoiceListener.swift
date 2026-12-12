@@ -68,8 +68,10 @@ final class VoiceListener {
     /// for the last turn's and dropped until their stretch was final, 1 to
     /// 14 s at the start of a turn.
     private var heard = VoiceText.Heard()
-    /// The last turn handed on: when, and its `TurnEnd`, for its late words.
-    private var lastHandOn: (at: Date, end: TurnEnd)?
+    /// The last turn handed on: when, and its `TurnEnd`, for its late words;
+    /// the `finalize` it was handed on with still out, if one was, and when
+    /// that returned (`lateMayJoin`).
+    private var lastHandOn: (at: Date, end: TurnEnd, finalize: Int?, returned: Date?)?
     /// Whether the voice is playing: its echo can be anywhere in the reply
     /// then, and only its last words once it is quiet (`VoiceText.isTailEcho`).
     private(set) var voiceAudible = false
@@ -83,9 +85,11 @@ final class VoiceListener {
     /// The pause that ends a turn: where in the fed audio it began, when it
     /// began at the gate's close (nil when words with the gate shut started
     /// it), and when it began. A turn's end waits for recognition to catch
-    /// up with `pauseFrom`.
+    /// up with `pauseFrom`, or with `restartedThrough` once words after the
+    /// close started the pause again: the audio fed when they came.
     private var pauseFrom: Double?
     private var pauseStartedAt: Date?
+    private var restartedThrough: Double?
     /// A turn whose pause has run out, waiting for recognition to hand over
     /// everything up to where the pause began (`catchUp(through:)`): its
     /// number, that point, when the wait began, and whether it began with
@@ -95,10 +99,12 @@ final class VoiceListener {
     private var catchUpLimit: DispatchWorkItem?
     /// The short wait after `finalize` returned (`VoiceText.finalizeGrace`).
     private var catchUpGrace: DispatchWorkItem?
-    /// Where the `finalize(through:)` asked for and not yet returned runs to.
-    /// One at a time: a turn ending while one is out waits for it, and asks
-    /// for its own once it returns (`finalized`).
-    private var finalizing: Double?
+    /// The `finalize(through:)` asked for and not yet returned: its number,
+    /// where it runs to, and when it was asked. One at a time: a turn ending
+    /// while one is out waits for it, and asks for its own once it returns
+    /// (`finalized`), unless it is lost (`loseFinalize`).
+    private var finalizing: (id: Int, through: Double, asked: Date)?
+    private var finalizes = 0
     /// The furthest point in the fed audio a turn's end has finished
     /// waiting for, caught up or given up: a turn ending on the same pause
     /// doesn't wait again.
@@ -169,6 +175,12 @@ final class VoiceListener {
     /// What the echo rule last decided, for the `echo-result` line of the
     /// result that asked it.
     private var lastVerdict: VoiceText.EchoVerdict?
+
+    /// Results with words so far, and the gate's opening in progress: where
+    /// in the fed audio, whether over the voice, and that count then. For
+    /// the line that says an opening brought no words (`talkingChanged`).
+    private var wordResults = 0
+    private var opening: (at: Double, overVoice: Bool, words: Int)?
 
     /// Whether `heard` is the voice's own words heard back: anywhere in what
     /// it said while it plays; once it is quiet, its last words, unless the
@@ -260,7 +272,8 @@ final class VoiceListener {
             let at = fed - after
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
-                    self?.talkingChanged(change.talking, run: change.run, heardAfter: change.run + after, at: at)
+                    self?.talkingChanged(change.talking, run: change.run, heardAfter: change.run + after, at: at,
+                                         loudest: change.loudest, overVoice: overVoice)
                 }
             }
         }
@@ -397,9 +410,11 @@ final class VoiceListener {
 
     /// `run` is how long the loud or quiet run that changed the gate lasted,
     /// `heardAfter` how long before now it began (the run and the rest of
-    /// the buffer it changed in), and `at` where the change was in the fed
-    /// audio.
-    private func talkingChanged(_ nowTalking: Bool, run: TimeInterval, heardAfter: TimeInterval, at: Double) {
+    /// the buffer it changed in), `at` where the change was in the fed
+    /// audio, `loudest` the loudest window of the opening, and `overVoice`
+    /// whether the voice was speaking then.
+    private func talkingChanged(_ nowTalking: Bool, run: TimeInterval, heardAfter: TimeInterval, at: Double,
+                                loudest: Float, overVoice: Bool) {
         talking = nowTalking
         gateClosedAt = nowTalking ? nil : Date()
         let runStart = at - run
@@ -429,8 +444,29 @@ final class VoiceListener {
             endTimer?.cancel()
             stopCatchingUp()
             pauseFrom = nil
+            restartedThrough = nil
+            opening = (at, overVoice, wordResults)
         } else {
             scheduleEndOfTurn(from: at)
+            if let opened = opening { noteOpening(opened, closedAt: at, loudest: loudest) }
+            opening = nil
+        }
+    }
+
+    /// One line for a gate opening that no words came for, by the time
+    /// they could have (`VoiceText.recognitionLag` after its close): what
+    /// opened it was a sound and not speech, like typing or a cough, or a
+    /// voice recognition didn't make out. Numbers only: how long it was
+    /// open, its loudest window, and whether the voice was speaking. Words
+    /// that come for any other sound in that time count too, so it can miss
+    /// an opening; it never names one that had words.
+    private func noteOpening(_ opened: (at: Double, overVoice: Bool, words: Int), closedAt: Double, loudest: Float) {
+        let open = closedAt - opened.at
+        DispatchQueue.main.asyncAfter(deadline: .now() + VoiceText.recognitionLag) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.wordResults == opened.words else { return }
+                VoiceAudio.log.notice("timing: the gate was open \(Self.ms(open), privacy: .public) and no words came (loudest window \(Int(loudest.rounded()), privacy: .public) dBFS, over the voice: \(opened.overVoice ? "yes" : "no", privacy: .public))")
+            }
         }
     }
 
@@ -438,10 +474,10 @@ final class VoiceListener {
         let full = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
         let start = result.range.start.seconds, end = result.range.end.seconds
         let fed = fedSeconds
+        if !full.isEmpty { wordResults += 1 }
         // Nothing of this turn's own yet, but perhaps a guess of the stretch
         // this result ends.
         let nothingBefore = heard.parts.isEmpty
-        let lateMayJoin = lastHandOn.map { Date().timeIntervalSince($0.at) < VoiceText.recognitionLag } ?? false
         let text: String
         var late = false
         switch heard.take(isFinal: result.isFinal, from: start, to: end, text: full, lateMayJoin: lateMayJoin) {
@@ -510,9 +546,17 @@ final class VoiceListener {
                 // waits for recognition, they are what it waits for.
                 if catchingUp == nil { timeEndOfTurn() }
             case .restart:
+                // Someone still talking: the pause starts again from now. The
+                // close stays where it was, so a result that only revises
+                // words re-times rather than restarting it again (until
+                // 2026-12-11 every result after a restart restarted it), and
+                // the turn's end still waits for recognition, now as far as
+                // the audio these words came with.
                 timing.restarted += 1
                 stopCatchingUp()
-                scheduleEndOfTurn(from: nil)
+                restartedThrough = fed
+                pauseStartedAt = Date()
+                timeEndOfTurn()
             }
         } else {
             // Words with no close: a quiet voice the gate missed, or one
@@ -522,17 +566,34 @@ final class VoiceListener {
             stopCatchingUp()
             scheduleEndOfTurn(from: nil)
         }
-        // Waiting out the grace after `finalize` returned, and the stretch
-        // now has its final: nothing more is coming.
+        // Waiting out the grace after `finalize` returned, and a final came
+        // that leaves no stretch open: nothing more is coming.
         if let wait = catchingUp, catchUpGrace != nil, result.isFinal, heard.open == nil {
             caughtUp(id: wait.id, end: .caughtUp)
         }
+    }
+
+    /// Whether a late final may still join the turn handed on last: within
+    /// `VoiceText.recognitionLag` of the hand-on, and past that while the
+    /// `finalize` it was handed on with is still out (younger than
+    /// `VoiceText.finalizeLost`, and not taken as lost) or returned less than
+    /// `VoiceText.finalizeGrace` ago. Measured from the hand-on alone, the
+    /// window was shortest when recognition was slowest: a turn handed on at
+    /// the limit had its last words come after it closed.
+    private var lateMayJoin: Bool {
+        guard let last = lastHandOn else { return false }
+        if Date().timeIntervalSince(last.at) < VoiceText.recognitionLag { return true }
+        if let id = last.finalize, let out = finalizing, out.id == id {
+            return Date().timeIntervalSince(out.asked) < VoiceText.finalizeLost
+        }
+        return last.returned.map { Date().timeIntervalSince($0) < VoiceText.finalizeGrace } ?? false
     }
 
     /// The pause starts, now: from the gate's close at `from` in the fed
     /// audio, or (nil) from words that came with the gate shut.
     private func scheduleEndOfTurn(from: Double?) {
         pauseFrom = from
+        restartedThrough = nil
         pauseStartedAt = Date()
         timeEndOfTurn()
     }
@@ -559,11 +620,17 @@ final class VoiceListener {
     /// handed over everything up to where the pause began (`catchUp`).
     private func endTurn() {
         guard !talking, catchingUp == nil else { return }
-        if let from = pauseFrom, from > settledThrough {
-            catchUp(through: from)
+        if let through = catchUpPoint, through > settledThrough {
+            catchUp(through: through)
             return
         }
         handOn()
+    }
+
+    /// How far the turn's end waits for recognition: the close the pause
+    /// runs from, or where the words that restarted it came.
+    private var catchUpPoint: Double? {
+        pauseFrom.map { max($0, restartedThrough ?? $0) }
     }
 
     /// Waits for recognition to hand over everything up to `through` (where
@@ -599,7 +666,10 @@ final class VoiceListener {
     /// turn ending while an earlier one is still out waits for it, as long
     /// and no longer, and asks for its own once it returns. It used not to
     /// wait at all then, so one `finalize` that never returned would have
-    /// ended the waiting for every turn after it.
+    /// ended the waiting for every turn after it. And one that never returns
+    /// would cost every later turn the whole limit, as each waited behind
+    /// it: it is taken as lost once it is older than `recognitionLag`, or
+    /// once a turn waiting behind it reaches its limit (`loseFinalize`).
     private func catchUp(through: Double) {
         guard let analyzer else {
             settledThrough = through
@@ -608,18 +678,42 @@ final class VoiceListener {
         }
         catchUps += 1
         let id = catchUps
+        if let out = finalizing, Date().timeIntervalSince(out.asked) >= VoiceText.recognitionLag {
+            loseFinalize(why: "older than the limit")
+        }
         let queued = finalizing != nil
         catchingUp = (id, through, Date(), queued)
         if !queued { finalize(through: through, on: analyzer) }
         let limit = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.caughtUp(id: id, end: .limit) }
+            MainActor.assumeIsolated { self?.reachedLimit(id: id) }
         }
         catchUpLimit = limit
         DispatchQueue.main.asyncAfter(deadline: .now() + VoiceText.recognitionLag, execute: limit)
     }
 
+    /// The wait `id` reached `VoiceText.recognitionLag`. If it waited behind
+    /// an earlier turn's `finalize`, that one is lost.
+    private func reachedLimit(id: Int) {
+        guard let wait = catchingUp, wait.id == id else { return }
+        if wait.queued, let out = finalizing, out.through < wait.through - 1e-6 {
+            loseFinalize(why: "a turn waited behind it to its limit")
+        }
+        caughtUp(id: id, end: .limit)
+    }
+
+    /// The `finalize` still out is taken as lost: said once, and its return,
+    /// if it ever comes, ignored (`finalized`). The turns after it ask for
+    /// their own.
+    private func loseFinalize(why: String) {
+        guard let out = finalizing else { return }
+        finalizing = nil
+        VoiceAudio.log.notice("timing: finalize lost, no return \(Self.ms(Date().timeIntervalSince(out.asked)), privacy: .public) after it was asked (\(why, privacy: .public))")
+    }
+
     private func finalize(through: Double, on analyzer: SpeechAnalyzer) {
-        finalizing = through
+        finalizes += 1
+        let id = finalizes
+        finalizing = (id, through, Date())
         // A result after this point is of a new stretch (`VoiceText.Heard`).
         heard.finalizing(through: through)
         // Whole frames, rounded down, so never past what was fed.
@@ -632,18 +726,23 @@ final class VoiceListener {
             } catch {
                 done = false
             }
-            self?.finalized(through: through, done: done)
+            self?.finalized(id: id, through: through, done: done)
         }
     }
 
     /// `finalize(through:)` returned (or threw: the analysis has ended).
     /// The results it published may not have reached the results loop yet:
     /// they come to the main thread by another way, in no promised order.
-    /// So the turn waits `VoiceText.finalizeGrace` more, or until its
-    /// stretch has its final (`received`). One that comes later still joins
-    /// the turn handed on (`VoiceText.Heard`).
-    private func finalized(through: Double, done: Bool) {
+    /// So the turn waits `VoiceText.finalizeGrace` more, or until the first
+    /// final after it comes (`received`). Always: a stretch with no guess
+    /// can still have a final published by it (a lone "Yes."). One that
+    /// comes later still joins the turn handed on (`VoiceText.Heard`,
+    /// `lateMayJoin`).
+    private func finalized(id: Int, through: Double, done: Bool) {
+        // A finalize taken as lost: what it returns is of no wait now.
+        guard finalizing?.id == id else { return }
         finalizing = nil
+        if lastHandOn?.finalize == id { lastHandOn?.returned = Date() }
         guard let wait = catchingUp, catchUpGrace == nil else { return }
         guard wait.through <= through + 1e-6 else {
             // It was an earlier turn's: this one's is asked for now.
@@ -652,11 +751,6 @@ final class VoiceListener {
         }
         guard done else {
             caughtUp(id: wait.id, end: .threw)
-            return
-        }
-        // The stretch has its final already: nothing more is coming.
-        guard heard.open != nil else {
-            caughtUp(id: wait.id, end: .caughtUp)
             return
         }
         let grace = DispatchWorkItem { [weak self] in
@@ -712,14 +806,18 @@ final class VoiceListener {
                           quietBeforeGate: first?.quietBeforeGate ?? timing.quietBeforeGate, endedAt: Date())
         end.late = timing.lateWords != nil
         let fed = fedSeconds
-        // Where its audio ends: the close the pause ran from, or now.
-        let through = pauseFrom ?? fed
+        // Where its audio ends: as far as its end waited for, or now.
+        let through = catchUpPoint ?? fed
         timing = TurnTiming()
         endTimer?.cancel()
         pauseFrom = nil
+        restartedThrough = nil
         pauseStartedAt = nil
         _ = heard.handOn(fed: fed, through: through, remember: true)
-        lastHandOn = (Date(), end)
+        // Handed on before the finalize for its end returned (at the limit):
+        // its last words may come once it does.
+        let out = finalizing.flatMap { $0.through >= through - 1e-6 ? $0.id : nil }
+        lastHandOn = (Date(), end, out, nil)
         onTurn?(turn, end)
         // After the turn is handed on, as its echo test still needs where
         // its words began.

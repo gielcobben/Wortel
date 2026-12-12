@@ -1585,6 +1585,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   callbacks are ignored. The listener feeds the analyzer silence for the
   gap, so its session and the audio's time carry on. Proved offline only;
   the owner's device checks are in `macos/docs/voice-call-plan.md`.
+- **2026-12-12. After a device change, a voice call listens again at once
+  and speaks again only once the device has been quiet 2.5 s.** In the
+  first call AirPods posted the change at 0, 0.115, 2.004 and 4.202 s; with
+  the voice back as soon as the microphone was, that would have been three
+  switches, the sentence cut and said again each time. Hearing the user
+  sooner costs nothing, so listening doesn't wait; the voice does, and a
+  change soon after a rebuild gets 1 s before the next engine rather than
+  0.5 s. A turn's end waits for the microphone and its pause starts again
+  then. The cost: a wired plug-in's voice comes back about 3 s after the
+  change rather than about 0.7 s. Review findings, not yet tried on a
+  device.
 - **2026-12-12. A voice call's backchannel is up to three listening words,
   and its wake phrase must open the turn.** "Got it", "I see", "okay okay"
   and "ja ja" stopped the voice; a backchannel is now up to three words,

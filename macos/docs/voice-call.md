@@ -1309,15 +1309,42 @@ built again and the call carries on.
   steps as at the call's start (`build`): voice processing is set up on a
   stopped engine, the speakers connected in mono at the new microphone's
   rate, the player at its fixed 48 kHz, both taps at the new formats. The
-  old one is stopped and let go on main. The switch is done when the new
-  microphone hands over its first buffer: a start whose microphone stays
-  silent for 2 s (`microphoneWithin`) has failed, as a start that throws
-  has. After a failure, one more try 1.5 s later (`retryAfter`: a device
+  old one is stopped and let go on main. Every format is checked before
+  it is connected or tapped (`VoiceAudio.require`): a device gone or
+  mid-change reads 0 Hz or no channels, and `connect` and `installTap`
+  given that raise an Objective-C exception no `try` catches, which would
+  take Wortel down; checked, it is a failed try, and at a call's start the
+  call fails with "The microphone or speakers aren't available. Check
+  Sound in System Settings, then call again." (found in review
+  2026-12-12, not seen). The other calls on this path don't raise here:
+  `attach` and `connect` on a new engine, `play` only while the engine
+  runs (`playPlayer`), and buffers always in the player's own fixed
+  format. Listening carries on when the new microphone hands over its
+  first buffer (`microphoneBack`); a start whose microphone stays silent
+  for 2 s (`microphoneWithin`), or 4 s while the engine says it runs
+  (`microphoneWithinRunning`: a Bluetooth hands-free link may be slow to
+  start; neither is measured), has failed, as a start that throws has.
+  The voice carries on, and the switch is done, only once the device has
+  been quiet for 2.5 s (`quietBeforeVoice`): the label stays "Switching
+  audio" until then. AirPods connecting in the first call posted the
+  change at 0, 0.115, 2.004 and 4.202 s (the owner's log, 2026-12-11):
+  with the voice back as soon as the microphone was, each of the later two
+  would have been a switch of its own, the sentence cut and said again
+  each time. A change during that wait cuts the new engine too
+  (`cutAgain`: the listener is cut again), and one that comes after a
+  rebuild in the same switch, or within 5 s of the last switch, is given
+  1 s (`settleAgain`) rather than 0.5 s before the next engine. After a failure, one more try 1.5 s later (`retryAfter`: a device
   still settling has had about 2 s by then); a second failure, or a switch
   still going 10 s after the change (`switchLimit`, a device that never
   settles), ends the call with "The microphone or speakers changed and the
   call could not carry on." on the card. A new change during the switch
   starts the wait again and forgets the failures: the device has moved on.
+  Replayed offline (2026-12-12), the 23:07 sequence posted on the engine
+  of each moment made one switch, three engines, the listener cut twice
+  more, the voice silent from the first change to the carry-on 6.7 s
+  after it and the cut piece said once more; posted only on the first
+  engine (the new one may not get them), one engine and the carry-on at
+  2.6 s. Either way one "Switching audio", one replay, one carry-on.
 - **The voice** (`VoiceSpeaker.cut`, `carryOn`). The player's format is
   fixed at 48 kHz mono, whatever the device, and the mixer converts it to
   the speakers' rate: buffers and every frame count mean the same before
@@ -1333,7 +1360,10 @@ built again and the call carries on.
   window with the microphone back. The callbacks of the stopped engine
   count for nothing (the generation moves on). While switching the reply
   is undecided (`isUndecided`): acting tools and a hang-up wait, the
-  reply doesn't finish, no speculation starts. It isn't audible, so the
+  reply doesn't finish, no speculation starts; a reply whose end came
+  meanwhile finishes at the carry-on, also one with nothing to say (only
+  a tool call, or only what `speakable` empties), which until the review
+  never finished, leaving the call Thinking. It isn't audible, so the
   gate's threshold drops as for a quiet voice. What had reached the
   microphone before the cut stays the echo test's words
   (`reachedBeforeCut`) until the replay has gone past it: the cut piece's
@@ -1343,8 +1373,13 @@ built again and the call carries on.
   A stretch given way that is to be played again is forgotten. Stopped
   during the switch, the cut piece is in what was not said.
 - **The ears** (`VoiceListener.cut`). A gate open at the change closes
-  there, where the audio fed ends, and the turn under way ends after the
-  usual pause with what it has; words said during the switch are lost.
+  there, where the audio fed ends. The turn under way doesn't end while
+  the microphone is gone: its pause starts again once the microphone is
+  back (`carriedOn`), so a sentence the user was halfway through goes on
+  as the same turn. Ended 0.7 s after the cut, as at first, it went as a
+  turn before the new microphone was up and the rest came as a take-back.
+  Words said during the switch are lost. If the switch fails the call
+  ends, and nothing waits.
   The analyzer's format is ours, not the device's, so its session and its
   input stream carry on. The first buffer from the new engine starts a
   fresh gate and feeds the analyzer silence for the gap, by the clock, in
@@ -1362,10 +1397,14 @@ built again and the call carries on.
   `audio: the voice was cut, N pieces to make again from S s into the
   reply (P s of the cut piece had played)`; `audio: the gate was open at
   the change, closed there`; `audio: another change in the switch (N so
-  far, ...)`; `audio: switched in N ms (N changes, try T): input ... to
-  input ...`; `audio: the call carries on Speaking`; and on failure
-  `audio: the switch failed (error C | no microphone audio 2000 ms after
-  the start, try T), trying again in 1500 ms`, then, at `.error`, `audio:
+  far, ..., building again in 500|1000 ms)`; `audio: the microphone is
+  back N ms after the change (N changes, try T), listening`; `audio:
+  switched in N ms (N changes, try T): input ... to input ...` once the
+  device has been quiet 2.5 s; `audio: the call carries on Speaking`;
+  and on failure `audio: the switch failed (error C | no usable format |
+  no microphone audio 2000|4000 ms after the start, try T), trying again
+  in 1500 ms`, after `audio: no usable microphone|speakers format (0 Hz 0
+  ch)` for the format check, then, at `.error`, `audio:
   the switch failed (..., try T, N ms after the change), the call ends`.
   A tool waiting meanwhile says `waits, the audio is switching`.
 - **Bluetooth.** While a Bluetooth headset's microphone is in use the Mac

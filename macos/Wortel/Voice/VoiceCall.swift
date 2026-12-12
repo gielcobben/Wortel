@@ -535,9 +535,15 @@ final class VoiceCall {
             speaker?.cut()
             listener.cut()
             panel.status(Self.switchingLabel, detail: "The microphone or speakers changed.")
+        case .microphoneBack:
+            // Listening carries on at once; the voice waits for the device
+            // to be quiet (`VoiceAudio.quietBeforeVoice`), the label still
+            // "Switching audio".
+            listener.carriedOn()
+        case .cutAgain:
+            listener.cut()
         case .done:
             speaker?.carryOn()
-            listener.carriedOn()
             if panel.model.status?.text == Self.switchingLabel {
                 if let before = statusBeforeSwitch, before.state == state {
                     panel.status(before.status.text, detail: before.status.detail)

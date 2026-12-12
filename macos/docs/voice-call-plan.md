@@ -114,20 +114,27 @@ or `log show` after):
 2. AirPods connected (put in the ears, or chosen in the menu bar), then
    disconnected (back in the case).
 
-Each time the label says "Switching audio" for about a second (AirPods
-perhaps two or three), then the state it was in. Speaking, the sentence
-that was cut is said again from its start, with no hole and no garble.
-Listening, say something after the switch: it is heard and answered.
-Asleep, "hey Claude" after the switch wakes it. The log has, in order:
+Each time the label says "Switching audio" for about three seconds
+(AirPods perhaps five to seven: the voice waits until the device has been
+quiet 2.5 s), then the state it was in. Listening comes back sooner than
+the voice: speak as soon as you like after the change. Speaking, the
+sentence that was cut is said again from its start, once, with no hole and
+no garble, however many changes one plug-in posts. Listening, a sentence
+you were halfway through when it switched goes on as one turn. Asleep,
+"hey Claude" after the switch wakes it. The log has, in order:
 `audio: the device changed (...)`, `audio: the call was <state> at the
 change`, while speaking `audio: the voice was cut, ...`, any
-`audio: another change in the switch`, then `audio: switched in N ms (...,
-try 1): input A Hz ... to input B Hz ...` with the new rates (AirPods'
-microphone most likely 16 or 24 kHz), and `audio: the call carries on
-<state>`. Worth writing down: how many changes one plug-in posts, N, and
-whether `engine running` said yes or no. A `the switch failed` line, or a
-call ended with "The microphone or speakers changed and the call could not
-carry on.", is a failure to report with its error code. On AirPods the rest
+`audio: another change in the switch (..., building again in N ms)`,
+`audio: the microphone is back N ms after the change ..., listening`
+(once for each engine), then `audio: switched in N ms (..., try 1): input
+A Hz ... to input B Hz ...` with the new rates (AirPods' microphone most
+likely 16 or 24 kHz), and `audio: the call carries on <state>`. Worth
+writing down: how many changes one plug-in posts and how far apart,
+whether the later ones reach the new engine (`another change` after
+`microphone is back`), N, and whether `engine running` said yes or no. A
+`the switch failed` line, or a call ended with "The microphone or speakers
+changed and the call could not carry on.", is a failure to report with its
+error code. On AirPods the rest
 of the Mac's sound drops to call quality while the call is on: expected
 (Apple's support article 102217).
 

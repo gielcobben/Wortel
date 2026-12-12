@@ -117,6 +117,13 @@ final class VoiceAudio {
             AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
 
         let format = input.outputFormat(forBus: 0)
+        // A device gone or still changing reads 0 Hz or no channels, and
+        // `connect` and `installTap` given that raise an Objective-C
+        // exception, which no `try` catches: Wortel itself would go down.
+        // Checked first, it is a failure like any other: a switch tries
+        // again or ends the call, a start fails the call.
+        try Self.require(format, "microphone")
+        try Self.require(engine.outputNode.outputFormat(forBus: 0), "speakers")
         // Voice processing won't start unless what the app plays and what
         // the mic gives it match on rate. Left to itself the engine feeds
         // the speakers in the hardware's own layout, which on a multichannel
@@ -125,7 +132,9 @@ final class VoiceAudio {
         // with -10875 ("client-side input and output formats do not match").
         // Mono at the mic's rate starts, and voice processing spreads it
         // over the speakers itself. Measured 2026-12-11 on a Studio Display.
-        let speakerFormat = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1)
+        guard let speakerFormat = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else {
+            throw VoiceCallError(Self.noDevice)
+        }
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: speakerFormat)
 
         attachPlayer(build: build)
@@ -141,6 +150,18 @@ final class VoiceAudio {
         engine.prepare()
         try engine.start()
         formats = Formats(input: format, output: engine.outputNode.outputFormat(forBus: 0))
+    }
+
+    /// What a call that can't open the microphone or the speakers says.
+    static let noDevice = "The microphone or speakers aren't available. Check Sound in System Settings, then call again."
+
+    /// A format the engine can be connected with: a rate and channels. What
+    /// a missing device reads is neither (`build`).
+    private static func require(_ format: AVAudioFormat, _ side: String) throws {
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            log.notice("audio: no usable \(side, privacy: .public) format (\(Int(format.sampleRate), privacy: .public) Hz \(format.channelCount, privacy: .public) ch)")
+            throw VoiceCallError(noDevice)
+        }
     }
 
     /// The player on the engine at `playFormat`, with its level tap.
@@ -192,26 +213,47 @@ final class VoiceAudio {
     private(set) var formats = Formats()
 
     /// A switch began (the engine is down: what plays is cut, the
-    /// microphone gone), is done (the microphone is heard again on a new
-    /// engine), or failed twice (the call can't go on).
-    enum SwitchEvent { case began, done, failed }
+    /// microphone gone); the microphone is heard again on a new engine
+    /// (`microphoneBack`: listening carries on); a change came after that
+    /// and the new engine is down too (`cutAgain`: the microphone is gone
+    /// again); it is done (the device has been quiet for `quietBeforeVoice`:
+    /// the voice carries on); or it failed twice (the call can't go on).
+    enum SwitchEvent { case began, microphoneBack, cutAgain, done, failed }
     var onSwitch: ((SwitchEvent) -> Void)?
 
     /// How long after the last change notification the engine is built
     /// again. The notifications of one change come in a burst (connecting
     /// a Bluetooth headset posts several as its routes and formats settle),
     /// and the documentation gives no time to wait; building too early
-    /// costs only another switch, as the new engine posts its own
+    /// costs only another rebuild, as the new engine posts its own
     /// notification when the device changes again. Half a second absorbs a
     /// burst and keeps a wired switch short.
     static let settle: TimeInterval = 0.5
+    /// The settle for a change that comes after a rebuild in the same
+    /// switch, or within `recentSwitch` of the last switch: the device is
+    /// still moving, so it is given longer before the next engine.
+    static let settleAgain: TimeInterval = 1
+    static let recentSwitch: TimeInterval = 5
+    /// How long the device must have been quiet (no change notification)
+    /// before the voice carries on. AirPods connecting in the first call
+    /// (2026-12-11) posted the change at 0, 0.115, 2.004 and 4.202 s: with
+    /// the voice back as soon as the microphone was, each of the later two
+    /// would have been a switch of its own, the sentence cut and said again
+    /// each time. The gaps were 1.9 and 2.2 s, so 2.5 s of quiet. Listening
+    /// doesn't wait for it: the microphone's buffers go to the listener as
+    /// soon as the new engine hands them over, and hearing the user sooner
+    /// costs nothing.
+    static let quietBeforeVoice: TimeInterval = 2.5
     /// After a failed try, how long before the second: a device still
     /// settling has had about two seconds by then.
     static let retryAfter: TimeInterval = 1.5
     /// How long a started engine has to hand over its first microphone
     /// buffer before the try counts as failed: a started engine whose
-    /// microphone stays silent is the very failure this is for.
+    /// microphone stays silent is the very failure this is for. Twice that
+    /// while the engine says it is running: a Bluetooth hands-free link may
+    /// be slow to start, and two misses end the call. Neither is measured.
     static let microphoneWithin: TimeInterval = 2
+    static let microphoneWithinRunning: TimeInterval = 4
     /// The longest a switch may take, however many changes keep coming: a
     /// device that never settles ends the call rather than leaving it
     /// switching for ever.
@@ -226,7 +268,13 @@ final class VoiceAudio {
         var failures = 0
         var tries = 0
         var changes = 1
+        /// When the last change notification came.
+        var lastChange: Date
+        /// The microphone is heard on the engine built in this switch.
+        var microphoneBack = false
     }
+    /// When the last switch was done, for `settleAgain`.
+    private var lastSwitchDone: Date?
     private var switching: Switching?
     private var switchWork: DispatchWorkItem?
     private var changeObserver: NSObjectProtocol?
@@ -275,21 +323,29 @@ final class VoiceAudio {
     private func changed(_ why: String) {
         guard isStarted else { return }
         switchWork?.cancel()
+        let settle: TimeInterval
         if var current = switching {
             current.changes += 1
             current.failures = 0
+            current.lastChange = Date()
+            let wasBack = current.microphoneBack
+            current.microphoneBack = false
+            settle = current.tries > 0 ? Self.settleAgain : Self.settle
             switching = current
-            // A new engine already up, waiting for its microphone: down
-            // again too.
+            // A new engine already up, waiting for its microphone or for
+            // the quiet: down again too.
             cut()
-            VoiceAudio.log.notice("audio: another change in the switch (\(current.changes, privacy: .public) so far, \(why, privacy: .public))")
+            VoiceAudio.log.notice("audio: another change in the switch (\(current.changes, privacy: .public) so far, \(why, privacy: .public)), building again in \(Int(settle * 1000), privacy: .public) ms")
+            if wasBack { onSwitch?(.cutAgain) }
         } else {
-            VoiceAudio.log.notice("audio: the device changed (\(why, privacy: .public), engine running: \(self.engine.isRunning ? "yes" : "no", privacy: .public)), switching from \(self.formats.description, privacy: .public)")
-            switching = Switching(began: Date(), before: formats)
+            let recent = lastSwitchDone.map { Date().timeIntervalSince($0) < Self.recentSwitch } ?? false
+            settle = recent ? Self.settleAgain : Self.settle
+            VoiceAudio.log.notice("audio: the device changed (\(why, privacy: .public), engine running: \(self.engine.isRunning ? "yes" : "no", privacy: .public)\(recent ? ", soon after the last switch" : "", privacy: .public)), switching from \(self.formats.description, privacy: .public)")
+            switching = Switching(began: Date(), before: formats, lastChange: Date())
             cut()
             onSwitch?(.began)
         }
-        later(Self.settle) { [weak self] in self?.tryRebuild() }
+        later(settle) { [weak self] in self?.tryRebuild() }
     }
 
     /// Everything on the engine stopped: the taps, the player, the engine
@@ -324,9 +380,9 @@ final class VoiceAudio {
         do {
             try rebuild()
         } catch {
-            return failed("error \((error as NSError).code)")
+            return failed(error is VoiceCallError ? "no usable format" : "error \((error as NSError).code)")
         }
-        waitForMicrophone(after: heard, until: Date().addingTimeInterval(Self.microphoneWithin))
+        waitForMicrophone(after: heard, since: Date())
     }
 
     /// A new engine and player, built as at the call's start (`build`).
@@ -345,22 +401,42 @@ final class VoiceAudio {
         try build()
     }
 
-    /// Done once the new engine's microphone hands over a buffer; a try
-    /// that started but whose microphone stays silent has failed.
-    private func waitForMicrophone(after heard: Int, until: Date) {
-        guard let current = switching else { return }
+    /// The new engine's microphone hands over a buffer: listening carries
+    /// on, and the voice once the device has been quiet long enough
+    /// (`waitForQuiet`). A try that started but whose microphone stays
+    /// silent has failed.
+    private func waitForMicrophone(after heard: Int, since started: Date) {
+        guard var current = switching else { return }
         if micBuffers.withLock({ $0 }) > heard {
-            switching = nil
+            current.microphoneBack = true
+            switching = current
             let took = Int(Date().timeIntervalSince(current.began) * 1000)
-            VoiceAudio.log.notice("audio: switched in \(took, privacy: .public) ms (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)): \(current.before.description, privacy: .public) to \(self.formats.description, privacy: .public)")
-            onSwitch?(.done)
-            return
+            VoiceAudio.log.notice("audio: the microphone is back \(took, privacy: .public) ms after the change (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)), listening")
+            onSwitch?(.microphoneBack)
+            return waitForQuiet()
         }
-        guard Date() < until else {
+        let limit = engine.isRunning ? Self.microphoneWithinRunning : Self.microphoneWithin
+        guard Date().timeIntervalSince(started) < limit else {
             cut()
-            return failed("no microphone audio \(Int(Self.microphoneWithin * 1000)) ms after the start")
+            return failed("no microphone audio \(Int(limit * 1000)) ms after the start")
         }
-        later(0.05) { [weak self] in self?.waitForMicrophone(after: heard, until: until) }
+        later(0.05) { [weak self] in self?.waitForMicrophone(after: heard, since: started) }
+    }
+
+    /// Done once no change has come for `quietBeforeVoice`: the voice
+    /// carries on. A change before then cuts the new engine too
+    /// (`changed`), and this wait ends with it.
+    private func waitForQuiet() {
+        guard let current = switching, current.microphoneBack else { return }
+        let left = Self.quietBeforeVoice - Date().timeIntervalSince(current.lastChange)
+        guard left <= 0 else {
+            return later(left) { [weak self] in self?.waitForQuiet() }
+        }
+        switching = nil
+        lastSwitchDone = Date()
+        let took = Int(Date().timeIntervalSince(current.began) * 1000)
+        VoiceAudio.log.notice("audio: switched in \(took, privacy: .public) ms (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)): \(current.before.description, privacy: .public) to \(self.formats.description, privacy: .public)")
+        onSwitch?(.done)
     }
 
     /// One more try after `retryAfter`, or the call ends.

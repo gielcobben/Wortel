@@ -426,9 +426,16 @@ final class VoiceSpeaker {
         }
         switchBegan = nil
         makeNext()
-        // A reply that finished meanwhile, all of it played before the cut,
-        // is over now; one stopped meanwhile has nothing left to finish.
-        if !scheduled.isEmpty { finishIfDone() }
+        // A reply that finished meanwhile is over now, all of it played
+        // before the cut, or with nothing to play (only a tool call, or
+        // only what `speakable` empties); one stopped meanwhile has
+        // nothing left to finish. Until 2026-12-12 only the first: a reply
+        // with no words whose end came during a switch never finished, and
+        // the call stayed Thinking.
+        if finishAfterSwitch || !scheduled.isEmpty {
+            finishAfterSwitch = false
+            finishIfDone()
+        }
         noteAudible()
         if !isUndecided { onSettled?() }
     }
@@ -538,6 +545,7 @@ final class VoiceSpeaker {
 
     private func reset() {
         generation += 1
+        finishAfterSwitch = false
         synthesizer.stopSpeaking(at: .immediate)
         audio.stopPlayer()
         waiting = []
@@ -724,6 +732,9 @@ final class VoiceSpeaker {
     }
 
     private func finishIfDone() {
+        // Finished during a switch: finished at the carry-on (`carryOn`),
+        // whether or not it had anything to say.
+        if isSwitching, replyFinished { finishAfterSwitch = true }
         // Held, paused or ducked with nothing to play: finished once it is
         // released or resumed.
         guard replyFinished, waiting.isEmpty, !making, buffersInFlight == 0, !isUndecided else { return }
@@ -737,9 +748,14 @@ final class VoiceSpeaker {
         // nothing in the next.
         gaveWay = []
         reachedBeforeCut = ""
+        finishAfterSwitch = false
         noteAudible()
         onFinished?()
     }
+    /// A reply's end came during a switch (`finishIfDone`): finished at the
+    /// carry-on. Not every carry-on finishes: after a stop, that would be
+    /// a second `onFinished`.
+    private var finishAfterSwitch = false
 
     // MARK: Choosing a voice
 

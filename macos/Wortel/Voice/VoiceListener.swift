@@ -446,9 +446,16 @@ final class VoiceListener {
     /// format is ours, not the device's, so its session and its input
     /// stream carry on, and the fed audio's time, `audioNow` and a
     /// recording's file keep counting with the clock.
+    ///
+    /// The turn's end waits until the microphone is back (`carriedOn`),
+    /// and its pause starts again from then: ended 0.7 s after the cut, a
+    /// sentence the user was halfway through went as a turn before the new
+    /// microphone was up, and the rest of it came as a take-back. If the
+    /// switch fails the call ends, and nothing waits.
     func cut() {
         mark("device change")
         afterCut.value = true
+        audioSwitching = true
         guard talking else { return }
         VoiceAudio.log.notice("audio: the gate was open at the change, closed there")
         // Not a sound without words: its words were cut off. Closed where
@@ -463,10 +470,17 @@ final class VoiceListener {
         cutting = false
     }
     private var cutting = false
+    /// Between `cut` and `carriedOn`: a turn's end waits.
+    private var audioSwitching = false
 
-    /// The new engine is up and its microphone heard.
+    /// The new engine is up and its microphone heard. A turn whose end
+    /// waited (`cut`) gets its pause again from now, so the user can go on.
     func carriedOn() {
         mark("device ready")
+        audioSwitching = false
+        guard pauseStartedAt != nil, !talking, catchingUp == nil else { return }
+        pauseStartedAt = Date()
+        timeEndOfTurn()
     }
 
     func stop() {
@@ -942,7 +956,9 @@ final class VoiceListener {
     /// The pause has run out. The turn is handed on once recognition has
     /// handed over everything up to where the pause began (`catchUp`).
     private func endTurn() {
-        guard !talking, catchingUp == nil else { return }
+        // The microphone is switching: the pause starts again once it is
+        // back (`carriedOn`).
+        guard !talking, catchingUp == nil, !audioSwitching else { return }
         if let through = catchUpPoint, through > settledThrough {
             catchUp(through: through)
             return

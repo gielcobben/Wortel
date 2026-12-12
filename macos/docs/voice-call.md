@@ -750,7 +750,24 @@ talking. For Claude Code, the whole last message is read from its transcript
   in a place already shown with a quicker, fainter fade and blur and no
   rise. Matched by place, as at first, one word put in early made the whole
   sentence come in again. The window grows at once and shrinks once the
-  card's animation has landed. A finished turn goes away 4 s after its
+  card's animation has landed, and it grows only upwards: its bottom edge
+  and the row never move (`VoiceCallCard.resize`). Scrolled up over the
+  card, it grows upwards into the call's earlier turns (`History`): nine
+  rows at most, or the whole rows there is room for under the menu bar
+  (it doesn't open for fewer than four), the user's turns in grey, a 14pt
+  gap between turns, the live turn still coming in at the bottom; scrolled
+  up, new words don't move what is being read. The scroll that opens it is
+  the card's to its end, momentum included: passed on, it moved the turn as
+  the card grew. It closes once it is back at the bottom with the pointer
+  off the card for 2 s, or on a click on the words; the panel never takes
+  the keyboard, so there is no Escape and no selection. Not while ringing,
+  missed, failed, ended or docked; asleep it opens. An old turn keeps its
+  final text only, 200 turns at most, taken from the card's own lines, not
+  the call's record, so a call that carries on from an earlier one starts
+  with none; and a finished turn doesn't leave while the history is open.
+  To VoiceOver it is a scroll area of turns, each read as "You" or "Claude"
+  with its words. Drawn off screen and compared frame by frame; not yet
+  scrolled with a real trackpad (2026-12-12). A finished turn goes away 4 s after its
   last word has come in (6 s when it fills more than two rows), the way an
   older turn goes when a new one comes, and the words area is then empty
   until the next turn (`VoiceCallModel.settleTurn`). Only a turn of the call
@@ -910,7 +927,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   a pause and a resume in the gap.
 - The card starts in the bottom-left corner, 16pt in, unless it was left
   somewhere: not the top right, where the Mac's notifications come in, and
-  not the top middle, where it began. In the lower half of a screen it grows
+  not the top middle, where it began. Wherever it is, it grows only
   upwards. It can be dragged up to the menu bar: AppKit kept the window's
   top below it, and the window's top is the clear margin for the shadow, so
   the card stopped 40pt short (measured 2026-12-11); the panel no longer

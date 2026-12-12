@@ -510,7 +510,9 @@ dimmed, as it never was: the cursor says where you are.
 - The sidebar never re-sorts under the pointer.
 - A long name scrolls after resting a second, slowly, with faded edges.
 - Reduce Motion stills the dots and the wave. On the voice card, words only
-  fade (no blur or slide), turns cross-fade, and nothing scales. The start spinner is the
+  fade (no blur or slide), turns cross-fade, and nothing scales; its history
+  grows the card upwards as one surface in 0.4 s and shrinks back in 0.3 s,
+  the row never moving, and with Reduce Motion it cuts both ways. The start spinner is the
   system's, and turns as it does everywhere else on the Mac. The flash
   around a session that starts wanting you still fades out, without its
   fade in.

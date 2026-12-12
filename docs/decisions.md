@@ -1253,6 +1253,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   most of the call so the card wouldn't change height, it was the space that
   looked reserved. Ringing and missed are the same two parts: what happened in
   the large text, Decline and Accept (or Close and Call Back) in the row.
+- **2026-12-12. The voice card scrolls back through the call, upwards, and
+  closes by itself.** The owner tried to scroll up in their first call to
+  reread what the voice had said. Scrolling up over the card grows it
+  upwards, its row fixed, into the earlier turns: nine rows at most (three
+  times the words at rest), whole rows only, since a part row cut at the
+  card's top edge looked broken even under the fade. It closes at the bottom
+  once the pointer has been away 2 s, or on a click: the panel never takes
+  the keyboard, so there is no Escape, and for the same reason no selection
+  or copy yet. The scroll that opens it is the card's to its end: passed on
+  to the list, it moved the turn as the card grew. At rest the card is still
+  its one fixed size.
 - **2026-12-11. The voice card's finished turn goes away.** It stayed and
   dimmed to a third after 6 s; the owner asked for it to go. It leaves 4 s
   after its last word (6 s over two rows) the way an older turn leaves for a

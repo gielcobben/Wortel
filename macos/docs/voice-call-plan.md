@@ -42,7 +42,7 @@ of each phase, with the list under "The owner checks" for that phase.
 | 3. Smart | D | The echo rule on final results | small | Recording and replay are built (2026-12-11); this waits for recorded calls with the voice's echo in them |
 | | 6 | Smart Turn: judge it on recorded turns, then turn it on | small | Built and watching (2026-12-12); deciding waits for the owner's recorded turns. Silero VAD not built |
 | 4. Polish | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
-| | H | Scroll back through the call | medium | Asked for by the owner in the first call |
+| | H | Scroll back: a real trackpad, the record, Copy | small | Built; needs the owner's hand |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
 Sonnet stays the default model throughout (`docs/decisions.md`,
@@ -169,30 +169,25 @@ the check timed from recognition's lag landed on 2026-12-11
 - **The stop gate.** Step 6's speech detector replaces the loudness gate's
   stop; nothing more is done to the gate here.
 
-## H. Scroll back through the call
+## H. Scroll back: what is left
 
-Asked for by the owner in the first call (2026-12-11): they tried to scroll
-up in the card to reread what the voice had said, and couldn't.
+Built on 2026-12-12 (see `voice-call.md`): scrolling up over the card grows
+it upwards into the call's earlier turns, nine rows at most, and it closes
+by itself. Decided without the owner, to be changed if they say so: nine
+rows, no selection, open while the voice speaks. Left:
 
-- The card grows upwards (it sits in the bottom-left corner and already
-  grows that way) into a list of the call's turns, newest at the bottom,
-  the user's in grey as now, and scrolls. Opened by scrolling up over the
-  words or by a control in the row; closed by scrolling back to the bottom,
-  Escape, or a new turn after a while of not scrolling.
-- What it shows is the call's record (`VoiceCall.record`), which
-  `search_this_call` already reads: this call, and the one before when this
-  one carries on from it. Nothing of a call is written to disk, and this
-  doesn't change that: the history ends with the call (or 30 minutes after,
-  with the kept mind).
-- A reply that was cut off shows what was heard, as the record keeps it.
-- The panel never takes the keyboard (`voice-call.md`), so scrolling is by
-  the pointer and the trackpad; say what VoiceOver gets.
-- Decide with the owner before building: how tall it may grow, whether text
-  can be selected and copied, and whether it stays open while the voice
-  speaks.
-
-Touches: `VoiceCallCard.swift`, `VoiceCall.swift` (the record to the card's
-model), `voice-call.md`, `../../DESIGN.md`.
+- **A real trackpad.** Drawn off screen only. To look at by hand: whether the
+  scroll that opens it feels dead for its momentum, the rubber band on a hard
+  flick down, and whether the pointer leaving the card (a panel that is never
+  key) always closes it.
+- **The call's record.** The history is the card's own lines, so a reply that
+  was cut off shows as the card showed it, and a call that carries on from an
+  earlier one starts empty. `VoiceCall.record` could seed it
+  (`VoiceCallModel.seed(earlier:)`, not built).
+- **Copy.** A right-click menu with Copy for the turn under the pointer shows
+  from a panel that isn't key (`CardHostingView.menu(for:)`). Not built.
+- The window shrinks about a second after the card has closed; until then a
+  clear strip above the card may take a click.
 
 ## D. The echo rule, on final results
 

@@ -95,6 +95,7 @@ final class VoiceCallCard {
         panel.hasShadow = false
         panel.isReleasedWhenClosed = false
         panel.contentView = host
+        panel.onScroll = { [weak self] in self?.scrolled($0) ?? false }
         self.host = host
         self.panel = panel
         let screen = area?.window?.screen ?? NSApp.keyWindow?.screen ?? NSScreen.main
@@ -166,6 +167,8 @@ final class VoiceCallCard {
         let resting = growing ? (restingOrigin ?? panel.frame.origin) : panel.frame.origin
         restingOrigin = resting
         let size = panel.frame.size
+        // Into the button it goes as the card at rest.
+        model.closeHistory()
         model.docked = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = Self.reduceMotion ? 0.2 : Self.dockDuration
@@ -251,8 +254,24 @@ final class VoiceCallCard {
         UserDefaults.standard.set(NSStringFromPoint(topLeft), forKey: Self.placeKey)
     }
 
-    /// The card grew or shrank (a caption, a note): the window takes its new
-    /// size, its top staying put so the card grows downwards.
+    /// Scrolled up over the card: its history opens upwards, as tall as
+    /// the screen has room for above the card, up to the menu bar, as a
+    /// drag may take the card (`drag`).
+    private func scrolled(_ event: NSEvent) -> Bool {
+        guard let panel, !inButton else { return false }
+        // Over the card, not its clear margin.
+        let card = panel.frame.insetBy(dx: CardHostingView.margin, dy: CardHostingView.margin)
+        guard card.contains(panel.convertPoint(toScreen: event.locationInWindow)) || model.historyOpen else { return false }
+        var room: CGFloat?
+        if let visible = (panel.screen ?? NSScreen.main)?.visibleFrame {
+            // The card's height less its words, at rest, is what stays.
+            room = visible.maxY - card.minY - (card.height - VoiceCallCardView.wordsHeight)
+        }
+        return model.scrolled(event, room: room)
+    }
+
+    /// The card grew or shrank (its history opening or closing): the window
+    /// takes its new size, its bottom staying put so the row doesn't move.
     ///
     /// Growing is at once, so the card's animation has room; shrinking waits
     /// for the animation to finish, so the window doesn't cut the card off
@@ -272,15 +291,14 @@ final class VoiceCallCard {
         }
     }
 
-    /// The card's edge nearer the middle of the screen moves, the other
-    /// stays: in the lower half it grows upwards, so a card in a bottom
-    /// corner doesn't run off the screen.
+    /// The bottom edge stays, wherever the card is: at rest the card is one
+    /// size, and only its history makes it taller, upwards over the row.
+    /// It used to move the edge nearer the middle of the screen, for a card
+    /// that grew as captions came, and the history grew downwards in the
+    /// top half of a screen, moving the row.
     private func resize(to size: NSSize) {
         guard let panel, size != panel.frame.size else { return }
-        let visible = (panel.screen ?? NSScreen.main)?.visibleFrame
-        let lowerHalf = visible.map { panel.frame.midY < $0.midY } ?? false
-        let y = lowerHalf ? panel.frame.minY : panel.frame.maxY - size.height
-        panel.setFrame(NSRect(x: panel.frame.minX, y: y, width: size.width, height: size.height), display: true)
+        panel.setFrame(NSRect(x: panel.frame.minX, y: panel.frame.minY, width: size.width, height: size.height), display: true)
     }
 
     private func tick() {
@@ -317,6 +335,8 @@ final class VoiceCallCard {
             }
         }
         model.state = state
+        // An ended call has no history to read; asleep, it has.
+        if state == .ended { model.closeHistory() }
         place()
     }
     func heard(_ words: String) { model.youSaid(words, final: false) }
@@ -348,6 +368,7 @@ final class VoiceCallCard {
     /// The call couldn't go on: why, where the words go, as there is no more
     /// to say.
     func failed(_ message: String) {
+        model.closeHistory()
         model.status = nil
         model.failure = message
         announce("The call ended. \(message)", priority: .high)
@@ -449,6 +470,15 @@ final class VoiceCallCard {
 @available(macOS 26.0, *)
 private final class CardPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    /// A scroll over the card, before the view under the pointer has it:
+    /// true when it is the card's (`VoiceCallCard.scrolled`).
+    var onScroll: ((NSEvent) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, onScroll?(event) == true { return }
+        super.sendEvent(event)
+    }
 }
 
 /// The meter's levels, 0...1. Only `VoiceMeter` reads them, so a level
@@ -543,6 +573,126 @@ final class VoiceCallModel {
     var leftLine: Int?
     /// The turn being shown, if it has not left.
     var shownLines: [Line] { lines.suffix(1).filter { $0.id != leftLine } }
+    /// The turns before `lines`, oldest first, for the history: each as its
+    /// words in one string, not their word-by-word timing, so an old turn
+    /// costs what its text does. With `lines`, at most `historyLimit`.
+    private(set) var earlier: [PastTurn] = []
+    static let historyLimit = 200
+    struct PastTurn: Identifiable, Equatable {
+        let id: Int
+        let who: Line.Who
+        let text: String
+    }
+
+    // MARK: The history
+
+    /// Scrolled up over the card, it grows upwards into the call's earlier
+    /// turns, over the turn being spoken (`History`).
+    /// Asked for after the first call (2026-12-11): the owner scrolled up
+    /// on the card to reread what the voice had said, and nothing happened.
+    private(set) var historyOpen = false
+    /// How tall the history's words may be: nine rows, or the whole rows
+    /// the screen has room for above the card (`VoiceCallCard.scrolled`).
+    private(set) var historyMax: CGFloat = 0
+    /// Where the history is scrolled to, and where the pointer is, for its
+    /// closing by itself (`settleHistory`). Not read by a view.
+    @ObservationIgnored var historyAtBottom = true
+    @ObservationIgnored var pointerOver = false
+    @ObservationIgnored private var pointerLeft = Date.distantPast
+    @ObservationIgnored private var historyOpenedAt = Date.distantPast
+    /// When the card was last dragged: the click that ends a drag doesn't
+    /// close the history.
+    @ObservationIgnored var draggedAt = Date.distantPast
+    /// How long the pointer is off the card, the history at its bottom,
+    /// before it closes.
+    static let historyCloses: TimeInterval = 2
+
+    /// Whether there is anything above what the card shows: a turn before
+    /// this one, or the start of a turn too long for its three rows. Only
+    /// in a call going on: ringing, missed, failed or ended there is none.
+    /// Asleep, there is.
+    var hasHistory: Bool {
+        guard phase == .call, failure == nil, state != .ended, state != .ringing, !docked else { return false }
+        let live = shownLines.first
+        if !earlier.isEmpty || lines.count > (live == nil ? 0 : 1) { return true }
+        guard let live, let rows = turnRows, rows.id == live.id else { return false }
+        return rows.rows > 3
+    }
+
+    /// A scroll over the card, before anything in it sees it: true when it
+    /// is the card's, not the history's to scroll. Upwards, and not the
+    /// coasting of a flick that began somewhere else, it opens the history,
+    /// up to `room` high (nine rows when nil). The rest of that scroll,
+    /// its coasting included, is the card's too: it went on into the
+    /// history as it appeared, which slid the turn down and back while the
+    /// card grew (measured in the harness). The next scroll reads back.
+    func scrolled(_ event: NSEvent, room: CGFloat?) -> Bool {
+        if historyOpen {
+            guard openingScroll else { return false }
+            let next = event.phase.contains(.began) || event.phase.contains(.mayBegin)
+            // A wheel's clicks have no phases: the opening's time is theirs.
+            let wheel = event.phase.isEmpty && event.momentumPhase.isEmpty
+            if next || (wheel && Date().timeIntervalSince(historyOpenedAt) > 0.4) {
+                openingScroll = false
+                return false
+            }
+            if event.momentumPhase.contains(.ended) { openingScroll = false }
+            return true
+        }
+        guard event.momentumPhase.isEmpty, event.scrollingDeltaY > 0,
+              event.scrollingDeltaY >= abs(event.scrollingDeltaX), openHistory(room: room) else { return false }
+        openingScroll = !event.phase.contains(.ended)
+        return true
+    }
+    @ObservationIgnored private var openingScroll = false
+
+    @discardableResult
+    func openHistory(room: CGFloat? = nil) -> Bool {
+        guard !historyOpen, hasHistory else { return false }
+        // Whole rows: nine, three times the card's, or as many as there is
+        // room for. A row cut short by the card's top edge looked broken,
+        // even under the fade.
+        let row = CaptionLine.lineHeight + CaptionLine.spacing
+        let rows = min(9, ((room ?? .infinity) + CaptionLine.spacing) / row).rounded(.down)
+        // Less than a row more than the card shows is not worth opening.
+        guard rows >= 4 else { return false }
+        let height = rows * CaptionLine.lineHeight + (rows - 1) * CaptionLine.spacing
+        historyMax = height
+        historyAtBottom = true
+        historyOpenedAt = Date()
+        historyOpen = true
+        historyShown = true
+        return true
+    }
+
+    /// The history is in the card: open, or on its way closed.
+    private(set) var historyShown = false
+    /// The card has shrunk back to its size: the words at rest again.
+    func historyClosed() {
+        if !historyOpen { historyShown = false }
+    }
+
+    /// Back to the card at rest, with the same motion it opened with. A
+    /// turn's time to go away starts again from here (`settleTurn`).
+    func closeHistory() {
+        guard historyOpen else { return }
+        historyOpen = false
+    }
+
+    /// The pointer came onto the card or left it.
+    func pointer(over: Bool) {
+        pointerOver = over
+        if !over { pointerLeft = Date() }
+    }
+
+    /// The history closes by itself once it is back at its bottom and the
+    /// pointer has been off the card a moment. Scrolled up, it stays: the
+    /// person is reading.
+    private func settleHistory(now: Date) {
+        guard historyOpen, historyAtBottom, !pointerOver else { return }
+        if now.timeIntervalSince(max(pointerLeft, historyOpenedAt)) >= Self.historyCloses { closeHistory() }
+    }
+
     /// How many rows the shown turn fills, as the view laid it out, for how
     /// long it stays (`settleTurn`). Not read by a view.
     @ObservationIgnored var turnRows: (id: Int, rows: Int)?
@@ -647,6 +797,7 @@ final class VoiceCallModel {
         let quiet = state == .sleeping
             || (state == .listening && now.timeIntervalSince(lastActivity) > Self.quietAfter)
         if quiet != self.quiet { self.quiet = quiet }
+        settleHistory(now: now)
         settleTurn(now: now)
     }
 
@@ -658,9 +809,11 @@ final class VoiceCallModel {
     /// to its end), and the call is back to listening or asleep, so not
     /// while it thinks or speaks. Counted from its last word landing. Only
     /// a turn in the call goes: a failure's text and what a ringing or missed
-    /// call says are not turns, and a call waiting is in the label.
+    /// call says are not turns, and a call waiting is in the label. Not
+    /// while the history is open, where the turn is the newest; once it
+    /// closes, the turn's time starts again.
     func settleTurn(now: Date) {
-        guard phase == .call, failure == nil, state == .listening || state == .sleeping,
+        guard phase == .call, failure == nil, !historyOpen, state == .listening || state == .sleeping,
               let last = lines.last, last.final else {
             overSince = nil
             return
@@ -687,7 +840,13 @@ final class VoiceCallModel {
             return Word(id: nextID, text: word, appeared: times[index])
         }, final: final)
         lines.append(line)
-        if lines.count > 6 { lines.removeFirst(lines.count - 6) }
+        if lines.count > 6 {
+            // An older turn keeps only its text, for the history.
+            let gone = lines.prefix(lines.count - 6)
+            earlier += gone.map { PastTurn(id: $0.id, who: $0.who, text: $0.words.map(\.text).joined(separator: " ")) }
+            if earlier.count > Self.historyLimit - 6 { earlier.removeFirst(earlier.count - (Self.historyLimit - 6)) }
+            lines.removeFirst(lines.count - 6)
+        }
     }
 
     /// The new words against those shown, so that only what is really new
@@ -837,6 +996,11 @@ struct VoiceCallCardView: View {
             .blur(radius: model.shown || reduceMotion ? 0 : 3)
             .animation(moving(model.shown ? .smooth(duration: 0.4) : .smooth(duration: 0.22)), value: model.shown)
             .padding(CardHostingView.margin)
+            // Held to the window's bottom: the history grows the card
+            // upwards, and the window grows at once, ahead of it (`fit`).
+            // Centred in it, as a hosting view puts its content, the row
+            // would rise by half of each step.
+            .frame(maxHeight: .infinity, alignment: .bottom)
             // One group for VoiceOver, in the order it is read: the words, the
             // row, its buttons.
             .accessibilityElement(children: .contain)
@@ -881,8 +1045,13 @@ struct VoiceCallCardView: View {
             .contentShape(shape)
             // Dragged anywhere on the card, its window follows (`VoiceCallCard.drag`).
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                .onChanged { model.onDrag?($0.translation) }
+                .onChanged {
+                    model.draggedAt = Date()
+                    model.onDrag?($0.translation)
+                }
                 .onEnded { _ in model.onDragEnded?() })
+            // For the history to close by itself once the pointer has left.
+            .onHover { model.pointer(over: $0) }
     }
 
     // MARK: The words
@@ -892,6 +1061,9 @@ struct VoiceCallCardView: View {
     static var wordsHeight: CGFloat {
         3 * CaptionLine.lineHeight + 2 * CaptionLine.spacing
     }
+    /// The soft edge where words go out of sight: a row's height, as a long
+    /// turn's top has at rest (`Turn`).
+    static var fadeHeight: CGFloat { 0.34 * wordsHeight }
     /// How far past the text, left and right, the words' clip reaches, into
     /// the card's padding: a word blurring in at the end of a line spreads a
     /// few points past it, and a clip at the text's edge cut it off.
@@ -899,7 +1071,21 @@ struct VoiceCallCardView: View {
 
     /// In a call, the turn being spoken; ringing or missed, what happened;
     /// a call that couldn't go on, why. From the top left, as a page starts.
+    /// Scrolled up, the call so far (`History`), in the words' place.
+    @ViewBuilder
     private var words: some View {
+        if model.historyShown, model.phase == .call, model.failure == nil {
+            // Swapped in one frame, each drawing the turn where the other
+            // did: a cross-fade of the two would dim it halfway.
+            History(model: model)
+                .transition(.identity)
+        } else {
+            resting
+                .transition(.identity)
+        }
+    }
+
+    private var resting: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
             switch model.phase {
@@ -1171,6 +1357,259 @@ private struct Turn: View {
             }
             .animation(.smooth(duration: 0.35), value: overflows)
             .padding(.horizontal, -bleed)
+    }
+}
+
+/// The call so far, in the words' place, while the history is open: the
+/// earlier turns above the one being spoken, oldest at the top, in the same
+/// type, a gap between turns where the speaker changes (the user's grey, as
+/// at rest, says who). A scroll view as tall as the turns, up to the
+/// history's height, so a short call doesn't open onto empty space.
+///
+/// It takes the resting card's place drawn exactly as the card was: the
+/// turn being spoken at the bottom, in a box of the card's three rows,
+/// from its top left, so a short turn is where it was and a long one ends
+/// on the bottom row as it did. Then the top edge rises over the turns
+/// before it, and comes back down on closing, the turn staying put. Where
+/// nothing was shown (the turn had gone), the turns fade in as it rises.
+/// Exists only while open or closing: at rest the card is as it was.
+@available(macOS 26.0, *)
+private struct History: View {
+    let model: VoiceCallModel
+    @ReduceMotion private var reduceMotion
+    /// The words' height, from the card's three rows to the history's,
+    /// moved by the opening and closing (`HistoryFrame`).
+    @State private var height = VoiceCallCardView.wordsHeight
+    /// How tall the turns are together, and the box of the one being spoken.
+    @State private var contentHeight: CGFloat = 0
+    @State private var slotHeight = VoiceCallCardView.wordsHeight
+    /// How far up from the bottom it is scrolled.
+    @State private var fromBottom: CGFloat = 0
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// Whether the earlier turns show, where they fade (`pastOpacity`).
+    @State private var revealed = false
+    /// Grown to its height once: after that, new rows grow it as a turn
+    /// slides up at rest.
+    @State private var opened = false
+    /// Closing: the turns drawn where they were without the scroll view,
+    /// and brought down to the bottom as the card shrinks. The scroll view
+    /// kept its top where it was as it shrank (measured in the harness): the
+    /// card closed onto the oldest rows, then jumped to the turn.
+    @State private var closing = false
+
+    /// Opening is a little slower than closing, as everywhere in Wortel.
+    static let open = Animation.smooth(duration: 0.4)
+    static let close = Animation.smooth(duration: 0.3)
+    /// Between one turn and the next: half a row more than between a
+    /// turn's own rows, enough to read as another speaker without a name.
+    static let gap: CGFloat = 14
+
+    var body: some View {
+        let live = model.shownLines.first
+        let bleed = VoiceCallCardView.wordsBleed
+        Group {
+            if closing {
+                turns(live)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView(.vertical) {
+                    turns(live)
+                }
+                .scrollPosition($position)
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                // At the bottom, new words keep it there; scrolled up, they
+                // don't move what is being read.
+                .defaultScrollAnchor(fromBottom < 1 ? .bottom : .top, for: .sizeChanges)
+                // The system's overlay scroller while scrolling, and none
+                // where it would take room from the words and wrap them again.
+                .scrollIndicators(NSScroller.preferredScrollerStyle == .overlay ? .automatic : .never)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height - $0.visibleRect.maxY } action: { _, below in
+                    fromBottom = max(0, below)
+                    model.historyAtBottom = below < 1
+                }
+            }
+        }
+        .modifier(HistoryFrame(height: height, fromBottom: fromBottom, contentHeight: contentHeight,
+                               slotHeight: live == nil ? nil : slotHeight, still: closing))
+        .padding(.horizontal, -bleed)
+        .contentShape(Rectangle())
+        // A click on the words puts it away; not the click that ends a drag
+        // of the card.
+        .simultaneousGesture(TapGesture().onEnded {
+            if Date().timeIntervalSince(model.draggedAt) > 0.3 { model.closeHistory() }
+        })
+        .onAppear { reveal() }
+        .onChange(of: model.historyOpen) { _, open in
+            if open { reopen() } else { close() }
+        }
+        .onDisappear { model.historyClosed() }
+        // A list of turns, each read with who said it; nothing announced
+        // as it opens.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Conversation")
+    }
+
+    /// The turns, oldest first, the one being spoken last in a box of the
+    /// card's three rows.
+    private func turns(_ live: VoiceCallModel.Line?) -> some View {
+        // The earlier turns fade only where nothing showed before, when the
+        // turn had already gone. Otherwise the rising edge uncovers them.
+        let pastOpacity: Double = live == nil ? (revealed ? 1 : 0) : 1
+        return VStack(alignment: .leading, spacing: Self.gap) {
+            ForEach(model.earlier) { turn in
+                PastTurnText(turn: turn)
+                    .opacity(pastOpacity)
+                    .transition(.identity)
+            }
+            ForEach(model.lines) { line in
+                let isLive = line.id == live?.id
+                // The same view as it goes from being spoken to being
+                // earlier, so it doesn't fade out and in again.
+                CaptionLine(line: line)
+                    .frame(minHeight: isLive ? VoiceCallCardView.wordsHeight : 0, alignment: .topLeading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if isLive { slotHeight = $0 } }
+                    .opacity(isLive ? 1 : pastOpacity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel(PastTurnText.speaker(line.who))
+                    .accessibilityValue(line.words.map(\.text).joined(separator: " "))
+                    .transition(.identity)
+            }
+        }
+        .padding(.horizontal, VoiceCallCardView.wordsBleed)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+            contentHeight = $0
+            grow()
+        }
+    }
+
+    /// As tall as the turns, between the card's three rows and the most
+    /// the history may be.
+    private func grow() {
+        guard model.historyOpen, !closing else { return }
+        let target = min(model.historyMax, max(VoiceCallCardView.wordsHeight, contentHeight))
+        guard target != height else { return }
+        if reduceMotion {
+            // A cut, the turns there at once: nothing slides, and a fade
+            // after the cut showed the taller card empty first.
+            height = target
+        } else {
+            withAnimation(opened ? VoiceCallCardView.flow : Self.open) { height = target }
+        }
+        opened = true
+    }
+
+    /// Scrolled up again while closing: back to the scroll view, at the
+    /// bottom, where the closing has brought it.
+    private func reopen() {
+        if closing {
+            closing = false
+            fromBottom = 0
+            position.scrollTo(edge: .bottom)
+        }
+        reveal()
+        grow()
+    }
+
+    private func reveal() {
+        if reduceMotion {
+            revealed = true
+        } else {
+            withAnimation(Self.open) { revealed = true }
+        }
+    }
+
+    /// Down to the card's three rows, at its bottom, and then the card at
+    /// rest takes over. With Reduce Motion, a cut back to the card.
+    private func close() {
+        opened = false
+        closing = true
+        if reduceMotion {
+            revealed = false
+            height = VoiceCallCardView.wordsHeight
+            fromBottom = 0
+            model.historyClosed()
+        } else {
+            // Where the turns faded in, they are gone before the card is
+            // back to its size, not still there in it.
+            withAnimation(.easeOut(duration: 0.18)) { revealed = false }
+            withAnimation(Self.close, completionCriteria: .removed) {
+                height = VoiceCallCardView.wordsHeight
+                fromBottom = 0
+            } completion: {
+                guard !model.historyOpen else { return }
+                model.historyClosed()
+            }
+        }
+    }
+}
+
+/// The history's height, and how far from the bottom it shows, moved a
+/// frame at a time, with its soft edges worked out from them in the same
+/// frame: at the top while there is more above, as a long turn has at
+/// rest, and at the bottom while there is more below. Never over the box
+/// of the turn being spoken while that is short, so the frame it opens and
+/// closes on is the card at rest.
+@available(macOS 26.0, *)
+private struct HistoryFrame: ViewModifier, Animatable {
+    var height: CGFloat
+    var fromBottom: CGFloat
+    let contentHeight: CGFloat
+    /// The turn being spoken's box, if it is there.
+    let slotHeight: CGFloat?
+    /// The turns drawn without the scroll view (closing): moved here.
+    let still: Bool
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(height, fromBottom) }
+        set { (height, fromBottom) = (newValue.first, newValue.second) }
+    }
+
+    func body(content: Content) -> some View {
+        let fade = VoiceCallCardView.fadeHeight
+        var top = min(fade, max(0, contentHeight - height - fromBottom))
+        if let slotHeight {
+            let slotTop = height + fromBottom - slotHeight
+            if slotTop > -0.5 { top = min(top, max(0, slotTop)) }
+        }
+        let bottom = min(fade, max(0, fromBottom))
+        return content
+            .offset(y: still ? fromBottom : 0)
+            .frame(height: height, alignment: .bottom)
+            .clipped()
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(0.12), .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: top)
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(0.12)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: bottom)
+                }
+            }
+    }
+}
+
+/// An earlier turn in the history: its text, as the turn was shown.
+@available(macOS 26.0, *)
+private struct PastTurnText: View {
+    let turn: VoiceCallModel.PastTurn
+
+    /// Who said a turn, for VoiceOver: the two sides the card shows by colour.
+    static func speaker(_ who: VoiceCallModel.Line.Who) -> String {
+        who == .claude ? "Claude" : "You"
+    }
+
+    var body: some View {
+        Text(turn.text)
+            .font(CaptionLine.font)
+            .foregroundStyle(turn.who == .claude ? Color.primary : Color.secondary)
+            .lineSpacing(CaptionLine.spacing)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityLabel(Self.speaker(turn.who))
+            .accessibilityValue(turn.text)
     }
 }
 

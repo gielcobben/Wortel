@@ -621,11 +621,13 @@ enum VoiceText {
     /// How long after the words before an acting tool have been played the
     /// tool still waits, for the user to stop it: a first value, to be set
     /// from real calls. A person needs about 0.3 s to react to what they
-    /// hear, and the loudness gate 0.2 s to open on it (the voice counts as
-    /// audible in the gap, `Gate.openAfterOverVoice`), heard up to a buffer
-    /// (0.1 s) late, which pauses the voice and makes the tool wait for the
-    /// verdict. That is 0.5 to 0.6 s: no margin left.
-    static let cancelWindow: TimeInterval = 0.5
+    /// hear; the loudness gate then opens after 0.1 s of sound at the quiet
+    /// threshold (`Gate.openAfter`: in the gap nothing plays, so the voice
+    /// no longer counts as audible), heard up to a microphone buffer, 0.1 s,
+    /// late. The opening pauses the reply and makes the tool wait for the
+    /// verdict. That is 0.5 s; 0.7 s leaves 0.2 s for a slower reaction or a
+    /// first sound under the threshold. It was 0.5 s, with no margin.
+    static let cancelWindow: TimeInterval = 0.7
 
     /// How long the voice may make no progress (no audio made or played,
     /// and not paused or held) while an acting tool waits to be heard
@@ -642,6 +644,23 @@ enum VoiceText {
         guard said else { return .none }
         if let overAt { return now.timeIntervalSince(overAt) >= cancelWindow ? .heard : .pending }
         return now.timeIntervalSince(lastProgress) >= stallLimit ? .stalled : .pending
+    }
+
+    /// How long an acting tool whose call came over the tool server before
+    /// its own start in the stream (`VoiceBrain.toolStarts`) waits for it.
+    /// The stream led by 37 to 430 ms in the calls measured; the other way
+    /// round the words before the call may not have come yet, and the tool
+    /// would go before them. At the limit it goes on with the words come
+    /// by then, so a stream that never says a tool starts costs each send
+    /// this much and no more.
+    static let streamLeadLimit: TimeInterval = 0.5
+
+    /// Whether the stream has caught up with an acting tool's call, the
+    /// `ordinal`th of its turn: it said that many tools were starting, or
+    /// `streamLeadLimit` has passed. Only then are the words before it
+    /// known (`announcement`).
+    static func streamCaughtUp(toolStarts: Int, ordinal: Int, waited: TimeInterval) -> Bool {
+        toolStarts >= ordinal || waited >= streamLeadLimit
     }
 
     /// When a tool waiting on its announcement should look again, if

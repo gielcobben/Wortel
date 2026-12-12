@@ -425,12 +425,17 @@ talking. For Claude Code, the whole last message is read from its transcript
   sentence had been heard, and "no, stop" came too late). A tool that types
   into the session (`ask_claude_code`, `draft_for_claude_code`, and any
   acting tool not listed) waits until everything the reply said before the
-  call has been played to the end, then `VoiceText.cancelWindow` (0.5 s, a
-  first value: about 0.3 s to react and 0.2 s for the gate to open over
-  the voice, heard up to a buffer, 0.1 s, late: no margin left) more
-  (`VoiceText.announcement`, one more input to `toolDecision`). Words the
-  mind writes after the call don't lengthen it, and a call with nothing
-  said before it runs at once, as before. While it waits, phase 1's rules
+  call has been played to the end, then `VoiceText.cancelWindow` (0.7 s, a
+  first value: about 0.3 s to react, 0.1 s of sound for the gate to open
+  at the quiet threshold, heard up to a buffer, 0.1 s, late, and 0.2 s of
+  margin; it was 0.5 s with none) more (`VoiceText.announcement`, one more
+  input to `toolDecision`). Words the mind writes after the call don't
+  lengthen it, and a call with nothing said before it runs at once, as
+  before. The words before it are known once the stream has said the tool
+  is starting (`VoiceBrain.toolStarts`); a call over the tool server that
+  comes before that waits for it, at most `VoiceText.streamLeadLimit`
+  (0.5 s), then goes on with the words come by then, so it can't go ahead
+  of its own sentence (the stream led by 37 to 430 ms where measured). While it waits, phase 1's rules
   hold: a sound pauses or holds the reply and the tool waits for the
   verdict, words that take the turn stop it and the tool is refused ("Not
   sent: the user was still talking."), a backchannel or a cough lets it go
@@ -444,12 +449,13 @@ talking. For Claude Code, the whole last message is read from its transcript
   none after a send). "I'll ask Claude Code to run the tests." took 3.3 s
   from being said to its last audio played, in a program running the real
   `VoiceSpeaker` against an offline engine in real time; with the window
-  that is about 3.8 s before the send. Not timed in a call: the timing
+  (0.7 s) that is about 4 s before the send. Not timed in a call: the timing
   line's `waited` says it.
   Every way the wait ends goes through `VoiceCall.settled`, the one place
   waiting tools are resumed: the sentence's last piece played
   (`VoiceSpeaker.onPlayed`, from the player's played-back callbacks) and
   then a timer at the window's end; a pause or hold ending (`onSettled`);
+  the stream's tool start (`onToolStarting`), or a timer at its limit;
   the reply stopped, taken back or put to sleep (the stop marks its pieces
   over, `onPlayed`, and the turn is no longer wanted: refused); a new reply
   begun (`beginReply`); the mind's error (stopped, refused); the call's end
@@ -457,7 +463,9 @@ talking. For Claude Code, the whole last message is read from its transcript
   goes). If the voice makes no progress (no audio made or played, not
   paused or held) for `VoiceText.stallLimit`, 3 s, while the sentence is
   unheard, a stalled synthesizer or audio device, the tool is refused and
-  the mind is told the voice stalled before the user heard it. A timer at
+  the mind is told the voice stalled before the user heard it, worded per
+  tool ("Not sent" for a send, "Not typed" for a draft, so a draft isn't
+  turned into a send). A timer at
   the window's end or that limit is armed on every wait while the reply is
   committed; while it is held or paused, the check of the sound ends that
   within 4 s (`confirmBargeIn`), so no tool waits for ever. Checked in
@@ -474,11 +482,33 @@ talking. For Claude Code, the whole last message is read from its transcript
   verdict; words that take the turn stop it, and a backchannel at the turn's
   end no longer goes to the mind as a turn of its own. A reply that
   finishes while paused there is over once resumed, as a held one is once
-  released. The gate stays at its raised level (-32 dBFS for 0.2 s) in the
-  gap, as the voice counts as audible until the reply is over: a user
-  quieter than that pauses nothing, and is heard only when their turn ends, which
-  refuses the tool if it is still waiting, but by then the window has
-  usually passed and the send has gone.
+  released. Put to sleep in the gap, the mind is told what was heard, as
+  over the voice (`toggleSleep` asks `isInReply`).
+- **The voice is audible only while sound comes out**
+  (`VoiceSpeaker.isAudible`, 2026-12-11): the player running, not paused,
+  with audio queued. It is the one source for
+  `VoiceListener.setVoiceAudible`, through `onAudible`. It used to be set at
+  a reply's first sound and cleared only at its end or a pause, so in the
+  gap after the words before a send the gate kept its raised threshold
+  (-32 dBFS, 0.2 s), a "no" at a normal voice opened nothing and the send
+  went; a cough in the gap also set it back on over silence. In the gap
+  each reader now sees the voice quiet: the gate opens at -42 dBFS after
+  0.1 s; the echo rule uses the tail test, and an opening 0.2 s or more
+  after the gap began (`voiceTailGrace`) counts as the user's, so words
+  starting after it skip that test; `recentlySaid` still holds the reply's
+  words played so far (it asks whether a reply is under way, not this);
+  the `echo-result` lines say `voice=off` with `quietAt` where the gap
+  began; the card doesn't read it and still says "Speaking". When the
+  next piece plays it is audible again, which resets the opening the echo
+  rule counts. Also quiet for a moment when the player runs dry inside a
+  piece. The cost: the room's ring in the first moments of a gap can open
+  the gate at the lower threshold, which pauses the reply and holds a
+  waiting send until the sound is judged: about 1.4 s after it (the
+  gate's close, 0.25 s of quiet, plus `recognitionLag`, checked every
+  0.3 s from 0.8 s); not measured in a call. Checked offline against the real `VoiceSpeaker`:
+  audible off at the moment a piece's last audio played, before the waiting
+  tool is told, on again when the next piece played, and still off after
+  a pause and a resume in the gap.
 - The card starts in the bottom-left corner, 16pt in, unless it was left
   somewhere: not the top right, where the Mac's notifications come in, and
   not the top middle, where it began. In the lower half of a screen it grows
@@ -586,8 +616,17 @@ talking. For Claude Code, the whole last message is read from its transcript
   it is heard, shown, timed or kept in the call's record, its tool calls
   are refused before they reach the call, and it doesn't count as having
   talked (`hasTalked`), so an unanswered ring doesn't keep the mind. A
-  turn of the user's sent while it runs stops it, as any send does. A
-  carried-on mind isn't warmed again: it is warm. The card says "Preparing
+  turn of the user's sent while it runs waits behind it rather than
+  stopping it (`stopRunningTurn` never interrupts the warm-up): measured,
+  a message sent 0.1 or 0.5 s after the spawn behind an interrupted
+  warm-up was answered "ok", as a warm-up, while one queued behind a
+  running warm-up got its own answer, 1.38 s after it was sent (0.54 s of
+  it waiting for the warm-up). Both gave one `result` per message. A turn
+  taken back while it waits there runs anyway, unheard, its acting tools
+  refused. A carried-on mind isn't warmed again: it is warm. Nor is a
+  call that opens by sending at once (a missed call returned, a waiting
+  one switched to: `callBack`): it would only wait behind it. A ringing
+  callback is warmed, as it has until Answer. The card says "Preparing
   speech recognition" while both start, and "Starting Claude" only when a
   kept mind ran out meanwhile and a new one is started after. Measured the
   same day with `claude` 2.1.346, Sonnet 5.5, the call's flags and a
@@ -610,10 +649,21 @@ talking. For Claude Code, the whole last message is read from its transcript
   little except on the first call of the day. Not timed in a call: the
   first reply's timing line against a later one's says whether it is
   within 0.3 s. How the warm-up ends on each way out: recognition failing
-  ends the started mind; the mind failing is ended where it started and
-  reported once recognition is prepared; a call hung up, declined or
-  replaced while it started ends the mind and stops recognition; a kept
-  mind that ran out meanwhile is replaced by a new one.
+  ends the started mind; a call hung up, declined or replaced while it
+  started ends the mind and stops recognition, and reports nothing, even
+  if the mind or recognition also failed; the mind failing is ended where
+  it started and reported once recognition is prepared; a kept mind that
+  ran out meanwhile is replaced by a new one. A process that exited while
+  recognition prepared, when nothing was wired to hear it, is found before
+  the call begins and reported as stopped; and a turn sent to a process
+  that is gone reports the same through `onError` instead of being
+  written into nothing and waited on for ever (checked with a stand-in
+  `claude` that exits at once). A `result` with no turn waiting for it is
+  logged and ignored, as it would put every later reply one turn off; the
+  other way, a lost `result`, has no sign that can't also be a slow
+  request, so nothing guesses at it. With a stand-in that queues as
+  `claude` did, a turn sent 0.1, 0.5 and 2 s after the warm-up got its own
+  reply each time, with no interrupt written.
 
 ## What was measured
 

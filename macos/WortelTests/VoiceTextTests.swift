@@ -271,16 +271,28 @@ final class VoiceTextTests: XCTestCase {
         // Still playing, the voice moving.
         XCTAssertEqual(VoiceText.announcement(said: true, overAt: nil, lastProgress: at(-0.1), now: now), .pending)
         // Played, inside the window, and just past it.
-        XCTAssertEqual(VoiceText.announcement(said: true, overAt: at(-0.49), lastProgress: at(-0.49), now: now), .pending)
-        XCTAssertEqual(VoiceText.announcement(said: true, overAt: at(-0.5), lastProgress: at(-0.5), now: now), .heard)
+        XCTAssertEqual(VoiceText.announcement(said: true, overAt: at(-0.69), lastProgress: at(-0.69), now: now), .pending)
+        XCTAssertEqual(VoiceText.announcement(said: true, overAt: at(-0.7), lastProgress: at(-0.7), now: now), .heard)
         // Played long ago: no extra wait.
         XCTAssertEqual(VoiceText.announcement(said: true, overAt: at(-5), lastProgress: at(-5), now: now), .heard)
         // Not played, and no progress for the stall limit.
         XCTAssertEqual(VoiceText.announcement(said: true, overAt: nil, lastProgress: at(-2.9), now: now), .pending)
         XCTAssertEqual(VoiceText.announcement(said: true, overAt: nil, lastProgress: at(-3), now: now), .stalled)
         // When to look again: the window's end, or the stall limit.
-        XCTAssertEqual(VoiceText.announcementWake(overAt: at(-0.2), lastProgress: at(-1)).timeIntervalSince(now), 0.3, accuracy: 0.001)
+        XCTAssertEqual(VoiceText.announcementWake(overAt: at(-0.2), lastProgress: at(-1)).timeIntervalSince(now), 0.5, accuracy: 0.001)
         XCTAssertEqual(VoiceText.announcementWake(overAt: nil, lastProgress: at(-1)).timeIntervalSince(now), 2, accuracy: 0.001)
+    }
+
+    /// A tool call that came before its own start in the stream waits for
+    /// it, so the words before it are known, but not for ever.
+    func testAToolCallWaitsForItsStreamToCatchUp() {
+        XCTAssertFalse(VoiceText.streamCaughtUp(toolStarts: 0, ordinal: 1, waited: 0))
+        XCTAssertTrue(VoiceText.streamCaughtUp(toolStarts: 1, ordinal: 1, waited: 0))
+        // The second call of the turn, the stream on its first.
+        XCTAssertFalse(VoiceText.streamCaughtUp(toolStarts: 1, ordinal: 2, waited: 0.49))
+        XCTAssertTrue(VoiceText.streamCaughtUp(toolStarts: 2, ordinal: 2, waited: 0))
+        // A stream that never says: on at the limit.
+        XCTAssertTrue(VoiceText.streamCaughtUp(toolStarts: 0, ordinal: 1, waited: VoiceText.streamLeadLimit))
     }
 
     /// Typing into the session waits to be heard; hanging up, sleep and a

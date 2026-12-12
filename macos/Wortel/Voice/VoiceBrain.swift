@@ -57,6 +57,16 @@ final class VoiceBrain {
     /// The silent first turn (`warm`), and when it was sent; 0 for none.
     private var warmUpTurn = 0
     private var warmUpSentAt: Date?
+    /// Tool calls the wanted reply's stream has said are starting
+    /// (`onToolStarting`), and the turn they are of.
+    private var toolStarts = (turn: 0, count: 0)
+
+    /// How many of `turn`'s tool calls its stream has said are starting.
+    /// A call over the tool server can come before its own start in the
+    /// stream (`VoiceCall.mayAct` waits for it).
+    func toolStarts(of turn: Int) -> Int {
+        toolStarts.turn == turn ? toolStarts.count : 0
+    }
 
     var isResponding: Bool { wanted != 0 && finished < wanted }
     /// The turn whose reply is still wanted, or 0 when none is.
@@ -179,11 +189,19 @@ final class VoiceBrain {
     /// warm), against 0.62 to 0.79 s for every second turn, and 0.68 s for
     /// a turn after a warm-up. Not the process's start, then: the first
     /// request, and only a turn makes it. The reply isn't wanted (`wanted`
-    /// stays as it is), so
-    /// nothing of it is heard, shown, timed or put in the call's record, and
-    /// its tool calls are refused before they reach the call. A turn of the
-    /// user's sent while it runs stops it, as any send stops what runs: the
-    /// head start is lost, nothing else.
+    /// stays as it is), so nothing of it is heard, shown, timed or put in
+    /// the call's record, and its tool calls are refused before they reach
+    /// the call.
+    ///
+    /// A turn of the user's sent while it runs doesn't stop it, as a send
+    /// stops any other turn (`stopRunningTurn`): it waits behind it.
+    /// Measured 2026-12-11 with `claude` 2.1.346: a warm-up interrupted 0.1
+    /// or 0.5 s after the spawn gave one `result` per message, but the
+    /// message after it was answered "ok", as a warm-up; queued behind a
+    /// running warm-up instead, it got its own answer ("Four.") 1.38 s after
+    /// it was sent, 0.54 s of that waiting for the warm-up to end. A turn
+    /// taken back while it waits there runs anyway, unheard: its acting
+    /// tools are refused, as it isn't wanted.
     func warm() {
         guard sent == 0, isAlive else { return }
         sent += 1
@@ -240,6 +258,15 @@ final class VoiceBrain {
     }
 
     private func send(_ text: String) {
+        // A process that has gone (`exited`, or one that died before the
+        // call was wired to hear it) would take nothing, and the turn would
+        // wait for ever.
+        guard isAlive else {
+            VoiceAudio.log.error("mind: a turn for a claude process that has stopped")
+            wanted = 0
+            onError?(Self.stoppedMessage)
+            return
+        }
         // Anything still running is stopped first. The stop and the new
         // turn go down the same pipe in that order, so the stop can't land
         // on the new turn.
@@ -251,7 +278,9 @@ final class VoiceBrain {
     }
 
     private func stopRunningTurn() {
-        guard finished < sent else { return }
+        // Never the warm-up: a message after an interrupted warm-up was
+        // answered as one (`warm`). What is sent waits behind it instead.
+        guard finished < sent, finished + 1 != warmUpTurn else { return }
         write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "interrupt"]])
     }
 
@@ -287,6 +316,7 @@ final class VoiceBrain {
                 // Measured 2026-12-11: this comes 37 to 430 ms before the
                 // tool call reaches `VoiceToolServer`, the words before it
                 // already streamed.
+                toolStarts = (wanted, toolStarts.turn == wanted ? toolStarts.count + 1 : 1)
                 onToolStarting?()
                 return
             }
@@ -297,6 +327,13 @@ final class VoiceBrain {
             replyText += text
             onText?(text)
         case "result":
+            // More results than turns sent can't be right: one is a turn's.
+            // Counted, it would put every later reply one turn off and drop
+            // them all, so it is left out. Never seen; a guard, not a fix.
+            guard finished < sent else {
+                VoiceAudio.log.notice("mind: a result with no turn waiting for it, ignored")
+                return
+            }
             finished += 1
             if finished == warmUpTurn, let at = warmUpSentAt {
                 // Times and token counts only: whether the cache was filled.
@@ -325,8 +362,11 @@ final class VoiceBrain {
         process = nil
         input = nil
         wanted = 0
-        onError?("The claude process behind the call stopped. End the call and start it again.")
+        onError?(Self.stoppedMessage)
     }
+
+    static let stoppedMessage = "The claude process behind the call stopped. End the call and start it again."
+
 
     /// The model the voice runs on: Claude Sonnet 5.5 unless the Voice
     /// tab in Settings says otherwise (`VoiceSettings.model`). Sonnet since

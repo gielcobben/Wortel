@@ -1338,11 +1338,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   message was typed and sent before any of the sentence had been heard, so
   "no, stop" came too late. A tool that types into a session now waits
   until the words the reply said before it have played to the end, then a
-  cancel window of 0.5 s (a first value, to be set from real calls), and
+  cancel window of 0.7 s (a first value, to be set from real calls; 0.5 s
+  at first, which left no margin), and
   phase 1's rules decide what a sound or words in that time do. A cancel
   window was chosen over speed for anything that types into a session: a
   request reaches Claude Code later by the length of its sentence plus the
-  window, about 3.8 s for "I'll ask Claude Code to run the tests". Hanging
+  window, about 4 s for "I'll ask Claude Code to run the tests". Hanging
   up, sleep and a callback don't wait, as what they do already waits for
   the voice to finish. A tool whose words never finish playing (a stalled
   voice, 3 s without progress) is refused rather than sent unheard.
@@ -1355,8 +1356,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   time is the first request, which only a turn makes, so both were built:
   the parallel start, and a `<warmup/>` turn whose reply is never heard,
   shown or kept and whose tool calls are refused. It costs one small turn
-  of the user's subscription per call. A user who speaks first stops it,
-  losing only the head start.
+  of the user's subscription per call. A user who speaks first waits
+  behind it rather than stopping it: a message after an interrupted
+  warm-up was answered as one ("ok"), while one queued behind it got its
+  own answer. A call that opens by sending at once isn't warmed.
 - **2026-12-11. A voice call's loudness gate counts time, not buffers, and
   a turn waits for recognition to catch up.** The gate opened after four
   loud buffers and closed after twelve quiet ones, written for 21 ms

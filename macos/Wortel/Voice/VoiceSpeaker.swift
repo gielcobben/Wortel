@@ -73,6 +73,27 @@ final class VoiceSpeaker {
     var onSettled: (() -> Void)?
     /// More pieces have been played to the end, or dropped (`overAt`).
     var onPlayed: (() -> Void)?
+    /// Sound started or stopped coming out (`isAudible`), for the gate's
+    /// raised threshold and the echo rule (`VoiceListener.setVoiceAudible`).
+    var onAudible: ((Bool) -> Void)?
+
+    /// Sound is really coming out: the player runs, not paused, with audio
+    /// queued. False in a gap of a reply (the words before a tool played,
+    /// the rest not come), while paused or held, and once it is over; true
+    /// again when audio plays again. It used to be the call's own flag, set
+    /// at a reply's first sound and cleared only at its end or a pause, so
+    /// the gap after the words before a send kept the gate at its raised
+    /// threshold, and a "no" at a normal voice in the cancel window opened
+    /// nothing (2026-12-11). Also false for a moment when the player runs
+    /// dry inside a piece (`gaps`).
+    private(set) var isAudible = false
+
+    private func noteAudible() {
+        let now = audio.isPlaying && !isPaused && buffersInFlight > 0
+        guard now != isAudible else { return }
+        isAudible = now
+        onAudible?(now)
+    }
 
     /// Pieces handed to `say` in the call so far, numbered from 1 in order,
     /// and how many of them are over: played to the end, or dropped by a
@@ -184,6 +205,7 @@ final class VoiceSpeaker {
         audio.pausePlayer()
         lastProgress = Date()
         isPaused = true
+        noteAudible()
     }
 
     /// Speaking, or between the pieces of a reply that isn't over: the
@@ -209,6 +231,7 @@ final class VoiceSpeaker {
         isHeld = false
         startPlayingIfReady()
         finishIfDone()
+        noteAudible()
     }
 
     func resume() {
@@ -218,6 +241,7 @@ final class VoiceSpeaker {
         if buffersInFlight > 0 { audio.playPlayer() } else { startPlayingIfReady() }
         // Paused in a gap, the reply may have finished meanwhile.
         finishIfDone()
+        noteAudible()
     }
 
     /// Stop for good: what was heard, and what was not said.
@@ -292,6 +316,7 @@ final class VoiceSpeaker {
         isPaused = false
         replyFinished = true
         isHeld = false
+        noteAudible()
         // Dropped pieces are over: a tool waiting on them asks again, and
         // finds its turn withdrawn.
         if piecesOver < piecesSaid {
@@ -404,6 +429,7 @@ final class VoiceSpeaker {
             makeNext()
             finishIfDone()
         }
+        noteAudible()
     }
 
     /// Play once the cushion is queued, or once there is nothing more coming
@@ -429,6 +455,8 @@ final class VoiceSpeaker {
         buffersInFlight -= 1
         lastProgress = Date()
         if scheduled.indices.contains(index) { scheduled[index].inFlight -= 1 }
+        // Quiet from here, before a waiting tool hears its words are over.
+        noteAudible()
         markOver()
         if buffersInFlight == 0, making, !isPaused {
             gaps += 1
@@ -459,6 +487,7 @@ final class VoiceSpeaker {
         remember(scheduled.map(\.text).joined(separator: " "))
         audio.stopPlayer()
         scheduled = []
+        noteAudible()
         onFinished?()
     }
 

@@ -126,6 +126,9 @@ final class VoiceCall {
     /// dropped (`mayAct`). Every end of a hold or a pause resumes them
     /// (`settled`), as does the end of the call.
     private var undecidedWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Tool calls that have come in, and the turn they are of: which of
+    /// its turn's calls each is (`mayAct`).
+    private var toolCalls = (turn: 0, count: 0)
     /// What the transcript last said Claude Code is doing, read in the
     /// background when the user starts talking and when the session reports,
     /// so every turn can carry the live state without waiting on a file read
@@ -219,26 +222,35 @@ final class VoiceCall {
         // mind failing, or the call ended (hung up, declined, replaced by
         // another) while this waited. Nothing else would end its process.
         let carriesOn = session.map { Self.kept[$0.id] != nil } ?? false
+        // Not warmed when the call opens by sending at once: a missed call
+        // returned or a waiting one switched to (`callBack`) sends what
+        // happened as soon as it connects, and would only wait behind the
+        // warm-up. A ringing one has until Answer.
+        let warms = incoming == nil || state == .ringing
         async let recognition = listener.prepare(locale: Self.locale, hints: hints())
         var early: VoiceBrain?
         var mindFailure: Error?
         if !carriesOn {
-            do { early = try await startMind() } catch { mindFailure = error }
+            do { early = try await startMind(warm: warms) } catch { mindFailure = error }
         }
         let used: Locale
         do {
             used = try await recognition
         } catch {
             early?.end()
+            // Ended meanwhile (hung up, declined, replaced): nothing to say.
+            guard state != .ended else { return }
             throw error
         }
-        if let mindFailure { throw mindFailure }
+        // The call's end first: a failure on a call already ended would be
+        // written onto a missed call's card, and end it twice.
         guard state != .ended else {
             early?.end()
             // Its recognition was set up after the call's end stopped it.
             listener.stop()
             return
         }
+        if let mindFailure { throw mindFailure }
         let language = used.language.languageCode?.identifier ?? "en"
         let speaker = VoiceSpeaker(audio: audio, language: language)
         let brain: VoiceBrain
@@ -258,12 +270,20 @@ final class VoiceCall {
         } else {
             // The kept mind ran out or stopped while recognition prepared.
             panel.status("Starting Claude\u{2026}", detail: "On your Claude subscription.")
-            brain = try await startMind()
+            brain = try await startMind(warm: warms)
             guard state != .ended else {
                 brain.end()
                 listener.stop()
                 return
             }
+        }
+        // Its process may have exited while recognition prepared, when
+        // nothing was wired to hear it (`VoiceBrain.exited`): reported now,
+        // or the first turn would wait on it for ever.
+        guard brain.isAlive else {
+            VoiceAudio.log.error("mind: claude stopped before the call began")
+            brain.end()
+            throw VoiceCallError(VoiceBrain.stoppedMessage)
         }
         self.speaker = speaker
         self.brain = brain
@@ -280,9 +300,10 @@ final class VoiceCall {
         try connect()
     }
 
-    /// A new mind for this call, started and warming up; ended again if it
-    /// couldn't start, as its tool server may already be listening.
-    private func startMind() async throws -> VoiceBrain {
+    /// A new mind for this call, started and warming up (`warm`); ended
+    /// again if it couldn't start, as its tool server may already be
+    /// listening.
+    private func startMind(warm: Bool) async throws -> VoiceBrain {
         let brain = VoiceBrain(system: systemPrompt())
         do {
             try await brain.start()
@@ -290,7 +311,7 @@ final class VoiceCall {
             brain.end()
             throw error
         }
-        brain.warm()
+        if warm { brain.warm() }
         return brain
     }
 
@@ -443,15 +464,19 @@ final class VoiceCall {
         speaker.onFirstAudio = { [weak self] in
             guard let self, self.state != .ended else { return }
             self.state = .speaking
-            self.listener.setVoiceAudible(true)
             if self.clock?.firstSoundAt == nil { self.clock?.firstSoundAt = Date() }
         }
         speaker.onSettled = { [weak self] in self?.settled() }
         speaker.onPlayed = { [weak self] in self?.settled() }
+        // The one source of whether the voice is heard: sound really coming
+        // out, not the reply being under way (`VoiceSpeaker.isAudible`).
+        speaker.onAudible = { [weak self] audible in
+            guard let self, self.state != .ended else { return }
+            self.listener.setVoiceAudible(audible)
+        }
         speaker.onFinished = { [weak self] in
             guard let self, self.state != .ended else { return }
             self.panel.model.endClaudeLine()
-            self.listener.setVoiceAudible(false)
             if self.brain?.isResponding != true {
                 self.logReply("done")
                 if self.carryOutAfterSpeaking() { return }
@@ -465,6 +490,8 @@ final class VoiceCall {
             guard let self else { return }
             if self.clock?.toolAt == nil { self.clock?.toolAt = Date() }
             self.speakWhatIsHeld()
+            // A send whose call came first waits for this (`mayAct`).
+            self.settled()
         }
         brain.onReplyDone = { [weak self] in self?.replyDone() }
         brain.onError = { [weak self] message in
@@ -495,10 +522,9 @@ final class VoiceCall {
             // Silent at once; whether it was a turn or only a sound decides
             // the rest (`confirmBargeIn`).
             guard !speaker.isPaused else { return }
-            speaker.pause()
             // Nothing plays while paused, so the user needs no raised voice
-            // to be heard.
-            listener.setVoiceAudible(false)
+            // to be heard (`onAudible`).
+            speaker.pause()
             VoiceAudio.log.notice("barge-in: paused the voice")
             confirmBargeIn(after: 0.8, giveUpAt: Date().addingTimeInterval(4))
         case .thinking:
@@ -575,7 +601,8 @@ final class VoiceCall {
 
     private func resumeVoice() {
         guard let speaker, speaker.isPaused else { return }
-        listener.setVoiceAudible(true)
+        // Audible again only if there is sound to play (`onAudible`): a
+        // reply paused in a gap stays quiet.
         speaker.resume()
     }
 
@@ -705,7 +732,6 @@ final class VoiceCall {
         let (heard, unsaid) = speaker.stop()
         noteHeard(heard)
         panel.model.endClaudeLine()
-        listener.setVoiceAudible(false)
         brain.interrupt(heard: heard, unsaid: [unsaid, unspoken].filter { !$0.isEmpty }.joined(separator: " "))
         unspoken = ""
         state = .listening
@@ -935,6 +961,11 @@ final class VoiceCall {
     /// waits while that reply is held (`mayAct`); one that only reads
     /// always runs (`VoiceText.toolDecision`).
     private func tool(_ name: String, _ input: [String: Any], turn: Int) async -> String {
+        // Which of its turn's tool calls this is, counted as they come and
+        // before anything waits, against the stream's count of tools
+        // starting (`VoiceBrain.toolStarts`).
+        toolCalls = (turn, toolCalls.turn == turn ? toolCalls.count + 1 : 1)
+        let ordinal = toolCalls.count
         // The words before it go first, if the stream's own word of the
         // call hasn't come yet (`onToolStarting`).
         if brain?.isWanted(turn) == true { speakWhatIsHeld() }
@@ -943,17 +974,10 @@ final class VoiceCall {
             // before this call have been heard, and the cancel window after
             // (`VoiceText.announcement`): the owner's "no, stop" came after
             // a send (2026-12-11).
-            let said = VoiceText.waitsToBeHeard(name) && brain?.isWanted(turn) == true ? speaker?.saidSoFar : nil
-            let began = Date()
-            guard await mayAct(turn: turn, tool: name, heardThrough: said) else {
+            let announced = VoiceText.waitsToBeHeard(name) && brain?.isWanted(turn) == true ? ordinal : nil
+            guard await mayAct(turn: turn, tool: name, announcedAs: announced) else {
                 // Still wanted, it was refused for a voice that stalled.
-                return brain?.isWanted(turn) == true ? Self.unheard : Self.refusal(name)
-            }
-            if said != nil, brain?.isWanted(turn) == true {
-                let waited = Date().timeIntervalSince(began)
-                let longest = max(clock?.waited ?? 0, waited)
-                clock?.waited = longest
-                VoiceAudio.log.notice("tools: \(VoiceBrain.tools.contains { $0["name"] as? String == name } ? name : "an unknown tool", privacy: .public) went ahead after \(VoiceListener.ms(waited), privacy: .public) for its words to be heard")
+                return brain?.isWanted(turn) == true ? Self.unheard(name) : Self.refusal(name)
             }
         }
         if brain?.isWanted(turn) == true { clock?.tools += 1 }
@@ -1018,26 +1042,53 @@ final class VoiceCall {
     /// "no, wait", and the tool call lands in the moment before the words
     /// are recognised.
     ///
-    /// With `heardThrough` (the reply's pieces said before the call,
-    /// `VoiceSpeaker.saidSoFar`) it also waits until those have been played
-    /// to the end and `VoiceText.cancelWindow` has passed, so the user hears
-    /// what it will do and can stop it; words said after the call don't
-    /// extend it. Every way the wait ends comes through `settled`: a piece
-    /// played or dropped (`onPlayed`), a hold or pause ending (`onSettled`),
-    /// a new reply, the mind's error, the call's end, and a timer for the
-    /// window's end or the stall limit, armed on each wait, so none can be
-    /// left waiting. False when it is refused (`refusal`).
-    private func mayAct(turn: Int, tool name: String, heardThrough mark: Int? = nil) async -> Bool {
+    /// With `announcedAs` (which of its turn's tool calls this is) it also
+    /// waits until the words the reply said before the call have been
+    /// played to the end and `VoiceText.cancelWindow` has passed, so the
+    /// user hears what it will do and can stop it; words said after the
+    /// call don't extend it. Those words are known once the stream has said
+    /// this tool is starting (the call over the tool server can come first),
+    /// or after `VoiceText.streamLeadLimit`: the mark (`saidSoFar`) is taken
+    /// then. Every way the wait ends comes through `settled`: the stream's
+    /// tool start (`onToolStarting`), a piece played or dropped
+    /// (`onPlayed`), a hold or pause ending (`onSettled`), a new reply, the
+    /// mind's error, the call's end, and a timer for the stream's limit,
+    /// the window's end or the stall limit, armed on each wait, so none can
+    /// be left waiting. False when it is refused (`refusal`).
+    private func mayAct(turn: Int, tool name: String, announcedAs ordinal: Int? = nil) async -> Bool {
         let shown = VoiceBrain.tools.contains { $0["name"] as? String == name } ? name : "an unknown tool"
         var logged: String?
+        let began = Date()
+        // Until the stream has caught up, the words before it aren't known.
+        var marked = ordinal == nil
+        var mark: Int?
         while true {
             guard state != .ended, let brain, let speaker else { return false }
+            if !marked, let ordinal {
+                let starts = brain.toolStarts(of: turn)
+                if VoiceText.streamCaughtUp(toolStarts: starts, ordinal: ordinal, waited: Date().timeIntervalSince(began)) {
+                    if starts < ordinal {
+                        VoiceAudio.log.notice("tools: \(shown, privacy: .public) goes on without its start in the stream, \(VoiceListener.ms(VoiceText.streamLeadLimit), privacy: .public) on")
+                    }
+                    marked = true
+                    mark = speaker.saidSoFar
+                }
+            }
             let overAt = mark.flatMap(speaker.overAt)
-            let announcement = VoiceText.announcement(said: mark != nil, overAt: overAt,
-                                                      lastProgress: speaker.lastProgress, now: Date())
+            let announcement = marked
+                ? VoiceText.announcement(said: mark != nil, overAt: overAt, lastProgress: speaker.lastProgress, now: Date())
+                : .pending
             switch VoiceText.toolDecision(.acting, turn: turn, wantedTurn: brain.wantedTurn,
                                           committed: !speaker.isUndecided, announcement: announcement) {
             case .run:
+                let waited = Date().timeIntervalSince(began)
+                // Words to hear, or a stream to wait for: the timing line's
+                // `waited`.
+                if ordinal != nil, mark != nil || waited >= 0.01 {
+                    let longest = max(clock?.waited ?? 0, waited)
+                    clock?.waited = longest
+                    VoiceAudio.log.notice("tools: \(shown, privacy: .public) went ahead after \(VoiceListener.ms(waited), privacy: .public) for its words to be heard")
+                }
                 return true
             case .refuse:
                 let why = announcement == .stalled && brain.isWanted(turn)
@@ -1047,15 +1098,18 @@ final class VoiceCall {
                 return false
             case .wait:
                 let why = speaker.isUndecided ? "the reply is \(speaker.isHeld ? "held" : "paused") by a sound"
+                    : !marked ? "its start in the stream"
                     : overAt == nil ? "its words are still to be heard" : "the cancel window"
                 if why != logged {
                     logged = why
                     VoiceAudio.log.notice("tools: \(shown, privacy: .public) waits, \(why, privacy: .public)")
                 }
-                if !speaker.isUndecided, mark != nil {
-                    // Nothing else may come: look again at the window's end
-                    // or the stall limit.
-                    let wake = VoiceText.announcementWake(overAt: overAt, lastProgress: speaker.lastProgress)
+                // Nothing else may come: look again at the stream's limit,
+                // the window's end or the stall limit.
+                let wake: Date? = !marked ? began.addingTimeInterval(VoiceText.streamLeadLimit)
+                    : speaker.isUndecided || mark == nil ? nil
+                    : VoiceText.announcementWake(overAt: overAt, lastProgress: speaker.lastProgress)
+                if let wake {
                     DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, wake.timeIntervalSinceNow)) { [weak self] in
                         self?.settled()
                     }
@@ -1074,9 +1128,17 @@ final class VoiceCall {
         for waiter in waiting { waiter.resume() }
     }
 
-    /// What the mind is told when the words before a send never finished
-    /// playing (`VoiceText.stallLimit`).
-    private static let unheard = "Not sent: the voice stalled before the user heard what you said about it. Ask them whether to send it."
+    /// What the mind is told when the words before an acting tool never
+    /// finished playing (`VoiceText.stallLimit`), worded per tool as
+    /// `refusal` is: a draft told to "send it" could be sent with Return.
+    private static func unheard(_ name: String) -> String {
+        let why = "the voice stalled before the user heard what you said about it."
+        switch name {
+        case VoiceBrain.askTool: return "Not sent: \(why) Ask them whether to send it."
+        case VoiceBrain.draftTool: return "Not typed: \(why) Ask them whether they still want it typed."
+        default: return "Not done: \(why) Ask them whether to do it."
+        }
+    }
 
     /// What the mind is told when an acting tool of a withdrawn turn is
     /// refused, so a turn that runs on doesn't claim it was done.
@@ -1108,7 +1170,9 @@ final class VoiceCall {
             return
         }
         dropAfterSpeaking()
-        if speaker?.isSpeaking == true { interrupt() }
+        // In a gap of the reply too (`isInReply`), so the mind is told what
+        // was heard of it.
+        if speaker?.isInReply == true { interrupt() }
         logReply("asleep")
         if brain?.isResponding == true { brain?.cancel() }
         speaker?.stop()

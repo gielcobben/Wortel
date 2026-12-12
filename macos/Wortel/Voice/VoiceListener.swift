@@ -116,8 +116,9 @@ final class VoiceListener {
     /// (`TurnTiming`, the `voice-call` log category).
     private var timing = TurnTiming()
 
-    /// The voice started or stopped playing (first sound, finished, paused
-    /// by someone talking over it, resumed): raises the gate while it plays.
+    /// The voice started or stopped making sound (`VoiceSpeaker.isAudible`:
+    /// its first sound, a gap in a reply, paused by someone talking over
+    /// it, resumed, finished): raises the gate while it plays.
     func setVoiceAudible(_ audible: Bool) {
         voiceIsSpeaking.value = audible
         if audible {

@@ -1757,6 +1757,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the loudness gate was planned with it and is not built: the gate's close
   asks the model well enough to judge it.
 
+- **2026-12-12. A short "okay" after the voice asked something is an
+  answer, and the note after a withdrawn message says the next one is
+  new.** In the owner's fifth call "okay" after a question was answered
+  with silence, and the user's next words were read as withdrawn: the
+  note in front of them said "don't act on it". The silence rule now
+  names when a short word is an answer (after a question, an offer, a
+  wait for a go-ahead, a reply cut off), and the withdrawn note ends
+  "What follows here is new and stands on its own: answer it."
 - **2026-12-12. Nothing said while a voice call is muted or asleep is
   ever heard.** In the owner's fifth call a sentence said muted was sent
   to the mind when the card unmuted: recognition runs on for the wake

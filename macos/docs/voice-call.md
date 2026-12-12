@@ -740,7 +740,14 @@ talking. For Claude Code, the whole last message is read from its transcript
   in front of it, as the mind is told to set that message aside; a second
   speculation thrown away replaces the first's note. A turn that then goes
   without being sent (dropped as echo, sleep, the call's end) turns a
-  "whole turn so far" note into the withdrawn one. Checked with the real
+  "whole turn so far" note into the withdrawn one. That note says that
+  what follows it is new and to be answered (2026-12-12): it said "don't
+  act on it or mention it", and in the owner's fifth call it stood in
+  front of the next words the user said, after a turn whose words
+  recognition lost had withdrawn the speculation; that speculation was
+  thrown away too, the turn went with the "whole turn so far" note, and
+  the owner heard the reply treat their words as withdrawn (the mind
+  keeps no transcript, so which note misled it is not known). Checked with the real
   `VoiceBrain` and a stand-in that logs each message (2026-12-11). A kept
   speculation's acting tool with nothing said before it waits while the
   turn's late words may still join it (`VoiceListener.lateMayJoinUntil`:
@@ -1892,9 +1899,16 @@ long, and often wanted the last word.
   for the user to ask about (it said "offer the details", which the
   voice did out loud, every time); a callback's opening the same.
 - **Saying nothing** (`VoiceBrain.quietTool`, `stay_quiet`). A real way
-  to answer with silence, for a turn that needs no answer: okay, thanks,
-  got it, a remark to themselves or to someone in the room, thinking
-  aloud. A tool, so that silence is something the mind chooses and the
+  to answer with silence, for a turn that needs no answer: thanks, an
+  okay or got it that acknowledges something the voice finished, a
+  remark to themselves or to someone in the room, thinking aloud. Never
+  when the voice's last reply ended in a question or an offer, was
+  waiting for a go-ahead, or was cut off: there a short okay, yes or go
+  on is an answer, and the prompt and the tool's description both say so
+  (2026-12-12: in the owner's fifth call "okay" after the voice asked a
+  question was answered with silence). The mind has its own last reply in
+  the conversation, and an interruption's note says what of it was heard,
+  which is what it judges by. A tool, so that silence is something the mind chooses and the
   log can tell from a reply that never came; the prompt calls it the
   one tool call with no sentence before it, and it waits for nothing
   (`VoiceText.actsOnceSpoken`). The call logs `turn: answered with

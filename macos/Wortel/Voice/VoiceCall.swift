@@ -2402,9 +2402,12 @@ final class VoiceCall {
         Word it differently every time and never say the same sentence twice in a call; that example is not a line to reuse. \
         No filler such as "hmm", "let me think" or "one moment while I process that". \
         When you can answer without a tool, just answer, with nothing before it. \
-        When what the user said needs no answer (okay, thanks, got it, a remark to themselves or to someone else, \
-        thinking aloud), call \(VoiceBrain.quietTool) with no words before or after it: nothing is said, \
-        and that is the one tool call with no sentence before it.
+        When what the user said needs no answer (thanks, or an okay or got it that acknowledges something you finished, \
+        a remark to themselves or to someone else, thinking aloud), call \(VoiceBrain.quietTool) with no words before or after it: \
+        nothing is said, and that is the one tool call with no sentence before it. \
+        A short word is an answer, not an acknowledgement, when your last reply ended in a question or an offer, \
+        when you were waiting for their go-ahead, or when your last reply was cut off: then okay, yes, sure or go on \
+        means do it or carry on, so do it, or pick up where you were cut off.
 
         The call is attached to one Wortel session, named "\(name)", in the folder "\(folder)", where Claude Code runs. \
         You are the voice; Claude Code does the work. For anything that needs the code, files, commands, git or the web, \

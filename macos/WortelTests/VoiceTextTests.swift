@@ -1024,6 +1024,10 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(goesOn.contains("whole turn so far"))
         XCTAssertTrue(withdrawn.contains("never heard"))
         XCTAssertTrue(withdrawn.contains("withdrawn"))
+        // The message it opens is the user's own, never the withdrawn one
+        // (2026-12-12: a real turn read as withdrawn).
+        XCTAssertTrue(withdrawn.contains("answer it"))
+        XCTAssertFalse(withdrawn.contains("don't act on it"))
         for note in [goesOn, withdrawn] {
             XCTAssertFalse(note.contains("\u{2014}") || note.contains("\u{2013}"), note)
             XCTAssertTrue(note.hasPrefix("(") && note.hasSuffix(")"), note)

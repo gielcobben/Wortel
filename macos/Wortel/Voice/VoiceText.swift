@@ -2552,11 +2552,19 @@ enum VoiceText {
     /// answered in full and "...two times" cut off, "...two times three?"
     /// with this note was answered "Eight" with no word of the replies
     /// before. Otherwise (echo, sleep, the call ending) the message it
-    /// answered was never the user's to answer.
+    /// answered was never the user's to answer. That note says outright
+    /// that what follows it is new: on 2026-12-12 it read "...was
+    /// withdrawn: don't act on it or mention it." in front of the next
+    /// words the user said (a turn of no words, recognition having lost
+    /// them, had withdrawn the speculation before). That message was a
+    /// speculation, thrown away in turn; the turn then went with the "whole
+    /// turn so far" note, and the owner heard the reply treat their words
+    /// as withdrawn. The mind keeps no transcript, so which note it went
+    /// by is not known; this one no longer reads as about what follows.
     static func speculationNote(turnGoesOn: Bool) -> String {
         turnGoesOn
             ? "(The user hadn't finished: your last reply was never heard, so don't refer to it. Their whole turn so far is this message: answer it as one.)"
-            : "(Your last reply was never heard, and the message it answered was withdrawn: don't act on it or mention it.)"
+            : "(Your last reply was never heard, and the message it answered was withdrawn: set that one aside and don't mention it. What follows here is new and stands on its own: answer it.)"
     }
 
     // MARK: - The timing line

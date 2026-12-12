@@ -809,9 +809,11 @@ extension VoiceBrain {
         [
             "name": quietTool,
             "description": """
-                Say nothing back. Use it when what the user said needs no answer: okay, thanks, got it, a \
-                remark to themselves or to someone else in the room, or thinking aloud. Write no words before \
-                or after it; nothing is spoken, and the call goes on listening.
+                Say nothing back. Only for what needs no answer: thanks, or an okay or got it that acknowledges \
+                something you finished; a remark to themselves or to someone else in the room; thinking aloud. \
+                Never when your last reply ended in a question or an offer, or you were waiting for their \
+                go-ahead, or your last reply was cut off: then a short okay, yes or go on is their answer, and \
+                you act on it. Write no words before or after it; nothing is spoken, and the call goes on listening.
                 """,
             "input_schema": [
                 "type": "object",

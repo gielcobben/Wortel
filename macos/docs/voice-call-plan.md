@@ -294,6 +294,10 @@ call's recording, not yet tried in a call). With Record This Call on:
 3. Mute, then say "hey Claude, what time is it": only the question is
    answered.
 4. The same with the moon instead of the mic.
+5. Ask the voice to suggest something ("what should we test next?"),
+   then answer only "okay" or "yes": it goes ahead, it doesn't stay
+   silent. Then, after it has finished something, say "okay, thanks":
+   silence is right there.
 
 **An answer while background agents run** (built 2026-12-12, the rules
 tested, not yet tried in a call). With the log open: in a call, ask the

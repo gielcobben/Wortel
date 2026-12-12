@@ -63,9 +63,21 @@ final class VoiceSpeaker {
     private(set) var isDucked = false {
         didSet { if oldValue, !isUndecided { onSettled?() } }
     }
-    /// Where the player was when it ducked: what was heard of the reply,
-    /// if it is stopped (`stop`). Nil when not ducked.
-    private var duckedAt: AVAudioFramePosition?
+    /// Where the player was each time it gave way (ducked, or paused
+    /// without a duck first) in this reply, and where it came back up
+    /// (`resume`; nil while it still gives way): what played between was
+    /// played over the user, so `stop` doesn't count it as heard. Only the
+    /// first stretch was kept until 2026-12-11, and `resume` cleared it, so
+    /// a stop after a cough counted the ducked words as heard.
+    private var gaveWay: [(from: AVAudioFramePosition, to: AVAudioFramePosition?)] = []
+    /// When the voice last began to give way, while it does: pieces whose
+    /// end played then were played under the user (`resume`).
+    private var gaveWayAt: Date?
+    /// The reply in progress is a line of the call's own (`announce`: "I'm
+    /// listening.", "I'm here.", an error said aloud), not the mind's: a
+    /// stop over it tells the mind nothing, and words with the gate shut
+    /// don't stop it (`VoiceCall`).
+    private(set) var isOwnLine = false
     /// Paused, held or ducked: whether the reply will be heard isn't
     /// settled yet. Acting tools wait (`VoiceText.toolDecision`), and so
     /// does a hang-up the reply asked for (`VoiceCall.carryOutAfterSpeaking`).
@@ -185,6 +197,7 @@ final class VoiceSpeaker {
     /// there are no more.
     func beginReply() {
         replyFirstPiece = piecesSaid + 1
+        isOwnLine = false
         overTimes = [:]
         replyFinished = false
         firstChunkMade = false
@@ -208,6 +221,7 @@ final class VoiceSpeaker {
     /// A short line said outside any reply, like "I'm listening."
     func announce(_ line: String) {
         beginReply()
+        isOwnLine = true
         say(line)
         finishReply()
     }
@@ -225,13 +239,18 @@ final class VoiceSpeaker {
     /// What it means for what reads the voice: `playedFrames` and
     /// `recentlySaid` go on with the sound, which still reaches the
     /// microphone; `spokenSoFar` too, so the card shows the words as they
-    /// play; `isAudible` stays true; but `stop` counts only what played
-    /// before the duck as heard, as the user was talking over the rest.
-    /// The reply doesn't finish while ducked (`finishIfDone`), so a hang-up
-    /// it asked for waits for the sound to be judged.
+    /// play; `isAudible` stays true, and the gate keeps its raised
+    /// threshold; but `stop` doesn't count what played while ducked as
+    /// heard, as the user was talking over it (`gaveWay`), and the echo
+    /// test takes words that began with the sound that ducked it for the
+    /// user's unless they are a run of what it said since
+    /// (`saidSinceDuck`). The reply doesn't finish while ducked
+    /// (`finishIfDone`), so a hang-up it asked for waits for the sound to
+    /// be judged.
     func duck() {
         guard isInReply, !isUndecided else { return }
-        duckedAt = audio.playedFrames
+        gaveWay.append((audio.playedFrames, nil))
+        gaveWayAt = Date()
         audio.duck(true)
         lastProgress = Date()
         isDucked = true
@@ -240,11 +259,14 @@ final class VoiceSpeaker {
     /// Silent within 30 ms (`VoiceAudio.pausePlayer` fades it out),
     /// keeping everything: a sound over the voice went on, so it is
     /// someone talking. Not audible from the start of the fade. Ducked
-    /// first or not, what played before the duck, or this, is what `stop`
-    /// counts as heard.
+    /// first or not, what played from the duck, or this, on isn't counted
+    /// as heard by `stop` (`gaveWay`).
     func pause() {
         guard isInReply, !isPaused else { return }
-        if duckedAt == nil { duckedAt = audio.playedFrames }
+        if !isDucked {
+            gaveWay.append((audio.playedFrames, nil))
+            gaveWayAt = Date()
+        }
         audio.pausePlayer()
         lastProgress = Date()
         isPaused = true
@@ -282,8 +304,20 @@ final class VoiceSpeaker {
     /// plays again, faded in from silence.
     func resume() {
         guard isGivingWay else { return }
-        lastProgress = Date()
-        duckedAt = nil
+        let now = Date()
+        lastProgress = now
+        if let last = gaveWay.indices.last, gaveWay[last].to == nil { gaveWay[last].to = audio.playedFrames }
+        // Words that finished playing while it gave way were played under
+        // the user, a fifth as loud or not at all: over now, as they are
+        // heard from here, so an acting tool they announced gets its whole
+        // cancel window after the voice is back (`VoiceText.cancelWindow`).
+        // Kept as they were, a send went ahead at the resume.
+        if let began = gaveWayAt {
+            let moved = overTimes.filter { $0.value >= began }.keys
+            for number in moved { overTimes[number] = now }
+            if !moved.isEmpty { onPlayed?() }
+        }
+        gaveWayAt = nil
         audio.duck(false)
         isDucked = false
         if isPaused {
@@ -313,8 +347,9 @@ final class VoiceSpeaker {
         // talking over what played after. Said, for the echo test: all
         // that played, ducked too, as all of it reached the microphone.
         let played = audio.playedFrames
-        let (heard, unsaid) = heard(upTo: min(played, duckedAt ?? played), margin: frames(0.15))
-        let reached = duckedAt == nil ? heard : self.heard(upTo: played, margin: 0).heard
+        let (all, unsaid) = heard(upTo: played, margin: frames(0.15))
+        let heard = heardLeavingOut(gaveWay, of: all, upTo: played)
+        let reached = gaveWay.isEmpty ? heard : self.heard(upTo: played, margin: 0).heard
         let rest = (unsaid + waiting.map(\.text)).joined(separator: " ")
         VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
         reset()
@@ -339,6 +374,39 @@ final class VoiceSpeaker {
     /// The share was all there was before, and it ran ahead: a piece still
     /// being made counted only its frames so far, so the share of it played
     /// came out too big, and words not yet heard were reported as heard.
+    /// `all`, what played up to `played`, less the words that played while
+    /// the voice gave way (`stretches`): a word heard counts from 0.15 s in,
+    /// as `stop` counts it, and one that started before the voice came back
+    /// up wasn't heard. The parts left are joined with an ellipsis.
+    private func heardLeavingOut(_ stretches: [(from: AVAudioFramePosition, to: AVAudioFramePosition?)],
+                                 of all: String, upTo played: AVAudioFramePosition) -> String {
+        guard !stretches.isEmpty else { return all }
+        let tokens = all.split(separator: " ").map(String.init)
+        func count(_ frame: AVAudioFramePosition, margin: AVAudioFramePosition) -> Int {
+            min(tokens.count, heard(upTo: frame, margin: margin).heard.split(separator: " ").count)
+        }
+        var parts: [[String]] = []
+        var from = 0
+        for stretch in stretches {
+            let start = count(stretch.from, margin: frames(0.15))
+            if start > from { parts.append(Array(tokens[from..<start])) }
+            from = max(from, stretch.to.map { count(min($0, played), margin: 0) } ?? tokens.count)
+        }
+        if from < tokens.count { parts.append(Array(tokens[from...])) }
+        return parts.map { $0.joined(separator: " ") }.joined(separator: " \u{2026} ")
+    }
+
+    /// What the voice said from `VoiceText.duckLookBack` before it ducked
+    /// to now, while it is ducked and playing on: the ducked echo test's
+    /// words (`VoiceListener.isEcho`). Nil when not ducked, or paused: a
+    /// paused voice is quiet and gets the tail test.
+    var saidSinceDuck: String? {
+        guard isDucked, !isPaused, let duck = gaveWay.last, duck.to == nil else { return nil }
+        let now = heard(upTo: audio.playedFrames + frames(0.3), margin: 0).heard
+        let before = heard(upTo: max(0, duck.from - frames(VoiceText.duckLookBack)), margin: 0).heard
+        return now.split(separator: " ").dropFirst(before.split(separator: " ").count).joined(separator: " ")
+    }
+
     private func heard(upTo played: AVAudioFramePosition, margin: AVAudioFramePosition) -> (heard: String, unsaid: [String]) {
         var heard: [String] = []
         var unsaid: [String] = []
@@ -383,7 +451,8 @@ final class VoiceSpeaker {
         isPaused = false
         replyFinished = true
         isHeld = false
-        duckedAt = nil
+        gaveWay = []
+        gaveWayAt = nil
         audio.duck(false)
         isDucked = false
         noteAudible()
@@ -557,6 +626,9 @@ final class VoiceSpeaker {
         remember(scheduled.map(\.text).joined(separator: " "))
         audio.stopPlayer()
         scheduled = []
+        // The player's clock starts again: frames from this reply mean
+        // nothing in the next.
+        gaveWay = []
         noteAudible()
         onFinished?()
     }

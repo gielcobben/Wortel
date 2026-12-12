@@ -239,6 +239,46 @@ enum VoiceText {
         "nee", "wacht", "stil", "ho",
     ]
 
+    /// Words recognition makes of a stop word's sound, or the voice of it,
+    /// that aren't a form of it: what the voice said that could come back
+    /// as the stop word (`saidLike`).
+    private static let soundAlikes: [String: Set<String>] = [
+        "quiet": ["quite", "quit"],
+        "no": ["know", "knew", "known"],
+        "nope": ["know", "nobe"],
+        "wait": ["weight", "weighed", "way", "weigh"],
+        "hold": ["whole", "hole", "holed", "old"],
+        "pause": ["paws", "pose", "pours"],
+        "stop": ["stomp", "stock"],
+        "cancel": ["council", "counsel"],
+        "hang": ["hung"],
+        "enough": ["stuff"],
+        "sorry": ["sore", "sari"],
+        "nee": ["nay", "neigh"],
+        "wacht": ["wat", "want"],
+        "stil": ["still", "steel"],
+        "ho": ["oh", "hoe"],
+    ]
+
+    /// Whether the voice saying `said` could come back as the stop word
+    /// `stop`: the word itself, a form of it ("stopped", "holding",
+    /// "cancelled", "paused"), one it begins ("no" in "nope"), or a word
+    /// that sounds like it ("quite", "know", "weight", "whole"). The shared
+    /// count of `ungatedStop`, for stop words: compared as they were
+    /// written, "stop" over "it stopped" was a stop word the voice never
+    /// said.
+    static func saidLike(_ stop: String, _ said: String) -> Bool {
+        if said.hasPrefix(stop) { return true }
+        if said.count >= 2, stop.hasPrefix(said) { return true }
+        return soundAlikes[stop]?.contains { said.hasPrefix($0) } ?? false
+    }
+
+    /// Whether `text` has a word that stops the voice without the gate
+    /// (`ungatedStop`), for the log of words dropped as echo.
+    static func hasStopWord(_ text: String) -> Bool {
+        words(text).contains(where: stopWords.contains)
+    }
+
     /// Why words heard over the voice with the gate shut do or don't stop
     /// it (`ungatedStop`): fixed words for the log.
     enum UngatedStop: String {
@@ -273,7 +313,11 @@ enum VoiceText {
         guard takesTurn(heard) else { return .backchannel }
         let saidWords = words(said)
         let saidSet = Set(saidWords)
-        let shared = heardWords.filter { saidSet.contains($0) }.count
+        // A stop word counts as said when anything the voice said could
+        // come back as it (`saidLike`).
+        let shared = heardWords.filter { word in
+            saidSet.contains(word) || (stopWords.contains(word) && saidSet.contains { saidLike(word, $0) })
+        }.count
         if heardWords.count <= 2 {
             guard heardWords.contains(where: stopWords.contains) else { return .short }
             return shared == 0 ? .stops : .shared
@@ -495,11 +539,34 @@ enum VoiceText {
         return matching * 4 >= heardWords.count * 3
     }
 
+    /// Whether `heard` is a run of what the voice `said`, in order, three
+    /// in four matching: its echo while ducked (`echoVerdict`), wherever in
+    /// what it said since the duck the run falls. Longer than what it said,
+    /// it isn't.
+    static func isRunEcho(_ heard: String, of said: String) -> Bool {
+        let heardWords = words(heard)
+        let saidWords = words(said)
+        guard !heardWords.isEmpty, heardWords.count <= saidWords.count else { return false }
+        for start in 0...(saidWords.count - heardWords.count) {
+            let run = saidWords[start..<(start + heardWords.count)]
+            let matching = zip(heardWords, run).filter { $0 == $1 }.count
+            if matching * 4 >= heardWords.count * 3 { return true }
+        }
+        return false
+    }
+
+    /// How far before the duck what the voice said counts as said since
+    /// it, for the ducked echo test (`echoVerdict`): the voice ducks about
+    /// 0.2 s after the loud run that ducked it began (0.1 s of sound for
+    /// the gate, and up to a buffer late), and played at full volume until
+    /// then. 0.5 s covers that and a word that straddles it.
+    static let duckLookBack: TimeInterval = 0.5
+
     /// What the echo rule made of some words (`echoVerdict`): kept as the
     /// user's, dropped as echo while the voice was audible (`isEcho`) or
     /// once it was quiet (`isTailEcho`), or kept because their audio began
     /// after the user opened the gate, without the tail test.
-    enum EchoVerdict: String { case kept, droppedAny, droppedTail, skippedTail }
+    enum EchoVerdict: String { case kept, droppedAny, droppedTail, skippedTail, keptDucked, droppedDucked }
 
     /// Whether `heard` is the voice's own words coming back. While the voice
     /// is audible, `isEcho`, as always. Once it is quiet, its tail
@@ -525,9 +592,27 @@ enum VoiceText {
     /// end of the result before it is not known: if earlier, the words get
     /// the tail test, as before, which is the safe side. Any doubt (no
     /// opening, no start, no run) also means the tail test.
+    ///
+    /// Ducked (`ducked`: what the voice said from `duckLookBack` before the
+    /// duck on, and where the loud run that ducked it began), words that
+    /// begin with or after that run are the voice's echo only if they are
+    /// a run of what it said since, in order (`isRunEcho`). Under the
+    /// any-word test, "the build" over "...unit tests or the whole build?"
+    /// was the voice's, and the voice came back up over the user's answer.
+    /// The voice's own echo at a fifth still goes: it is what plays then,
+    /// in order. Words that begin before the run were spoken over the voice
+    /// at full volume and get the any-word test, as always. Not the tail
+    /// test: the ducked voice plays on, so by the time its echo's words
+    /// come, up to a second late, its tail has moved past them.
     static func echoVerdict(_ heard: String, of said: String, voiceAudible: Bool, gateOpenedSince: Bool,
-                            wordsStart: Double?, openingStart: Double?, margin: Double) -> EchoVerdict {
-        if voiceAudible { return isEcho(heard, of: said) ? .droppedAny : .kept }
+                            wordsStart: Double?, openingStart: Double?, margin: Double,
+                            ducked: (since: String, runStart: Double)? = nil) -> EchoVerdict {
+        if voiceAudible {
+            if let ducked, let wordsStart, wordsStart >= ducked.runStart - margin {
+                return isRunEcho(heard, of: ducked.since) ? .droppedDucked : .keptDucked
+            }
+            return isEcho(heard, of: said) ? .droppedAny : .kept
+        }
         if gateOpenedSince, let wordsStart, let openingStart, wordsStart >= openingStart - margin {
             return .skippedTail
         }
@@ -1119,13 +1204,22 @@ enum VoiceText {
     /// "I'll ask Claude Code to say hello back" and the message was sent
     /// before any of the sentence had been heard: the "no, stop" came too
     /// late. Stalled, it is refused: the user never heard what it would do.
+    ///
+    /// `lateWordsMayJoin`: the reply was started before its turn ended (a
+    /// speculation, kept) and the turn's late words may still join it
+    /// (`VoiceListener.lateMayJoinUntil`). With nothing said before it, an
+    /// acting tool of such a reply could otherwise run the moment it is
+    /// kept, on a turn whose last words are still to come, and the turn is
+    /// then sent again whole. With words before it, the cancel window after
+    /// them is the longer wait.
     static func toolDecision(_ kind: ToolKind, turn: Int, wantedTurn: Int, committed: Bool,
-                             announcement: Announcement = .none) -> ToolDecision {
+                             announcement: Announcement = .none, lateWordsMayJoin: Bool = false) -> ToolDecision {
         guard kind == .acting else { return .run }
         guard turn > 0, turn == wantedTurn else { return .refuse }
         guard committed else { return .wait }
         switch announcement {
-        case .none, .heard: return .run
+        case .none: return lateWordsMayJoin ? .wait : .run
+        case .heard: return .run
         case .pending: return .wait
         case .stalled: return .refuse
         }

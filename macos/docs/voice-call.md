@@ -209,19 +209,43 @@ talking. For Claude Code, the whole last message is read from its transcript
   when it is over (`VoiceCall.deliverUpdates`; until 2026-12-11 nothing
   tried again, so an update held back by a cough waited for the next
   turn). What was heard is estimated by how much of the sentence had played,
-  cut back to a whole word: played before it ducked, as the user was
-  talking over what played after.
+  cut back to a whole word, less every stretch it played ducked or paused
+  in this reply, as the user was talking over those: a cough's dip and the
+  words after it are joined with an ellipsis. Until 2026-12-11 only the
+  first stretch was kept out, and a resume forgot it, so a stop after a
+  cough counted the ducked words as heard.
 - **Ducked, what each reader sees** (2026-12-11). `playedFrames` goes on
   with the sound, and so does `recentlySaid`: the ducked voice still
   reaches the microphone, and its echo must still be dropped. `spokenSoFar`
   goes on too, so the card's words keep up with what plays; its meter
   shows the voice as it comes out (`VoiceAudio.voiceLevelHeard`), a fifth.
-  `isAudible` stays true (the gate keeps its raised threshold and the echo
-  rule its any-word test). `isUndecided` is true, as for a pause: acting
+  `isAudible` stays true: the gate keeps its raised threshold and opening
+  time, `quietAt` isn't set, the `echo-result` lines say `voice=on`, and a
+  recording marks no `voice quiet`. The echo rule changes for words whose
+  audio begins with or after the loud run that ducked it
+  (`VoiceListener.noteDuck`, `VoiceText.echoVerdict`): they are echo only
+  as a run of what the voice said since the duck (from half a second
+  before it, `duckLookBack`), in order, three words in four matching
+  (`isRunEcho`); the `echo-result` line says `keptDucked` or
+  `droppedDucked`, and `duckRun=` where that run began. Under the any-word
+  test, "the build" over "...unit tests or the whole build?" was the
+  voice's, and the voice came back up over the answer. The voice's own echo
+  at a fifth is still dropped: it is the words playing then, in order. The
+  tail test would not drop it: the voice plays on, so by the time its
+  echo's words come, up to a second late, its tail has moved past them.
+  Words that begin before the run were spoken over the voice at full
+  volume, and with no start known, the any-word test holds, as before.
+  Counting ducked as quiet was the other way, and was not taken: the
+  gate's threshold would fall to -42 dBFS under a voice still playing, and
+  the tail test would let its echo through. `isUndecided` is true, as for a pause: acting
   tools and a hang-up wait for the judgement, and the reply doesn't finish
   while ducked even when its audio has all played, so a goodbye's hang-up
-  isn't carried out over a "wait". `stop` counts as heard only what played
-  before the duck; `recentlySaid` after it keeps all that played. Paused,
+  isn't carried out over a "wait". Words that finished playing while it
+  was ducked or paused are over only when it comes back up
+  (`VoiceSpeaker.resume` moves their times), so a send they announced gets
+  its whole cancel window after the voice is back; before, it went ahead
+  at the resume. `stop` doesn't count what played ducked or paused as
+  heard; `recentlySaid` keeps all that played. Paused,
   it is silent from the start of the fade and not audible; `playedFrames`
   is held at the pause. The card's state stays Speaking throughout, as it
   did while paused.
@@ -249,10 +273,20 @@ talking. For Claude Code, the whole last message is read from its transcript
   two words need a word that stops ("stop", "wait", "no", "hold on",
   "cancel", "nee", "wacht") and nothing the voice said in the last three
   seconds; longer ones share at most a third of their words with it, and no
-  two words in a row that it said in a row. A stopped send is refused as
+  two words in a row that it said in a row. A stop word counts as said when
+  the voice said a form of it ("stopped", "holding", "cancelled"), a word
+  it begins ("now" for "no", "no" for "nope") or one recognition could make
+  it of ("quite", "know", "weight", "whole"; `VoiceText.saidLike`): its
+  echo comes back as the stop word (2026-12-11). Words with a stop word
+  that the echo test drops with the gate shut log `echo: dropped words
+  with a stop word, gate shut (words=N voice=on|off)`, to see whether a
+  real "stop" is lost there. A stopped send is refused as
   any withdrawn turn's (the tool's cancel window is 0.7 s after its words
-  played, so the words must come in that time). Not over "I'm listening"
-  or any announcement: only in the Speaking state. Each stop logs
+  played, so the words must come in that time). Not over "I'm listening",
+  "I'm here" or an error said aloud (`VoiceSpeaker.isOwnLine`): only over
+  a reply of the mind's. Talked over, such a line stops, and the mind is
+  told nothing: it never said it. Before 2026-12-11 the mind was told it
+  had been cut off in a line it never said. Each stop logs
   `barge-in: words with the gate shut, stopped it words=N shared=S
   voice=on|off gateClosed=T` (T how long ago the gate last closed, `-`
   for open or never), and a reply's first words that weren't enough log
@@ -303,7 +337,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   to hang up in the middle of the user's sound. The timing line counts the
   holds (`holds`).
 - **A withdrawn turn can't act** (2026-12-11). A tool call belongs to the
-  turn `claude` is working on when it comes in (`VoiceBrain.runningTurn`).
+  turn whose stream had its `tool_use` block (`VoiceBrain.turnOf`): `claude`
+  sends the block's id with the call over MCP, as
+  `_meta["claudecode/toolUseId"]` (seen with 2.1.346: the same
+  `toolu_...` id in both).
   Tools that only read (`check_claude_code`, `search_this_call`,
   `read_claude_code_session`) always run. Tools that act (typing into
   Claude Code, a draft, hanging up, sleep, a callback, and any name not on
@@ -327,10 +364,25 @@ talking. For Claude Code, the whole last message is read from its transcript
   line. Before, a turn the user had taken back could still type into
   Claude Code and press Return, and its `end_call` could still hang up.
   Refusals are logged at `.notice`.
-  A turn is known by counting: a tool call belongs to the one after the
-  last whose result has been read. If the next turn's tool call comes in
-  before the last turn's result has been read on main, it is counted as
-  the last turn's, and refused; the refusal is the safe side.
+  It was known by counting until 2026-12-11: the turn after the last whose
+  result had been read. A speculation thrown away as its turn ended with
+  other words, and the turn sent in the same pass, put the thrown turn's
+  `result` (4 to 15 ms after the interrupt) ahead of its tool call, which
+  travels over HTTP: the call was counted as the new turn's, wanted, and
+  could type into Claude Code. With a stand-in `claude` that posts the call
+  after the result (or after the next turn's first event), and the real
+  `VoiceBrain` and tool server, the counting gave the new turn 100 calls
+  in 100 in each of four timings (withdrawn or taken back); by the id, all
+  400 were refused, and 100 calls of turns not withdrawn all ran. Every
+  turn's blocks are noted, wanted or not, so the warm-up's calls, a queued
+  turn's, two in one turn and one after its turn's result each find their
+  own turn. A call whose block hasn't been read waits for it up to
+  `streamLeadLimit` (0.5 s) and is no turn's if it never comes. Without an
+  id (a `claude` that stops sending it), a call takes a block of the
+  running turn's that no call has claimed, waited for the same way: the
+  turn sent after a withdrawn one has none yet when the withdrawn call
+  comes (refused in 60 of 60 with the stand-in), but had it started one
+  already, the withdrawn call would take it. Not airtight; the id is.
 - What was heard when cut off comes from the synthesizer's word markers
   (`write(_:toBufferCallback:toMarkerCallback:)`). Verified (2026-12-11, Ava
   Premium): a marker's `byteSampleOffset` is in bytes of the synthesizer's
@@ -459,7 +511,19 @@ talking. For Claude Code, the whole last message is read from its transcript
   dropped unheard (`VoiceSpeaker.discard`), its waiting tools are refused,
   and the next message opens with a note (`VoiceText.speculationNote`):
   the reply was never heard and the message is the whole turn so far, or,
-  when the turn didn't go on, that the message was withdrawn. Measured with
+  when the turn didn't go on, that the message was withdrawn. The note the
+  withdrawn message carried (an interruption's, a new call's) goes again,
+  in front of it, as the mind is told to set that message aside; a second
+  speculation thrown away replaces the first's note. A turn that then goes
+  without being sent (dropped as echo, sleep, the call's end) turns a
+  "whole turn so far" note into the withdrawn one. Checked with the real
+  `VoiceBrain` and a stand-in that logs each message (2026-12-11). A kept
+  speculation's acting tool with nothing said before it waits while the
+  turn's late words may still join it (`VoiceListener.lateMayJoinUntil`:
+  a second from the hand-on, or while its `finalize` is out, up to 3 s),
+  woken early when that window closes (`onLateJoinChanged`); late words
+  take the reply back, and the tool is refused. With words before it, the
+  cancel window after them is the longer wait. Measured with
   `claude -p` (2026-12-11): an interrupted turn's result comes 4 to 15 ms
   after the interrupt, a second interrupt in a row is harmless, and after
   the note the mind answered the whole turn without mentioning the reply

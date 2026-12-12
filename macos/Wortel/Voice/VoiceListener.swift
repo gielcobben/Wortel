@@ -218,12 +218,29 @@ final class VoiceListener {
     private var wordResults = 0
     private var opening: (at: Double, overVoice: Bool, words: Int)?
 
+    /// Where in the fed audio the loud run began that the voice last ducked
+    /// for (`noteDuck`), for the ducked echo test.
+    private var duckRunStart: Double?
+
+    /// The voice ducked for the gate's opening just now (`VoiceCall`):
+    /// words that begin with or after its loud run get the ducked echo
+    /// test while it lasts (`isEcho`). Marked in a recording too.
+    func noteDuck() {
+        duckRunStart = lastRunStart
+        mark("duck")
+    }
+
     /// Whether `heard` is the voice's own words heard back: anywhere in what
     /// it said while it plays; once it is quiet, its last words, unless the
-    /// words began after the user opened the gate (`VoiceText.echoVerdict`).
-    func isEcho(_ heard: String, of said: String) -> Bool {
+    /// words began after the user opened the gate; ducked (`duckedSince`,
+    /// what it said since the duck, nil when not ducked), a run of what it
+    /// said since, for words that began with the sound that ducked it
+    /// (`VoiceText.echoVerdict`).
+    func isEcho(_ heard: String, of said: String, duckedSince: String? = nil) -> Bool {
+        let ducked = duckedSince.flatMap { since in duckRunStart.map { (since: since, runStart: $0) } }
         let verdict = VoiceText.echoVerdict(heard, of: said, voiceAudible: voiceAudible, gateOpenedSince: gateOpenedSinceVoice,
-                                            wordsStart: turnStart, openingStart: openingStart, margin: VoiceText.openingMargin)
+                                            wordsStart: turnStart, openingStart: openingStart, margin: VoiceText.openingMargin,
+                                            ducked: ducked)
         lastVerdict = verdict
         return verdict == .droppedAny || verdict == .droppedTail
     }
@@ -721,6 +738,23 @@ final class VoiceListener {
         return last.returned.map { Date().timeIntervalSince($0) < VoiceText.finalizeGrace } ?? false
     }
 
+    /// The latest a late final may still join the turn handed on last
+    /// (`lateMayJoin`), or nil when none may now. It can close sooner: a
+    /// `finalize` that returns or is taken as lost ends it early, and
+    /// `onLateJoinChanged` says so. For an acting tool of a reply started
+    /// before its turn ended (`VoiceCall.mayAct`).
+    var lateMayJoinUntil: Date? {
+        guard lateMayJoin, let last = lastHandOn else { return nil }
+        var until = last.at.addingTimeInterval(VoiceText.recognitionLag)
+        if let id = last.finalize, let out = finalizing, out.id == id {
+            until = max(until, out.asked.addingTimeInterval(VoiceText.finalizeLost))
+        }
+        if let returned = last.returned { until = max(until, returned.addingTimeInterval(VoiceText.finalizeGrace)) }
+        return until
+    }
+    /// The late-join window may have closed early (`lateMayJoinUntil`).
+    var onLateJoinChanged: (() -> Void)?
+
     /// The pause starts, now: from the gate's close at `from` in the fed
     /// audio, or (nil) from words that came with the gate shut.
     private func scheduleEndOfTurn(from: Double?) {
@@ -839,6 +873,8 @@ final class VoiceListener {
     private func loseFinalize(why: String) {
         guard let out = finalizing else { return }
         finalizing = nil
+        // The turn it was handed on with may no longer take late words.
+        defer { onLateJoinChanged?() }
         VoiceAudio.log.notice("timing: finalize lost, no return \(Self.ms(Date().timeIntervalSince(out.asked)), privacy: .public) after it was asked (\(why, privacy: .public))")
     }
 
@@ -874,7 +910,10 @@ final class VoiceListener {
         // A finalize taken as lost: what it returns is of no wait now.
         guard finalizing?.id == id else { return }
         finalizing = nil
-        if lastHandOn?.finalize == id { lastHandOn?.returned = Date() }
+        if lastHandOn?.finalize == id {
+            lastHandOn?.returned = Date()
+            onLateJoinChanged?()
+        }
         guard let wait = catchingUp, catchUpGrace == nil else { return }
         guard wait.through <= through + 1e-6 else {
             // It was an earlier turn's: this one's is asked for now.
@@ -978,6 +1017,7 @@ final class VoiceListener {
             "quietAt=\(at(voiceQuietAudio))",
             "run=\(at(lastRunStart))",
             "opening=\(at(openingStart))",
+            "duckRun=\(at(duckRunStart))",
             "turnStart=\(at(turnStart))",
             "rule=\(lastVerdict?.rawValue ?? "none")",
         ].joined(separator: " ")

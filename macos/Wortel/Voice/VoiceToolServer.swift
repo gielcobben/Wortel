@@ -23,8 +23,10 @@ import Network
 @available(macOS 26.0, *)
 @MainActor
 final class VoiceToolServer {
-    /// A tool call: its name and input, answered with the text of its result.
-    var onTool: ((String, [String: Any]) async -> String)?
+    /// A tool call: its name, its input, and the id of the `tool_use` block
+    /// it comes from in the mind's stream (`toolUseId`), answered with the
+    /// text of its result.
+    var onTool: ((String, [String: Any], String?) async -> String)?
 
     let token = UUID().uuidString + UUID().uuidString
     private var listener: NWListener?
@@ -146,13 +148,22 @@ final class VoiceToolServer {
         case "tools/call":
             let name = params["name"] as? String ?? ""
             let input = params["arguments"] as? [String: Any] ?? [:]
-            let text = await onTool?(name, input) ?? "The call has ended."
+            let text = await onTool?(name, input, Self.toolUseId(params)) ?? "The call has ended."
             return ["content": [["type": "text", "text": text]], "isError": false]
         default:
             // `ping`, and `server/discover`, which `claude` sends first:
             // an empty result is what both expect.
             return [:]
         }
+    }
+
+    /// The id of the stream's `tool_use` block a `tools/call` comes from:
+    /// `claude` sends it as `_meta["claudecode/toolUseId"]`, the same id
+    /// as the block's in its stream (seen 2026-12-11, `claude` 2.1.346:
+    /// "toolu_01Sf…" in both). Nil when it isn't there.
+    static func toolUseId(_ params: [String: Any]) -> String? {
+        let id = (params["_meta"] as? [String: Any])?["claudecode/toolUseId"] as? String
+        return id.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private func reply(_ connection: NWConnection, status: String, json: Data? = nil) {

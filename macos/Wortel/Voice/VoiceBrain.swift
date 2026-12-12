@@ -34,7 +34,7 @@ final class VoiceBrain {
     /// all in (`onText`), and the call itself follows over the tool server.
     var onToolStarting: (() -> Void)?
     /// A tool call: its name, its input, and the turn it belongs to
-    /// (`runningTurn` when it came; 0 for none), answered with its result.
+    /// (`turnOf(toolCall:)`; 0 for none known), answered with its result.
     var onTool: ((String, [String: Any], Int) async -> String)?
     /// Every turn sent has its `result`: nothing runs or waits in `claude`,
     /// so a speculation may start (`VoiceCall.speculate` starts one only
@@ -57,13 +57,84 @@ final class VoiceBrain {
     /// or it is done). Output of any other turn is dropped.
     private var wanted = 0
     private var replyText = ""
-    private var pendingNote: String?
+    /// What the next message opens with: a note carried from before (an
+    /// interruption's, a new call's), then a thrown-away speculation's
+    /// (`withdraw`), in that order.
+    private var pendingNote = Notes()
+    /// The carried note the last message sent opened with: a speculation
+    /// thrown away takes its message with it, and the note goes again
+    /// (`withdraw`).
+    private var sentCarried: String?
+    private struct Notes {
+        var carried: String?
+        var speculation: String?
+        var text: String? {
+            let both = [carried, speculation].compactMap { $0 }
+            return both.isEmpty ? nil : both.joined(separator: "\n")
+        }
+    }
     /// The silent first turn (`warm`), and when it was sent; 0 for none.
     private var warmUpTurn = 0
     private var warmUpSentAt: Date?
     /// Tool calls the wanted reply's stream has said are starting
     /// (`onToolStarting`), and the turn they are of.
     private var toolStarts = (turn: 0, count: 0)
+    /// Each `tool_use` block's id in the stream, and the turn whose stream
+    /// it was in (`turnOf(toolCall:)`): every turn's, wanted or not, as a
+    /// withdrawn turn's call is the one to tell apart.
+    private var toolUseTurns: [String: Int] = [:]
+    /// The `tool_use` blocks the running turn's stream has started, wanted
+    /// or not, and how many of them a call without an id has claimed
+    /// (`turnOf(toolCall:)`).
+    private var streamTools = (turn: 0, started: 0, claimed: 0)
+
+    /// The turn a tool call over the tool server belongs to: the one whose
+    /// stream had the `tool_use` block it comes from (`toolUseId`), or 0
+    /// when none did. The turn running when the call is read, as it was
+    /// taken until 2026-12-11, can be the next one: the call travels over
+    /// HTTP and the stream over a pipe, and when a turn is withdrawn and the
+    /// next sent in one go (a speculation thrown away as the turn ends with
+    /// other words), the withdrawn turn's `result` 4 to 15 ms after the
+    /// interrupt can be read first, and its call, typing into Claude Code,
+    /// was then the new turn's and wanted. A call whose block hasn't been
+    /// read yet waits for it, as long as the stream may trail the call
+    /// (`VoiceText.streamLeadLimit`; the stream led by 37 to 430 ms where
+    /// measured), and is no turn's if it never comes.
+    ///
+    /// Without an id (a `claude` that sends none), the running turn, but
+    /// only for a `tool_use` block its stream started that no call has
+    /// claimed, waited for in the same way: the turn sent after a withdrawn
+    /// one has started none when the withdrawn turn's call comes, as its
+    /// own come no sooner than its first words. Not airtight: had it
+    /// started one by then, the withdrawn call would take it. The stream's
+    /// event for a turn whose result has been read can't be told from the
+    /// next turn's by order alone (measured with a stand-in: the call came
+    /// after the next turn's first event 30 times in 30).
+    func turnOf(toolCall id: String?) async -> Int {
+        let began = Date()
+        func waited() -> Bool { Date().timeIntervalSince(began) >= VoiceText.streamLeadLimit }
+        guard let id else {
+            let running = runningTurn
+            while running > 0, runningTurn == running, !waited(),
+                  !(streamTools.turn == running && streamTools.started > streamTools.claimed) {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            guard running > 0, streamTools.turn == running, streamTools.started > streamTools.claimed else {
+                VoiceAudio.log.notice("mind: a tool call with no id and no block of its turn's to match, no turn's")
+                return 0
+            }
+            streamTools.claimed += 1
+            return running
+        }
+        while toolUseTurns[id] == nil, !waited() {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        guard let turn = toolUseTurns[id] else {
+            VoiceAudio.log.notice("mind: a tool call whose block never came in the stream, no turn's")
+            return 0
+        }
+        return turn
+    }
 
     /// How many of `turn`'s tool calls its stream has said are starting.
     /// A call over the tool server can come before its own start in the
@@ -100,10 +171,9 @@ final class VoiceBrain {
         guard let claude = Self.findClaude() else {
             throw VoiceCallError("The claude command wasn't found, so the call can't use your Claude subscription. Install Claude Code, or turn off Use your Claude subscription in Settings, Voice, to use an API key.")
         }
-        server.onTool = { [weak self] name, input in
+        server.onTool = { [weak self] name, input, id in
             guard let self else { return "The call has ended." }
-            // Read as the call comes in, before anything waits.
-            let turn = self.runningTurn
+            let turn = await self.turnOf(toolCall: id)
             // The warm-up's: never run, whatever the tool.
             if turn > 0, turn == self.warmUpTurn {
                 VoiceAudio.log.notice("mind: a tool call from the warm-up, refused")
@@ -143,7 +213,9 @@ final class VoiceBrain {
         process.standardError = stderr
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            DispatchQueue.main.async {
+            // Its own capture: the outer closure's `self` is a captured var,
+            // which a closure run elsewhere may not read (Swift 6).
+            DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated { self?.received(data) }
             }
         }
@@ -154,7 +226,7 @@ final class VoiceBrain {
         }
         process.terminationHandler = { [weak self] process in
             let status = process.terminationStatus
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated { self?.exited(status: status) }
             }
         }
@@ -218,36 +290,35 @@ final class VoiceBrain {
     static let warmUpMessage = "<warmup/>"
 
     func userSaid(_ text: String, state: String) {
-        var content = text
-        if let note = pendingNote {
-            content = note + "\n" + text
-            pendingNote = nil
-        }
-        send(Self.stateNote(state) + content)
+        send(Self.stateNote(state) + takeNote() + text)
     }
 
     func sessionUpdate(_ text: String, state: String) {
-        var note = ""
-        if let pending = pendingNote {
-            note = pending + "\n"
-            pendingNote = nil
-        }
-        send(Self.stateNote(state) + note + "<session_update>\n\(text)\n</session_update>")
+        send(Self.stateNote(state) + takeNote() + "<session_update>\n\(text)\n</session_update>")
+    }
+
+    /// The note the message about to be sent opens with, and a line break,
+    /// or nothing; what it carried is kept for `withdraw`.
+    private func takeNote() -> String {
+        let note = pendingNote.text
+        sentCarried = pendingNote.carried
+        pendingNote = Notes()
+        return note.map { $0 + "\n" } ?? ""
     }
 
     /// A new call carrying on with this mind (`VoiceCall.keepMind`): said
     /// with whatever it is sent first.
     func newCall(_ note: String) {
-        // After any note still waiting: a speculation thrown away as the
-        // last call ended left one (`withdraw`).
-        pendingNote = [pendingNote, note].compactMap { $0 }.joined(separator: "\n")
+        // After any note carried still waiting, and before a speculation's:
+        // one thrown away as the last call ended left one (`withdraw`).
+        pendingNote.carried = [pendingNote.carried, note].compactMap { $0 }.joined(separator: "\n")
     }
 
     func interrupt(heard: String, unsaid: String) {
         stopRunningTurn()
         wanted = 0
         replyText = ""
-        pendingNote = VoiceText.interruptionNote(heard: heard, unsaid: unsaid)
+        pendingNote = Notes(carried: VoiceText.interruptionNote(heard: heard, unsaid: unsaid))
     }
 
     /// The user carried on talking before the reply was heard. The turn is
@@ -267,11 +338,27 @@ final class VoiceBrain {
     /// the interrupt, and a second interrupt written straight after, as the
     /// turn's own send does when it follows at once, is answered
     /// `still_queued: []` and leaves the next message answered as usual.
+    ///
+    /// The note the withdrawn message opened with (an interruption's, a new
+    /// call's) goes again, in front: the mind is told to set that message
+    /// aside, and with it what the note said. A second speculation thrown
+    /// away replaces the first's note, as its message carried both.
     func withdraw(note: String) {
         stopRunningTurn()
         wanted = 0
         replyText = ""
-        pendingNote = note
+        let carried = [sentCarried, pendingNote.carried].compactMap { $0 }
+        pendingNote = Notes(carried: carried.isEmpty ? nil : carried.joined(separator: "\n"), speculation: note)
+        sentCarried = nil
+    }
+
+    /// The user's turn is gone without being sent (dropped as echo, put to
+    /// sleep, the call ended): a speculation's note that the turn goes on
+    /// in the next message would be wrong there, so it becomes the note
+    /// that the message was withdrawn.
+    func turnDropped() {
+        guard pendingNote.speculation != nil else { return }
+        pendingNote.speculation = VoiceText.speculationNote(turnGoesOn: false)
     }
 
     func cancel() {
@@ -332,9 +419,22 @@ final class VoiceBrain {
     private func handle(_ event: [String: Any]) {
         switch event["type"] as? String {
         case "stream_event":
-            guard finished + 1 == wanted, let inner = event["event"] as? [String: Any] else { return }
-            if inner["type"] as? String == "content_block_start",
-               (inner["content_block"] as? [String: Any])?["type"] as? String == "tool_use" {
+            guard let inner = event["event"] as? [String: Any] else { return }
+            // Whose stream this is, and whose tool calls, wanted or not: it
+            // is the running turn's, as events and results come in order.
+            let streamTurn = finished + 1
+            let block = inner["content_block"] as? [String: Any]
+            if inner["type"] as? String == "content_block_start", block?["type"] as? String == "tool_use" {
+                if streamTools.turn != streamTurn { streamTools = (streamTurn, 0, 0) }
+                streamTools.started += 1
+                if let id = block?["id"] as? String {
+                    toolUseTurns[id] = streamTurn
+                    // A call comes within its turn; older entries are kept a while.
+                    if toolUseTurns.count > 64 { toolUseTurns = toolUseTurns.filter { $0.value + 8 >= streamTurn } }
+                }
+            }
+            guard finished + 1 == wanted else { return }
+            if inner["type"] as? String == "content_block_start", block?["type"] as? String == "tool_use" {
                 // Measured 2026-12-11: this comes 37 to 430 ms before the
                 // tool call reaches `VoiceToolServer`, the words before it
                 // already streamed.

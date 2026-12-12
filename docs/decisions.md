@@ -1512,6 +1512,30 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   every 0.3 s after. Proved offline with the real speaker and player code
   and speech from the synthesizer; not tried on the Mac's speakers, where
   echo lives: every stop with the gate shut is logged with its numbers.
+- **2026-12-11. A voice call's tool call is its turn's by the id `claude`
+  sends with it, and the ducked voice's echo is a run of what it said since
+  the duck.** A tool call used to belong to the turn after the last whose
+  result had been read. A speculation thrown away and the turn sent at once
+  put the thrown turn's result ahead of its call, which comes over HTTP:
+  with a stand-in, 100 calls in 100 were counted as the new turn's, wanted,
+  and could have typed into Claude Code. `claude` sends the call's
+  `tool_use` id in the MCP request (`_meta["claudecode/toolUseId"]`), the
+  same as the block's in its stream, so a call now belongs to the turn
+  whose stream had that block, and all were refused. Counting with the
+  stream's turn alone, suggested in review, was not enough: the next
+  turn's first event was read before the call came every time. While
+  ducked, the any-word echo test dropped a short answer that repeated words
+  of the question ("the build"); counting ducked as quiet would lower the
+  gate under a voice still playing, and the tail test misses an echo of a
+  voice that plays on. Words that begin with the sound that ducked it are
+  now echo only as a run of the words played since, in order. What played
+  ducked or paused is never counted as heard, a pause's or duck's stretch
+  each, and words that finished playing in one are over only at the
+  resume, so a send keeps its cancel window. A stop word counts as said by
+  the voice for its forms and sound-alikes ("now" for "no", "whole" for
+  "hold"). A pending note that the turn goes on becomes the withdrawn note
+  when the turn is dropped; a withdrawn message's own note goes again.
+  None of it tried in a call.
 - **2026-12-11. A voice call can be recorded, by hand, for one call, and
   the recording is removed after 30 days.** The turn rules and Smart Turn
   can only be judged on real turns, so Debug builds have Record This Call

@@ -166,6 +166,9 @@ final class VoiceCall {
         var reply: String?
     }
     private var speculation: Speculation?
+    /// The turn of the last speculation kept: its acting tools with no
+    /// words before them wait for the turn's late words (`mayAct`).
+    private var keptSpeculationTurn = 0
     /// Gives it up at `VoiceText.speculationLimit`, if its turn hasn't
     /// ended by then.
     private var speculationTimeout: DispatchWorkItem?
@@ -408,6 +411,9 @@ final class VoiceCall {
         confirmInterruption?.cancel()
         abandonSpeculation(.ended)
         logReply("ended")
+        // A turn under way ends with the call; a kept mind isn't told it
+        // goes on.
+        brain?.turnDropped()
         keepMind()
         speaker?.stop()
         settled()
@@ -519,6 +525,8 @@ final class VoiceCall {
             if self.clock?.firstSoundAt == nil { self.clock?.firstSoundAt = Date() }
         }
         speaker.onSettled = { [weak self] in self?.settled() }
+        // A kept speculation's acting tool waits for this (`mayAct`).
+        listener.onLateJoinChanged = { [weak self] in self?.settled() }
         speaker.onPlayed = { [weak self] in self?.settled() }
         // The one source of whether the voice is heard: sound really coming
         // out, not the reply being under way (`VoiceSpeaker.isAudible`).
@@ -601,7 +609,7 @@ final class VoiceCall {
             guard !speaker.isPaused else { return }
             if !speaker.isDucked {
                 speaker.duck()
-                listener.mark("duck")
+                listener.noteDuck()
                 VoiceAudio.log.notice("barge-in: ducked the voice")
                 confirmBargeIn(giveUpAt: Date().addingTimeInterval(4))
             }
@@ -647,7 +655,7 @@ final class VoiceCall {
                 // Held, none of the reply has been heard: any words are
                 // the user going on, even "yes" (`takesTurnBack`).
                 let takes = VoiceText.takesTurnBack(heard, replyHeard: !held)
-                let echo = takes && self.listener.isEcho(heard, of: speaker.recentlySaid)
+                let echo = takes && self.isEcho(heard, of: speaker.recentlySaid)
                 if takes, !echo {
                     if held {
                         VoiceAudio.log.notice("hold: words while it thought, the reply is taken back")
@@ -717,13 +725,20 @@ final class VoiceCall {
     private func wordsArrived(_ words: String) {
         guard let speaker else { return }
         let said = speaker.recentlySaid
-        if !said.isEmpty, listener.isEcho(words, of: said) {
+        if !said.isEmpty, isEcho(words, of: said) {
             // The voice's own words, heard back: not the user's turn.
             logEcho("words", words)
+            // A stop word in them with the gate shut: the ungated stop was
+            // never asked. Counted, to see whether a real "stop" is lost here.
+            if !listener.isTalking, VoiceText.hasStopWord(words) {
+                VoiceAudio.log.notice("echo: dropped words with a stop word, gate shut (words=\(VoiceText.words(words).count, privacy: .public) voice=\(speaker.isAudible ? "on" : "off", privacy: .public))")
+            }
             let speculated = speculation != nil
             abandonSpeculation(.echo)
             tally = Tally()
             listener.discardHeard()
+            // The turn is gone: a note that it goes on would be wrong.
+            brain?.turnDropped()
             // An update held back for the speculation goes now, if nothing
             // else holds it.
             if speculated { deliverUpdates() }
@@ -774,13 +789,14 @@ final class VoiceCall {
         }
         // The gate shut: a user under its raised threshold (-32 dBFS over
         // the voice), or a quiet "no" in the cancel window before a send.
-        // Only with the voice speaking (not over "I'm listening"), and only
+        // Only with the voice speaking a reply of the mind's (not "I'm
+        // listening", "I'm here" or an error said aloud), and only
         // words that pass a stricter test than the echo test above
         // (`VoiceText.ungatedStop`), as the gate isn't there to say they
         // were the user's. Every stop is logged with its numbers; words that
         // weren't enough are logged with why when the reason changes, not
         // at every guess, afresh for each reply.
-        guard state == .speaking else { return }
+        guard state == .speaking, !speaker.isOwnLine else { return }
         let verdict = VoiceText.ungatedStop(words, said: said)
         let count = VoiceText.words(words).count
         let shared = Set(VoiceText.words(said)).intersection(VoiceText.words(words)).count
@@ -797,12 +813,18 @@ final class VoiceCall {
         interrupt()
     }
 
+    /// Whether words are the voice's own, heard back (`VoiceListener.isEcho`),
+    /// with what it said since a duck while it is ducked.
+    private func isEcho(_ words: String, of said: String) -> Bool {
+        listener.isEcho(words, of: said, duckedSince: speaker?.saidSinceDuck)
+    }
+
     /// Words dropped as the voice's own: which test (anywhere in what it
     /// said while it plays, its last words once quiet), whether the gate
     /// was open, and whether it had opened since the voice went quiet.
     /// Counts only, never the words.
     private func logEcho(_ what: String, _ text: String) {
-        let test = listener.voiceAudible ? "any" : "tail"
+        let test = !listener.voiceAudible ? "tail" : speaker?.saidSinceDuck != nil ? "ducked" : "any"
         let gate = listener.isTalking ? "open" : "shut"
         let since = listener.gateOpenedSinceVoice ? "yes" : "no"
         VoiceAudio.log.notice("echo: dropped \(what, privacy: .public) (test=\(test, privacy: .public) gate=\(gate, privacy: .public) openedSince=\(since, privacy: .public) words=\(VoiceText.words(text).count, privacy: .public))")
@@ -813,11 +835,13 @@ final class VoiceCall {
         // The next turn's speculations are counted afresh; a reply begun
         // below takes this one's count first (`beginReply`).
         defer { tally = Tally() }
+        var thrownAsEcho = false
         if let spec = speculation {
             let said = speaker.recentlySaid
-            if !said.isEmpty, listener.isEcho(turn, of: said) {
+            if !said.isEmpty, isEcho(turn, of: said) {
                 // Dropped as echo below, as without it.
                 abandonSpeculation(.echo)
+                thrownAsEcho = true
             } else {
                 switch VoiceText.speculationStep(.turnEnded(turn), spoken: spec.words, gateOpenedSince: spec.gateOpened) {
                 case .commit:
@@ -859,10 +883,14 @@ final class VoiceCall {
             return
         }
         let said = speaker.recentlySaid
-        if !said.isEmpty, listener.isEcho(turn, of: said) {
+        if !said.isEmpty, isEcho(turn, of: said) {
             // The voice's own words, heard back and taken for a turn, made
             // it stop and answer itself: the repeats.
             logEcho("a turn", turn)
+            brain.turnDropped()
+            // An update held back for the speculation goes now, as when
+            // its words are dropped (`wordsArrived`).
+            if thrownAsEcho { deliverUpdates() }
             return
         }
         if state == .thinking {
@@ -902,6 +930,15 @@ final class VoiceCall {
         confirmInterruption?.cancel()
         guard let speaker, let brain else { return }
         listener.mark("stop")
+        // A line of the call's own: the mind never said it, so it is told
+        // nothing; it stops, and nothing else changes.
+        if speaker.isOwnLine {
+            VoiceAudio.log.notice("barge-in: talked over a line of the call's own, stopped it")
+            speaker.stop()
+            panel.model.endClaudeLine()
+            state = .listening
+            return
+        }
         logReply("interrupted")
         callOffAfterSpeaking()
         let (heard, unsaid) = speaker.stop()
@@ -989,7 +1026,7 @@ final class VoiceCall {
               let speaker, !speaker.isInReply, !speaker.isUndecided,
               let brain, brain.isAlive, !brain.isResponding, brain.runningTurn == 0 else { return }
         let said = speaker.recentlySaid
-        if !said.isEmpty, listener.isEcho(finished.words, of: said) { return }
+        if !said.isEmpty, isEcho(finished.words, of: said) { return }
         tally.tried += 1
         if tally.firstAt == nil { tally.firstAt = Date() }
         // A check of a sound from before can't judge this hold.
@@ -1031,6 +1068,7 @@ final class VoiceCall {
         speculation = nil
         speculationTimeout?.cancel()
         listener.mark("speculation kept")
+        keptSpeculationTurn = spec.turn
         panel.heard(turn)
         panel.you(turn)
         record.append(.init(at: Date(), who: .user, text: turn))
@@ -1277,7 +1315,7 @@ final class VoiceCall {
         brain.sessionUpdate(text, state: sessionState())
     }
 
-    /// A tool call from the mind's turn `turn` (`VoiceBrain.runningTurn`).
+    /// A tool call from the mind's turn `turn` (`VoiceBrain.turnOf(toolCall:)`).
     /// One that acts runs only while its turn's reply is still wanted, and
     /// waits while that reply is held (`mayAct`); one that only reads
     /// always runs (`VoiceText.toolDecision`).
@@ -1357,7 +1395,9 @@ final class VoiceCall {
     /// speculation's (`speculate`): nothing of a reply shows before it is
     /// committed. Whether it showed, so only a label shown is taken down.
     private func showActivity(_ activity: VoiceCallModel.Activity, turn: Int) -> Bool {
-        guard speculation?.turn != turn else { return false }
+        // Nor for a turn no longer wanted: its label would stay up over
+        // the next reply until the tool returned.
+        guard speculation?.turn != turn, brain?.isWanted(turn) == true else { return false }
         panel.activity(activity)
         return true
     }
@@ -1384,7 +1424,12 @@ final class VoiceCall {
     /// (`onPlayed`), a hold or pause ending (`onSettled`), a new reply, the
     /// mind's error, the call's end, and a timer for the stream's limit,
     /// the window's end or the stall limit, armed on each wait, so none can
-    /// be left waiting. False when it is refused (`refusal`).
+    /// be left waiting. A kept speculation's tool with nothing said
+    /// before it also waits while its turn's late words may still join it
+    /// (`VoiceListener.lateMayJoinUntil`), woken when that window closes
+    /// early (`onLateJoinChanged`) or at its end; late words that come take
+    /// the reply back, and the tool is refused. False when it is refused
+    /// (`refusal`).
     private func mayAct(turn: Int, tool name: String, announcedAs ordinal: Int? = nil) async -> Bool {
         let shown = VoiceBrain.tools.contains { $0["name"] as? String == name } ? name : "an unknown tool"
         var logged: String?
@@ -1408,8 +1453,11 @@ final class VoiceCall {
             let announcement = marked
                 ? VoiceText.announcement(said: mark != nil, overAt: overAt, lastProgress: speaker.lastProgress, now: Date())
                 : .pending
+            // Late words of a kept speculation's turn may still come.
+            let lateUntil = turn == keptSpeculationTurn ? listener.lateMayJoinUntil : nil
             switch VoiceText.toolDecision(.acting, turn: turn, wantedTurn: brain.wantedTurn,
-                                          committed: !speaker.isUndecided, announcement: announcement) {
+                                          committed: !speaker.isUndecided, announcement: announcement,
+                                          lateWordsMayJoin: lateUntil != nil) {
             case .run:
                 let waited = Date().timeIntervalSince(began)
                 // Words to hear, or a stream to wait for: the timing line's
@@ -1430,6 +1478,7 @@ final class VoiceCall {
                 let why = speculation?.turn == turn ? "its reply is a speculation, not yet committed"
                     : speaker.isUndecided ? "the reply is \(speaker.isHeld ? "held" : speaker.isPaused ? "paused" : "ducked") by a sound"
                     : !marked ? "its start in the stream"
+                    : announcement == .none ? "the turn's late words may still come"
                     : overAt == nil ? "its words are still to be heard" : "the cancel window"
                 if why != logged {
                     logged = why
@@ -1440,7 +1489,10 @@ final class VoiceCall {
                 // ends with its commit or its drop (`settled`), or at
                 // `VoiceText.speculationLimit`.
                 let wake: Date? = !marked ? began.addingTimeInterval(VoiceText.streamLeadLimit)
-                    : speaker.isUndecided || mark == nil ? nil
+                    : speaker.isUndecided ? nil
+                    // The window's own end; it may close sooner, and
+                    // `onLateJoinChanged` says so.
+                    : mark == nil ? lateUntil
                     : VoiceText.announcementWake(overAt: overAt, lastProgress: speaker.lastProgress)
                 if let wake {
                     DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, wake.timeIntervalSinceNow)) { [weak self] in
@@ -1505,9 +1557,10 @@ final class VoiceCall {
         dropAfterSpeaking()
         // Nothing of a speculation was heard: thrown away, not interrupted.
         abandonSpeculation(.sleep)
-        // In a gap of the reply too (`isInReply`), so the mind is told what
-        // was heard of it.
-        if speaker?.isInReply == true { interrupt() }
+        // In a gap of the reply too (`isInReply`), or given way at its end
+        // (`isGivingWay`: not finished until judged), so the mind is told
+        // what was heard of it.
+        if speaker?.isInReply == true || speaker?.isGivingWay == true { interrupt() }
         logReply("asleep")
         if brain?.isResponding == true { brain?.cancel() }
         speaker?.stop()
@@ -1520,6 +1573,8 @@ final class VoiceCall {
 
     private func goToSleep() {
         VoiceAudio.log.notice("sleep: asleep")
+        // A turn under way goes with the sleep: the mind isn't told it goes on.
+        brain?.turnDropped()
         // Asleep, nothing is a turn: a recording ends here, whole.
         listener.stopRecording()
         state = .sleeping

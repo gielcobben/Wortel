@@ -169,7 +169,9 @@ final class VoiceTextTests: XCTestCase {
         let said = "Sure. I'll ask Claude Code to run the tests now, and tell you when they pass."
         // The user's.
         XCTAssertEqual(VoiceText.ungatedStop("stop", said: said), .stops)
-        XCTAssertEqual(VoiceText.ungatedStop("No, wait.", said: said), .stops)
+        // "No" could be the voice's "now" (`testAStopWordTheVoiceSaidAFormOfIsShared`).
+        XCTAssertEqual(VoiceText.ungatedStop("No, wait.", said: said), .shared)
+        XCTAssertEqual(VoiceText.ungatedStop("No, wait.", said: "Sure. I'll ask Claude Code to run the tests."), .stops)
         XCTAssertEqual(VoiceText.ungatedStop("hold on", said: said), .stops)
         XCTAssertEqual(VoiceText.ungatedStop("nee, wacht", said: said), .stops)
         XCTAssertEqual(VoiceText.ungatedStop("actually don't do that please", said: said), .stops)
@@ -197,6 +199,55 @@ final class VoiceTextTests: XCTestCase {
         // Nothing said lately: only the turn rules.
         XCTAssertEqual(VoiceText.ungatedStop("stop", said: ""), .stops)
         XCTAssertEqual(VoiceText.ungatedStop("tests", said: ""), .short)
+    }
+
+    /// A stop word counts as said when the voice said a form of it, a word
+    /// it begins, or a word recognition could make it of: its echo.
+    func testAStopWordTheVoiceSaidAFormOfIsShared() {
+        let pairs: [(heard: String, said: String)] = [
+            ("quiet", "That's quite a long test run."),
+            ("no", "I know which test failed."),
+            ("no", "It's running now."),
+            ("stop", "The keeper stops the shell first."),
+            ("stop", "It stopped at the second step."),
+            ("stops", "Tell me if it should stop."),
+            ("cancel", "The build was cancelled by the runner."),
+            ("hold", "It's holding the lock."),
+            ("pause", "The test runner paused on a breakpoint."),
+            ("wait", "The weight of the bundle went up."),
+            ("hold", "I'll run the whole suite."),
+            ("nope", "No changes yet."),
+        ]
+        for (heard, said) in pairs {
+            let words = VoiceText.words(heard)
+            if words.count == 1, let word = words.first, VoiceText.hasStopWord(word) {
+                XCTAssertNotEqual(VoiceText.ungatedStop(heard, said: said), .stops, "\(heard) over \(said)")
+            }
+            XCTAssertNotEqual(VoiceText.ungatedStop("\(heard) please", said: said), .stops, "\(heard) please over \(said)")
+        }
+        XCTAssertTrue(VoiceText.saidLike("quiet", "quite"))
+        XCTAssertTrue(VoiceText.saidLike("no", "know"))
+        XCTAssertTrue(VoiceText.saidLike("no", "now"))
+        XCTAssertTrue(VoiceText.saidLike("stop", "stopped"))
+        XCTAssertTrue(VoiceText.saidLike("cancel", "cancelled"))
+        XCTAssertTrue(VoiceText.saidLike("hold", "holding"))
+        XCTAssertTrue(VoiceText.saidLike("pause", "paused"))
+        XCTAssertTrue(VoiceText.saidLike("wait", "weight"))
+        XCTAssertTrue(VoiceText.saidLike("hold", "whole"))
+        XCTAssertTrue(VoiceText.saidLike("nope", "no"))
+        // Words that sound nothing like it.
+        XCTAssertFalse(VoiceText.saidLike("stop", "tests"))
+        XCTAssertFalse(VoiceText.saidLike("wait", "with"))
+        XCTAssertFalse(VoiceText.saidLike("no", "on"))
+        XCTAssertFalse(VoiceText.saidLike("quiet", "queue"))
+        // Over a reply with none of them, the user's stop still stops.
+        let plain = "Sure, I'll ask Claude Code to run the tests."
+        for heard in ["stop", "quiet", "no", "hold on", "wait", "cancel that", "pause"] {
+            XCTAssertEqual(VoiceText.ungatedStop(heard, said: plain), .stops, heard)
+        }
+        // The log of dropped echo asks this.
+        XCTAssertTrue(VoiceText.hasStopWord("no, wait"))
+        XCTAssertFalse(VoiceText.hasStopWord("the build"))
     }
 
     /// A sound over the voice is looked at again when its words can no
@@ -459,6 +510,23 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(decide(.stalled, kind: .reading), .run)
     }
 
+    /// A kept speculation's acting tool with nothing said before it waits
+    /// while its turn's late words may still join; with words before it,
+    /// the cancel window decides; reading never waits.
+    func testAKeptSpeculationsToolWaitsForLateWords() {
+        func decide(_ announcement: VoiceText.Announcement, kind: VoiceText.ToolKind = .acting, wanted: Int = 3,
+                    late: Bool) -> VoiceText.ToolDecision {
+            VoiceText.toolDecision(kind, turn: 3, wantedTurn: wanted, committed: true, announcement: announcement,
+                                   lateWordsMayJoin: late)
+        }
+        XCTAssertEqual(decide(.none, late: true), .wait)
+        XCTAssertEqual(decide(.none, late: false), .run)
+        XCTAssertEqual(decide(.heard, late: true), .run)
+        XCTAssertEqual(decide(.pending, late: true), .wait)
+        XCTAssertEqual(decide(.none, wanted: 0, late: true), .refuse)
+        XCTAssertEqual(decide(.none, kind: .reading, late: true), .run)
+    }
+
     func testTheAnnouncementIsHeardAfterTheCancelWindow() {
         let now = Date(timeIntervalSince1970: 5_000)
         func at(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(seconds) }
@@ -674,6 +742,53 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(verdict("no not yet", of: said, start: 9.4), .kept)
         // While the voice plays, times change nothing.
         XCTAssertEqual(verdict("send it", of: said, audible: true, start: 10.7), .droppedAny)
+    }
+
+    /// Ducked, words that began with the sound that ducked the voice are
+    /// its echo only as a run of what it said since, in order: the user's
+    /// short answer that repeats words of the question is theirs, the
+    /// ducked voice's own echo isn't, and words that began before the
+    /// sound get the any-word test as before. The sound's run began at
+    /// 10.6 s; what the voice said since the duck, less `duckLookBack`.
+    func testDuckedWordsAreEchoOnlyAsARunOfWhatItSaidSince() {
+        let said = "I can run the unit tests or the whole build. Which one do you want?"
+        func ducked(_ heard: String, since: String, start: Double? = 10.7) -> VoiceText.EchoVerdict {
+            VoiceText.echoVerdict(heard, of: said, voiceAudible: true, gateOpenedSince: false,
+                                  wordsStart: start, openingStart: nil, margin: VoiceText.openingMargin,
+                                  ducked: (since: since, runStart: 10.6))
+        }
+        // "The build", said over "...or the whole build", and over the next
+        // words: the user's. Under the any-word test it was the voice's.
+        XCTAssertEqual(VoiceText.echoVerdict("the build", of: said, voiceAudible: true, gateOpenedSince: false,
+                                             wordsStart: 10.7, openingStart: nil, margin: VoiceText.openingMargin),
+                       .droppedAny)
+        XCTAssertEqual(ducked("the build", since: "or the whole build."), .keptDucked)
+        XCTAssertEqual(ducked("the build", since: "Which one do you want?"), .keptDucked)
+        XCTAssertEqual(ducked("the unit tests", since: "Which one do you want?"), .keptDucked)
+        // The ducked voice's own echo: what it played since, in order, a
+        // word changed by recognition at most one in four.
+        XCTAssertEqual(ducked("the whole build", since: "or the whole build."), .droppedDucked)
+        XCTAssertEqual(ducked("which one do you want", since: "build. Which one do you want?"), .droppedDucked)
+        XCTAssertEqual(ducked("which one did you want", since: "build. Which one do you want?"), .droppedDucked)
+        XCTAssertEqual(ducked("one", since: "Which one do you want?"), .droppedDucked)
+        // A cough ducked it, and recognition made words of what played
+        // after it: dropped.
+        XCTAssertEqual(ducked("do you want", since: "build. Which one do you want?", start: 11.0), .droppedDucked)
+        // Words that began before the sound were spoken over the voice at
+        // full volume: the any-word test.
+        XCTAssertEqual(ducked("the build", since: "or the whole build.", start: 10.2), .droppedAny)
+        XCTAssertEqual(ducked("stop that", since: "or the whole build.", start: 10.2), .kept)
+        // The margin, as for an opening after the voice.
+        XCTAssertEqual(ducked("the build", since: "or the whole build.", start: 10.6 - VoiceText.openingMargin), .keptDucked)
+        // No start known: the any-word test, the safe side.
+        XCTAssertEqual(ducked("the build", since: "or the whole build.", start: nil), .droppedAny)
+        // Quiet (paused), the duck changes nothing: the tail test.
+        XCTAssertEqual(VoiceText.echoVerdict("whole build", of: said + " the whole build", voiceAudible: false, gateOpenedSince: false,
+                                             wordsStart: 10.7, openingStart: nil, margin: VoiceText.openingMargin,
+                                             ducked: (since: "the whole build", runStart: 10.6)),
+                       .droppedTail)
+        XCTAssertFalse(VoiceText.isRunEcho("the build", of: "the"))
+        XCTAssertFalse(VoiceText.isRunEcho("", of: "the build"))
     }
 
     /// A gate opening in the first moments after the voice goes quiet may be

@@ -20,9 +20,9 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
 | Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only: model, voice (picked from those installed, heard once when picked; the best installed unless set), language (`SpeechTranscriber.supportedLocales`; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
-| Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown out, what was heard, the interruption note, Claude Code's last message |
+| Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
-| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel: state, a five-bar meter (a moon while asleep), the sleep and hang-up buttons, and the turn being spoken, three lines high, whose words come in as they are spoken or heard |
+| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep), and the sleep and hang-up buttons |
 
 Claude Code's results come in through `SessionManager.raiseReported`, the one
 funnel for what an agent reports, and are told as their gist when nobody is
@@ -208,8 +208,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   waits out the same second, and is tried again
   when it is over (`VoiceCall.deliverUpdates`; until 2026-12-11 nothing
   tried again, so an update held back by a cough waited for the next
-  turn). What was heard is estimated by how much of the sentence had played,
-  cut back to a whole word, less every stretch it played ducked or paused
+  turn). What was heard is the words that had played (the synthesizer's
+  word markers, below), less every stretch it played ducked or paused
   in this reply, as the user was talking over those: a cough's dip and the
   words after it are joined with an ellipsis. Until 2026-12-11 only the
   first stretch was kept out, and a resume forgot it, so a stop after a
@@ -378,11 +378,64 @@ talking. For Claude Code, the whole last message is read from its transcript
   turn's, two in one turn and one after its turn's result each find their
   own turn. A call whose block hasn't been read waits for it up to
   `streamLeadLimit` (0.5 s) and is no turn's if it never comes. Without an
-  id (a `claude` that stops sending it), a call takes a block of the
-  running turn's that no call has claimed, waited for the same way: the
-  turn sent after a withdrawn one has none yet when the withdrawn call
-  comes (refused in 60 of 60 with the stand-in), but had it started one
-  already, the withdrawn call would take it. Not airtight; the id is.
+  id (a `claude` that stops sending it), every call logs that the ids are
+  missing, and:
+  - A reading tool takes a block of the running turn's that no call has
+    claimed, waited for the same way. Had the next turn started one
+    already, a withdrawn turn's reading call would take it; reading costs
+    nothing.
+  - An acting tool (since 2026-12-12) takes only a complete block of the
+    wanted turn with the same tool and the same input, compared once the
+    block's streamed input is whole (`VoiceBrain.noteBlock`), waited for up
+    to `streamLeadLimit`; otherwise it is refused. With the stand-in
+    streaming its input in pieces (20 to 30 rounds a timing, 2026-12-12):
+    a withdrawn turn's call was refused in every round, posted at once,
+    300 ms late, after the next turn's first event, or taken back; turns
+    not withdrawn ran every call. With the next turn starting a block that
+    asks for exactly the same thing, one of the two calls ran and the
+    other was refused, every round: the action the wanted turn asked for,
+    once. Left over: when the withdrawn call is the one that runs, its
+    result goes to the withdrawn turn, and the wanted turn's own call is
+    told it was refused, so the mind may say it didn't happen. That needs
+    a `claude` without ids and a withdrawn call asking for the very same
+    thing; the id, which `claude` sends, rules it out.
+- **What is spoken, and what stops it** (2026-12-12, step F of the plan).
+  Each was measured against the real `VoiceText` the day before, and is
+  pinned by `VoiceTextTests` now; none tried in a call.
+  - A dash between clauses (an em or en dash, or a hyphen with spaces
+    round it) is spoken as a comma, a dash between numbers and an arrow as
+    "to", and emoji not at all (`VoiceText.speakable`): the prompt forbids
+    the dash, and the card shows what is spoken, so this is the net under
+    it. A hyphen inside a word stays.
+  - A backchannel is up to three words, every one of them from a list of
+    English and Dutch ones ("got it", "I see", "oh", "right, right",
+    "okay okay", "ja ja", "precies", "klopt", "ik snap het"), alone or in
+    one of its phrases (`VoiceText.takesTurn`). Before, only one or two
+    words from a short list were, and "got it" stopped the voice.
+  - A wake phrase must open the turn, after at most two sounds like "uh"
+    or "okay"; a greeting (hey, hi, okay, hé, hoi and a few more, accents
+    taken off) with the name as recognition writes it (Claude, Claud,
+    cloud, clawed and a few more), or "wake up", "hey Wortel", "I'm back".
+    Before, the phrase anywhere woke the call ("I told Claude to wake up
+    the server") and "hey cloud", "hey Claud" and "hé Claude" didn't. A
+    near-miss costs a wake that says "I'm here."
+  - A full stop, question or exclamation mark followed by closing quotes
+    or brackets ends the sentence after them, and letters each with a full
+    stop ("U.S.", "a.m.") are a word, not an end (`VoiceText.pieces`).
+  - Words heard over the voice show on the card only once they are known
+    to take the turn (`VoiceCall.wordsArrived`): stopping the voice,
+    taking back a held reply, or over no voice at all. Shown at once, a
+    "yeah" over the voice took the reply's place on the card, and the
+    reply came in again when it carried on. A turn that ends over the voice
+    and takes it shows when it ends, as before.
+  - The prompt asks for a plain, calm tone (no exclamation marks, no praise,
+    no filler, from `docs/voice.md`), and, from OpenAI's voice prompting
+    guide, not to guess at words it couldn't make out but to ask once, never
+    the same way twice. Its third point, saying nothing to speech not meant
+    for it, isn't in the prompt: asked to "reply with an empty message",
+    Sonnet 5.5 wrote `</invoke></function_calls>` instead (the one reply
+    read, 2026-12-12), which the call would have spoken and shown. Saying nothing
+    needs a reply the call knows to drop, which is a choice still to make.
 - What was heard when cut off comes from the synthesizer's word markers
   (`write(_:toBufferCallback:toMarkerCallback:)`). Verified (2026-12-11, Ava
   Premium): a marker's `byteSampleOffset` is in bytes of the synthesizer's
@@ -632,8 +685,8 @@ talking. For Claude Code, the whole last message is read from its transcript
 - The voice's own tools, beside the two for Claude Code and the search
   (2026-12-11): `end_call` hangs up once its goodbye has been spoken;
   `sleep` stops taking turns once its last sentence has been spoken, until a
-  turn holds a wake phrase (`VoiceText.wakePhrases`: hey Claude, wake up, I'm
-  back and a few more), or until Claude Code reports, which wakes it to say
+  turn opens with a wake phrase (`VoiceText.afterWake`: a greeting and the
+  name, wake up, I'm back and a few more), or until Claude Code reports, which wakes it to say
   so (since the same day; "Call back" below); what the user says while
   asleep is sent nowhere, and the audio is heard on this Mac only, as
   always. Talking over the goodbye or the sleep line calls either off.
@@ -1335,7 +1388,6 @@ built again and the call carries on.
 
 - End of turn: a model that hears whether a sentence is finished (Smart Turn
   v3.2, on the Mac) on top of a speech detector, instead of a fixed pause.
-- What was heard: word timings rather than a proportion of the sentence.
 - A better local voice (Kokoro via FluidAudio), with a cloud voice as the
   fallback if it still sounds robotic.
 

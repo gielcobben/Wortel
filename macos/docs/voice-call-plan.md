@@ -41,8 +41,7 @@ of each phase, with the list under "The owner checks" for that phase.
 | --- | --- | --- | --- | --- |
 | 3. Smart | D | The echo rule on final results | small | Recording and replay are built (2026-12-11); this waits for recorded calls with the voice's echo in them |
 | | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
-| 4. Polish | F | What the voice says and what stops it | small | Dashes spoken, "got it" stops the voice, a false wake |
-| | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
+| 4. Polish | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
 | | H | Scroll back through the call | medium | Asked for by the owner in the first call |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
@@ -113,6 +112,16 @@ call ended with "The microphone or speakers changed and the call could not
 carry on.", is a failure to report with its error code. On AirPods the rest
 of the Mac's sound drops to call quality while the call is on: expected
 (Apple's support article 102217).
+
+**What the voice says and what stops it** (step F, built 2026-12-12,
+`voice-call.md`). Over a long reply, say "got it", then "okay okay": the
+voice carries on, and the card keeps the reply's words (your words don't
+replace them). Say "wait, stop": it stops, and your words show. Put it to
+sleep, then say "I told Claude to wake up" in the middle of a sentence: it
+stays asleep. Then "hey Claude": it wakes. A reply with a dash or an emoji
+in it, if one comes, is spoken with a pause and without the emoji. Saying
+nothing to speech meant for someone else in the room is not built (no
+safe way yet, `voice-call.md`): decide whether it should be.
 
 **After phase 4**: listed with its steps.
 
@@ -248,40 +257,6 @@ Touches: `VoiceListener.swift` (the gate, the ring, the turn end),
 `VoiceAudio.swift` (if the detector taps there), a new
 `Voice/VoiceTurnDetector.swift`, `VoiceText.swift` (the policy, tested),
 `project.yml` (the model resource, a package if FluidAudio), `voice-call.md`.
-
-## F. What the voice says and what stops it
-
-Each measured with a probe against the real `VoiceText.swift` (2026-12-11).
-
-- **Dashes and symbols.** `speakable` lets an em-dash, an arrow and emoji
-  through, and the card shows what is spoken. A dash between clauses becomes
-  a comma, an arrow becomes "to", emoji are dropped. The prompt already
-  forbids the dash; this is the net under it.
-- **Backchannels.** "Okay okay", "got it", "I see", "oh", "right, right",
-  "ja ja" and "precies" all stop the voice; only "yeah", "mm-hm" and "hmm"
-  don't. A backchannel is up to three words, all from a wider list, English
-  and Dutch.
-- **The wake phrase.** "I told Claude to wake up the server" wakes the call;
-  "hey cloud", "hey Claud" and "hé Claude" don't. The phrase must open the
-  turn, and near-misses of the name count.
-- **The sentence cutter.** A full stop before a closing quote isn't an end
-  ('He said "stop." Then it ran.' is one piece), and "U.S." is cut in two.
-- **Tone.** The prompt has nothing of `docs/voice.md`: plain, calm, no
-  exclamation marks, no praise, no filler. Add it, and from OpenAI's voice
-  prompting guide: don't guess at unclear audio, ask once and never the same
-  way twice, and say nothing to speech that isn't meant for it.
-- **Words over the voice on the card.** `wordsArrived` shows the user's
-  words before it knows they take the turn, so "yeah" over the voice replaces
-  the reply's line and the whole reply animates in again. Show them only once
-  they take the turn.
-- **Stale words in the code and the docs**: the "Use your Claude
-  subscription" setting named in `VoiceBrain`'s error, "Haiku" and "two
-  tools" in comments, and in `voice-call.md` the older card, "about 1.5 s",
-  the two accounts of what was heard, and word timings listed as to come.
-
-The owner checks: say "got it" and "okay okay" over a long reply (it carries
-on); asleep, say "I told Claude to wake up" mid-sentence (it stays asleep)
-and "hey Claude" (it wakes).
 
 ## G. The card at rest: what is left
 

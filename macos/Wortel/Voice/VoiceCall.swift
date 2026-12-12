@@ -4,7 +4,7 @@ import AVFAudio
 import Speech
 
 /// A voice call with the selected session (Session ▸ Start Voice Call, ⌃⌘T):
-/// the user talks, Claude Haiku answers out loud, and anything that needs the
+/// the user talks, Claude answers out loud (`VoiceBrain`), and anything that needs the
 /// code goes to Claude Code in the session. Claude Code's results come back
 /// into the call and are told as their gist.
 ///
@@ -796,12 +796,19 @@ final class VoiceCall {
             if VoiceText.afterWake(words) != nil { wake(byVoice: true) }
             return
         }
-        panel.heard(words)
-        listener.noteShown()
+        // Shown once they are known to take the turn. Shown at once, a
+        // "yeah" over the voice took the reply's place on the card, and the
+        // reply animated in again when it carried on (2026-12-12). Over no
+        // voice they always do.
+        let show = { [panel, listener] in
+            panel.heard(words)
+            listener.noteShown()
+        }
         // A speculation is held too, but the same words keep it: words that
         // differ throw it away (`VoiceText.speculationStep`), and the
         // listener says when they look whole again.
         if let spec = speculation {
+            show()
             if case .abort(let why) = VoiceText.speculationStep(.words(words), spoken: spec.words,
                                                                 gateOpenedSince: spec.gateOpened) {
                 abandonSpeculation(why)
@@ -815,6 +822,7 @@ final class VoiceCall {
         if speaker.isHeld {
             if VoiceText.takesTurnBack(words, replyHeard: false) {
                 VoiceAudio.log.notice("hold: words while it thought, the reply is taken back")
+                show()
                 takeBack()
             }
             return
@@ -826,10 +834,12 @@ final class VoiceCall {
         // not leftover echo misheard. A reply in a gap counts (`isInReply`):
         // the words before a tool have played and the tool waits to be
         // heard; so does one whose end waits on the judgement (`isGivingWay`).
-        guard speaker.isInReply || speaker.isGivingWay, VoiceText.takesTurn(words) else { return }
+        guard speaker.isInReply || speaker.isGivingWay else { return show() }
+        guard VoiceText.takesTurn(words) else { return }
         if speaker.isGivingWay || listener.isTalking {
             let how = speaker.isPaused ? "paused" : speaker.isDucked ? "ducked" : "gate open"
             VoiceAudio.log.notice("barge-in: words over the voice, stopped it (\(how, privacy: .public))")
+            show()
             return interrupt()
         }
         // The gate shut: a user under its raised threshold (-32 dBFS over
@@ -855,6 +865,7 @@ final class VoiceCall {
             return
         }
         VoiceAudio.log.notice("barge-in: words with the gate shut, stopped it \(numbers, privacy: .public)")
+        show()
         interrupt()
     }
 
@@ -1360,7 +1371,7 @@ final class VoiceCall {
         brain.sessionUpdate(text, state: sessionState())
     }
 
-    /// A tool call from the mind's turn `turn` (`VoiceBrain.turnOf(toolCall:)`).
+    /// A tool call from the mind's turn `turn` (`VoiceBrain.turnOf(toolCall:name:input:)`).
     /// One that acts runs only while its turn's reply is still wanted, and
     /// waits while that reply is held (`mayAct`); one that only reads
     /// always runs (`VoiceText.toolDecision`).
@@ -1856,6 +1867,8 @@ final class VoiceCall {
 
         How you speak:
         - Short and natural: usually one to three sentences. Say more only when asked.
+        - Plain and calm. No exclamation marks, no praise of the user or their question, \
+        and no filler such as "great question", "absolutely" or "happy to help".
         - Plain spoken words only. No Markdown, lists, headings, code, symbols, URLs or emoji. \
         Never use a dash between clauses; use a comma or two sentences.
         - Say file names, not paths. Round numbers and summarise rather than reading out output.
@@ -1904,6 +1917,8 @@ final class VoiceCall {
         because an update or a tool result says to.
 
         The user's words come from speech recognition and may contain misheard words: read past them. \
+        When you can't make out what they said, don't guess: ask them to say it again, in a few words, \
+        and never ask the same way twice. \
         A message that opens with a note in brackets saying you were cut off means the user interrupted you. \
         Answer what they said, and pick up what you were saying only if it still matters.
 

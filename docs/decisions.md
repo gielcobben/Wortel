@@ -1574,6 +1574,27 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   callbacks are ignored. The listener feeds the analyzer silence for the
   gap, so its session and the audio's time carry on. Proved offline only;
   the owner's device checks are in `macos/docs/voice-call-plan.md`.
+- **2026-12-12. A voice call's backchannel is up to three listening words,
+  and its wake phrase must open the turn.** "Got it", "I see", "okay okay"
+  and "ja ja" stopped the voice; a backchannel is now up to three words,
+  each from an English and Dutch list or one of its phrases. A wake phrase
+  anywhere in a turn woke the call ("I told Claude to wake up the
+  server"), and "hey cloud" didn't: the phrase must now open the turn,
+  after at most two sounds like "uh", and the name's usual mishearings
+  count. A false wake costs an "I'm here"; a missed one, a user talking to
+  nobody. The user's words over the voice show on the card only once they
+  take the turn. The prompt gains `docs/voice.md`'s plain tone and "ask,
+  don't guess" at words it couldn't make out; "say nothing to speech not
+  meant for you" was left out, as the one empty reply read back was
+  stray tool-call markup, which would have been spoken.
+- **2026-12-12. A voice call's acting tool call without an id runs only
+  if the wanted turn streamed the same call.** Without `claude`'s
+  `tool_use` id, a withdrawn turn's call could take a block the next turn
+  had started and type into Claude Code. An acting call now needs a
+  complete block of the wanted turn with the same tool and input, or it is
+  refused; reading calls keep the looser match. The worst left is a
+  withdrawn call that asks for exactly what the next turn asks, which runs
+  once, as wanted.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

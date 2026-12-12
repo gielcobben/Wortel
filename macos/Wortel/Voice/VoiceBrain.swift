@@ -6,10 +6,11 @@ import Foundation
 /// headless process for the whole call, streaming both ways: each turn is a
 /// line of JSON on its stdin, and the reply comes back as it is written
 /// (`--input-format stream-json --output-format stream-json
-/// --include-partial-messages`). The call's two tools are served to it by
-/// Wortel (`VoiceToolServer`).
+/// --include-partial-messages`). The call's tools (`tools`) are served to
+/// it by Wortel (`VoiceToolServer`).
 ///
-/// Measured 2026-12-11 (`claude` 2.1.345, Haiku 5.5): first words 0.8 s
+/// Measured 2026-12-11 (`claude` 2.1.345, on Haiku 5.5, before Sonnet
+/// became the default): first words 0.8 s
 /// after the first turn was sent, process start included, and 0.3 s on the
 /// next; with a tool call in the turn, about 1 s.
 ///
@@ -34,7 +35,7 @@ final class VoiceBrain {
     /// all in (`onText`), and the call itself follows over the tool server.
     var onToolStarting: (() -> Void)?
     /// A tool call: its name, its input, and the turn it belongs to
-    /// (`turnOf(toolCall:)`; 0 for none known), answered with its result.
+    /// (`turnOf(toolCall:name:input:)`; 0 for none known), answered with its result.
     var onTool: ((String, [String: Any], Int) async -> String)?
     /// Every turn sent has its `result`: nothing runs or waits in `claude`,
     /// so a speculation may start (`VoiceCall.speculate` starts one only
@@ -80,13 +81,27 @@ final class VoiceBrain {
     /// (`onToolStarting`), and the turn they are of.
     private var toolStarts = (turn: 0, count: 0)
     /// Each `tool_use` block's id in the stream, and the turn whose stream
-    /// it was in (`turnOf(toolCall:)`): every turn's, wanted or not, as a
+    /// it was in (`turnOf(toolCall:name:input:)`): every turn's, wanted or not, as a
     /// withdrawn turn's call is the one to tell apart.
     private var toolUseTurns: [String: Int] = [:]
     /// The `tool_use` blocks the running turn's stream has started, wanted
     /// or not, and how many of them a call without an id has claimed
-    /// (`turnOf(toolCall:)`).
+    /// (`turnOf(toolCall:name:input:)`).
     private var streamTools = (turn: 0, started: 0, claimed: 0)
+    /// The `tool_use` blocks of the turn whose stream is being read: its
+    /// tool's name, its input as streamed (`input_json_delta`) and, once the
+    /// block is complete, parsed, and whether an acting call without an id
+    /// has claimed it (`turnOf(toolCall:name:input:)`). `openBlocks` maps a
+    /// block's index in its message to it while it streams.
+    private struct StreamBlock {
+        let turn: Int
+        let name: String
+        var json = ""
+        var input: [String: Any]?
+        var claimed = false
+    }
+    private var streamBlocks: [StreamBlock] = []
+    private var openBlocks: [Int: Int] = [:]
 
     /// The turn a tool call over the tool server belongs to: the one whose
     /// stream had the `tool_use` block it comes from (`toolUseId`), or 0
@@ -110,9 +125,42 @@ final class VoiceBrain {
     /// event for a turn whose result has been read can't be told from the
     /// next turn's by order alone (measured with a stand-in: the call came
     /// after the next turn's first event 30 times in 30).
-    func turnOf(toolCall id: String?) async -> Int {
+    ///
+    /// So since 2026-12-12 that is for reading tools only. An acting call
+    /// without an id (`VoiceText.toolKind`) is the wanted turn's only if a
+    /// complete block of that turn has the same tool and the same input,
+    /// and no call has claimed it; otherwise it is no turn's, and refused.
+    /// A withdrawn turn's call can then take the next turn's block only
+    /// when that block asks for exactly the same thing, and the next
+    /// turn's own call, finding its block claimed, is refused: what is done
+    /// is what the wanted turn asked for, once.
+    func turnOf(toolCall id: String?, name: String, input: [String: Any]) async -> Int {
         let began = Date()
         func waited() -> Bool { Date().timeIntervalSince(began) >= VoiceText.streamLeadLimit }
+        if id == nil, VoiceText.toolKind(name) == .acting {
+            // The input streams as JSON pieces: compared once its block is
+            // complete, waited for as long as the stream may trail the call.
+            func match() -> Int? {
+                let wanted = wantedTurn
+                guard wanted > 0 else { return nil }
+                return streamBlocks.firstIndex { block in
+                    block.turn == wanted && !block.claimed && Self.sameTool(block.name, name)
+                        && block.input.map { NSDictionary(dictionary: $0).isEqual(to: input) } == true
+                }
+            }
+            var found = match()
+            while found == nil, !waited() {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                found = match()
+            }
+            guard let found else {
+                VoiceAudio.log.notice("mind: an acting tool call with no id, and no block of the wanted turn with its tool and input, refused (tool ids missing)")
+                return 0
+            }
+            streamBlocks[found].claimed = true
+            VoiceAudio.log.notice("mind: an acting tool call with no id, matched to the wanted turn's block by its tool and input (tool ids missing)")
+            return streamBlocks[found].turn
+        }
         guard let id else {
             let running = runningTurn
             while running > 0, runningTurn == running, !waited(),
@@ -120,10 +168,11 @@ final class VoiceBrain {
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
             guard running > 0, streamTools.turn == running, streamTools.started > streamTools.claimed else {
-                VoiceAudio.log.notice("mind: a tool call with no id and no block of its turn's to match, no turn's")
+                VoiceAudio.log.notice("mind: a reading tool call with no id and no block of its turn's to match, no turn's (tool ids missing)")
                 return 0
             }
             streamTools.claimed += 1
+            VoiceAudio.log.notice("mind: a reading tool call with no id, taken as the running turn's (tool ids missing)")
             return running
         }
         while toolUseTurns[id] == nil, !waited() {
@@ -134,6 +183,12 @@ final class VoiceBrain {
             return 0
         }
         return turn
+    }
+
+    /// Whether a block's tool, as the stream names it
+    /// (`mcp__wortel__ask_claude_code`), is the tool a call names.
+    private static func sameTool(_ streamed: String, _ called: String) -> Bool {
+        streamed == called || streamed == "mcp__\(VoiceToolServer.name)__\(called)"
     }
 
     /// How many of `turn`'s tool calls its stream has said are starting.
@@ -169,11 +224,11 @@ final class VoiceBrain {
     /// `claude` isn't there; a sign-in problem comes back on the first turn.
     func start() async throws {
         guard let claude = Self.findClaude() else {
-            throw VoiceCallError("The claude command wasn't found, so the call can't use your Claude subscription. Install Claude Code, or turn off Use your Claude subscription in Settings, Voice, to use an API key.")
+            throw VoiceCallError("The claude command wasn't found, and the call runs on it. Install Claude Code, then call again.")
         }
         server.onTool = { [weak self] name, input, id in
             guard let self else { return "The call has ended." }
-            let turn = await self.turnOf(toolCall: id)
+            let turn = await self.turnOf(toolCall: id, name: name, input: input)
             // The warm-up's: never run, whatever the tool.
             if turn > 0, turn == self.warmUpTurn {
                 VoiceAudio.log.notice("mind: a tool call from the warm-up, refused")
@@ -424,6 +479,7 @@ final class VoiceBrain {
             // is the running turn's, as events and results come in order.
             let streamTurn = finished + 1
             let block = inner["content_block"] as? [String: Any]
+            noteBlock(inner, turn: streamTurn)
             if inner["type"] as? String == "content_block_start", block?["type"] as? String == "tool_use" {
                 if streamTools.turn != streamTurn { streamTools = (streamTurn, 0, 0) }
                 streamTools.started += 1
@@ -480,6 +536,37 @@ final class VoiceBrain {
         }
     }
 
+    /// Keeps each `tool_use` block of the stream's turn with its input,
+    /// for an acting call without an id (`turnOf(toolCall:name:input:)`).
+    /// Only the turn being read: a call is its turn's or refused.
+    private func noteBlock(_ event: [String: Any], turn: Int) {
+        if streamBlocks.first.map({ $0.turn != turn }) ?? false {
+            streamBlocks = []
+            openBlocks = [:]
+        }
+        guard let index = event["index"] as? Int else { return }
+        switch event["type"] as? String {
+        case "content_block_start":
+            openBlocks[index] = nil
+            guard let block = event["content_block"] as? [String: Any], block["type"] as? String == "tool_use",
+                  let name = block["name"] as? String else { return }
+            streamBlocks.append(StreamBlock(turn: turn, name: name))
+            openBlocks[index] = streamBlocks.count - 1
+        case "content_block_delta":
+            guard let at = openBlocks[index], let delta = event["delta"] as? [String: Any],
+                  delta["type"] as? String == "input_json_delta",
+                  let piece = delta["partial_json"] as? String else { return }
+            streamBlocks[at].json += piece
+        case "content_block_stop":
+            guard let at = openBlocks.removeValue(forKey: index) else { return }
+            // No pieces is no input: `{}`.
+            let json = streamBlocks[at].json.isEmpty ? "{}" : streamBlocks[at].json
+            streamBlocks[at].input = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+        default:
+            break
+        }
+    }
+
     private func exited(status: Int32) {
         guard !ending else { return }
         VoiceAudio.log.error("mind: claude exited with status \(status, privacy: .public)")
@@ -496,7 +583,9 @@ final class VoiceBrain {
     /// tab in Settings says otherwise (`VoiceSettings.model`). Sonnet since
     /// 2026-12-11, asked for once the call ran on the user's subscription:
     /// stronger than Haiku, and quicker than Opus, whose thinking can't be
-    /// turned off. Not timed against Haiku in a call yet.
+    /// turned off. Timed against Haiku 5.5 (three turns each, 2026-12-11,
+    /// `docs/decisions.md`), Haiku was not quicker to its first words; not
+    /// yet in a call.
     static var model: String { VoiceSettings.model }
     static var modelName: String { VoiceSettings.modelName(model) }
 

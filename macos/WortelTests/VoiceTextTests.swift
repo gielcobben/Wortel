@@ -44,6 +44,30 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(pieces, [])
     }
 
+    /// A closing quote or bracket after a sentence's mark is the
+    /// sentence's: the next one starts after it.
+    func testAClosingQuoteEndsWithItsSentence() {
+        let (pieces, rest) = VoiceText.pieces(from: "He said \"stop.\" Then it ran. And", isFirstOfReply: false)
+        XCTAssertEqual(pieces, ["He said \"stop.\"", "Then it ran."])
+        XCTAssertEqual(rest, " And")
+        let (curly, _) = VoiceText.pieces(from: "It asked \u{201C}why?\u{201D} Then it stopped. So", isFirstOfReply: false)
+        XCTAssertEqual(curly, ["It asked \u{201C}why?\u{201D}", "Then it stopped."])
+        let (bracket, _) = VoiceText.pieces(from: "It passed (all of it.) Then", isFirstOfReply: false)
+        XCTAssertEqual(bracket, ["It passed (all of it.)"])
+        // A quote with no space after it is still not an end.
+        let (none, _) = VoiceText.pieces(from: "Run \"make.\"now please", isFirstOfReply: false)
+        XCTAssertEqual(none, [])
+    }
+
+    /// "U.S." and "a.m." are one word, not a sentence's end.
+    func testInitialismsDoNotEndAPiece() {
+        let (pieces, _) = VoiceText.pieces(from: "The U.S. team starts at 9 a.m. tomorrow. Then", isFirstOfReply: false)
+        XCTAssertEqual(pieces, ["The U.S. team starts at 9 a.m. tomorrow."])
+        // A single letter is not an initialism.
+        let (plan, _) = VoiceText.pieces(from: "Go with plan B. It is faster. And", isFirstOfReply: false)
+        XCTAssertEqual(plan, ["Go with plan B.", "It is faster."])
+    }
+
     func testALineBreakEndsAPiece() {
         let (pieces, rest) = VoiceText.pieces(from: "First line\nsecond", isFirstOfReply: false)
         XCTAssertEqual(pieces, ["First line"])
@@ -74,6 +98,25 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.speakable("Open https://example.com now"), "Open now")
     }
 
+    /// A dash between clauses is said as a pause, an arrow and a range as
+    /// "to", and emoji not at all; a hyphen in a word stays.
+    func testDashesArrowsAndEmojiAreSpeakable() {
+        XCTAssertEqual(VoiceText.speakable("It passed \u{2014} all of it."), "It passed, all of it.")
+        XCTAssertEqual(VoiceText.speakable("It passed\u{2014}all of it."), "It passed, all of it.")
+        XCTAssertEqual(VoiceText.speakable("It passed \u{2013} all of it."), "It passed, all of it.")
+        XCTAssertEqual(VoiceText.speakable("It passed - all of it."), "It passed, all of it.")
+        XCTAssertEqual(VoiceText.speakable("Done \u{2014}."), "Done.")
+        XCTAssertEqual(VoiceText.speakable("Pages 3\u{2013}5 changed"), "Pages 3 to 5 changed")
+        XCTAssertEqual(VoiceText.speakable("main \u{2192} release"), "main to release")
+        XCTAssertEqual(VoiceText.speakable("main -> release"), "main to release")
+        XCTAssertEqual(VoiceText.speakable("All green \u{1F389}"), "All green")
+        XCTAssertEqual(VoiceText.speakable("Shipped \u{1F680}."), "Shipped.")
+        XCTAssertEqual(VoiceText.speakable("\u{2705} Tests pass"), "Tests pass")
+        XCTAssertEqual(VoiceText.speakable("Nice \u{1F44D}\u{1F3FD}, and \u{2764}\u{FE0F} it"), "Nice, and it")
+        XCTAssertEqual(VoiceText.speakable("A follow-up on the dry-run"), "A follow-up on the dry-run")
+        XCTAssertEqual(VoiceText.speakable("Version 2 of 3, #4 and 5*2"), "Version 2 of 3, #4 and 52")
+    }
+
     // MARK: - Heard
 
     /// Cut back to the last whole word: a word cut in half counts as unheard.
@@ -99,10 +142,13 @@ final class VoiceTextTests: XCTestCase {
 
     /// "Mm-hm" and "yeah" while the voice talks are listening, not a turn.
     func testBackchannelsDoNotTakeATurn() {
-        for sound in ["mm-hm", "Yeah.", "okay", "uh huh", "", "  "] {
+        for sound in ["mm-hm", "Yeah.", "okay", "uh huh", "", "  ", "hmm",
+                      "Okay okay.", "Got it.", "I see.", "Oh.", "Right, right.", "Ja ja.", "Precies.",
+                      "Oh, I see.", "Yeah, got it.", "Mm-hmm, makes sense", "Klopt.", "Ik snap het.", "Oké"] {
             XCTAssertFalse(VoiceText.takesTurn(sound), sound)
         }
-        for turn in ["wait", "No, the other file", "yeah but what about the tests"] {
+        for turn in ["wait", "No, the other file", "yeah but what about the tests", "Oh no.",
+                     "Yes please.", "Got it, now run them", "Right right right right", "I", "see"] {
             XCTAssertTrue(VoiceText.takesTurn(turn), turn)
         }
     }
@@ -635,6 +681,21 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.afterWake("I\u{2019}m back, where were we"), "where were we")
         XCTAssertNil(VoiceText.afterWake("I was talking to someone else"))
         XCTAssertNil(VoiceText.afterWake("Claude is great"))
+    }
+
+    /// The phrase opens the turn, after at most two sounds like "uh"; the
+    /// name may be misheard, and a Dutch "hé" is a greeting.
+    func testWakePhrasesOpenTheTurnAndForgiveTheName() {
+        XCTAssertEqual(VoiceText.afterWake("Hey cloud"), "")
+        XCTAssertEqual(VoiceText.afterWake("Hey Claud, are you there?"), "are you there")
+        XCTAssertEqual(VoiceText.afterWake("H\u{00E9} Claude"), "")
+        XCTAssertEqual(VoiceText.afterWake("Uh, hey Claude, what's new"), "what's new")
+        XCTAssertEqual(VoiceText.afterWake("Okay, hey wortel"), "")
+        XCTAssertNil(VoiceText.afterWake("I told Claude to wake up the server"))
+        XCTAssertNil(VoiceText.afterWake("Then I said hey Claude"))
+        XCTAssertNil(VoiceText.afterWake("Tell them I'm back"))
+        XCTAssertNil(VoiceText.afterWake("um uh oh wake up"))
+        XCTAssertNil(VoiceText.afterWake(""))
     }
 
     func testDroppingTheWordsATurnTook() {

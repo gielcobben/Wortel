@@ -2,7 +2,8 @@
 import Foundation
 import Network
 
-/// The call's two tools (`ask_claude_code`, `check_claude_code`), served to
+/// The call's tools (`VoiceBrain.tools`: asking Claude Code, checking on it,
+/// searching the call, hanging up and the like), served to
 /// the `claude` process that is the voice (`VoiceBrain`) as an MCP server
 /// over HTTP on 127.0.0.1, for the length of a call. The tools themselves
 /// stay the call's (`onTool`): this only carries the calls in and the

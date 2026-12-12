@@ -24,6 +24,9 @@ enum VoiceText {
     /// `firstPieceMinimumWords`, so the voice starts sooner.
     ///
     /// A full stop with no space after it is not an end: `main.swift`, `3.5`.
+    /// Closing quotes and brackets after the mark belong to the sentence it
+    /// ends: `He said "stop." Then` ends after the quote (2026-12-12: it was
+    /// one piece with the next sentence, as the quote isn't a space).
     static func pieces(from buffer: String, isFirstOfReply: Bool) -> (pieces: [String], rest: String) {
         var pieces: [String] = []
         var start = buffer.startIndex
@@ -31,13 +34,19 @@ enum VoiceText {
         var first = isFirstOfReply
         while index < buffer.endIndex {
             let character = buffer[index]
-            let next = buffer.index(after: index)
-            let followedBySpace = next < buffer.endIndex && buffer[next].isWhitespace
+            var next = buffer.index(after: index)
+            var followedBySpace = next < buffer.endIndex && buffer[next].isWhitespace
             var ends = false
             if character == "\n" {
                 ends = true
-            } else if ".!?".contains(character), followedBySpace {
-                ends = !endsInAbbreviation(buffer[start..<next])
+            } else if ".!?".contains(character) {
+                var after = next
+                while after < buffer.endIndex, closers.contains(buffer[after]) { after = buffer.index(after: after) }
+                followedBySpace = after < buffer.endIndex && buffer[after].isWhitespace
+                if followedBySpace, !endsInAbbreviation(buffer[start..<next]) {
+                    ends = true
+                    next = after
+                }
             } else if first, ",;:".contains(character), followedBySpace {
                 ends = wordCount(buffer[start..<index]) >= firstPieceMinimumWords
             }
@@ -65,9 +74,19 @@ enum VoiceText {
     /// sentence's end.
     private static let abbreviations: Set<String> = ["e.g.", "i.e.", "etc.", "vs.", "mr.", "mrs.", "ms.", "dr."]
 
+    /// What may close a sentence after its full stop, question or
+    /// exclamation mark: quotes and brackets.
+    private static let closers: Set<Character> = ["\"", "\u{201D}", "'", "\u{2019}", ")", "]", "\u{00BB}"]
+
+    /// A known abbreviation, or letters each with a full stop ("U.S.",
+    /// "a.m."): an initialism's last full stop is rarely a sentence's end,
+    /// and cut there "the U.S. team" was two pieces (2026-12-12). One that
+    /// does end a sentence only makes the piece longer.
     private static func endsInAbbreviation(_ text: Substring) -> Bool {
         guard let last = text.split(whereSeparator: \.isWhitespace).last else { return false }
-        return abbreviations.contains(last.lowercased())
+        if abbreviations.contains(last.lowercased()) { return true }
+        let word = last.drop { "\"\u{201C}'\u{2018}([".contains($0) }
+        return word.count >= 4 && word.enumerated().allSatisfy { $0.offset % 2 == 0 ? $0.element.isLetter : $0.element == "." }
     }
 
     private static func wordCount(_ text: Substring) -> Int {
@@ -78,8 +97,10 @@ enum VoiceText {
 
     /// `piece` with what a voice would read out wrongly taken out: Markdown's
     /// emphasis, headings, list markers and code marks, a link's address (its
-    /// words stay), and a bare address altogether. The model is asked not to
-    /// write any of it; this is for what gets through.
+    /// words stay), and a bare address altogether. A dash between clauses
+    /// becomes a comma, one between numbers "to", as does an arrow, and
+    /// emoji go. The model is asked not to write any of it; this is for what
+    /// gets through, and the card shows what is spoken.
     static func speakable(_ piece: String) -> String {
         var text = piece
         // A link keeps its words: [the docs](https://…) is "the docs".
@@ -90,7 +111,27 @@ enum VoiceText {
         for mark in ["**", "__", "`", "*"] {
             text = text.replacingOccurrences(of: mark, with: "")
         }
-        return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // An arrow, and a dash between numbers ("3\u{2013}5"), read as "to".
+        text = text.replacingOccurrences(of: #"\s*(->|=>|[\x{2192}\x{21D2}\x{27F6}\x{27F9}])\s*"#, with: " to ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(\d)\s*[\x{2013}\x{2014}]\s*(\d)"#, with: "$1 to $2", options: .regularExpression)
+        // A dash between clauses: an em or en dash, or a hyphen with a space
+        // on both sides. Not a hyphen inside a word ("follow-up").
+        text = text.replacingOccurrences(of: #"\s*[\x{2013}\x{2014}]+\s*|\s+-{1,2}\s+"#, with: ", ", options: .regularExpression)
+        text = String(text.filter { !isEmoji($0) })
+        text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // What a dash or an emoji left: a comma next to other punctuation,
+        // a space before it, or a comma at either end.
+        text = text.replacingOccurrences(of: #",\s*([,.!?;:])"#, with: "$1", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\s+([,.!?;:])"#, with: "$1", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"^[,\s]+|[,\s]+$"#, with: "", options: .regularExpression)
+        return text
+    }
+
+    /// A picture character: one shown as an emoji by default, or made one by
+    /// its variation selector. Not a digit, "#" or "*", which are emoji only
+    /// as a keycap.
+    private static func isEmoji(_ character: Character) -> Bool {
+        character.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }
     }
 
     // MARK: - What was heard
@@ -130,23 +171,43 @@ enum VoiceText {
 
     // MARK: - Backchannels
 
-    /// What a listener says to show they are listening, not to take a turn: a
-    /// sound like this while the voice is talking doesn't stop it.
+    /// What a listener says to show they are listening, not to take a turn,
+    /// in English and Dutch: a word, or a few words said together ("got
+    /// it", "ik snap het"). Until 2026-12-12 only one or two words from a
+    /// short list, and "okay okay", "got it", "I see", "oh", "right, right",
+    /// "ja ja" and "precies" all stopped the voice.
     private static let backchannels: Set<String> = [
-        "mm", "mhm", "mm-hm", "mmhm", "hm", "hmm", "uh-huh", "uh huh", "yeah", "yep", "yes",
-        "ok", "okay", "right", "sure", "ja", "oke",
+        "mm", "mmm", "mhm", "mm-hm", "mm-hmm", "mmhm", "mhmm", "hm", "hmm", "hmm-hmm", "uh-huh", "uhuh",
+        "yeah", "yea", "yep", "yup", "yes", "ya", "ok", "okay", "right", "sure", "alright", "cool",
+        "nice", "great", "fine", "true", "exactly", "indeed", "totally", "gotcha", "oh", "ah", "aha",
+        "ooh", "wow", "ja", "jaja", "jawel", "oke", "oké", "precies", "klopt", "prima", "top", "goed",
+        "juist", "inderdaad", "zeker", "mooi", "helder", "nou",
+        "got it", "i see", "uh huh", "all right", "of course", "makes sense", "fair enough",
+        "i got it", "that makes sense", "dat klopt", "is goed", "snap ik", "ik snap het",
     ]
 
+    /// The most words a backchannel has: more is someone saying something.
+    static let backchannelWords = 3
+
     /// Whether `text`, heard while the voice was talking, is someone taking a
-    /// turn rather than a backchannel or nothing at all.
+    /// turn rather than a backchannel or nothing at all: a backchannel is up
+    /// to `backchannelWords` words, every one of them in `backchannels`,
+    /// alone or in one of its phrases.
     static func takesTurn(_ text: String) -> Bool {
         let words = text.lowercased()
             .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "-")).inverted)
             .filter { !$0.isEmpty }
         guard !words.isEmpty else { return false }
-        if words.count <= 2, backchannels.contains(words.joined(separator: " ")) { return false }
-        if words.count == 1, backchannels.contains(words[0]) { return false }
-        return true
+        guard words.count <= backchannelWords else { return true }
+        var index = 0
+        while index < words.count {
+            // The longest phrase from here first: "i see" before "i".
+            guard let length = stride(from: min(3, words.count - index), through: 1, by: -1).first(where: {
+                backchannels.contains(words[index..<index + $0].joined(separator: " "))
+            }) else { return true }
+            index += length
+        }
+        return false
     }
 
     /// Whether `text`, heard over a reply, takes the turn back from it. Over
@@ -331,30 +392,47 @@ enum VoiceText {
     // MARK: - Sleep
 
     /// What wakes a sleeping call (the `sleep` tool), as the user would say
-    /// it. "Wortel" is easily misheard, so it isn't the only one.
-    static let wakePhrases = ["hey claude", "hi claude", "okay claude", "ok claude", "wake up", "hey wortel", "i'm back", "im back"]
+    /// it, besides a greeting and the name (`wakeGreetings`, `wakeNames`).
+    /// "Wortel" is easily misheard, so it isn't the only one.
+    static let wakePhrases = ["wake up", "hey wortel", "i'm back", "im back"]
+    /// "Hey" and the like, before the name, accents taken off ("hé").
+    static let wakeGreetings: Set<String> = ["hey", "hi", "hello", "okay", "ok", "oke", "he", "hee", "hoi", "hallo", "hay", "hej"]
+    /// The name as recognition writes it, said in English or with a Dutch
+    /// accent: "hey cloud", "hey Claud" didn't wake the call (2026-12-12).
+    static let wakeNames: Set<String> = ["claude", "claud", "claudes", "cloud", "clawed", "claw", "clod", "clode", "klod", "klaud", "klaude"]
+    /// Sounds a turn may open with before the wake phrase ("uh, hey
+    /// Claude", "okay, wake up"), at most two of them.
+    private static let wakeLeadIns: Set<String> = ["um", "uh", "uhm", "eh", "ehm", "oh", "ah", "so", "well", "okay", "ok", "oke", "hey", "hi", "hello", "hoi", "hallo", "he", "nou"]
 
     /// Whether a turn heard while sleeping wakes the call, and if so what
     /// was said after the wake phrase (empty when nothing was): nil when it
-    /// doesn't wake it.
+    /// doesn't wake it. The phrase must open the turn, after at most two
+    /// sounds like "uh": found anywhere, "I told Claude to wake up the
+    /// server" woke the call (2026-12-12).
     static func afterWake(_ turn: String) -> String? {
-        let spoken = turn.lowercased()
+        let spoken = turn.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .lowercased()
             .replacingOccurrences(of: "\u{2019}", with: "'")
             .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted)
             .filter { !$0.isEmpty }
         let original = turn.split(whereSeparator: \.isWhitespace)
-        for phrase in wakePhrases {
-            let words = phrase.split(separator: " ").map(String.init)
-            guard words.count <= spoken.count else { continue }
-            for start in 0...(spoken.count - words.count) where Array(spoken[start..<start + words.count]) == words {
-                // The rest, as said, if the words line up one to one.
-                let after = start + words.count
-                guard original.count == spoken.count else {
-                    return spoken[after...].joined(separator: " ")
-                }
-                return original[after...].joined(separator: " ")
-                    .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+        let phrases = wakePhrases.map { $0.split(separator: " ").map(String.init) }
+        for start in 0...min(2, spoken.count) {
+            if start > 0, !wakeLeadIns.contains(spoken[start - 1]) { break }
+            var length: Int?
+            if start + 1 < spoken.count, wakeGreetings.contains(spoken[start]), wakeNames.contains(spoken[start + 1]) {
+                length = 2
+            } else if let words = phrases.first(where: { start + $0.count <= spoken.count && Array(spoken[start..<start + $0.count]) == $0 }) {
+                length = words.count
             }
+            guard let length else { continue }
+            // The rest, as said, if the words line up one to one.
+            let after = start + length
+            guard original.count == spoken.count else {
+                return spoken[after...].joined(separator: " ")
+            }
+            return original[after...].joined(separator: " ")
+                .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
         }
         return nil
     }

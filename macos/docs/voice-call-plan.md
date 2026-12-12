@@ -168,6 +168,19 @@ Smart Turn heard it unfinished (a `held:` line) the turn waits for you,
 and goes on as one. Read the `level:` lines and `audio: input gain
 control ...` after the call.
 
+**After the second recorded call** (built 2026-12-12, replayed, not yet
+in a call). With Record This Call on: say three words of a sentence and
+stop for four or five seconds, then go on: it waits, and takes it as one
+turn. Stop for longer than six: it answers with a short prompt to go on,
+not a guess (the log: `turn: held for the user to go on, they didn't`).
+Say "um" alone and nothing after: nothing is sent (`turn: fillers alone
+... dropped`). Have someone talk across the room, at their normal level,
+after your third turn: the log says `level: a sound kept out` or `words
+with the gate shut kept out`, and nothing of theirs is sent. Lean back or
+speak softly in a turn and watch for those same lines on your own words:
+that says the margin (14 dB, `VoiceText.UserLevel.margin`) is too small
+for you. Send the log's `level:` lines.
+
 **The card, resized** (built 2026-12-12, proved off screen only). Drag a
 side of the card: it widens to that side, the pointer showing the resize
 arrows only over the edge. Scroll up to open the history and drag its top
@@ -287,7 +300,10 @@ English, 7 and 40 turn ends, the second recorded from 10:07:52 to
   of those would have cost the owner 2.3 s of silence before the reply.
 - So "incomplete" alone is not enough to wait on. The one place it is
   used (`smartTurnHolds`, on): where the words also sound unfinished
-  (the word rule's long pause), the pause is the policy's 3 s. On this
+  (the word rule's long pause), the pause is a long wait: the policy's
+  3 s at first, 6 s since the owner's second call, where 3 s was 0.4 s
+  short and a restarted pause had lost the model's answer
+  (`voice-call.md`, "Smart Turn, watching"). On this
   call that is one turn end, the second of the three above (p 0.005,
   today's 1.5 s), which the owner went on from 2.3 s after its close and
   which became a take-back. The other two ended with words that looked
@@ -299,7 +315,9 @@ English, 7 and 40 turn ends, the second recorded from 10:07:52 to
   pauses.
 - Several answers came after the word rule's pause had run out
   (`answer late`, policy `no answer` with a p): deciding would have
-  changed nothing on those turns.
+  changed nothing on those turns. (A policy `no answer` with a p after
+  words that restarted the pause was the answer dropped; since the
+  second call it is kept.)
 
 What is left:
 

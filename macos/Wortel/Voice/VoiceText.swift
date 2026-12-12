@@ -1209,11 +1209,46 @@ enum VoiceText {
     /// unfinished, of that call's turn ends only one is held: one whose
     /// words stopped mid-sentence (p 0.005), where the owner went on about
     /// 2.3 s after the close and became a take-back.
+    ///
+    /// The hold is `smartTurnHoldWait`, not the policy's own `smartTurnWait`.
+    /// In the owner's second call of 2026-12-12 they tried it on purpose,
+    /// three words and a long pause, twice: held 3 s each time, then sent,
+    /// and the second time they went on 3.5 s after the close, 0.4 s too
+    /// late, and the reply was taken back. The policy's 3 s stays what the
+    /// watching lines report.
     static func smartTurnHold(rule: TimeInterval, policy: SmartTurnPause?, wordsUnfinished: Bool,
                               answeredAfter: TimeInterval?) -> SmartTurnEnd {
-        guard wordsUnfinished, policy?.why == .incomplete else { return SmartTurnEnd(seconds: rule, late: false) }
-        return smartTurnEnd(rule: rule, policy: policy, answeredAfter: answeredAfter)
+        guard wordsUnfinished, let policy, policy.why == .incomplete else { return SmartTurnEnd(seconds: rule, late: false) }
+        let held = SmartTurnPause(seconds: max(smartTurnHoldWait, policy.seconds), why: .incomplete)
+        return smartTurnEnd(rule: rule, policy: held, answeredAfter: answeredAfter)
     }
+
+    /// How long a held turn waits for the user to go on
+    /// (`smartTurnHold`), and a turn of fillers alone (`onlyFillers`).
+    static let smartTurnHoldWait: TimeInterval = 6
+
+    /// Words that fill a pause and say nothing yet, in English and Dutch.
+    /// A turn of these alone isn't sent: it waits as a held turn does for
+    /// the words after them (`VoiceListener.timeEndOfTurn`), and is dropped
+    /// if none come (`VoiceCall.turnOfFillers`). In the owner's second call
+    /// of 2026-12-12 a filler alone, said while they thought, went to the
+    /// mind as a turn of its own.
+    private static let fillers: Set<String> = [
+        "um", "umm", "uh", "uhh", "uhm", "er", "erm", "eh", "ehm", "hmm", "hm", "so", "well",
+        "euh", "nou", "dus", "hè", "tja", "eeh",
+    ]
+
+    /// Whether `turn` has words and every one of them is a filler.
+    static func onlyFillers(_ turn: String) -> Bool {
+        let heard = words(turn)
+        return !heard.isEmpty && heard.allSatisfy { fillers.contains($0) }
+    }
+
+    /// Said with a turn that a hold kept open and that ended with its words
+    /// still unfinished (`VoiceListener.TurnEnd.trailedOff`): the user
+    /// stopped mid-sentence and didn't go on. The system prompt says what
+    /// to do with it: one short prompt to go on, no guess at the rest.
+    static let trailedOffNote = "(They trailed off mid-sentence.)"
 
     /// A probability as the log and a recording's events write it: whole
     /// thousandths.
@@ -1658,6 +1693,20 @@ enum VoiceText {
         private var run: TimeInterval = 0
         /// The loudest window since it opened.
         private var loudest: Float = -160
+        /// Sounds that would have opened the gate at its fixed level but
+        /// stayed under `step`'s `floor` (the user's level less a margin,
+        /// `UserLevel`): how many so far, and the last one's loudest window
+        /// and where its quiet closed it, as the gate would have closed.
+        /// Counted once a sound, at that close. The listener compares the
+        /// count after each step (`VoiceListener.hear`).
+        private(set) var keptOut = 0
+        private(set) var keptOutLoudest: Float = -160
+        private(set) var keptOutAt: TimeInterval = 0
+        /// The sound being kept out, while it lasts: its quiet run and its
+        /// loudest window.
+        private var shadow = false
+        private var shadowRun: TimeInterval = 0
+        private var shadowLoudest: Float = -160
         /// The latest windows, newest at `newest`: their lengths, loudness,
         /// and whether the voice was speaking then. Made once; stepping
         /// writes in place, so the audio thread allocates nothing.
@@ -1668,7 +1717,12 @@ enum VoiceText {
 
         /// One window: its loudness in dBFS (`level(of:)`), its length, and
         /// whether the voice is speaking. The change it makes, if any.
-        mutating func step(level: Float, seconds: TimeInterval, overVoice: Bool) -> Change? {
+        /// `floor`, once the call knows how loud the user is (`UserLevel`),
+        /// raises the level a sound must reach to open the gate, never what
+        /// closes it: the opening level is the higher of the fixed one and
+        /// `floor`, while a turn still ends on the fixed level's quiet, so
+        /// a user's turn ends where it did without it.
+        mutating func step(level: Float, seconds: TimeInterval, overVoice: Bool, floor: Float = -160) -> Change? {
             elapsed += seconds
             let threshold = overVoice ? Self.talkingLevelOverVoice : Self.talkingLevel
             newest = (newest + 1) % Self.kept
@@ -1691,11 +1745,32 @@ enum VoiceText {
                 run = 0
                 return change
             }
+            // A sound being kept out ends as the gate would have closed on
+            // it: a quarter second of the fixed level's quiet.
+            if shadow {
+                shadowLoudest = max(shadowLoudest, level)
+                if level <= threshold {
+                    shadowRun += seconds
+                    if shadowRun >= Self.closeAfter - hair {
+                        shadow = false
+                        keptOut += 1
+                        keptOutLoudest = shadowLoudest
+                        keptOutAt = elapsed
+                    }
+                } else {
+                    shadowRun = 0
+                }
+            }
             // Only a loud window adds loud time to the span.
             guard level > threshold else { return nil }
+            let opening = max(threshold, floor)
             let (span, needed) = overVoice ? (Self.openSpanOverVoice, Self.openAfterOverVoice) : (Self.openSpan, Self.openAfter)
-            var covered: TimeInterval = 0, loudTime: TimeInterval = 0, firstLoud: TimeInterval = 0
-            var unbroken: TimeInterval = 0, core: TimeInterval = 0
+            // The span twice in one pass: against the opening level, and,
+            // when `floor` raises it, against the fixed one, to tell a sound
+            // kept out by the user's level from one too quiet for the gate.
+            var covered: TimeInterval = 0
+            var loudTime: TimeInterval = 0, firstLoud: TimeInterval = 0, unbroken: TimeInterval = 0, core: TimeInterval = 0
+            var fixedTime: TimeInterval = 0, fixedUnbroken: TimeInterval = 0, fixedCore: TimeInterval = 0
             var spanLoudest: Float = -160
             var index = newest
             for _ in 0..<Self.kept {
@@ -1704,21 +1779,37 @@ enum VoiceText {
                 guard length > 0, covered == 0 || covered + length <= span + hair else { break }
                 covered += length
                 // The stricter of its own moment's threshold and now's.
-                let own = raised[index] ? Self.talkingLevelOverVoice : Self.talkingLevel
-                if levels[index] > max(own, threshold) {
+                let own = max(raised[index] ? Self.talkingLevelOverVoice : Self.talkingLevel, threshold)
+                if levels[index] > max(own, opening) {
                     loudTime += length
                     firstLoud = covered
                     unbroken += length
                     core = max(core, unbroken)
-                    spanLoudest = max(spanLoudest, levels[index])
                 } else {
                     unbroken = 0
                 }
+                if levels[index] > own {
+                    fixedTime += length
+                    fixedUnbroken += length
+                    fixedCore = max(fixedCore, fixedUnbroken)
+                    spanLoudest = max(spanLoudest, levels[index])
+                } else {
+                    fixedUnbroken = 0
+                }
                 index = (index + Self.kept - 1) % Self.kept
             }
-            guard loudTime >= needed - hair, core >= Self.openCore - hair else { return nil }
+            guard level > opening, loudTime >= needed - hair, core >= Self.openCore - hair else {
+                if !shadow, fixedTime >= needed - hair, fixedCore >= Self.openCore - hair {
+                    // It would have opened without the floor: kept out.
+                    shadow = true
+                    shadowRun = 0
+                    shadowLoudest = spanLoudest
+                }
+                return nil
+            }
             talking = true
             run = 0
+            shadow = false
             loudest = spanLoudest
             return Change(talking: true, run: firstLoud, at: elapsed, loudest: spanLoudest)
         }
@@ -1758,7 +1849,8 @@ enum VoiceText {
             Int((min(0, max(lowest, level)) - lowest).rounded())
         }
 
-        /// The open windows' median and peak, and how many, then none.
+        /// The open windows' median, `UserLevel.percentile` and peak, and
+        /// how many, then none.
         mutating func takeOpen() -> Loudness? {
             defer {
                 for index in open.indices { open[index] = 0 }
@@ -1767,15 +1859,44 @@ enum VoiceText {
             }
             guard openCount > 0 else { return nil }
             var seen = 0
-            var median = Self.lowest
+            var median: Float?, high: Float?
             for (index, count) in open.enumerated() {
                 seen += count
-                if seen * 2 >= openCount {
-                    median = Float(index) + Self.lowest
+                if median == nil, seen * 2 >= openCount { median = Float(index) + Self.lowest }
+                if Double(seen) >= Double(openCount) * UserLevel.percentile {
+                    high = Float(index) + Self.lowest
                     break
                 }
             }
-            return Loudness(median: median, peak: openPeak, windows: openCount)
+            return Loudness(median: median ?? Self.lowest, peak: openPeak, windows: openCount, high: high)
+        }
+
+        /// Whether the kept windows reach back to `time` in the fed audio:
+        /// the oldest kept ended at or before it.
+        func reaches(back time: Double) -> Bool {
+            var oldest = Double.infinity
+            for end in ends where end >= 0 { oldest = min(oldest, end) }
+            return oldest <= time
+        }
+
+        /// Whether the kept windows that ended in `from...through` would
+        /// have opened the gate with `floor` as its opening level: a fresh
+        /// gate stepped through them in order, as in silence, each taken as
+        /// `Gate.window` long. The same test as the gate's own, so words
+        /// are judged as their sound would have been: a far voice's single
+        /// window over the floor doesn't count, its loudest 0.1 s does. On
+        /// main; allocates there.
+        func wouldOpen(from: Double, through: Double, floor: Float) -> Bool {
+            var picked: [(end: Double, level: Float)] = []
+            for index in 0..<Self.kept where ends[index] >= from && ends[index] <= through + Gate.window {
+                picked.append((ends[index], levels[index]))
+            }
+            picked.sort { $0.end < $1.end }
+            var gate = Gate()
+            for window in picked where gate.step(level: window.level, seconds: Gate.window, overVoice: false, floor: floor)?.talking == true {
+                return true
+            }
+            return false
         }
 
         /// The kept windows that ended in `from...through` of the fed
@@ -1799,11 +1920,95 @@ enum VoiceText {
         let median: Float
         let peak: Float
         let windows: Int
+        /// The `UserLevel.percentile` window, for a turn's open windows.
+        var high: Float?
 
         /// For a log line or an event: whole dBFS.
         var description: String {
             "median=\(Int(median.rounded())) peak=\(Int(peak.rounded())) windows=\(windows)"
+                + (high.map { " p\(Int(UserLevel.percentile * 100))=\(Int($0.rounded()))" } ?? "")
         }
+    }
+
+    /// How loud the user is in this call, learned from their turns, so the
+    /// gate can tell them from a voice further off (2026-12-12: someone
+    /// else talking in the room opened the gate and made a turn, and their
+    /// words with the gate shut went into the owner's turn). Measured on
+    /// the owner's second recorded call: the owner at the Mac -17 to -30
+    /// dBFS in 200 ms RMS, the other voice -37 to -48, about 15 dB apart,
+    /// with the input's automatic gain control on.
+    ///
+    /// A turn's level is a high percentile of its windows with the gate
+    /// open (`percentile`), not their median or peak. The median moves with
+    /// how much of the turn is the quiet ends of words and pauses the gate
+    /// stays open through: -25 to -42 dBFS for the same speaker in that
+    /// call, while the peak stayed within 9 dB. The peak is one window, and
+    /// one plosive or a knock sets it. The 90th percentile is the turn's
+    /// vowels, which is what a voice's loudness is, and is steady.
+    ///
+    /// The user's level is the median of the latest `kept` turns' levels,
+    /// so one turn of someone else's, a shout or a mumble moves it little,
+    /// and it follows a user who moves back or nearer over a few turns.
+    /// Nothing is known until `needed` turns are in. Only turns sent to the
+    /// mind count (`VoiceListener.turnWasTheUsers`), and only those with
+    /// `fewest` open windows or more. Kept in memory only, for the call,
+    /// and begun again on a change of device (`VoiceListener.cut`).
+    struct UserLevel {
+        static let percentile = 0.9
+        static let kept = 5
+        static let needed = 3
+        /// About 0.2 s of open windows: a turn shorter than that says
+        /// little about how loud its speaker is.
+        static let fewest = 10
+        /// How far under the user's level a sound may be and still open
+        /// the gate as theirs, and words with the gate shut still join
+        /// their turn. Chosen from the owner's two recorded calls of
+        /// 2026-12-12 (`docs/voice-call.md`, "The gate knows the user").
+        static let margin: Float = 14
+        /// How far before a result's range its loudness is read, for words
+        /// with the gate shut (`VoiceListener.isFromAfar`): a final's range
+        /// can begin after its words' sound. On the owner's first recorded
+        /// call a final of the user's last two words began 0.03 s after
+        /// the last window louder than -38 dBFS, its peak -34, and the
+        /// words would have been dropped as someone else's.
+        static let wordsSlack: Double = 0.5
+        /// And how far after: a range can end before its sound has run the
+        /// 0.1 s the gate needs. On the first call a final of two of the
+        /// user's words ended 0.08 s into a run at -13 to -21 dBFS, which
+        /// went on for 0.2 s more.
+        static let wordsSlackAfter: Double = 0.25
+        /// The opening level never climbs above this, whatever the turns
+        /// say: a user's own speech always has windows well above it.
+        static let ceiling: Float = -30
+
+        private(set) var levels: [Float] = []
+
+        /// The user's level: the median of the turns kept, once there are
+        /// `needed`.
+        var level: Float? {
+            guard levels.count >= Self.needed else { return nil }
+            let sorted = levels.sorted()
+            return sorted.count % 2 == 1 ? sorted[sorted.count / 2] : (sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2
+        }
+
+        /// The opening level the gate takes from it (`Gate.step`'s
+        /// `floor`): the user's level less the margin, never above
+        /// `ceiling`; nil while unknown.
+        var floor: Float? { level.map { min(Self.ceiling, $0 - Self.margin) } }
+
+        /// A turn sent to the mind: its open windows' level counts, if it
+        /// had enough of them. Whether that made the level known.
+        @discardableResult
+        mutating func add(_ loudness: Loudness) -> Bool {
+            guard let high = loudness.high, loudness.windows >= Self.fewest else { return false }
+            let before = level == nil
+            levels.append(high)
+            if levels.count > Self.kept { levels.removeFirst(levels.count - Self.kept) }
+            return before && level != nil
+        }
+
+        mutating func reset() { levels = [] }
+
     }
 
     // MARK: - Tools and withdrawn turns

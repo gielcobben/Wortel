@@ -630,8 +630,10 @@ final class VoiceTextTests: XCTestCase {
         // The call's 10:13:37: unfinished words, p 0.005, answered at once.
         let held = VoiceText.smartTurnHold(rule: long, policy: pause(0.005, unfinished: true), wordsUnfinished: true,
                                            answeredAfter: 0.011)
-        XCTAssertEqual(held, VoiceText.SmartTurnEnd(seconds: VoiceText.smartTurnWait, late: false))
-        XCTAssertEqual(held, VoiceText.smartTurnEnd(rule: long, policy: pause(0.005, unfinished: true), answeredAfter: 0.011))
+        XCTAssertEqual(held, VoiceText.SmartTurnEnd(seconds: VoiceText.smartTurnHoldWait, late: false))
+        // The policy's own long wait, what the watching lines report, stays.
+        XCTAssertEqual(VoiceText.smartTurnEnd(rule: long, policy: pause(0.005, unfinished: true), answeredAfter: 0.011).seconds,
+                       VoiceText.smartTurnWait)
         // Words that look whole: the rule's, whatever the model heard (the
         // call's finished sentences at p 0.019 and 0.236).
         XCTAssertEqual(VoiceText.smartTurnHold(rule: short, policy: pause(0.019, unfinished: false), wordsUnfinished: false,
@@ -648,7 +650,181 @@ final class VoiceTextTests: XCTestCase {
                                                answeredAfter: 1.6).seconds, long)
         // An answer that came late in the pause: never before it came.
         XCTAssertEqual(VoiceText.smartTurnHold(rule: long, policy: pause(0.005, unfinished: true), wordsUnfinished: true,
-                                               answeredAfter: 1.4).seconds, VoiceText.smartTurnWait)
+                                               answeredAfter: 1.4).seconds, VoiceText.smartTurnHoldWait)
+    }
+
+    /// The owner's second call of 2026-12-12, the four turn ends where they
+    /// tried the hold on purpose, as the rule now has them. Times from each
+    /// close, as the call's log gave them; the pause after unfinished words
+    /// is the long one (1.5 s). A turn goes on when its next sound comes
+    /// before the hold runs out, counted from where its pause began: the
+    /// close, or the words that restarted it.
+    func testAHeldTurnWaitsSixSecondsAndARestartedPauseKeepsItsAnswer() {
+        let rule = VoiceText.longTurnPause
+        func hold(_ probability: Float?, answeredAfterClose: TimeInterval?, pauseFrom: TimeInterval) -> TimeInterval {
+            let policy = VoiceText.smartTurnPause(probability: probability, wordsUnfinished: true, speechHeard: true,
+                                                  languageHeard: true, scale: 1)
+            // The answer's time from where the pause began: before it, for an
+            // answer at the close and a pause restarted after.
+            let end = VoiceText.smartTurnHold(rule: rule, policy: policy, wordsUnfinished: true,
+                                              answeredAfter: answeredAfterClose.map { $0 - pauseFrom })
+            return pauseFrom + end.seconds
+        }
+        // 11:21:05, three unfinished words, p 0.057 answered 0.123 s after
+        // the close: held 6 s (3 s in the call), then sent, trailed off.
+        XCTAssertEqual(hold(0.057, answeredAfterClose: 0.123, pauseFrom: 0), 6, accuracy: 1e-9)
+        // 11:21:21, three words, p 0.029 at 0.127 s; the next sound 3.49 s
+        // after the close: inside the hold, the turn goes on (in the call,
+        // 0.4 s too late, and the reply was taken back).
+        XCTAssertLessThan(3.49, hold(0.029, answeredAfterClose: 0.127, pauseFrom: 0))
+        // 11:21:25, a filler alone, its words 0.605 s after the close, which
+        // restarted the pause: asked now (in the call: not asked, "no
+        // answer", 2.1 s); the replay's model said p 0.006. Its next sound
+        // came 5.59 s after its close: inside the hold from the restart.
+        XCTAssertEqual(hold(0.006, answeredAfterClose: 0.62, pauseFrom: 0.605), 6.605, accuracy: 1e-9)
+        XCTAssertLessThan(5.59, hold(0.006, answeredAfterClose: 0.62, pauseFrom: 0.605))
+        // 11:21:32, four words ending in a filler, p 0.005 answered at the
+        // close, its last words 0.625 s after it: the answer is kept (in
+        // the call it was dropped, "no answer", 2.1 s), held to 6.625 s.
+        // Nothing came for 12.8 s: sent then, trailed off.
+        XCTAssertEqual(hold(0.005, answeredAfterClose: 0.011, pauseFrom: 0.625), 6.625, accuracy: 1e-9)
+        // With no answer at all it is still the rule's: never a hold on the
+        // words alone.
+        XCTAssertEqual(hold(nil, answeredAfterClose: nil, pauseFrom: 0.625), 0.625 + rule, accuracy: 1e-9)
+    }
+
+    /// A turn of fillers alone waits for the words after them; one with a
+    /// word of its own is a turn. Made-up turns of the call's shapes.
+    func testFillersAloneAreNotATurn() {
+        for turn in ["Um.", "Uh, so", "Ehm, nou.", "Hmm.", "Well,", "Uhm uh", "Hè?", "euh"] {
+            XCTAssertTrue(VoiceText.onlyFillers(turn), turn)
+        }
+        for turn in ["Um, I want to", "So the tests", "Well done.", ".", "", "No.", "Yes, um"] {
+            XCTAssertFalse(VoiceText.onlyFillers(turn), turn)
+        }
+        // They end on the long pause already; the hold is what makes them wait.
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "Um,"), VoiceText.longTurnPause)
+        XCTAssertGreaterThan(VoiceText.smartTurnHoldWait, VoiceText.smartTurnWait)
+    }
+
+    /// What the mind is told with a turn that trailed off: short, in
+    /// brackets, without a dash.
+    func testTheTrailedOffNote() {
+        XCTAssertEqual(VoiceText.trailedOffNote, "(They trailed off mid-sentence.)")
+        XCTAssertFalse(VoiceText.trailedOffNote.contains("\u{2014}"))
+        XCTAssertFalse(VoiceText.trailedOffNote.contains("\u{2013}"))
+    }
+
+    /// The gate with an opening floor: a sound under it is kept out and
+    /// counted once, with its loudest window; one over it opens and still
+    /// closes on the fixed level's quiet; over the voice the stricter
+    /// level stands.
+    func testTheGateKeepsOutASoundUnderTheUsersLevel() {
+        func feed(_ gate: inout VoiceText.Gate, _ parts: [(level: Float, seconds: Double)], overVoice: Bool = false,
+                  floor: Float) -> [VoiceText.Gate.Change] {
+            var changes: [VoiceText.Gate.Change] = []
+            for part in parts {
+                for _ in 0..<Int((part.seconds / 0.02).rounded()) {
+                    if let change = gate.step(level: part.level, seconds: 0.02, overVoice: overVoice, floor: floor) { changes.append(change) }
+                }
+            }
+            return changes
+        }
+        // The far voice of the call: -36 to -32 dBFS windows, the floor -34
+        // (the user at -20, margin 14).
+        var gate = VoiceText.Gate()
+        XCTAssertTrue(feed(&gate, [(-70, 0.2), (-36, 0.1), (-33, 0.06), (-36, 0.2), (-70, 0.4)], floor: -34).isEmpty)
+        XCTAssertEqual(gate.keptOut, 1)
+        XCTAssertEqual(gate.keptOutLoudest, -33)
+        // Without the floor the same sound opens it, as it did in the call.
+        gate = VoiceText.Gate()
+        XCTAssertEqual(feed(&gate, [(-70, 0.2), (-36, 0.1), (-33, 0.06), (-36, 0.2), (-70, 0.4)], floor: -160).map(\.talking), [true, false])
+        XCTAssertEqual(gate.keptOut, 0)
+        // The user at -20 opens it, and their soft tail at -38 keeps it
+        // open: it closes on the fixed level's quiet, as before.
+        gate = VoiceText.Gate()
+        let changes = feed(&gate, [(-70, 0.2), (-20, 0.3), (-38, 0.4), (-70, 0.4)], floor: -34)
+        XCTAssertEqual(changes.map(\.talking), [true, false])
+        XCTAssertEqual(changes.last!.at - changes.last!.run, 0.2 + 0.3 + 0.4, accuracy: 0.001)
+        XCTAssertEqual(gate.keptOut, 0)
+        // Over the voice the floor raises only past -32: -30 is let in under
+        // a floor of -34, kept out under one of -28.
+        gate = VoiceText.Gate()
+        XCTAssertEqual(feed(&gate, [(-70, 0.2), (-30, 0.3), (-70, 0.4)], overVoice: true, floor: -34).map(\.talking), [true, false])
+        gate = VoiceText.Gate()
+        XCTAssertTrue(feed(&gate, [(-70, 0.2), (-30, 0.3), (-70, 0.4)], overVoice: true, floor: -28).isEmpty)
+        XCTAssertEqual(gate.keptOut, 1)
+        // A sound kept out that grows loud enough opens it after all, and
+        // isn't counted.
+        gate = VoiceText.Gate()
+        XCTAssertEqual(feed(&gate, [(-70, 0.2), (-36, 0.2), (-20, 0.2), (-70, 0.4)], floor: -34).map(\.talking), [true, false])
+        XCTAssertEqual(gate.keptOut, 0)
+    }
+
+    /// Words heard with the gate shut are judged by whether their sound
+    /// would have opened the gate at the user's opening level: the gate's
+    /// own test on the kept windows, not their loudest one.
+    func testWordsAreJudgedByTheGatesOwnTest() {
+        var levels = VoiceText.Levels()
+        var time = 0.0
+        func add(_ level: Float, _ seconds: Double) {
+            for _ in 0..<Int((seconds / 0.02).rounded()) {
+                time += 0.02
+                levels.add(level, endingAt: time, gateOpen: false)
+            }
+        }
+        // 0 to 1 s: the far voice of the call, -36 with one window at -32.
+        add(-70, 0.2); add(-36, 0.1); add(-32, 0.02); add(-36, 0.18); add(-70, 0.5)
+        // 1 to 2 s: a soft word of the user's, -30 for 0.12 s.
+        add(-70, 0.3); add(-30, 0.12); add(-70, 0.58)
+        XCTAssertFalse(levels.wouldOpen(from: 0, through: 1, floor: -34))
+        XCTAssertEqual(levels.around(from: 0, through: 1)?.peak, -32)
+        XCTAssertTrue(levels.wouldOpen(from: 0, through: 1, floor: -42))
+        XCTAssertTrue(levels.wouldOpen(from: 1, through: 2, floor: -34))
+        XCTAssertFalse(levels.wouldOpen(from: 1, through: 2, floor: -29))
+        // Half a second before a final's range reaches its words' sound.
+        XCTAssertFalse(levels.wouldOpen(from: 1.45, through: 2, floor: -34))
+        XCTAssertTrue(levels.wouldOpen(from: 1.45 - VoiceText.UserLevel.wordsSlack, through: 2, floor: -34))
+        // A range that ends 0.08 s into a loud run: the quarter second after
+        // it reaches the rest of the run.
+        add(-70, 0.3); add(-15, 0.08); add(-15, 0.2); add(-70, 0.42)
+        XCTAssertFalse(levels.wouldOpen(from: 2, through: 2.36, floor: -34))
+        XCTAssertTrue(levels.wouldOpen(from: 2, through: 2.36 + VoiceText.UserLevel.wordsSlackAfter, floor: -34))
+    }
+
+    /// The user's level: a high percentile of each sent turn's open
+    /// windows, the median of the last five, nothing before three; the
+    /// opening level under it by the margin, never above the ceiling.
+    func testTheUsersLevel() {
+        func turn(_ high: Float, windows: Int = 50) -> VoiceText.Loudness {
+            VoiceText.Loudness(median: high - 10, peak: high + 4, windows: windows, high: high)
+        }
+        var user = VoiceText.UserLevel()
+        XCTAssertFalse(user.add(turn(-16)))
+        XCTAssertFalse(user.add(turn(-24)))
+        // Too few windows say nothing.
+        XCTAssertFalse(user.add(turn(-5, windows: 5)))
+        XCTAssertNil(user.level)
+        XCTAssertNil(user.floor)
+        XCTAssertTrue(user.add(turn(-13)))
+        XCTAssertEqual(user.level, -16)
+        XCTAssertEqual(user.floor, -16 - VoiceText.UserLevel.margin)
+        // One loud turn of someone else's moves it little.
+        user.add(turn(-17))
+        user.add(turn(-5))
+        XCTAssertEqual(user.level, -16)
+        // Only the last five count.
+        for _ in 0..<5 { user.add(turn(-22)) }
+        XCTAssertEqual(user.level, -22)
+        user.reset()
+        XCTAssertNil(user.level)
+        for high: Float in [-20, -19, -21] { user.add(turn(high)) }
+        XCTAssertEqual(user.floor, -34)
+        // A user learned very loud never lifts the opening level past the
+        // ceiling.
+        user.reset()
+        for _ in 0..<3 { user.add(turn(-6)) }
+        XCTAssertEqual(user.floor, VoiceText.UserLevel.ceiling)
     }
 
     /// The loudness measured for the log: the open windows' median and
@@ -659,14 +835,21 @@ final class VoiceTextTests: XCTestCase {
         for (index, level) in [-50, -40, -30, -20, -45].enumerated() {
             levels.add(Float(level), endingAt: Double(index + 1) * 0.02, gateOpen: index > 0)
         }
-        XCTAssertEqual(levels.takeOpen(), VoiceText.Loudness(median: -40, peak: -20, windows: 4))
+        XCTAssertEqual(levels.takeOpen(), VoiceText.Loudness(median: -40, peak: -20, windows: 4, high: -20))
         XCTAssertNil(levels.takeOpen())
         XCTAssertEqual(levels.around(from: 0.03, through: 0.06), VoiceText.Loudness(median: -30, peak: -20, windows: 3))
         XCTAssertNil(levels.around(from: 5, through: 6))
+        XCTAssertTrue(levels.reaches(back: 0.03))
+        XCTAssertFalse(levels.reaches(back: 0.01))
         // Silence counts at the floor.
         levels.add(-160, endingAt: 0.12, gateOpen: true)
         XCTAssertEqual(levels.takeOpen()?.median, VoiceText.Levels.lowest)
         XCTAssertEqual(VoiceText.Loudness(median: -31.4, peak: -18.6, windows: 7).description, "median=-31 peak=-19 windows=7")
+        XCTAssertEqual(VoiceText.Loudness(median: -31, peak: -18, windows: 7, high: -20.4).description, "median=-31 peak=-18 windows=7 p90=-20")
+        // The 90th percentile of twenty windows: the eighteenth from the
+        // quietest.
+        for level in -40 ... -21 { levels.add(Float(level), endingAt: 1, gateOpen: true) }
+        XCTAssertEqual(levels.takeOpen()?.high, -23)
     }
 
     /// A turn of punctuation alone has no words, and what the mind is told

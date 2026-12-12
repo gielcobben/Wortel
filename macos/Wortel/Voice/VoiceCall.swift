@@ -577,6 +577,17 @@ final class VoiceCall {
         listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }
         listener.onProbablyFinished = { [weak self] finished in self?.speculate(finished) }
         listener.onRecordingChanged = { [weak self] on in self?.recordingChanged(on) }
+        // Words far under the user's level are kept only when they ask the
+        // voice to stop, or while asleep, where only the wake rule judges.
+        listener.keepsWordsFromAfar = { [weak self] words in
+            VoiceText.asksToStop(VoiceText.words(words)) || self?.state == .sleeping
+        }
+        // A turn of fillers alone waits for more words only while the call
+        // listens with no reply under way: over a reply it is a backchannel.
+        listener.mayHoldFillers = { [weak self] in
+            guard let self, self.state == .listening, let speaker = self.speaker else { return false }
+            return !speaker.isInReply && !speaker.isGivingWay
+        }
 
         speaker.onFirstChunk = { [weak self] in
             if self?.clock?.firstChunkAt == nil { self?.clock?.firstChunkAt = Date() }
@@ -1002,6 +1013,7 @@ final class VoiceCall {
             asked = .turn(turn)
             beginReply("wake", end: end)
             brain.userSaid("(You were asleep; the user just woke you.) " + rest, state: sessionState())
+            listener.turnWasTheUsers()
             return
         }
         if echo {
@@ -1028,6 +1040,11 @@ final class VoiceCall {
             // the sentence and not its last word alone.
             takeBack(lateWords: end.late)
         }
+        // Fillers alone ("um", "so"), not over a reply: never a turn of
+        // their own. Over a reply they are judged as any backchannel below.
+        if VoiceText.onlyFillers(turn), !speaker.isInReply, !speaker.isGivingWay {
+            return turnOfFillers(turn, end: end)
+        }
         if speaker.isInReply || speaker.isGivingWay {
             // Said over the voice, or in a gap of its reply (a tool waiting
             // to be heard), or over its end, held for this judgement. A
@@ -1050,7 +1067,38 @@ final class VoiceCall {
         record.append(.init(at: Date(), who: .user, text: turn))
         asked = .turn(turn)
         beginReply(end.late ? "late" : "turn", end: end)
-        brain.userSaid(turn, state: sessionState())
+        // A hold that ran out with the words unfinished: the mind is told
+        // they trailed off, and asks them to go on (the system prompt).
+        if end.trailedOff {
+            VoiceAudio.log.notice("turn: held for the user to go on, they didn't: sent with the note that they trailed off")
+            listener.mark("trailed off sent")
+        }
+        brain.userSaid(end.trailedOff ? turn + " " + VoiceText.trailedOffNote : turn, state: sessionState())
+        listener.turnWasTheUsers()
+    }
+
+    /// A turn of fillers alone (`VoiceText.onlyFillers`): the listener held
+    /// it for the words after them (`VoiceText.smartTurnHoldWait`) and none
+    /// came. Dropped, and the mind is told nothing; unless the voice was
+    /// stopped or its reply taken back for it (`cutInThisTurn`), when the
+    /// call would otherwise fall silent: then the mind is told only that
+    /// they trailed off, and asks them to go on.
+    private func turnOfFillers(_ turn: String, end: VoiceListener.TurnEnd) {
+        guard let brain else { return }
+        let count = VoiceText.words(turn).count
+        guard cutInThisTurn, state == .listening else {
+            VoiceAudio.log.notice("turn: fillers alone and no words after them within the hold, dropped (\(count, privacy: .public) words)")
+            listener.mark("turn dropped fillers words=\(count)")
+            brain.turnDropped()
+            return
+        }
+        VoiceAudio.log.notice("turn: fillers alone that cut in, and no words after them: the mind is told they trailed off (\(count, privacy: .public) words)")
+        listener.mark("turn fillers trailed off words=\(count)")
+        record.append(.init(at: Date(), who: .user, text: turn))
+        panel.you(turn)
+        asked = .turn(VoiceText.trailedOffNote)
+        beginReply("turn", end: end)
+        brain.userSaid(VoiceText.trailedOffNote, state: sessionState())
     }
 
     /// A turn that ended with no words: recognition made nothing but
@@ -1222,8 +1270,9 @@ final class VoiceCall {
               state == .listening, !wokeThisTurn, afterSpeaking == nil,
               let speaker, !speaker.isInReply, !speaker.isUndecided,
               let brain, brain.isAlive, !brain.isResponding, brain.runningTurn == 0 else { return }
-        // Not on a turn of no words ("."): nothing of it is an answer.
-        guard !VoiceText.words(finished.words).isEmpty else { return }
+        // Not on a turn of no words ("."): nothing of it is an answer. Nor
+        // on fillers alone: they wait for the words after them.
+        guard !VoiceText.words(finished.words).isEmpty, !VoiceText.onlyFillers(finished.words) else { return }
         let said = speaker.recentlySaid
         if !said.isEmpty, isEcho(finished.words, of: said) { return }
         tally.tried += 1
@@ -1282,6 +1331,7 @@ final class VoiceCall {
         clock?.quietBeforeGate = end.quietBeforeGate
         clock?.turnEndedAt = end.endedAt
         clock?.speculative = true
+        listener.turnWasTheUsers()
         takeTally()
         state = .thinking
         speaker.release()
@@ -2100,7 +2150,10 @@ final class VoiceCall {
         When you can't make out what they said, don't guess: ask them to say it again, in a few words, \
         and never ask the same way twice. \
         A message that opens with a note in brackets saying you were cut off means the user interrupted you. \
-        Answer what they said, and pick up what you were saying only if it still matters.
+        Answer what they said, and pick up what you were saying only if it still matters. \
+        A message that ends with \(VoiceText.trailedOffNote) means they stopped partway and didn't go on: \
+        don't guess the rest or answer what they might have meant. Give one short prompt to go on, a few words, \
+        and nothing more.
 
         A message that is only \(VoiceBrain.warmUpMessage) comes from Wortel as the line opens, before the user has said anything. \
         Reply with the single word ok and use no tool. The user never hears or sees it and it is not part of the call: \

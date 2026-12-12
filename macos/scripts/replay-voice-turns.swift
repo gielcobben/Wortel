@@ -69,6 +69,19 @@
 // for words): a cough's or a key's probability means nothing. In full mode
 // the listener judges as in a call, and its `smart` events are read back:
 // the policy's turn ends are placed at the close plus the policy's pause.
+//
+// The user's level (`VoiceText.UserLevel`, `VoiceListener.gateKnowsTheUser`):
+// both modes learn it as the listener does and print, among the turns, a
+// `level at` line for when it became known and for each sound. In
+// --gate-only that is every sound: its loudest window, the user's level then,
+// the level it had to reach, and whether it was let in or KEPT OUT. With no
+// words there, a turn counts towards the level when the call ended a turn
+// with words within its sound and 1.5 s after it (the events file). In full
+// mode a turn with words counts when the call ended one with words within
+// 1.5 s of it, and the lines are the listener's own
+// events: each sound kept out, and each lot of words heard with the gate
+// shut and the voice quiet, with its peak, the user's level and `in` or
+// `out`.
 
 import AVFAudio
 import Foundation
@@ -221,6 +234,17 @@ struct Replay {
     var turns: [TurnEnd] = []
     var judgements: [Judgement] = []
     var policyTurns: [TurnEnd]?
+    /// The gate and the user's level (`VoiceText.UserLevel`): each sound
+    /// with its level, the user's level then and whether it was let in,
+    /// and in full mode each lot of words with the gate shut the same way.
+    var notes: [(at: Double, text: String)] = []
+}
+
+/// A sound or words against the user's level, as the report prints it.
+func levelNote(_ what: String, level: Float, user: Float?, floor: Float, letIn: Bool) -> String {
+    let userText = user.map { "user \(Int($0.rounded()))" } ?? "user unknown"
+    let opening = floor > -160 ? ", opens from \(Int(floor.rounded()))" : ""
+    return "\(what) \(Int(level.rounded())) dBFS, \(userText)\(opening): \(letIn ? "in" : "KEPT OUT")"
 }
 
 /// Smart Turn for a replay: the app's detector on the model the wrapper
@@ -246,6 +270,16 @@ func gateOnly(_ samples: [Float], rate: Double, events: Events, scale: Double, s
     defer { levels.deallocate() }
     let pause = VoiceText.pauseToEndTurn(after: "") * scale
     var result = Replay()
+    // The user's level, learned as the listener learns it from turns sent
+    // to the mind. With no words here, a turn counts as sent when the call
+    // ended a turn with words within its sound and 1.5 s after its end
+    // (the events file), or every turn without one.
+    var user = VoiceText.UserLevel()
+    var meter = VoiceText.Levels()
+    let sent = events.turns.filter { ($0.words ?? 0) > 0 }.map(\.at)
+    var floor: Float = -160
+    var kept = 0
+    var turnSound: Double?
     if smart != nil { result.policyTurns = [] }
     var deadline: Double?
     var policyDeadline: Double?
@@ -260,6 +294,16 @@ func gateOnly(_ samples: [Float], rate: Double, events: Events, scale: Double, s
             result.turns.append(TurnEnd(at: due, kind: "pause ran out", words: nil))
             deadline = nil
             soundStart = nil
+            if let level = meter.takeOpen(), let from = turnSound,
+               events.turns.isEmpty || sent.contains(where: { $0 >= from && $0 <= due + 1.5 }) {
+                let known = user.level != nil
+                user.add(level)
+                if VoiceListener.gateKnowsTheUser { floor = user.floor ?? -160 }
+                if !known, let now = user.level {
+                    result.notes.append((due, "the user's level is known: \(Int(now.rounded())) dBFS, opens from \(Int((user.floor ?? -160).rounded()))"))
+                }
+            }
+            turnSound = nil
         }
         if let due = policyDeadline, due < end - 1e-9 {
             result.policyTurns?.append(TurnEnd(at: due, kind: "policy", words: nil))
@@ -271,9 +315,21 @@ func gateOnly(_ samples: [Float], rate: Double, events: Events, scale: Double, s
         let overVoice = events.voiceAudible(at: start)
         let window = Double(range.frames) / rate / Double(count)
         for index in 0..<count {
-            guard let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice) else { continue }
+            let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice, floor: floor)
+            meter.add(levels[index], endingAt: 0, gateOpen: gate.talking)
+            if gate.keptOut != kept {
+                kept = gate.keptOut
+                result.notes.append((gate.keptOutAt, levelNote("a sound, loudest", level: gate.keptOutLoudest, user: user.level,
+                                                               floor: max(floor, overVoice ? VoiceText.Gate.talkingLevelOverVoice : VoiceText.Gate.talkingLevel),
+                                                               letIn: false)))
+            }
+            guard let change else { continue }
             result.gate.append(GateChange(at: change.at, open: change.talking, run: change.run))
             if change.talking {
+                if turnSound == nil { turnSound = change.runStart }
+                result.notes.append((change.runStart, levelNote("a sound, loudest", level: change.loudest, user: user.level,
+                                                                floor: max(floor, overVoice ? VoiceText.Gate.talkingLevelOverVoice : VoiceText.Gate.talkingLevel),
+                                                                letIn: true)))
                 if let due = deadline, abs(due - end) < 1e-9 {
                     result.turns.append(TurnEnd(at: due, kind: "pause ran out (a tie with the gate opening again: in a call, either)", words: nil))
                     soundStart = nil
@@ -331,6 +387,7 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     var texts: [String] = []
     var judgements: [Judgement] = []
     var policyTurns: [TurnEnd] = []
+    var notes: [(at: Double, text: String)] = []
     listener.onMark = { event, at in
         let parts = event.split(separator: " ")
         func value(_ key: String) -> String? {
@@ -345,6 +402,8 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         } else if event.hasPrefix("smart p=") {
             judgements.append(Judgement(close: at, heardAt: at, probability: value("p").flatMap(Int.init),
                                         took: value("ms").flatMap(Int.init), heard: value("heard").flatMap(Double.init)))
+        } else if event.hasPrefix("level kept sound") || event.hasPrefix("level words") || event.hasPrefix("level user") {
+            notes.append((at, event))
         } else if event.hasPrefix("smart pause") || event.hasPrefix("smart turn") {
             // The policy's pause for the pause judged at `at`; it ends a turn
             // there when it would have cut the user off, or the turn ended.
@@ -358,7 +417,20 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             }
         }
     }
-    listener.onTurn = { turn, _ in texts.append(turn) }
+    // A turn with words counts towards the user's level as sent to the
+    // mind when the call, too, ended a turn with words within 1.5 s of it
+    // (the events file); with no events, every one. The call drops echo,
+    // turns heard asleep and turns whose words it never made out, which a
+    // replay can't tell by itself.
+    let sent = events.turns.filter { ($0.words ?? 0) > 0 }.map(\.at)
+    listener.onTurn = { turn, _ in
+        texts.append(turn)
+        // `turn end` is marked just before the turn is handed on.
+        let at = turns.last?.at ?? 0
+        if !VoiceText.words(turn).isEmpty, events.turns.isEmpty || sent.contains(where: { abs($0 - at) <= 1.5 }) {
+            listener.turnWasTheUsers()
+        }
+    }
     do {
         let used = try await listener.prepare(locale: Locale(identifier: events.language), hints: ["Claude Code", "Claude", "Wortel"])
         print("Speech recognition ready for \(used.identifier). Feeding \(seconds(Double(samples.count) / rate)) s in real time.")
@@ -405,7 +477,8 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             next += 1
         }
     }
-    return Replay(gate: changes, turns: turns, judgements: judgements, policyTurns: smartModel == nil ? nil : policyTurns)
+    return Replay(gate: changes, turns: turns, judgements: judgements, policyTurns: smartModel == nil ? nil : policyTurns,
+                  notes: notes)
 }
 
 // MARK: - The report
@@ -448,7 +521,12 @@ func report(_ result: Replay, events: Events, length: Double, marks: [Mark]?) {
     }
     var changes = result.gate[...]
     var judged = result.judgements[...]
+    var notes = result.notes.sorted { $0.at < $1.at }[...]
     for (number, turn) in result.turns.enumerated() {
+        while let note = notes.first, note.at <= turn.at + 1e-9 {
+            notes = notes.dropFirst()
+            print("    level at \(seconds(note.at)): \(note.text)")
+        }
         var line = "turn \(number + 1):"
         var gateParts: [String] = []
         while let change = changes.first, change.at <= turn.at + 1e-9 {
@@ -470,6 +548,7 @@ func report(_ result: Replay, events: Events, length: Double, marks: [Mark]?) {
     for change in changes {
         print("after the last turn: gate \(change.open ? "opened" : "closed") \(seconds(change.at))")
     }
+    for note in notes { print("    level at \(seconds(note.at)): \(note.text)") }
     for next in judged { print("after the last turn: " + describe(next)) }
     if let policy = result.policyTurns {
         print("\nThe policy's turn ends (Smart Turn): " + (policy.isEmpty ? "none"

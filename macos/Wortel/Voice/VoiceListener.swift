@@ -41,6 +41,14 @@ final class VoiceListener {
     /// too, and alone it would have kept them waiting 2.3 s.
     static let smartTurnHolds = true
 
+    /// Whether the gate goes by how loud the user is in this call
+    /// (`VoiceText.UserLevel`): once three turns are in, a sound must reach
+    /// the user's level less a margin to open it, and words heard with the
+    /// gate shut and the voice quiet, that far under the user, are someone
+    /// else's and are dropped. False: the level is still learned and
+    /// logged, and the gate and the words are as before.
+    static let gateKnowsTheUser = true
+
     /// Someone started talking (by loudness), or stopped.
     var onTalkingChanged: ((Bool) -> Void)?
     /// The turn so far, as words come in: final words and the current guess.
@@ -73,6 +81,10 @@ final class VoiceListener {
         /// The turn handed on before, again, with its last words that came
         /// after it (`VoiceText.Heard.Taken.lateWords`), and perhaps more.
         var late = false
+        /// A hold kept the turn open for the user to go on
+        /// (`VoiceText.smartTurnHold`), and it ran out with the words still
+        /// unfinished: the user trailed off (`VoiceText.trailedOffNote`).
+        var trailedOff = false
     }
 
     /// Set while the voice is speaking: raises the loudness that counts as
@@ -116,6 +128,26 @@ final class VoiceListener {
     /// sound while the gate was open, and the sound around words heard with
     /// it shut. Written on the audio thread, read on main, under its lock.
     nonisolated let loudness = OSAllocatedUnfairLock<VoiceText.Levels>(initialState: VoiceText.Levels())
+    /// How loud the user is in this call, from the turns sent to the mind
+    /// (`turnWasTheUsers`), and the last turn's loudness until it is known
+    /// whether it was sent. On main; the gate's opening level it gives is
+    /// in `gateFloor`, which the audio thread reads once a buffer.
+    private var userLevel = VoiceText.UserLevel()
+    private var lastTurnLoudness: VoiceText.Loudness?
+    nonisolated let gateFloor = OSAllocatedUnfairLock<Float>(initialState: -160)
+    /// Whether words heard with the gate shut, far under the user's level,
+    /// are still to be kept: the words that ask the voice to stop, and
+    /// anything while the call is asleep, which only the wake rule judges
+    /// (`VoiceCall`). Nil keeps none.
+    var keepsWordsFromAfar: ((String) -> Bool)?
+    /// Whether a turn of fillers alone may wait for more words
+    /// (`VoiceText.onlyFillers`): while the call listens and no reply is
+    /// playing or giving way. Over a reply a filler is a backchannel and
+    /// its turn ends as before. Nil: always.
+    var mayHoldFillers: (() -> Bool)?
+    /// The last words with the gate shut whose level was marked, so a guess
+    /// revised in place isn't marked again.
+    private var lastFarMark: (start: Double, end: Double, words: Int, kept: Bool)?
     private var detectorBase: Double = 0
     /// The model `prepare` loads: the app's own, unless the replay of a
     /// recording gives one (`scripts/replay-voice-turns.swift`), or nil for
@@ -295,6 +327,7 @@ final class VoiceListener {
         voiceIsSpeaking.value = audible
         if audible != voiceAudible { mark(audible ? "voice audible" : "voice quiet") }
         if audible {
+            if !voiceAudible { voiceAudibleAudio = audioNow() }
             voiceQuietSince = nil
             voiceQuietAudio = nil
             gateOpenedSinceVoice = false
@@ -315,6 +348,10 @@ final class VoiceListener {
     /// opening's sound is timed (`VoiceText.gateOpeningIsUsers`).
     private var voiceQuietSince: Date?
     private var voiceQuietAudio: Double?
+    /// Where in the fed audio the voice last began to play: words whose
+    /// sound ended before it are judged as with the voice quiet
+    /// (`isFromAfar`), though they come while it plays.
+    private var voiceAudibleAudio: Double?
     /// The gate has opened since the voice went quiet, later than its tail
     /// could have opened it (`VoiceText.gateOpeningIsUsers`): the user.
     private(set) var gateOpenedSinceVoice = false
@@ -524,13 +561,22 @@ final class VoiceListener {
         let window = Double(buffer.frameLength) / buffer.format.sampleRate / Double(levels.count)
         // This buffer was fed just now: the fed audio ends where it ends.
         let fed = fedSeconds
+        // The user's level less the margin, once known (`UserLevel`).
+        let floor = gateFloor.withLock { $0 }
         for index in levels.indices {
-            let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice)
+            let keptBefore = gate.keptOut
+            let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice, floor: floor)
             // The rest of the buffer after this window: the gate hears of a
             // change in it only now, that much later.
             let after = Double(levels.count - 1 - index) * window
             let level = levels[index], open = gate.talking
             loudness.withLock { $0.add(level, endingAt: fed - after, gateOpen: open) }
+            if gate.keptOut != keptBefore {
+                let loudest = gate.keptOutLoudest, at = fed - after
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.keptOut(loudest: loudest, at: at, overVoice: overVoice) }
+                }
+            }
             guard let change else { continue }
             let at = fed - after
             DispatchQueue.main.async { [weak self] in
@@ -565,6 +611,13 @@ final class VoiceListener {
         mark("device change")
         afterCut.value = true
         audioSwitching = true
+        // Another microphone hears the user at another level.
+        if !userLevel.levels.isEmpty {
+            userLevel.reset()
+            gateFloor.withLock { $0 = -160 }
+            mark("level user reset")
+            VoiceAudio.log.notice("level: the user's level starts again (device change)")
+        }
         // Smart Turn: a pause whose end the switch holds isn't timed as the
         // user's (its end waits for the microphone, then starts again), so
         // it is not asked about if it wasn't yet, and not counted.
@@ -676,6 +729,75 @@ final class VoiceListener {
         VoiceAudio.log.notice("level: words with the gate shut (voice \(voice, privacy: .public), \(count, privacy: .public) words), median \(Int(level.median.rounded()), privacy: .public) dBFS, peak \(Int(level.peak.rounded()), privacy: .public) dBFS over \(level.windows, privacy: .public) windows")
     }
 
+    /// The turn handed on last was the user's, sent to the mind
+    /// (`VoiceCall`): its loudness counts towards the user's level
+    /// (`VoiceText.UserLevel`). A turn dropped as echo, asleep or with no
+    /// words never comes here.
+    func turnWasTheUsers() {
+        guard let loudness = lastTurnLoudness else { return }
+        lastTurnLoudness = nil
+        let known = userLevel.add(loudness)
+        guard let level = userLevel.level, let floor = userLevel.floor else { return }
+        if Self.gateKnowsTheUser { gateFloor.withLock { $0 = floor } }
+        guard known else { return }
+        mark("level user known user=\(Int(level.rounded())) floor=\(Int(floor.rounded())) turns=\(userLevel.levels.count)")
+        VoiceAudio.log.notice("level: the user's level is known, \(Int(level.rounded()), privacy: .public) dBFS over \(self.userLevel.levels.count, privacy: .public) turns; a sound must reach \(Int(floor.rounded()), privacy: .public) dBFS to open the gate\(Self.gateKnowsTheUser ? "" : " (not acted on)", privacy: .public)")
+    }
+
+    /// A sound loud enough for the gate's fixed level, kept out by the
+    /// user's (`VoiceText.Gate.step`'s floor): one line, numbers only.
+    private func keptOut(loudest: Float, at: Double, overVoice: Bool) {
+        guard let level = userLevel.level else { return }
+        let user = Int(level.rounded()), margin = Int(VoiceText.UserLevel.margin), peak = Int(loudest.rounded())
+        mark("level kept sound loudest=\(peak) user=\(user) margin=\(margin) voice=\(overVoice ? "on" : "off")", at: at)
+        VoiceAudio.log.notice("level: a sound kept out, loudest \(peak, privacy: .public) dBFS, the user's level \(user, privacy: .public) dBFS, margin \(margin, privacy: .public) dB (over the voice: \(overVoice ? "yes" : "no", privacy: .public))")
+    }
+
+    /// Words heard with the gate shut and the voice quiet (or come while it
+    /// plays, for sound that was over before it began: the other voice's
+    /// last word in that call came 0.6 s into a reply), once the user's
+    /// level is known: their level against it, marked for a recording (each
+    /// stretch's words once a count), and whether they are someone else's:
+    /// the windows from where the result's audio began to where it ends
+    /// would not have opened the gate at the user's opening level
+    /// (`VoiceText.Levels.wouldOpen`), the gate's own test. Judged by their
+    /// loudest window instead, the other voice's word at 264 s of the
+    /// owner's second call (one window at -32, its loudest 0.1 s under
+    /// -34) was let in after the gate had kept its sound out, and made a
+    /// turn. A guess's range is its whole stretch, so a stretch
+    /// with any of the user's own speech in it is never far; and the
+    /// windows are read from `UserLevel.wordsSlack` before the range,
+    /// as recognition places a final's words late, to
+    /// `UserLevel.wordsSlackAfter` after it. Only when the
+    /// kept windows reach back to its start; words that ask the voice to
+    /// stop, and words while asleep, are kept (`keepsWordsFromAfar`).
+    private func isFromAfar(_ text: String, start: Double, end: Double) -> Bool {
+        let from = start - VoiceText.UserLevel.wordsSlack, through = end + VoiceText.UserLevel.wordsSlackAfter
+        // While the voice plays, only words whose sound was over before it
+        // began: the windows of any later are the voice's echo's.
+        let beforeVoice = voiceAudibleAudio.map { through <= $0 } ?? false
+        guard !text.isEmpty, !talking, !voiceAudible || beforeVoice, let user = userLevel.level,
+              let floor = userLevel.floor else { return false }
+        let found = loudness.withLock { levels -> (VoiceText.Loudness, Bool)? in
+            guard levels.reaches(back: from), let level = levels.around(from: from, through: through) else { return nil }
+            return (level, levels.wouldOpen(from: from, through: through, floor: floor))
+        }
+        guard let (level, opens) = found else { return false }
+        let far = !opens
+        let kept = far && Self.gateKnowsTheUser && !(keepsWordsFromAfar?(text) ?? false)
+        let count = VoiceText.words(text).count
+        if lastFarMark.map({ $0.start != start || $0.end != end || $0.words != count || $0.kept != kept }) ?? true {
+            lastFarMark = (start, end, count, kept)
+            let margin = Int(VoiceText.UserLevel.margin)
+            mark(String(format: "level words peak=%d user=%d margin=%d words=%d from=%.3f to=%.3f %@", Int(level.peak.rounded()),
+                        Int(user.rounded()), margin, count, start, end, kept ? "out" : "in"))
+            if kept {
+                VoiceAudio.log.notice("level: words with the gate shut kept out, peak \(Int(level.peak.rounded()), privacy: .public) dBFS, the user's level \(Int(user.rounded()), privacy: .public) dBFS, margin \(margin, privacy: .public) dB (\(count, privacy: .public) words)")
+            }
+        }
+        return kept
+    }
+
     /// The card showed the turn's first words: the last step of the wait.
     func noteShown() {
         if timing.shownAt == nil, timing.firstWordsAt != nil { timing.shownAt = Date() }
@@ -722,6 +844,9 @@ final class VoiceListener {
         /// Results that ran on from the last turn, kept from its end.
         var trimmed = 0
         var echoDrops = 0
+        /// Results kept out as someone else's, far under the user's level
+        /// (`isFromAfar`).
+        var keptFromAfar = 0
         /// How much audio had been fed since the gate's close when the last
         /// result that added words to the turn came, and how many such
         /// results started the pause again (`VoiceText.pauseAfterWords`).
@@ -765,7 +890,7 @@ final class VoiceListener {
             if let stopped = stoppedAt {
                 parts.append("pause to turn end \(VoiceListener.ms(Date().timeIntervalSince(stopped)))")
             }
-            parts.append("late results dropped \(lateDropped), trimmed \(trimmed), echo drops \(echoDrops)")
+            parts.append("late results dropped \(lateDropped), trimmed \(trimmed), echo drops \(echoDrops), from afar \(keptFromAfar)")
             parts.append("last words \(lastWordsAfterClose.map(VoiceListener.ms) ?? "-") after the close, pause restarted \(restarted)")
             if let wait = catchUp {
                 parts.append("catch-up waited \(VoiceListener.ms(wait.waited)) (\(wait.end.rawValue)\(wait.queued ? ", queued" : ""))")
@@ -932,6 +1057,13 @@ final class VoiceListener {
         let full = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
         let start = result.range.start.seconds, end = result.range.end.seconds
         let fed = fedSeconds
+        // Someone else's words, far under the user's level: not this turn's,
+        // and no turn of their own (2026-12-12: words from across the room,
+        // heard with the gate shut, went into the owner's turn).
+        if isFromAfar(full, start: start, end: end) {
+            timing.keptFromAfar += 1
+            return
+        }
         if !full.isEmpty { wordResults += 1 }
         // Nothing of this turn's own yet, but perhaps a guess of the stretch
         // this result ends.
@@ -1105,8 +1237,15 @@ final class VoiceListener {
         // only once it decides: by `VoiceText.smartTurnEnd`, the same sum
         // its watching lines report.
         let smart = notePolicy(started: started, rule: rule)
-        let pause = Self.smartTurnActs ? smart?.seconds ?? rule
+        var pause = Self.smartTurnActs ? smart?.seconds ?? rule
             : Self.smartTurnHolds ? holdEnd()?.seconds ?? rule : rule
+        // A turn of fillers alone ("um", "so") is the start of something:
+        // it waits as a held turn does for the words after it, and is
+        // dropped if none come (`VoiceCall.turnOfFillers`). Not over a
+        // reply, where a filler is a backchannel (`mayHoldFillers`).
+        if VoiceText.onlyFillers(currentTurn), mayHoldFillers?() ?? true {
+            pause = max(pause, VoiceText.smartTurnHoldWait)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, pause - Date().timeIntervalSince(started)), execute: work)
     }
 
@@ -1302,18 +1441,28 @@ final class VoiceListener {
             // starts a turn of its own. Its loudness isn't the next turn's.
             forgetJudging(soundStart: nil)
             _ = loudness.withLock { $0.takeOpen() }
+            lastTurnLoudness = nil
             return
         }
         mark("turn end kind=\(timing.lateWords != nil ? "late" : "normal") words=\(VoiceText.words(turn).count)")
         VoiceAudio.log.notice("timing: turn \(self.timing.summary(), privacy: .public)")
-        // How loud the turn's sound was while the gate was open, measured
-        // only, to choose the gate's levels from calls (2026-12-12).
-        if let level = loudness.withLock({ $0.takeOpen() }) {
+        // How loud the turn's sound was while the gate was open: logged,
+        // and kept until the call says whether the turn was the user's
+        // (`turnWasTheUsers`). A turn handed on again for its late words
+        // has no new sound of its own, and keeps the first hand-on's.
+        let level = loudness.withLock { $0.takeOpen() }
+        if !handingOnAgain { lastTurnLoudness = level }
+        if let level {
             mark("level turn \(level.description)")
-            VoiceAudio.log.notice("level: the turn's sound with the gate open, median \(Int(level.median.rounded()), privacy: .public) dBFS, peak \(Int(level.peak.rounded()), privacy: .public) dBFS over \(level.windows, privacy: .public) windows")
+            VoiceAudio.log.notice("level: the turn's sound with the gate open, median \(Int(level.median.rounded()), privacy: .public) dBFS, 90th percentile \(Int((level.high ?? level.median).rounded()), privacy: .public) dBFS, peak \(Int(level.peak.rounded()), privacy: .public) dBFS over \(level.windows, privacy: .public) windows")
         } else {
             VoiceAudio.log.notice("level: the turn's sound never opened the gate")
         }
+        // A hold kept it open for the user to go on, and ran out with the
+        // words unfinished: they trailed off (`VoiceText.trailedOffNote`).
+        let trailedOff = !handingOnAgain && Self.smartTurnHolds
+            && judging.map { $0.heldTo != nil && pauseFrom == $0.close } == true
+        if trailedOff { mark("turn trailed off") }
         // Handed on again for its late words: Smart Turn's lines were the
         // first hand-on's, and what it holds now (a pause, where a sound
         // began) is a sound's since, left to that sound's turn.
@@ -1324,6 +1473,7 @@ final class VoiceListener {
         var end = TurnEnd(gateClosedAt: first?.gateClosedAt ?? timing.stoppedAt,
                           quietBeforeGate: first?.quietBeforeGate ?? timing.quietBeforeGate, endedAt: Date())
         end.late = timing.lateWords != nil
+        end.trailedOff = trailedOff
         let fed = fedSeconds
         // Where its audio ends: as far as its end waited for, or now.
         let through = catchUpPoint ?? fed
@@ -1371,10 +1521,15 @@ final class VoiceListener {
     /// a final). It hears the turn from its first sound up to the close,
     /// the last 8 s of it, whenever it is asked
     /// (`VoiceTurnDetector.complete`), so a late ask hears what an ask at
-    /// the close would have.
+    /// the close would have. That holds after words that restarted the
+    /// pause too: the gate hasn't opened since the close (an opening ends
+    /// the judging), so everything loud enough for it is before the close,
+    /// and the sound the model hears is the same. Until 2026-12-12 a
+    /// restarted pause was never asked about, and a turn of a filler alone
+    /// whose words came 0.6 s after its close couldn't be held.
     private func askSmartTurn() {
         guard let detector, let judged = judging, judged.asked == nil, judged.skipped == nil, !talking,
-              pauseFrom == judged.close, restartedThrough == nil, smartTurnLanguage, !echoUndecided,
+              pauseFrom == judged.close, smartTurnLanguage, !echoUndecided,
               !VoiceText.words(currentTurn).isEmpty, let soundStart = turnSoundStart else { return }
         let rate = Double(VoiceTurnDetector.sampleRate)
         // The ring keeps 4 s more than the window: past that, the close's
@@ -1429,14 +1584,18 @@ final class VoiceListener {
     /// pause runs out once it decides (`VoiceText.smartTurnEnd`, the answer's
     /// arrival counted): noted for the `smart-turn:` lines, and returned
     /// for when it decides. Nil when the pause doesn't run from the close
-    /// being judged. After words that restarted the pause (someone going on
-    /// under the gate's threshold) the close's judgement no longer stands,
-    /// and the word rule decides.
+    /// being judged. After words that restarted the pause the close's
+    /// answer still stands: the gate hasn't opened since, so the sound it
+    /// judged is the turn's last (`askSmartTurn`). Until 2026-12-12 the
+    /// answer was dropped there and the policy read "no answer": in the
+    /// owner's second call two turns that stopped mid-sentence, their last
+    /// words come 0.6 s after the close, weren't held (one a filler alone,
+    /// after which the user went on 5.85 s after its last sound).
     private func notePolicy(started: Date, rule: TimeInterval) -> VoiceText.SmartTurnEnd? {
         guard let judged = judging, pauseFrom == judged.close else { return nil }
         let turn = currentTurn
         let unfinished = VoiceText.pauseToEndTurn(after: turn) > VoiceText.turnPause
-        let pause = VoiceText.smartTurnPause(probability: restartedThrough == nil ? judged.answer?.probability : nil,
+        let pause = VoiceText.smartTurnPause(probability: judged.answer?.probability,
                                              wordsUnfinished: unfinished,
                                              speechHeard: !VoiceText.words(turn).isEmpty, languageHeard: smartTurnLanguage,
                                              scale: VoiceSettings.pause.scale)

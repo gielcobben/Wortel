@@ -1317,7 +1317,16 @@ real gate and turn end. Debug builds only, as the call is.
     gate's last close, over the windows of the result's range (a guess's
     range is its whole stretch, so its peak says more than its median).
     Measured only (2026-12-12), to choose the gate's levels from calls;
-    the same in the log, `level:` lines;
+    the same in the log, `level:` lines. `level turn` also gives `p90=`,
+    the turn's level for the user's (below, "The gate knows the user");
+  - the user's level: `level user known user= floor= turns=`, `level user
+    reset`, `level kept sound loudest= user= margin= voice=on|off` (a
+    sound the floor kept out), and `level words peak= user= margin=
+    words= from= to= in|out` for each lot of words heard with the gate
+    shut and the voice quiet once the level is known;
+  - `turn trailed off` (a hold ran out on unfinished words) and `trailed
+    off sent`, `turn dropped fillers words=N` and `turn fillers trailed
+    off words=N` (`VoiceCall.turnOfFillers`);
   - Smart Turn's (below), all at the close they are about:
     `smart p= ms= wait= asked= heard=` (its answer: the prediction, the
     wait from the ask, the ask from the close, in ms), `smart pause
@@ -1410,6 +1419,16 @@ and says how many of the call's own gate changes its gate found within
   coughs and keys a call never asks it about (it waits for words). In
   full mode the listener judges as in a call and its `smart` events are
   read back.
+- **The user's level** (`VoiceText.UserLevel`), in both modes, as `level
+  at` lines among the turns. `--gate-only` prints every sound: its loudest
+  window, the user's level then, the level it had to reach, and `in` or
+  `KEPT OUT`; with no words, a turn counts towards the level when the call
+  ended a turn with words within its sound and 1.5 s after it (the events
+  file). Full mode takes a turn with words as sent when the call ended
+  one with words within 1.5 s of it (a call sends fewer than it hears: no
+  echo, none heard asleep), and prints the listener's own
+  `level` events: each sound kept out, and each lot of words with the
+  gate shut, `in` or `out`.
 - **The marks file** is written by hand after listening: a time a line in
   seconds (or minutes:seconds) where you paused mid-thought, `end` after
   the time where a turn really ended, `#` for a comment:
@@ -1659,10 +1678,13 @@ user waiting less (`../../docs/decisions.md`, 2026-12-12).
 `VoiceListener.smartTurnHolds` is true (2026-12-12, after those calls):
 where the words sound unfinished (the word rule's long pause, 1.5 s times
 the setting, after "and", "so", "um" or a comma) and the model heard the
-turn not complete, before that pause ran out, the pause is the policy's
-long wait instead (3 s, `VoiceText.smartTurnWait`, or the rule's pause
-if the setting makes that longer), by the same sum as
-deciding (`VoiceText.smartTurnHold`, tested; `Judged.hold`). Every other
+turn not complete, before that pause ran out, the pause is a long wait
+instead (6 s since the owner's second call, `VoiceText.smartTurnHoldWait`,
+or the rule's pause if the setting makes that longer; the policy's own
+3 s, `smartTurnWait`, stays what the watching lines report), by the same
+sum as deciding (`VoiceText.smartTurnHold`, tested; `Judged.hold`).
+Counted from where the pause began: the close, or the words that
+restarted it. Every other
 turn ends by the word rule to the millisecond. The policy is read again
 at the answer and at each result that times the pause again, with the
 words as they are then. Its lines: `held: the words unfinished and heard
@@ -1675,6 +1697,50 @@ owner went on from 2.3 s after the close and which became a take-back.
 It catches nothing where the words looked whole: two real mid-sentence
 pauses of that call (p 0.006 and 0.169) ended with words that looked
 finished, and still end at 0.7 s.
+
+The owner's second call (2026-12-12, 11:20) tried it on purpose: three
+unfinished words and a long pause, then the same again, then a filler
+alone, then four words ending in a filler. What changed from it, and what
+the rule now does at each of those four turn ends (tested with the call's
+timings, `testAHeldTurnWaitsSixSecondsAndARestartedPauseKeepsItsAnswer`,
+and seen on the full replay of its recording):
+
+- **6 s, not 3.** The first was held 3 s and sent; the second was held
+  3 s and sent, and the owner went on 3.5 s after the close, 0.4 s late,
+  and the reply was taken back. Now the first is held 6 s and sent with
+  the note below (the replay: ended 6.36 s after its last sound); the
+  second goes on.
+- **A restarted pause keeps its answer.** Words that come more than half
+  a second after the close restart the pause, and until now that dropped
+  the model's answer (`p=- (no answer)`, or `policy ... no answer` with a
+  `p` beside it), so neither of the last two could be held. The gate
+  hasn't opened since the close (an opening ends the judging), so the
+  sound the model judged is still the turn's last: the answer stands, and
+  a close not yet asked about is asked after the restart too, on the same
+  audio up to the close. The filler alone (its words 0.6 s after its
+  close) is now asked and held; in the call it went as a turn of its own.
+  With the second already going on, the filler joins it, and the four
+  words after join that too: one turn of eight words, held 6.4 s after
+  its last sound and sent with the note (the replay: `ended 90.345 (8
+  words), 6.429 s after the last sound`).
+- **Fillers alone are never a turn** (`VoiceText.onlyFillers`: um, uh,
+  uhm, er, erm, eh, ehm, hmm, so, well, and euh, nou, dus, hè, tja, eeh).
+  A turn of nothing else waits 6 s for the words after it, the model or
+  not, while the call listens and no reply is playing or giving way
+  (`VoiceListener.mayHoldFillers`; over a reply a filler is a
+  backchannel, as before). If none come it is dropped: `turn: fillers
+  alone and no words after them within the hold, dropped (N words)`,
+  `turn dropped fillers` in the events. If the voice was stopped or its
+  reply taken back for it, dropping it would leave the call silent, so
+  the mind gets the note alone instead (`turn: fillers alone that cut
+  in, ...`). Never speculated on.
+- **The mind is told they trailed off.** A held turn whose hold runs out
+  with the words still unfinished goes with ` (They trailed off
+  mid-sentence.)` after it (`VoiceText.trailedOffNote`,
+  `TurnEnd.trailedOff`; `turn: held for the user to go on, they didn't`,
+  `turn trailed off` and `trailed off sent` in the events). The system
+  prompt says what to do with it: one short prompt to go on, a few words,
+  no guess at the rest. The card and the record show the words alone.
 
 - **What it hears.** `VoiceTurnDetector` keeps the last 12 s of what speech
   recognition is fed, in a ring made once: the feeder copies each buffer
@@ -1692,8 +1758,7 @@ finished, and still end at 0.7 s.
   with no words, never while its words may still be the voice's echo
   (heard while the voice was ducked, waiting for their final), never on a
   close made by a change of device or on a pause whose end one held,
-  never when words under the gate's threshold restarted the pause, never
-  in a
+  never in a
   language not on its list (the call says so at its start), and not once
   4 s have passed since the close. It hears the turn from 0.2 s before its
   first sound up to the close, the last 8 s of it, zero-padded at the
@@ -1854,7 +1919,140 @@ nothing:
   other), never its name: `audio: input gain control on, microphone mode
   standard (preferred standard), device built-in`.
 
-Numbers and fixed words only, as every line. Not yet seen in a call.
+Numbers and fixed words only, as every line. Seen in the owner's second
+call (2026-12-12), which is what the next section is built on.
+
+## The gate knows the user (2026-12-12)
+
+In the owner's second recorded call someone else talked in the room. Their
+voice opened the gate and kept the owner's turn going (in the call) or made
+a turn of no words (in the replay), and words of theirs heard with the gate
+shut went into the owner's turn. Measured from the recording in 200 ms RMS:
+the owner at the Mac about -17 to -30 dBFS, the other voice about -37 to
+-48; the owner's turns peaked at -11 to -20; input gain control on, the
+built-in microphone. `VoiceListener.gateKnowsTheUser` (on) acts on it; set
+it false and the level is still learned and logged, and nothing else
+changes.
+
+- **The user's level** (`VoiceText.UserLevel`): for each turn sent to the
+  mind (`VoiceListener.turnWasTheUsers`, from `VoiceCall`: a turn, a
+  wake, a kept speculation; never echo, a turn heard asleep, no words or
+  fillers), the 90th percentile of its windows with the gate open,
+  counted in the same tally as the `level turn` line. Not the median: it
+  ran from -25 to -42 dBFS for the same speaker in that call, as it counts
+  however much of the turn is the quiet ends of words the gate stays open
+  through; not the peak, one window that a plosive or a knock sets. The
+  90th percentile is the turn's vowels: -13 to -25 for the owner's turns
+  in both calls, -35 for the other voice. The level is the median of the
+  last 5 turns of 10 open windows or more, unknown until 3 are in,
+  forgotten on a change of device (`cut`), kept in memory only.
+- **The gate's opening level** (`Gate.step`'s `floor`): once the level is
+  known, a sound must reach the user's level less 14 dB
+  (`UserLevel.margin`) to open the gate, as the same span and core as
+  before; never less than the fixed -42, never more than -30
+  (`UserLevel.ceiling`); over the voice the higher of that and -32. Only
+  the opening: the gate still closes on the fixed level's quiet, so a
+  user's turn ends where it did. A sound that would have opened it at the
+  fixed level and doesn't is counted once, at the point its quiet would
+  have closed it, with its loudest window: `level: a sound kept out,
+  loudest -33 dBFS, the user's level -20 dBFS, margin 14 dB`, `level
+  kept sound` in the events. The audio thread reads the floor from a lock
+  once a buffer (`VoiceListener.gateFloor`).
+- **The ceiling is safe**: every one of the owner's turns in both calls
+  opened the gate with a floor of -28 or higher (the lowest, -28, a turn
+  of 44 words; most opened up to -14 to -20), so -30 leaves every turn of
+  theirs 2 dB or more, however loud a run of turns makes the level look.
+- **Words with the gate shut and the voice quiet**, once the level is
+  known: the windows from 0.5 s before the result's range
+  (`UserLevel.wordsSlack`: recognition placed a final of the owner's last
+  two words 0.03 s after their sound) to 0.25 s after its end
+  (`wordsSlackAfter`: a range of the owner's ended 0.08 s into a loud
+  run, short of the 0.1 s the gate needs) are put through a fresh
+  gate with the user's opening level (`Levels.wouldOpen`), the gate's own
+  test. Judged by their loudest window instead, a word of the other
+  voice's (one window at -32 dBFS, its loudest 0.1 s under -34) was let
+  in in a replay after the gate had kept its sound out, and made a turn.
+  Words that come while the voice plays are judged so too when their
+  sound (and its slack) was over before it began: the other voice's last
+  word came 0.6 s into the call's reply. When their sound wouldn't have
+  opened it, they are someone else's:
+  they don't join the turn, start
+  no pause and make no turn (`isFromAfar`, `from afar N` in the turn's
+  timing line). Kept whatever their level: words that ask the voice to
+  stop, and anything while asleep, which only the wake rule judges
+  (`keepsWordsFromAfar`). Each lot is marked `level words peak= user=
+  margin= words= from= to= in|out`; kept out, `level: words with the
+  gate shut kept out, peak -35 dBFS, the user's level -19 dBFS, margin
+  14 dB (4 words)`.
+- **Lines**: `level: the user's level is known, -19 dBFS over 3 turns; a
+  sound must reach -33 dBFS to open the gate` (`level user known`), and
+  `level: the user's level starts again (device change)` (`level user
+  reset`). The turn's `level:` line now gives the 90th percentile too.
+
+**The margin, from the two recordings.** Each turn was replayed through
+the gate (`--gate-only`, `scripts/replay-voice-turns.sh`) with the
+opening level fixed at every whole dB from -41 to -10, to find the
+highest at which it still opens and ends where it does without one (its
+reach); the user's level is the one learned at that point of the replay.
+The owner's turns sent once the level was known, the tightest first:
+
+| Call | Turn | Its 90th pct | User then | Floor at 14 dB | Reach | Slack |
+| --- | --- | --- | --- | --- | --- | --- |
+| first | 67.9 s | -19 | -19 | -33 | -32 | 1 dB |
+| second | 187.6 s | -20 | -20 | -34 | -33 | 1 dB |
+| second | 230.3 s | -22 | -20 | -34 | -31 | 3 dB |
+| second | 310.9 s | -19 | -20 | -34 | -30 | 4 dB |
+| second | 129.4 s | -23 | -18 | -32 | -28 | 4 dB |
+| first | 201.0 s | -16 | -16 | -30 | -24 | 6 dB |
+| both | 17 more | -13 to -23 | -16 to -23 | -30 to -37 | -14 to -28 | 6 to 22 dB |
+
+The turn at 246.9 s of the second call was opened by the other voice and
+went on into the owner's: with the floor it opens 0.4 s later, on the
+owner. Two of the owner's sounds are kept out at every margin from 10 to 16 dB:
+the soft end of a turn at 256.1 s of the second call (two windows over
+-34), and a one-word sound at 154.0 s of the first that the call itself
+dropped as a turn of no words. The first only moves where the gate-only
+replay ends that turn; its words still come and are in.
+
+The other voice, against the same floor: its stretches at 242.6 to 243.2
+s and 245.4 to 247.0 s never opened the gate (their loudest 0.1 s is under
+-34); the one at 263.8 to 266.2 s, which opened it in the call, opens it
+at a floor of -35 and lower, so it is kept out with 0 dB to spare at
+-34. The margin is where both hold: 13 or 14 dB with the user at -20,
+1 dB wide. 14, the one that errs towards letting the user in. That is
+the honest size of it: at the gate's own measure, the loudest 0.1 s of
+a sound, the other voice reached -33 dBFS and the owner's softest
+openings inside a turn -32, though their speech is 15 dB apart in RMS.
+
+**Not yet seen in a call.** What it can't do:
+- The user turning to talk to someone else is still at the Mac and
+  passes. A far voice that is loud enough passes: one 2 dB louder than
+  this one would have. A user who leans back or speaks softly may be
+  kept out, or have quiet words dropped; a level learned from a run of
+  loud turns raises the floor up to the ceiling.
+- The level wobbles turn to turn, and the other side has 0 dB to spare:
+  in a full replay of the second call that learned from every turn with
+  words (the call sends fewer, and the replay now takes only those) the
+  level read -22 by 264 s, the floor fell to -36, and the other voice
+  opened the gate and made a turn of one word.
+- The owner's soft words are judged by the same test and can be lost:
+  in the second call two of them at 256.1 s (two windows over -34, the
+  gate's 0.1 s not reached) are dropped as someone else's, and that
+  turn has 4 words where it had 6.
+- How the log shows it, to tune it: `level: a sound kept out` with the
+  loudest window against the user's level; `level: words with the gate
+  shut kept out`; `from afar N` in a turn's timing line; and each
+  turn's 90th percentile. A turn of the user's whose start is missing,
+  or whose last words are, next to one of those lines, says the margin
+  is too small; another voice's turn with no such line, too large.
+- **Gain control.** The automatic gain control was left as it is. From
+  the recordings it doesn't move enough to matter: the loudest 1% of
+  each 20 s stayed within -12 to -18 dBFS through both calls (one -24,
+  where the owner hardly spoke), and the owner's turns' 90th percentile
+  show no drift from start to end (-16 and -24 at the start of the
+  second, -19 and -20 at its end), only a turn-to-turn spread of about
+  ±4 dB, which the median of five absorbs to about ±2. Its quiet floor
+  can't be read: voice processing hands silence over as zeros.
 
 ## What was measured
 

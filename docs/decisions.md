@@ -1675,6 +1675,45 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the loudness gate was planned with it and is not built: the gate's close
   asks the model well enough to judge it.
 
+- **2026-12-12. After the owner's second recorded call, a voice call
+  holds an unfinished turn 6 s, keeps Smart Turn's answer through a
+  restarted pause, never sends fillers alone, tells the mind when the
+  user trailed off, and learns how loud the user is to keep another
+  voice in the room out.** From that call's log and recording:
+  - The owner tried the hold on purpose. Held 3 s, the second try went on
+    0.4 s too late and its reply was taken back; the hold is now 6 s
+    (only the hold: the policy's own 3 s, in the watching lines, stays).
+    Words come more than half a second after the close restart the
+    pause, and that dropped the model's answer, so the last two turns
+    (a filler alone, four words ending in a filler) couldn't be held. The
+    gate hasn't opened since the close, so the sound judged is the same:
+    the answer stands, and an unasked close is asked after a restart.
+  - A filler alone went to the mind as a turn. Fillers alone now wait 6 s
+    for the words after them and are dropped if none come (or, if they
+    stopped the voice, the mind is told the user trailed off, so the call
+    doesn't fall silent). Over a reply they stay backchannels.
+  - A hold that runs out on unfinished words is sent with "(They trailed
+    off mid-sentence.)", and the prompt asks for one short prompt to go
+    on, no guess at the rest.
+  - Someone else talking in the room opened the gate and their words went
+    into the owner's turn. `VoiceListener.gateKnowsTheUser`: the user's
+    level is the median of the last five sent turns' 90th-percentile
+    window (the median of a turn's windows wandered 17 dB for one
+    speaker), known after three, forgotten on a device change, memory
+    only. A sound must then reach that less 14 dB to open the gate
+    (never above -30, never below -42, over the voice never below -32);
+    the gate still closes on the fixed level. Words with the gate shut
+    and the voice quiet whose sound (from half a second before their
+    range to a quarter after) wouldn't have opened it are dropped, by the gate's own test
+    rather than their loudest window, unless they ask to stop or the
+    call is asleep. The margin came from replaying both
+    recordings: 13 or 14 dB kept every one of the owner's turns and kept
+    the other voice out with the user at -20; 14 errs towards the user.
+    It is 1 dB wide on each side: at the gate's measure, the loudest
+    0.1 s, the other voice reached -33 dBFS and the owner's softest
+    openings -32, though in RMS they are 15 dB apart. In a full replay
+    whose level read -22 the other voice got in. The automatic gain
+    control was left alone: it didn't drift through either call.
 - **2026-12-12. After the owner's first real calls, a voice call wakes by
   where the words' sound began, takes a misheard name after a greeting,
   keeps recording asleep, stops on a gate-shut guess only when it asks,

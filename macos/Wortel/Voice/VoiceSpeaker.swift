@@ -121,14 +121,14 @@ final class VoiceSpeaker {
     /// whether someone is talking over the voice or only made a sound.
     func pause() {
         guard isSpeaking, !isPaused else { return }
-        audio.player.pause()
+        audio.pausePlayer()
         isPaused = true
     }
 
     func resume() {
         guard isPaused else { return }
         isPaused = false
-        if buffersInFlight > 0 { audio.player.play() } else { startPlayingIfReady() }
+        if buffersInFlight > 0 { audio.playPlayer() } else { startPlayingIfReady() }
     }
 
     /// Stop for good: what was heard, and what was not said.
@@ -147,7 +147,7 @@ final class VoiceSpeaker {
     func spokenSoFar() -> String {
         // A word shows as it starts rather than once it is over: an eighth
         // of a second ahead of the speaker, about the length of a short word.
-        guard audio.player.isPlaying else { return "" }
+        guard audio.isPlaying else { return "" }
         return heard(upTo: audio.playedFrames + frames(0.125), margin: 0).heard
     }
 
@@ -195,7 +195,7 @@ final class VoiceSpeaker {
     private func reset() {
         generation += 1
         synthesizer.stopSpeaking(at: .immediate)
-        audio.player.stop()
+        audio.stopPlayer()
         waiting = []
         scheduled = []
         making = false
@@ -285,7 +285,7 @@ final class VoiceSpeaker {
             }
             scheduled[index].frames += AVAudioFramePosition(chunk.frameLength)
             buffersInFlight += 1
-            audio.player.scheduleBuffer(chunk, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            audio.schedule(chunk) { [weak self] _ in
                 let speaker = self
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated { speaker?.played(generation: generation) }
@@ -306,10 +306,10 @@ final class VoiceSpeaker {
     /// Play once the cushion is queued, or once there is nothing more coming
     /// for now (a short reply, or the end of what the model has said so far).
     private func startPlayingIfReady() {
-        guard !audio.player.isPlaying, !isPaused, buffersInFlight > 0 else { return }
+        guard !audio.isPlaying, !isPaused, buffersInFlight > 0 else { return }
         let queued = (scheduled.last.map { $0.start + $0.frames } ?? 0) - audio.playedFrames
         guard queued >= Self.cushionFrames || !making else { return }
-        audio.player.play()
+        audio.playPlayer()
         if !firstAudioSent {
             firstAudioSent = true
             onFirstAudio?()
@@ -336,7 +336,7 @@ final class VoiceSpeaker {
         // Stopped between replies, so the player's clock starts again at the
         // next reply's first sound and the frame sums stay small.
         remember(scheduled.map(\.text).joined(separator: " "))
-        audio.player.stop()
+        audio.stopPlayer()
         scheduled = []
         onFinished?()
     }

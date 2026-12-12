@@ -31,8 +31,7 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 1. Right | A | The player knows what it played while paused | small | Every barge-in loses what was heard, and the voice's tail passes as the user |
-| | 1 | A withdrawn turn can't act | small | Already a race today; speculation makes it common |
+| 1. Right | 1 | A withdrawn turn can't act | small | Already a race today; speculation makes it common |
 | | B | A short answer isn't dropped as echo | small | "Yes, run it again" vanishes after "run it again?" |
 | | C | The card's three layout bugs | small | Seen on every call |
 | 2. Fast | 3 | Speak before the tool | small | 39% of turns waited over 2 s for the mind, mostly tool turns |
@@ -87,37 +86,6 @@ and in English.
 **After phase 4**: listed with its steps.
 
 ---
-
-## A. The player knows what it played while paused
-
-**The problem, measured.** `VoiceAudio.playedFrames` asks
-`AVAudioPlayerNode.playerTime(forNodeTime:)`, which is nil whenever the
-player isn't playing, so it answers 0 (a test program on 2026-12-11: "just
-paused, isPlaying false: playerTime nil"). Every barge-in pauses first
-(`talkingChanged`), and then:
-
-- `VoiceSpeaker.stop()` splits the reply at 0: the mind is told the user
-  heard none of it, and the record drops the reply.
-- `recentlySaid`, while paused, covers only the reply's first 0.3 s, so the
-  voice's own tail, still in the room, passes the echo test as the user.
-
-**The fix.** `VoiceAudio` owns pausing: it reads the player's sample time
-just before `player.pause()` and holds it. The held value is the sample time
-without the output latency taken off, since frames already handed to the
-output still play out. While paused, `playedFrames` answers the held value;
-on resume it goes back to the live one and never goes backwards within a
-reply; after `player.stop()` it is 0. `VoiceSpeaker` stops reaching into
-`audio.player` for pause, play and stop, so no path can skip this.
-
-Check that the paused look of the card is unchanged: `spokenSoFar()` answers
-"" unless the player is playing, on purpose.
-
-Touches: `VoiceAudio.swift`, `VoiceSpeaker.swift`.
-
-Proof: a program of its own that builds a `VoiceAudio`-shaped engine without
-the microphone (no permission prompt), plays a buffer, pauses, and prints the
-frames before, while and after; and in a call, "interrupted: N characters
-heard" with N above zero after a cut mid-reply.
 
 ## 1. A withdrawn turn can't act
 

@@ -18,7 +18,18 @@ import os
 final class VoiceAudio {
     nonisolated static let log = Logger(subsystem: "com.gielcobben.Wortel", category: "voice-call")
     let engine = AVAudioEngine()
-    let player = AVAudioPlayerNode()
+    /// The voice's player. Paused, played and stopped only here
+    /// (`pausePlayer`, `playPlayer`, `stopPlayer`), so `playedFrames` stays
+    /// right whoever does it.
+    private let player = AVAudioPlayerNode()
+    /// The player's sample time when it was paused, answered by
+    /// `playedFrames` while it is paused: the player itself gives no time
+    /// then. Nil while it plays or is stopped.
+    private var heldAtPause: AVAudioFramePosition?
+    /// The least `playedFrames` answers until the player is stopped, so it
+    /// never goes back within a reply: on a resume the live value, less the
+    /// output's latency, starts below what was held at the pause.
+    private var playedFloor: AVAudioFramePosition = 0
     /// What the player plays: every voice's buffers are converted to this.
     let playFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
 
@@ -73,17 +84,63 @@ final class VoiceAudio {
     func stop() {
         engine.inputNode.removeTap(onBus: 0)
         player.removeTap(onBus: 0)
-        player.stop()
+        stopPlayer()
         engine.stop()
     }
 
+    // MARK: The player. Main thread.
+
+    var isPlaying: Bool { player.isPlaying }
+
+    func schedule(_ buffer: AVAudioPCMBuffer, whenPlayed: @escaping AVAudioPlayerNodeCompletionHandler) {
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack, completionHandler: whenPlayed)
+    }
+
+    func playPlayer() {
+        player.play()
+        heldAtPause = nil
+    }
+
+    /// Silent at once, keeping what is scheduled. Where it was is read just
+    /// before, and held: frames already handed to the output still play
+    /// out, so the time is taken without the output's latency off.
+    func pausePlayer() {
+        let at = max(playedFloor, sampleTime() ?? playedFloor)
+        player.pause()
+        heldAtPause = at
+        playedFloor = at
+    }
+
+    /// Everything scheduled dropped, and the clock back to 0.
+    func stopPlayer() {
+        player.stop()
+        heldAtPause = nil
+        playedFloor = 0
+    }
+
     /// How many frames the player has played since it last started, less what
-    /// is still on its way to the speaker. Main thread.
+    /// is still on its way to the speaker. While paused, where it was when
+    /// paused; never less than it said before, until it is stopped; 0 once
+    /// stopped. Main thread.
+    ///
+    /// It used to ask the player alone, which gives no time while paused
+    /// (2026-12-11: `playerTime(forNodeTime:)` is nil then), so it answered 0
+    /// in every barge-in: the mind was told nothing of the reply was heard,
+    /// and the echo test saw only its first 0.3 s.
     var playedFrames: AVAudioFramePosition {
-        guard let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
-              let playerTime = player.playerTime(forNodeTime: nodeTime) else { return 0 }
+        if let heldAtPause { return heldAtPause }
+        guard let time = sampleTime() else { return playedFloor }
         let latency = AVAudioFramePosition(engine.outputNode.presentationLatency * playFormat.sampleRate)
-        return max(0, playerTime.sampleTime - latency)
+        playedFloor = max(playedFloor, time - latency)
+        return playedFloor
+    }
+
+    /// The player's own sample time at its last render, or nil when it has
+    /// none (not playing).
+    private func sampleTime() -> AVAudioFramePosition? {
+        guard let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
+              let playerTime = player.playerTime(forNodeTime: nodeTime) else { return nil }
+        return playerTime.sampleTime
     }
 
     // MARK: - Audio thread

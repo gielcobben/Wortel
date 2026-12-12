@@ -44,6 +44,18 @@ talking. For Claude Code, the whole last message is read from its transcript
   carry on. Words over the voice stop it even when the pause has come and
   gone. What was heard is estimated by how much of the sentence had played,
   cut back to a whole word.
+- While the voice is paused, what it had played is the player's sample
+  time at the pause, held by `VoiceAudio.pausePlayer` (only `VoiceAudio`
+  pauses, plays and stops the player). The player itself gives no time
+  while paused (`playerTime(forNodeTime:)` is nil), so until 2026-12-11
+  every barge-in, which pauses first, read 0: the mind was told nothing was
+  heard, and the echo test while paused saw only the reply's first 0.3 s.
+  The held time doesn't take the output's latency off, as the frames already
+  handed to the output still play out; after a resume the count never goes
+  below it, and it is 0 once the player is stopped. Checked with a program
+  that compiles `VoiceAudio.swift` and plays silence through its player
+  (no microphone): 46,592 frames held through 0.6 s of pause, never lower
+  after the resume, 0 after the stop.
 - The voice's own words, heard back through the microphone, are dropped
   (`VoiceText.isEcho`: most of the words are in what it said in the last
   three seconds). Taken for the user's, they made it stop and answer itself,

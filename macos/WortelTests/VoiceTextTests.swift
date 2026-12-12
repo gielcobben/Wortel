@@ -659,7 +659,8 @@ final class VoiceTextTests: XCTestCase {
     /// is the long one (1.5 s). A turn goes on when its next sound comes
     /// before the hold runs out, counted from where its pause began: the
     /// close, or the words that restarted it.
-    func testAHeldTurnWaitsSixSecondsAndARestartedPauseKeepsItsAnswer() {
+    func testAHeldTurnWaitsTwelveSecondsAndARestartedPauseKeepsItsAnswer() {
+        XCTAssertEqual(VoiceText.smartTurnHoldWait, 12)
         let rule = VoiceText.longTurnPause
         func hold(_ probability: Float?, answeredAfterClose: TimeInterval?, pauseFrom: TimeInterval) -> TimeInterval {
             let policy = VoiceText.smartTurnPause(probability: probability, wordsUnfinished: true, speechHeard: true,
@@ -671,8 +672,8 @@ final class VoiceTextTests: XCTestCase {
             return pauseFrom + end.seconds
         }
         // 11:21:05, three unfinished words, p 0.057 answered 0.123 s after
-        // the close: held 6 s (3 s in the call), then sent, trailed off.
-        XCTAssertEqual(hold(0.057, answeredAfterClose: 0.123, pauseFrom: 0), 6, accuracy: 1e-9)
+        // the close: held 12 s (3 s in the call), then sent, trailed off.
+        XCTAssertEqual(hold(0.057, answeredAfterClose: 0.123, pauseFrom: 0), 12, accuracy: 1e-9)
         // 11:21:21, three words, p 0.029 at 0.127 s; the next sound 3.49 s
         // after the close: inside the hold, the turn goes on (in the call,
         // 0.4 s too late, and the reply was taken back).
@@ -681,13 +682,13 @@ final class VoiceTextTests: XCTestCase {
         // restarted the pause: asked now (in the call: not asked, "no
         // answer", 2.1 s); the replay's model said p 0.006. Its next sound
         // came 5.59 s after its close: inside the hold from the restart.
-        XCTAssertEqual(hold(0.006, answeredAfterClose: 0.62, pauseFrom: 0.605), 6.605, accuracy: 1e-9)
+        XCTAssertEqual(hold(0.006, answeredAfterClose: 0.62, pauseFrom: 0.605), 12.605, accuracy: 1e-9)
         XCTAssertLessThan(5.59, hold(0.006, answeredAfterClose: 0.62, pauseFrom: 0.605))
         // 11:21:32, four words ending in a filler, p 0.005 answered at the
         // close, its last words 0.625 s after it: the answer is kept (in
-        // the call it was dropped, "no answer", 2.1 s), held to 6.625 s.
+        // the call it was dropped, "no answer", 2.1 s), held to 12.625 s.
         // Nothing came for 12.8 s: sent then, trailed off.
-        XCTAssertEqual(hold(0.005, answeredAfterClose: 0.011, pauseFrom: 0.625), 6.625, accuracy: 1e-9)
+        XCTAssertEqual(hold(0.005, answeredAfterClose: 0.011, pauseFrom: 0.625), 12.625, accuracy: 1e-9)
         // With no answer at all it is still the rule's: never a hold on the
         // words alone.
         XCTAssertEqual(hold(nil, answeredAfterClose: nil, pauseFrom: 0.625), 0.625 + rule, accuracy: 1e-9)
@@ -705,6 +706,66 @@ final class VoiceTextTests: XCTestCase {
         // They end on the long pause already; the hold is what makes them wait.
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "Um,"), VoiceText.longTurnPause)
         XCTAssertGreaterThan(VoiceText.smartTurnHoldWait, VoiceText.smartTurnWait)
+    }
+
+    /// A held turn closed in words: "that's it" and the like, as the whole
+    /// of what came after the held words, in English and Dutch, takes the
+    /// phrase off and sends the rest; anywhere else it is just words.
+    func testAHeldTurnClosedInWords() {
+        // The held words' own full stop stays; a comma before the phrase goes.
+        XCTAssertEqual(VoiceText.closesHeldTurn("I want to move the tests that's it", heldWords: 6), "I want to move the tests")
+        XCTAssertEqual(VoiceText.closesHeldTurn("I want to move the tests. That\u{2019}s it.", heldWords: 6), "I want to move the tests.")
+        XCTAssertEqual(VoiceText.closesHeldTurn("Rename the file, that's all", heldWords: 3), "Rename the file")
+        XCTAssertEqual(VoiceText.closesHeldTurn("Rename the file. That is it", heldWords: 3), "Rename the file.")
+        XCTAssertEqual(VoiceText.closesHeldTurn("Zet de tests in een map, dat is het.", heldWords: 6), "Zet de tests in een map")
+        XCTAssertEqual(VoiceText.closesHeldTurn("Zet de tests in een map dat was het", heldWords: 6), "Zet de tests in een map")
+        XCTAssertEqual(VoiceText.closesHeldTurn("Zet de tests in een map. Dat is alles.", heldWords: 6), "Zet de tests in een map.")
+        // More words than the phrase after the held ones: they went on.
+        XCTAssertNil(VoiceText.closesHeldTurn("I want to move the tests and that's it", heldWords: 6))
+        XCTAssertNil(VoiceText.closesHeldTurn("I want to move the tests and that's it", heldWords: 3))
+        // The phrase alone, or not at the end, or a word that only starts like it.
+        XCTAssertNil(VoiceText.closesHeldTurn("That's it.", heldWords: 0))
+        XCTAssertNil(VoiceText.closesHeldTurn("That's it, move the tests", heldWords: 2))
+        XCTAssertNil(VoiceText.closesHeldTurn("I want to move the tests that's items", heldWords: 5))
+        XCTAssertNil(VoiceText.closesHeldTurn("I want to move what's it called", heldWords: 3))
+        // The phrase was already there when it was held: not a closing.
+        XCTAssertNil(VoiceText.closesHeldTurn("Move the tests, that's it", heldWords: 5))
+    }
+
+    /// The prompt asks for short replies and a way to say nothing: the
+    /// silent outcome in the timing line, `stay_quiet` waiting for nothing.
+    func testASilentReply() {
+        var timing = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: nil, quietBeforeGate: nil, turnEndedAt: nil, sentAt: Date())
+        XCTAssertTrue(VoiceText.timingLine(timing, outcome: "done").hasSuffix("outcome=done"))
+        timing.silent = true
+        XCTAssertTrue(VoiceText.timingLine(timing, outcome: "done").hasSuffix("outcome=silent"))
+        // Interrupted stays what it was; words said make it a reply.
+        XCTAssertTrue(VoiceText.timingLine(timing, outcome: "interrupted").hasSuffix("outcome=interrupted"))
+        timing.firstTextAt = Date()
+        XCTAssertTrue(VoiceText.timingLine(timing, outcome: "done").hasSuffix("outcome=done"))
+        XCTAssertFalse(VoiceText.waitsToBeHeard("stay_quiet"))
+        XCTAssertEqual(VoiceText.toolKind("stay_quiet"), .acting)
+    }
+
+    /// An update that comes while the voice speaks: it breaks in at a
+    /// sentence's end only with more than two seconds left, and the note
+    /// says it wasn't the user, what was heard and what wasn't, without a
+    /// dash.
+    func testTheVoiceBreaksInOnItselfForAnUpdate() {
+        XCTAssertFalse(VoiceText.breaksIn(secondsLeft: 0))
+        XCTAssertFalse(VoiceText.breaksIn(secondsLeft: 2))
+        XCTAssertTrue(VoiceText.breaksIn(secondsLeft: 2.1))
+        XCTAssertLessThan(VoiceText.breakInTail, 0.2)
+        let note = VoiceText.breakInNote(heard: "I've asked it to run the tests.", unsaid: "I'll tell you when it's done.")
+        XCTAssertTrue(note.contains("came while you were speaking"))
+        XCTAssertTrue(note.contains("the user didn't interrupt"))
+        XCTAssertTrue(note.contains("\"I've asked it to run the tests.\""))
+        XCTAssertTrue(note.contains("\"I'll tell you when it's done.\""))
+        XCTAssertFalse(note.contains("\u{2014}"))
+        XCTAssertFalse(note.contains("\u{2013}"))
+        XCTAssertFalse(note.lowercased().contains("cut you off"))
+        let long = VoiceText.breakInNote(heard: "Yes.", unsaid: String(repeating: "a", count: 700))
+        XCTAssertTrue(long.contains(String(repeating: "a", count: 600) + "\u{2026}"))
     }
 
     /// What the mind is told with a turn that trailed off: short, in

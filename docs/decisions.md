@@ -1718,6 +1718,46 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the loudness gate was planned with it and is not built: the gate's close
   asks the model well enough to judge it.
 
+- **2026-12-12. After the owner's third and fourth calls, a voice call
+  keeps its replies to a sentence or two and may answer with silence,
+  breaks in on itself at a sentence's end for a session update, holds an
+  unfinished turn 12 s with a way out, and only watches the user's
+  level.** From those calls' logs and recordings:
+  - Replies cut into had a median of 130 to 260 characters before the
+    cut, and the owner found the voice wanted the last word. The prompt
+    asks for one sentence, two at most, no recap, no closing offer, and
+    no question at the end unless the user's choice is needed. Silence
+    is a tool (`stay_quiet`), not an empty reply, so the log can tell a
+    chosen silence (`outcome=silent`) from one that went wrong. A rule
+    in the listener that drops "okay" after a reply was not built: the
+    mind's silence sounds the same, and it would drop a "yes" to an
+    offer made without a question mark.
+  - A session update waited for the whole reply. With more than 2 s
+    left it now stops the reply at a sentence's end, 0.12 s before the
+    piece's last frame, inside the 0.2 s of quiet the voice leaves after
+    each sentence (measured), and the mind is told it wasn't the user who
+    interrupted. Only once the mind has finished the reply, so no tool's
+    cancel window is open, and never while the user is talking, a turn
+    is open, the voice is ducked or paused, or the call is muted.
+  - The 6 s hold passed the owner's own test but held two finished turns
+    whose replies then took about 8 s. It is 12 s now, because the owner
+    pauses longer when thinking, with the card saying it waits ("Waiting
+    for you to go on") and two ways out that send the turn at once
+    without the trailed-off note: a click on that line, or "that's it",
+    "that's all", "dat is het", "dat was het", "dat is alles" as the
+    whole of what follows (taken off the turn).
+  - The user's level kept one faint sound out in three calls; it needs
+    three turns a call, was tuned on one recording with 1 to 4 dB to
+    spare, and the mute button now covers talking to the room. It
+    watches only (`gateKnowsTheUser` false): the gate and the words are
+    as before it, and its lines say what it would have kept out. On
+    again when calls with another voice nearby show those lines only on
+    that voice.
+  - Noise that stopped the voice was measured and no rule was built: two
+    wordless stops in 47, the real ones begin the same way (39 on a
+    one-word guess, 13 of those with the next word about a second later),
+    and every rule tried that left the two alone held a real stop back
+    by about a second.
 - **2026-12-12. After the owner's second recorded call, a voice call
   holds an unfinished turn 6 s, keeps Smart Turn's answer through a
   restarted pause, never sends fillers alone, tells the mind when the

@@ -188,6 +188,38 @@ enum VoiceText {
         return "(The user cut you off, having heard up to: \"\(heard)\". You didn't get to say: \"\(unsaid)\")"
     }
 
+    /// A session update came while the voice was speaking a reply
+    /// (`VoiceCall.considerBreakingIn`): it stops at the end of the
+    /// sentence in play and the update is told at once, unless what is left
+    /// would take this long or less, when the reply finishes first, as
+    /// every update waited before (2026-12-12: the voice was still saying
+    /// it would report back when Claude Code had finished, and it had).
+    static let breakInLeast: TimeInterval = 2
+
+    /// Whether the voice breaks in on itself for an update with
+    /// `secondsLeft` of its reply still to say.
+    static func breaksIn(secondsLeft: TimeInterval) -> Bool {
+        secondsLeft > breakInLeast
+    }
+
+    /// How far before the end of the sentence in play the voice is stopped
+    /// to break in: inside the quiet the synthesizer ends every piece with
+    /// (200 to 220 ms after the last sound, measured 2026-12-12 on five
+    /// sentences with the Premium English voice; none had quiet before its
+    /// first sound), so nothing of the next sentence plays and nothing of
+    /// this one is cut.
+    static let breakInTail: TimeInterval = 0.12
+
+    /// The note an update opens with when the voice broke in on itself for
+    /// it: not the user interrupting, and what was said and what wasn't,
+    /// so the mind can open on the news, drop what it makes stale and pick
+    /// up the rest only if it still matters. Long unsaid text is cut, as
+    /// in `interruptionNote`.
+    static func breakInNote(heard: String, unsaid: String, limit: Int = 600) -> String {
+        let unsaid = unsaid.count > limit ? String(unsaid.prefix(limit)) + "\u{2026}" : unsaid
+        return "(This came while you were speaking, and Wortel stopped you at the end of a sentence to tell you; the user didn't interrupt. They heard up to: \"\(heard)\". You didn't get to say: \"\(unsaid)\")"
+    }
+
     /// What the mind is sent as the user's turn when they cut in and none
     /// of their words were made out (`VoiceCall.turnOfNoWords`), after the
     /// note that it was cut off: plainly that, so it asks rather than
@@ -1373,7 +1405,34 @@ enum VoiceText {
 
     /// How long a held turn waits for the user to go on
     /// (`smartTurnHold`), and a turn of fillers alone (`onlyFillers`).
-    static let smartTurnHoldWait: TimeInterval = 6
+    /// 6 s held the owner's own mid-sentence test in their third call
+    /// (2026-12-12), but they think while they talk and pause for longer,
+    /// and like that Claude Code's own voice mode simply waits: 12, with
+    /// the card saying it waits (`VoiceCall`) and a way out when a turn
+    /// that was finished is held (`closesHeldTurn`, or a click).
+    static let smartTurnHoldWait: TimeInterval = 12
+
+    /// What the user says to send a held turn at once, in English and
+    /// Dutch: "that's it", "that's all", "dat is het", "dat was het", "dat
+    /// is alles" (and "that is it", "that was it", "that is all").
+    private static let closingPhrase =
+        #"(?i)(?:^|[\s,;:.!?])(that['\x{2019}]?s it|that['\x{2019}]?s all|that is it|that is all|that was it|dat is het|dat was het|dat is alles)[\s.,!?]*$"#
+
+    /// A held turn the user closes: `turn` ends with a closing phrase
+    /// (`closingPhrase`), and it is the whole of what came after the
+    /// `heldWords` the turn had when it was held. The turn without it, to
+    /// send at once without the note that they trailed off; nil when it
+    /// isn't that (the phrase in the middle of more words, or with nothing
+    /// before it).
+    static func closesHeldTurn(_ turn: String, heldWords: Int) -> String? {
+        guard let range = turn.range(of: closingPhrase, options: .regularExpression) else { return nil }
+        let before = String(turn[..<range.lowerBound]).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ",;:")))
+        let kept = words(before).count
+        // Something before it, nothing more than was held, and the phrase
+        // itself new since the hold.
+        guard kept > 0, kept <= heldWords, words(turn).count > heldWords else { return nil }
+        return before
+    }
 
     /// Words that fill a pause and say nothing yet, in English and Dutch.
     /// A turn of these alone isn't sent: it waits as a held turn does for
@@ -2291,8 +2350,10 @@ enum VoiceText {
     /// Acting tools whose effect already waits for the voice to finish
     /// (`VoiceCall.afterSpeaking`): hanging up, sleep and a callback act
     /// once the goodbye has been spoken, and talking over it calls them off.
-    /// The announcement's wait would be the same wait twice.
-    static let actsOnceSpoken: Set<String> = ["end_call", "sleep", "call_back_when_done"]
+    /// The announcement's wait would be the same wait twice. And staying
+    /// quiet, which has no words before it to hear and does nothing but end
+    /// the reply in silence (2026-12-12).
+    static let actsOnceSpoken: Set<String> = ["end_call", "sleep", "call_back_when_done", "stay_quiet"]
 
     /// Whether an acting tool waits for the words before it to be heard:
     /// every acting tool but those that act once the voice has finished
@@ -2507,6 +2568,16 @@ enum VoiceText {
         /// the last one was.
         var thrown = 0
         var thrownWhy: SpeculationEnd?
+        /// The mind answered with `stay_quiet` (2026-12-12): with nothing
+        /// said, the reply's outcome is `silent` (`outcome`).
+        var silent = false
+
+        /// What the timing line says became of the reply: `done` is
+        /// `silent` for one the mind answered with silence and said
+        /// nothing in.
+        func outcome(_ outcome: String) -> String {
+            outcome == "done" && silent && firstTextAt == nil ? "silent" : outcome
+        }
     }
 
     /// One reply as one line of `key=value`, always in this order:
@@ -2559,7 +2630,7 @@ enum VoiceText {
             "made=\(at(timing.firstChunkAt))", "sound=\(at(timing.firstSoundAt))", "total=\(ms(total))",
             "tool=\(at(timing.toolAt))", "tools=\(timing.tools)", "waited=\(ms(timing.waited))", "holds=\(timing.holds)",
             "spec=\(spec)", "specAt=\(at(timing.speculatedAt))", "thrown=\(timing.thrown)",
-            "why=\(timing.thrownWhy?.rawValue ?? "-")", "gain=\(ms(gain))", "outcome=\(outcome)",
+            "why=\(timing.thrownWhy?.rawValue ?? "-")", "gain=\(ms(gain))", "outcome=\(timing.outcome(outcome))",
         ].joined(separator: " ")
     }
 

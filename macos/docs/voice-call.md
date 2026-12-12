@@ -646,7 +646,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   one's first audio was made than a reply sent at the turn's end would
   have made it: `end` less `sent`, or `made` less `sent` when the audio
   was ready first), and
-  `outcome` (done, interrupted, takenBack, error, asleep, replaced, ended).
+  `outcome` (done, silent, interrupted, brokeIn, takenBack, error, asleep,
+  replaced, ended; `silent` a turn answered with `stay_quiet` and no
+  words, `brokeIn` a reply the voice stopped itself at a sentence's end
+  for a session update, both 2026-12-12, "Shorter replies" below).
   Every time is whole ms after the gate closed (`ref=gate`), or the turn's
   end when the gate never closed (a voice too quiet for it), or the send
   for a session update. `quiet` is how long the user had been quiet when
@@ -1451,10 +1454,18 @@ real gate and turn end. Debug builds only, as the call is.
     the same in the log, `level:` lines. `level turn` also gives `p90=`,
     the turn's level for the user's (below, "The gate knows the user");
   - the user's level: `level user known user= floor= turns=`, `level user
-    reset`, `level kept sound loudest= user= margin= voice=on|off` (a
-    sound the floor kept out), and `level words peak= user= margin=
-    words= from= to= in|out` for each lot of words heard with the gate
-    shut and the voice quiet once the level is known;
+    reset`, `level kept sound loudest= user= margin= voice=on|off
+    acted=yes|no` (a sound the floor kept out, or watching only, would
+    have: `acted=no`), and `level words peak= user= margin= words= from=
+    to= in|out|would-out` for each lot of words heard with the gate shut
+    and the voice quiet once the level is known (`would-out`: watching
+    only, they would have been dropped and were kept);
+  - `turn silent` (the mind answered with `stay_quiet`), `update finish
+    left=N` and `update broke in left=N` (a session update while the
+    voice spoke: it lets the reply finish, or stops it at a sentence's
+    end, N characters left);
+  - `turn hold sent by=card` and `turn hold closed by=words` (a held turn
+    sent at once, by a click on the card's line or by "that's it");
   - `turn trailed off` (a hold ran out on unfinished words) and `trailed
     off sent`, `turn dropped fillers words=N` and `turn fillers trailed
     off words=N` (`VoiceCall.turnOfFillers`);
@@ -1786,6 +1797,87 @@ built again and the call carries on.
   running when the notification comes. The owner's checks are in the
   plan.
 
+## Shorter replies, silence, and breaking in for an update (2026-12-12)
+
+After the owner's third and fourth calls: the voice was ducked or stopped
+63 times in them, and the replies cut into had a median of 130 to 260
+characters before the cut. In the owner's words it talked back a bit too
+long, and often wanted the last word.
+
+- **Shorter, and no last word** (`VoiceCall.systemPrompt`). The "How you
+  speak" line is now: one sentence, two at most; more only when asked;
+  answer and stop, with no recap, no closing offer ("let me know if"),
+  and no question at the end unless the user's decision is needed to go
+  on. A session update is told in a sentence and the details are left
+  for the user to ask about (it said "offer the details", which the
+  voice did out loud, every time); a callback's opening the same.
+- **Saying nothing** (`VoiceBrain.quietTool`, `stay_quiet`). A real way
+  to answer with silence, for a turn that needs no answer: okay, thanks,
+  got it, a remark to themselves or to someone in the room, thinking
+  aloud. A tool, so that silence is something the mind chooses and the
+  log can tell from a reply that never came; the prompt calls it the
+  one tool call with no sentence before it, and it waits for nothing
+  (`VoiceText.actsOnceSpoken`). The call logs `turn: answered with
+  silence` (`turn silent` in the events), the timing line's outcome is
+  `silent` (`ReplyTiming.silent`, when no words came), and the tool's
+  result tells the mind to write nothing more. Nothing else is special:
+  the reply ends as any reply does, so the card goes back to Listening,
+  and the next turn or update is handled as after any other.
+- **No listener rule for backchannels.** Dropping "okay" or "thanks"
+  after a reply that didn't end in a question, before the mind sees it,
+  was left out: a silent answer from the mind sounds the same, so it
+  would save nothing heard, and "yes" after an offer made without a
+  question mark is an answer that rule would drop.
+- **Breaking in on itself for an update** (`VoiceCall.considerBreakingIn`,
+  `VoiceSpeaker.breakAtSentenceEnd`). A `<session_update>` that comes
+  while the voice speaks used to wait for the whole reply. Now, when more
+  than 2 s of it is left (`VoiceText.breaksIn`, by the pieces' frames as
+  made and the reply's own pace for the rest, `VoiceSpeaker.timeLeft`),
+  the voice stops at the end of the sentence playing: 0.12 s before its
+  piece's last frame (`VoiceText.breakInTail`), inside the 0.2 s of quiet
+  the Premium English voice leaves after a sentence's last sound
+  (measured 2026-12-12 on each piece of a sample reply: 0 ms of quiet
+  before the first sound, 200 to 220 ms after the last), so never
+  mid-word. With 2 s or less it finishes and the update goes after, as
+  before. The mind is told with the update (`VoiceText.breakInNote`):
+  it came while it was speaking, Wortel stopped it at a sentence's end,
+  the user didn't interrupt, what they heard and what wasn't said; the
+  prompt asks it to open on the news and pick up the rest only if it
+  still matters. Never over the user, and never across a tool: only
+  while the call is not muted or asleep, the reply is speaking and not a
+  tool's spoken line, nothing is undecided (ducked, paused, held,
+  switching), the mind has finished the reply (so every tool in it has
+  gone ahead or been refused, and no cancel window is open), no
+  speculation, no turn under way and no words still due. It is checked
+  again at the break: if any of that changed it is called off (`update:
+  the break-in was called off, the voice plays on`). The log: `update:
+  came while the voice spoke, it finishes first (N characters left)`
+  (`update finish left=N`), `update: came while the voice spoke, it
+  breaks in at the end of the sentence (N characters left)`, then
+  `update: broke in at a sentence's end (N characters left, M heard)`
+  (`update broke in left=N`); the reply's outcome is `brokeIn`, and the
+  record keeps what was heard. Built and its rules tested; not yet
+  heard in a call.
+- **Noise that stops the voice, measured and left alone.** Every stop
+  in the four calls' logs (47, after the duplicate log of the fourth
+  call is taken out) was read with the results around it. A wordless
+  sound stopped the voice twice: in the first call a paused voice, its
+  sound 0.85 s, a one-word guess followed by two words 3 ms later, the
+  final empty 0.44 s on; in the fourth a ducked voice, the gate shut, a
+  short sound (0.6 s heard by Smart Turn, peak -24 dBFS), three
+  one-word guesses, the final empty 29 ms after the first. Three more
+  took back a reply while it was thought of (sounds of about 0.25 to
+  0.4 s, peaks -16 to -20 dBFS), and twice a sound ducked the voice and
+  brought no words. The real stops start the same way: 39 of 47 on a
+  one-word guess, and in 13 of them the next word came 0.87 to 1.9 s
+  later. So a one-word guess that has to wait for a second word or the
+  final would have held back 13 real stops by about a second; waiting
+  for 150 ms of open gate would not have caught the first call's (the
+  gate was open), and a ducked, gate-shut, one-word guess waiting for
+  its final would have caught the fourth's but held a real stop in the
+  same call 1.1 s. One case on each side and nothing between them that
+  holds: no rule was built.
+
 ## Smart Turn, watching (2026-12-12)
 
 The pause rule ends a turn on how long the user has been quiet and how
@@ -1810,7 +1902,8 @@ user waiting less (`../../docs/decisions.md`, 2026-12-12).
 where the words sound unfinished (the word rule's long pause, 1.5 s times
 the setting, after "and", "so", "um" or a comma) and the model heard the
 turn not complete, before that pause ran out, the pause is a long wait
-instead (6 s since the owner's second call, `VoiceText.smartTurnHoldWait`,
+instead (12 s since the owner's fourth call, 6 s from the second,
+`VoiceText.smartTurnHoldWait`; "Twelve seconds, and a way out" below,
 or the rule's pause if the setting makes that longer; the policy's own
 3 s, `smartTurnWait`, stays what the watching lines report), by the same
 sum as deciding (`VoiceText.smartTurnHold`, tested; `Judged.hold`).
@@ -1833,7 +1926,7 @@ The owner's second call (2026-12-12, 11:20) tried it on purpose: three
 unfinished words and a long pause, then the same again, then a filler
 alone, then four words ending in a filler. What changed from it, and what
 the rule now does at each of those four turn ends (tested with the call's
-timings, `testAHeldTurnWaitsSixSecondsAndARestartedPauseKeepsItsAnswer`,
+timings, `testAHeldTurnWaitsTwelveSecondsAndARestartedPauseKeepsItsAnswer`,
 and seen on the full replay of its recording):
 
 - **6 s, not 3.** The first was held 3 s and sent; the second was held
@@ -1856,7 +1949,8 @@ and seen on the full replay of its recording):
   words), 6.429 s after the last sound`).
 - **Fillers alone are never a turn** (`VoiceText.onlyFillers`: um, uh,
   uhm, er, erm, eh, ehm, hmm, so, well, and euh, nou, dus, hè, tja, eeh).
-  A turn of nothing else waits 6 s for the words after it, the model or
+  A turn of nothing else waits as long as a hold (12 s since the fourth
+  call) for the words after it, the model or
   not, while the call listens and no reply is playing or giving way
   (`VoiceListener.mayHoldFillers`; over a reply a filler is a
   backchannel, as before). If none come it is dropped: `turn: fillers
@@ -1872,6 +1966,44 @@ and seen on the full replay of its recording):
   `turn trailed off` and `trailed off sent` in the events). The system
   prompt says what to do with it: one short prompt to go on, a few words,
   no guess at the rest. The card and the record show the words alone.
+
+**Twelve seconds, and a way out** (2026-12-12, after the third and fourth
+calls). The 6 s hold passed the owner's own test, and twice held a turn
+that was finished (its words ended on a comma or a filler, the model said
+not complete), whose replies then came about 8 s after the user stopped.
+The owner pauses for longer than 6 s while thinking, so the hold is 12 s
+(`smartTurnHoldWait`, fillers alone too), and the wrong holds get a way
+out instead of a shorter wait:
+
+- **The card says it waits.** Once the word rule's own pause is over and
+  the hold goes on (`VoiceListener.isHolding`, `onHolding`; never for a
+  pause the turn goes on from within the rule's time, so it doesn't
+  flicker), the card's label says "Waiting for you to go on", its
+  tooltip "Click to send what you said now, or say “that’s it”." It goes
+  when the user talks, the turn is handed on, or the state changes.
+- **A click on that line** sends the held turn at once
+  (`VoiceListener.sendHeldTurn`): `turn: held, sent from the card`, `turn
+  hold sent by=card`.
+- **"That's it"** (or "that's all", "that is it", "that was it", "dat is
+  het", "dat was het", "dat is alles") as the whole of what comes after
+  the held words sends it at once (`VoiceText.closesHeldTurn`, tested):
+  the phrase must come after the words the turn had when it was last
+  held, with nothing else new, and something before it; the phrase is
+  taken off the turn. `turn: held, the user closed it in words, sent
+  now`, `turn hold closed by=words`.
+- Either way the turn goes without the note that they trailed off.
+
+Replayed (full mode, `--smart`, 2026-12-12): in the second call's
+recording the two hold cases end as before, only later. Three unfinished
+words held to 12.8 s after their last sound and sent with the note (6.4 s
+at 6 s); the owner spoke again 15 s after them. The second case, the
+filler and the four words are one turn of eight words, held 12.5 s after
+its last sound (6.4 s before). The mid-sentence stretch of the fourth call
+(gaps of 4.4 and 3.8 s between its parts) is one turn of 10 words ending
+1.1 s after its last sound, as in the call and at 6 s: its gaps never
+reached the hold. The two finished turns that were held in the fourth
+call aren't in a recording; at 12 s they would wait about 12.5 s, unless
+sent from the card or with "that's it".
 
 - **What it hears.** `VoiceTurnDetector` keeps the last 12 s of what speech
   recognition is fed, in a ring made once: the feeder copies each buffer
@@ -2061,9 +2193,28 @@ a turn of no words (in the replay), and words of theirs heard with the gate
 shut went into the owner's turn. Measured from the recording in 200 ms RMS:
 the owner at the Mac about -17 to -30 dBFS, the other voice about -37 to
 -48; the owner's turns peaked at -11 to -20; input gain control on, the
-built-in microphone. `VoiceListener.gateKnowsTheUser` (on) acts on it; set
-it false and the level is still learned and logged, and nothing else
-changes.
+built-in microphone. `VoiceListener.gateKnowsTheUser` acted on it until
+the owner's third and fourth calls; it is off since (below, "Watching
+only").
+
+**Watching only (2026-12-12, after the third and fourth calls).**
+`gateKnowsTheUser` is false: the gate opens on its fixed levels and every
+word joins a turn exactly as before the user's level existed, and the
+level is still learned. A second gate runs beside the real one on the
+audio thread with the user's opening level (`VoiceListener.watchGate`),
+for its kept-out sounds alone, so the lines still say what it would have
+done: `level: a sound would have been kept out, ...` (`level kept sound
+... acted=no`) and `level: words with the gate shut would have been kept
+out, ...` (`level words ... would-out`); the replay prints `WOULD BE KEPT
+OUT`. Why: it needs three turns each call and the calls were short, so
+across three calls it kept out one faint sound and dropped nothing; it was
+tuned on one recording, with 1 to 4 dB to spare either side, and is
+unproven beyond it; and the owner now has the mute button for talking to
+someone in the room, which is certain where a level never is. What would
+turn it back on: calls with another voice in the room, or in another room
+or on another microphone, whose `would have been kept out` lines are all
+someone else's and none of the user's (read against the recording with
+`scripts/replay-voice-turns.sh`). The code and the 17 dB margin are kept.
 
 - **The user's level** (`VoiceText.UserLevel`): for each turn sent to the
   mind (`VoiceListener.turnWasTheUsers`, from `VoiceCall`: a turn, a
@@ -2164,7 +2315,7 @@ again and ends as a turn of no words, which is dropped. The table above
 is the sweep at 14; at 17 each floor is 3 dB lower and each slack 3 dB
 more.
 
-**Not yet seen in a call.** What it can't do:
+**Not yet seen acting in a call.** What it can't do:
 - The user turning to talk to someone else is still at the Mac and
   passes. A far voice that is loud enough passes: one 2 dB louder than
   this one would have. A user who leans back or speaks softly may be

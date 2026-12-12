@@ -452,6 +452,16 @@ final class VoiceBrain {
         pendingNote = Notes(carried: VoiceText.interruptionNote(heard: heard, unsaid: unsaid))
     }
 
+    /// The voice stopped its own reply, finished in the mind, at a
+    /// sentence's end to tell a session update (`VoiceCall.breakIn`): the
+    /// next message, the update, opens with what was said and what wasn't
+    /// (`VoiceText.breakInNote`). Nothing runs to stop.
+    func brokeIn(heard: String, unsaid: String) {
+        replyText = ""
+        let note = VoiceText.breakInNote(heard: heard, unsaid: unsaid)
+        pendingNote.carried = [pendingNote.carried, note].compactMap { $0 }.joined(separator: "\n")
+    }
+
     /// The user carried on talking before the reply was heard. The turn is
     /// already in `claude`'s conversation and can't be taken back: it is
     /// treated as an interruption before anything was heard, so the user's
@@ -712,6 +722,7 @@ extension VoiceBrain {
     static let draftTool = "draft_for_claude_code"
     static let callBackTool = "call_back_when_done"
     static let readSessionTool = "read_claude_code_session"
+    static let quietTool = "stay_quiet"
 
     static let tools: [[String: Any]] = [
         [
@@ -782,6 +793,19 @@ extension VoiceBrain {
                 carry on; the call is muted once that has been spoken. While muted nothing the user says \
                 reaches you, and an update from Claude Code (finished, a question, an approval, an error) \
                 is told to you once they are back.
+                """,
+            "input_schema": [
+                "type": "object",
+                "properties": [:] as [String: Any],
+                "additionalProperties": false,
+            ],
+        ],
+        [
+            "name": quietTool,
+            "description": """
+                Say nothing back. Use it when what the user said needs no answer: okay, thanks, got it, a \
+                remark to themselves or to someone else in the room, or thinking aloud. Write no words before \
+                or after it; nothing is spoken, and the call goes on listening.
                 """,
             "input_schema": [
                 "type": "object",

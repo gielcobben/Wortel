@@ -74,14 +74,16 @@
 // both modes learn it as the listener does and print, among the turns, a
 // `level at` line for when it became known and for each sound. In
 // --gate-only that is every sound: its loudest window, the user's level then,
-// the level it had to reach, and whether it was let in or KEPT OUT. With no
+// the level it had to reach, and whether it was let in or KEPT OUT (or, with
+// `gateKnowsTheUser` false, watching only, WOULD BE KEPT OUT: the turns are
+// then the gate's as before, and a second gate beside it has the level). With no
 // words there, a turn counts towards the level when the call ended a turn
 // with words within its sound and 1.5 s after it (the events file). In full
 // mode a turn with words counts when the call ended one with words within
 // 1.5 s of it, and the lines are the listener's own
 // events: each sound kept out, and each lot of words heard with the gate
-// shut and the voice quiet, with its peak, the user's level and `in` or
-// `out`.
+// shut and the voice quiet, with its peak, the user's level and `in`, `out`
+// or `would-out`.
 
 import AVFAudio
 import Foundation
@@ -244,7 +246,8 @@ struct Replay {
 func levelNote(_ what: String, level: Float, user: Float?, floor: Float, letIn: Bool) -> String {
     let userText = user.map { "user \(Int($0.rounded()))" } ?? "user unknown"
     let opening = floor > -160 ? ", opens from \(Int(floor.rounded()))" : ""
-    return "\(what) \(Int(level.rounded())) dBFS, \(userText)\(opening): \(letIn ? "in" : "KEPT OUT")"
+    let out = VoiceListener.gateKnowsTheUser ? "KEPT OUT" : "WOULD BE KEPT OUT"
+    return "\(what) \(Int(level.rounded())) dBFS, \(userText)\(opening): \(letIn ? "in" : out)"
 }
 
 /// Smart Turn for a replay: the app's detector on the model the wrapper
@@ -266,6 +269,10 @@ struct Smart {
 @MainActor
 func gateOnly(_ samples: [Float], rate: Double, events: Events, scale: Double, smart: Smart?) async -> Replay {
     var gate = VoiceText.Gate()
+    // Watching only (`gateKnowsTheUser` false): the gate with the user's
+    // level beside the real one, as the listener runs it.
+    var watchGate = VoiceText.Gate()
+    let acts = VoiceListener.gateKnowsTheUser
     let levels = UnsafeMutableBufferPointer<Float>.allocate(capacity: VoiceText.Gate.maxWindows)
     defer { levels.deallocate() }
     let pause = VoiceText.pauseToEndTurn(after: "") * scale
@@ -298,7 +305,7 @@ func gateOnly(_ samples: [Float], rate: Double, events: Events, scale: Double, s
                events.turns.isEmpty || sent.contains(where: { $0 >= from && $0 <= due + 1.5 }) {
                 let known = user.level != nil
                 user.add(level)
-                if VoiceListener.gateKnowsTheUser { floor = user.floor ?? -160 }
+                floor = user.floor ?? -160
                 if !known, let now = user.level {
                     result.notes.append((due, "the user's level is known: \(Int(now.rounded())) dBFS, opens from \(Int((user.floor ?? -160).rounded()))"))
                 }
@@ -315,11 +322,13 @@ func gateOnly(_ samples: [Float], rate: Double, events: Events, scale: Double, s
         let overVoice = events.voiceAudible(at: start)
         let window = Double(range.frames) / rate / Double(count)
         for index in 0..<count {
-            let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice, floor: floor)
+            let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice, floor: acts ? floor : -160)
+            if !acts { _ = watchGate.step(level: levels[index], seconds: window, overVoice: overVoice, floor: floor) }
+            let counted = acts ? gate : watchGate
             meter.add(levels[index], endingAt: 0, gateOpen: gate.talking)
-            if gate.keptOut != kept {
-                kept = gate.keptOut
-                result.notes.append((gate.keptOutAt, levelNote("a sound, loudest", level: gate.keptOutLoudest, user: user.level,
+            if counted.keptOut != kept {
+                kept = counted.keptOut
+                result.notes.append((counted.keptOutAt, levelNote("a sound, loudest", level: counted.keptOutLoudest, user: user.level,
                                                                floor: max(floor, overVoice ? VoiceText.Gate.talkingLevelOverVoice : VoiceText.Gate.talkingLevel),
                                                                letIn: false)))
             }

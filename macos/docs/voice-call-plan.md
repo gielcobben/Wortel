@@ -171,15 +171,19 @@ control ...` after the call.
 **After the second recorded call** (built 2026-12-12, replayed, not yet
 in a call). With Record This Call on: say three words of a sentence and
 stop for four or five seconds, then go on: it waits, and takes it as one
-turn. Stop for longer than six: it answers with a short prompt to go on,
+turn. Stop for longer than twelve (six until the third and fourth calls):
+it answers with a short prompt to go on,
 not a guess (the log: `turn: held for the user to go on, they didn't`).
 Say "um" alone and nothing after: nothing is sent (`turn: fillers alone
-... dropped`). Have someone talk across the room, at their normal level,
-after your third turn: the log says `level: a sound kept out` or `words
-with the gate shut kept out`, and nothing of theirs is sent. Lean back or
-speak softly in a turn and watch for those same lines on your own words:
-that says the margin (17 dB, `VoiceText.UserLevel.margin`) is too small
-for you. Send the log's `level:` lines.
+... dropped`). The user's level only watches since the fourth call
+(`voice-call.md`, "Watching only"): have someone talk across the room,
+at their normal level, after your third turn, and the log says `level: a
+sound would have been kept out` or `words with the gate shut would have
+been kept out` while their words still get in (the mute button is for
+that). Lean back or speak softly in a turn and watch for those same
+lines on your own words: that says the margin (17 dB,
+`VoiceText.UserLevel.margin`) is too small for you. Send the log's
+`level:` lines.
 
 **The card, resized** (built 2026-12-12, proved off screen only). Drag a
 side of the card: it widens to that side, the pointer showing the resize
@@ -242,6 +246,39 @@ a call). With Record This Call on and the log open:
 8. After the call, the recording's events file has `mute` and `unmute
    by=card` or `by=voice`, and `sleep` where the moon turned a mute into
    a sleep.
+
+**After the third and fourth calls** (built 2026-12-12, the rules tested
+and the holds replayed, not yet tried in a call). With Record This Call
+on and the log open:
+
+1. Ask a few plain questions: each answer is a sentence or two, with no
+   "let me know if" and no question at the end unless it needs your
+   choice. Ask for more on one: it says more.
+2. Say "okay" or "thanks" after an answer, and say something to
+   yourself ("hm, where was that file"): it says nothing and the card
+   goes back to Listening (the log `turn: answered with silence`, the
+   timing line `outcome=silent`). Then ask something: it answers as
+   usual.
+3. Ask Claude Code something that takes a while, then ask the voice a
+   question with a long answer ("explain how the sidebar sorts"). When
+   Claude Code finishes during that answer, the voice stops at the end
+   of a sentence, never mid-word, and opens on the news, without saying
+   you interrupted (`update: broke in at a sentence's end`). With only a
+   sentence or so left it finishes first (`it finishes first`). Talk
+   over it as it is about to break in: it gives way to you, not the
+   update (`the break-in was called off` or none at all).
+4. Say three words of a sentence and stop: after about a second and a
+   half the card's line says "Waiting for you to go on". Go on within
+   twelve seconds: one turn. Do it again and click that line: it sends
+   what you said at once, with no "you trailed off" from the voice.
+   Again, and say "that's it" (or "dat is het"): the same, and "that's
+   it" isn't in the turn (`turn: held, the user closed it in words, sent
+   now`).
+5. Say "um" and nothing after: the line says it is waiting, and after
+   twelve seconds nothing is sent.
+6. Talk to someone in the room without muting: their words get in as
+   they did before the level was learned; the log says what it would
+   have kept out. Send the `level:` lines with the recording.
 
 **After phase 4**: listed with its steps.
 

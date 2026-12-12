@@ -111,6 +111,9 @@ final class VoiceSpeaker {
     /// Sound started or stopped coming out (`isAudible`), for the gate's
     /// raised threshold and the echo rule (`VoiceListener.setVoiceAudible`).
     var onAudible: ((Bool) -> Void)?
+    /// The sentence a break was asked for (`breakAtSentenceEnd`) is ending:
+    /// true when the call stopped the voice there, false to play on.
+    var onBreakPoint: (() -> Bool)?
 
     /// Sound is really coming out: the player runs, not paused, with audio
     /// queued. Ducked counts: the voice still plays, a fifth as loud, and
@@ -444,9 +447,89 @@ final class VoiceSpeaker {
         if !isUndecided { onSettled?() }
     }
 
-    /// Stop for good: what was heard, and what was not said.
+    // MARK: Breaking in on itself
+
+    /// The piece to break after (`breakAtSentenceEnd`), and the check that
+    /// waits for its end.
+    private var breakAfter: Int?
+    private var breakCheck: DispatchWorkItem?
+    /// A break at the end of the sentence in play is asked for.
+    var breaksAtSentenceEnd: Bool { breakAfter != nil }
+
+    /// About how long the rest of the reply takes to say, and how many
+    /// characters it is: what is made, by its frames; what isn't, by its
+    /// length at the reply's own pace so far (15 characters a second
+    /// before any piece is whole: 14 to 18 measured on four sentences of
+    /// the Premium English voice, 2026-12-12).
+    func timeLeft() -> (seconds: TimeInterval, characters: Int) {
+        let rate = audio.playFormat.sampleRate
+        let played = audio.playedFrames
+        let whole = scheduled.filter(\.finishedMaking)
+        let madeCharacters = whole.reduce(0) { $0 + $1.text.count }
+        let madeFrames = whole.reduce(AVAudioFramePosition(0)) { $0 + $1.frames }
+        let perCharacter = madeCharacters >= 20 ? Double(madeFrames) / rate / Double(madeCharacters) : 1.0 / 15
+        var seconds = 0.0
+        for piece in scheduled {
+            let end = piece.finishedMaking ? Double(piece.start + piece.frames)
+                : Double(piece.start) + Double(piece.text.count) * perCharacter * rate
+            seconds += max(0, end - Double(max(played, piece.start))) / rate
+        }
+        let waitingCharacters = waiting.reduce(0) { $0 + $1.text.count }
+        seconds += Double(waitingCharacters) * perCharacter
+        let unsaid = heard(upTo: played, margin: 0).unsaid.reduce(0) { $0 + $1.count }
+        return (seconds, unsaid + waitingCharacters)
+    }
+
+    /// Stop at the end of the piece playing now, a sentence (or a first
+    /// piece's clause), never in a word: `onBreakPoint` is asked once the
+    /// player is `VoiceText.breakInTail` from its end, inside the quiet the
+    /// synthesizer ends each piece with. Waits while the voice gives way or
+    /// is held, and comes to nothing if the reply has nothing after that
+    /// piece (it simply finishes), or is stopped first (`reset`). In a gap
+    /// between pieces, at once. False when nothing of the reply plays.
     @discardableResult
-    func stop() -> (heard: String, unsaid: String) {
+    func breakAtSentenceEnd() -> Bool {
+        guard isInReply, let piece = pieceInPlay else { return false }
+        breakAfter = piece.number
+        checkBreak()
+        return true
+    }
+
+    private func checkBreak() {
+        breakCheck?.cancel()
+        breakCheck = nil
+        guard let after = breakAfter else { return }
+        // Nothing after it: the reply ends there by itself.
+        let more = !replyFinished || !waiting.isEmpty || scheduled.contains { $0.number > after }
+        guard more else {
+            breakAfter = nil
+            return
+        }
+        var wait = 0.05
+        if !isUndecided {
+            let rate = audio.playFormat.sampleRate
+            let piece = scheduled.first { $0.number == after }
+            // Over already (a gap), or played to its tail.
+            let due = piece.flatMap { $0.finishedMaking ? $0.start + $0.frames - frames(VoiceText.breakInTail) : nil }
+            if piece == nil || after <= piecesOver || due.map({ audio.playedFrames >= $0 }) == true {
+                breakAfter = nil
+                _ = onBreakPoint?()
+                return
+            }
+            if let due { wait = min(0.25, max(0.01, Double(due - audio.playedFrames) / rate)) }
+        }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.checkBreak() }
+        }
+        breakCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    /// Stop for good: what was heard, and what was not said. `quietly`
+    /// leaves out the `interrupted:` line, for a stop that isn't the
+    /// user's (a break for an update, which logs its own).
+    @discardableResult
+    func stop(quietly: Bool = false) -> (heard: String, unsaid: String) {
         // Heard: only what played before it gave way, as the user was
         // talking over what played after. Said, for the echo test: all
         // that played, ducked too, as all of it reached the microphone.
@@ -458,7 +541,9 @@ final class VoiceSpeaker {
         let sounded = gaveWay.isEmpty ? heard : self.heard(upTo: played, margin: 0).heard
         let reached = sounded.count >= reachedBeforeCut.count ? sounded : reachedBeforeCut
         let rest = (unsaid + waiting.map(\.text)).joined(separator: " ")
-        VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
+        if !quietly {
+            VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
+        }
         reset()
         remember(reached)
         return (heard, rest)
@@ -557,6 +642,9 @@ final class VoiceSpeaker {
 
     private func reset() {
         generation += 1
+        breakAfter = nil
+        breakCheck?.cancel()
+        breakCheck = nil
         finishAfterSwitch = false
         synthesizer.stopSpeaking(at: .immediate)
         audio.stopPlayer()

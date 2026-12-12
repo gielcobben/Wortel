@@ -1023,9 +1023,12 @@ final class VoiceCallCard {
     /// label's tooltip. Until the state changes, or `seconds` when given.
     /// They were notes in a slot under the captions, kept empty most of the
     /// call so the card kept its height (2026-12-11).
-    func status(_ text: String, detail: String? = nil, for seconds: TimeInterval? = nil) {
+    /// `onClick`: the label does it when clicked, while this status shows
+    /// (a held turn, sent at once).
+    func status(_ text: String, detail: String? = nil, for seconds: TimeInterval? = nil, onClick: (() -> Void)? = nil) {
         statusToken += 1
         model.status = .init(text: text, detail: detail, timed: seconds != nil)
+        model.statusClick = onClick
         guard let seconds else { return }
         let token = statusToken
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
@@ -1034,6 +1037,12 @@ final class VoiceCallCard {
         }
     }
     private var statusToken = 0
+    /// Takes down the status `text`, if it is the one showing.
+    func clearStatus(_ text: String) {
+        guard model.status?.text == text else { return }
+        statusToken += 1
+        model.status = nil
+    }
 
     /// The call couldn't go on: why, where the words go, as there is no more
     /// to say.
@@ -1387,6 +1396,8 @@ final class VoiceCallModel {
     var shown = false
     /// In the row's label in place of the state (`VoiceCallCard.status`).
     var status: Status?
+    /// What clicking the label does while `status` shows, if anything.
+    @ObservationIgnored var statusClick: (() -> Void)?
     struct Status: Equatable {
         var text: String
         var detail: String?
@@ -2242,6 +2253,12 @@ struct VoiceCallCardView: View {
                     .layoutPriority(1)
                     // The label and which session it is with, as one thing.
                     .accessibilityLabel(spokenLabel(showsTitle && !title.isEmpty ? "\(label.text), \(title)" : label.text))
+                    // A status that does something when clicked (a held
+                    // turn: sent now), and only then a tap: the tooltip
+                    // says so, and a drag on the label moves the card as
+                    // before.
+                    .gesture(model.status != nil && model.statusClick != nil && model.waiting == nil && model.activity == nil
+                             ? TapGesture().onEnded { model.statusClick?() } : nil)
                 if showsTitle {
                     // Whole, or cut short with room for a few letters and the
                     // ellipsis, or left out with its gap: squeezed by a long

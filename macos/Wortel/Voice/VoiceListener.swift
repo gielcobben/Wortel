@@ -45,9 +45,21 @@ final class VoiceListener {
     /// (`VoiceText.UserLevel`): once three turns are in, a sound must reach
     /// the user's level less a margin to open it, and words heard with the
     /// gate shut and the voice quiet, that far under the user, are someone
-    /// else's and are dropped. False: the level is still learned and
-    /// logged, and the gate and the words are as before.
-    static let gateKnowsTheUser = true
+    /// else's and are dropped. False: watching only. The level is still
+    /// learned, a second gate with the user's opening level runs beside the
+    /// real one (`watchGate`), and every `level:` line and event says what it
+    /// would have done, while the gate's opening level and the words that
+    /// join a turn are exactly as they were before it existed.
+    ///
+    /// False since 2026-12-12, after the owner's third and fourth calls: it
+    /// needed three turns each call and the calls were short, so it kept out
+    /// one faint sound in three calls and dropped nothing of the owner's;
+    /// it is unproven beyond the one recording it was tuned on, with 1 to 4
+    /// dB to spare either side; and the mute button is now the owner's way
+    /// to talk to someone in the room. What would turn it back on: calls in
+    /// another room or with another person nearby whose `would have kept
+    /// out` lines are all someone else's, and none of the user's.
+    nonisolated static let gateKnowsTheUser = false
 
     /// Someone started talking (by loudness), or stopped.
     var onTalkingChanged: ((Bool) -> Void)?
@@ -97,6 +109,10 @@ final class VoiceListener {
     private var resultsTask: Task<Void, Never>?
     /// Only ever stepped on the audio thread.
     nonisolated(unsafe) private var gate = VoiceText.Gate()
+    /// Watching only (`gateKnowsTheUser` false): the same gate with the
+    /// user's opening level, stepped beside the real one for its kept-out
+    /// sounds alone. Only ever stepped on the audio thread.
+    nonisolated(unsafe) private var watchGate = VoiceText.Gate()
     nonisolated(unsafe) private var feeder: Feeder?
     /// The analyzer's sample rate, for the times `finalize` is given.
     private var analyzerRate: Double = 16_000
@@ -257,6 +273,41 @@ final class VoiceListener {
     private(set) var voiceAudible = false
     private var talking = false
     private var endTimer: DispatchWorkItem?
+
+    /// The pause is held past the word rule's (a Smart Turn hold, or
+    /// fillers alone), and the rule's own pause has run out: the turn waits
+    /// for the user to go on. `onHolding` says so, for the card.
+    private(set) var isHolding = false {
+        didSet { if isHolding != oldValue { onHolding?(isHolding) } }
+    }
+    var onHolding: ((Bool) -> Void)?
+    /// Sets `isHolding` once the rule's pause has run out.
+    private var holdingWork: DispatchWorkItem?
+    /// The turn has been held, and how many words it had then: what
+    /// follows them may close it (`VoiceText.closesHeldTurn`).
+    private var heldWords: Int?
+    /// The held turn was sent from the card (`sendHeldTurn`).
+    private var sentByUser = false
+
+    /// No longer holding: the pause ended, the user went on, the turn was
+    /// handed on or dropped.
+    private func stopHolding() {
+        holdingWork?.cancel()
+        holdingWork = nil
+        isHolding = false
+    }
+
+    /// The card's waiting line was clicked: the held turn goes now, as it
+    /// is, without the note that they trailed off.
+    func sendHeldTurn() {
+        guard isHolding, !talking, catchingUp == nil else { return }
+        sentByUser = true
+        mark("turn hold sent by=card")
+        VoiceAudio.log.notice("turn: held, sent from the card")
+        endTimer?.cancel()
+        stopHolding()
+        endTurn()
+    }
     /// When the gate last closed, while it is shut.
     private var gateClosedAt: Date?
     /// The most words the turn has had since the gate last closed: a result
@@ -553,6 +604,7 @@ final class VoiceListener {
             // already closed it, and the gap is fed as silence.
             afterCut.value = false
             gate = VoiceText.Gate()
+            watchGate = VoiceText.Gate()
             feeder?.bridgeGap(before: buffer)
         }
         feeder?.feed(buffer)
@@ -563,16 +615,20 @@ final class VoiceListener {
         let fed = fedSeconds
         // The user's level less the margin, once known (`UserLevel`).
         let floor = gateFloor.withLock { $0 }
+        // Acted on, or watched: the real gate's floor, or the watching one's.
+        let acts = Self.gateKnowsTheUser
         for index in levels.indices {
-            let keptBefore = gate.keptOut
-            let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice, floor: floor)
+            let keptBefore = acts ? gate.keptOut : watchGate.keptOut
+            let change = gate.step(level: levels[index], seconds: window, overVoice: overVoice, floor: acts ? floor : -160)
+            if !acts { _ = watchGate.step(level: levels[index], seconds: window, overVoice: overVoice, floor: floor) }
+            let counted = acts ? gate : watchGate
             // The rest of the buffer after this window: the gate hears of a
             // change in it only now, that much later.
             let after = Double(levels.count - 1 - index) * window
             let level = levels[index], open = gate.talking
             loudness.withLock { $0.add(level, endingAt: fed - after, gateOpen: open) }
-            if gate.keptOut != keptBefore {
-                let loudest = gate.keptOutLoudest, at = fed - after
+            if counted.keptOut != keptBefore {
+                let loudest = counted.keptOutLoudest, at = fed - after
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated { self?.keptOut(loudest: loudest, at: at, overVoice: overVoice) }
                 }
@@ -738,7 +794,9 @@ final class VoiceListener {
         lastTurnLoudness = nil
         let known = userLevel.add(loudness)
         guard let level = userLevel.level, let floor = userLevel.floor else { return }
-        if Self.gateKnowsTheUser { gateFloor.withLock { $0 = floor } }
+        // Read on the audio thread by the gate, or watching, by the gate
+        // beside it (`watchGate`).
+        gateFloor.withLock { $0 = floor }
         guard known else { return }
         mark("level user known user=\(Int(level.rounded())) floor=\(Int(floor.rounded())) turns=\(userLevel.levels.count)")
         VoiceAudio.log.notice("level: the user's level is known, \(Int(level.rounded()), privacy: .public) dBFS over \(self.userLevel.levels.count, privacy: .public) turns; a sound must reach \(Int(floor.rounded()), privacy: .public) dBFS to open the gate\(Self.gateKnowsTheUser ? "" : " (not acted on)", privacy: .public)")
@@ -749,8 +807,9 @@ final class VoiceListener {
     private func keptOut(loudest: Float, at: Double, overVoice: Bool) {
         guard let level = userLevel.level else { return }
         let user = Int(level.rounded()), margin = Int(VoiceText.UserLevel.margin), peak = Int(loudest.rounded())
-        mark("level kept sound loudest=\(peak) user=\(user) margin=\(margin) voice=\(overVoice ? "on" : "off")", at: at)
-        VoiceAudio.log.notice("level: a sound kept out, loudest \(peak, privacy: .public) dBFS, the user's level \(user, privacy: .public) dBFS, margin \(margin, privacy: .public) dB (over the voice: \(overVoice ? "yes" : "no", privacy: .public))")
+        let acted = Self.gateKnowsTheUser
+        mark("level kept sound loudest=\(peak) user=\(user) margin=\(margin) voice=\(overVoice ? "on" : "off") acted=\(acted ? "yes" : "no")", at: at)
+        VoiceAudio.log.notice("level: a sound \(acted ? "kept out" : "would have been kept out", privacy: .public), loudest \(peak, privacy: .public) dBFS, the user's level \(user, privacy: .public) dBFS, margin \(margin, privacy: .public) dB (over the voice: \(overVoice ? "yes" : "no", privacy: .public))")
     }
 
     /// Words heard with the gate shut and the voice quiet (or come while it
@@ -784,15 +843,18 @@ final class VoiceListener {
         }
         guard let (level, opens) = found else { return false }
         let far = !opens
-        let kept = far && Self.gateKnowsTheUser && !(keepsWordsFromAfar?(text) ?? false)
+        // What it would do, and whether it does (`gateKnowsTheUser`).
+        let wouldKeep = far && !(keepsWordsFromAfar?(text) ?? false)
+        let kept = wouldKeep && Self.gateKnowsTheUser
         let count = VoiceText.words(text).count
-        if lastFarMark.map({ $0.start != start || $0.end != end || $0.words != count || $0.kept != kept }) ?? true {
-            lastFarMark = (start, end, count, kept)
+        if lastFarMark.map({ $0.start != start || $0.end != end || $0.words != count || $0.kept != wouldKeep }) ?? true {
+            lastFarMark = (start, end, count, wouldKeep)
             let margin = Int(VoiceText.UserLevel.margin)
+            let verdict = kept ? "out" : wouldKeep ? "would-out" : "in"
             mark(String(format: "level words peak=%d user=%d margin=%d words=%d from=%.3f to=%.3f %@", Int(level.peak.rounded()),
-                        Int(user.rounded()), margin, count, start, end, kept ? "out" : "in"))
-            if kept {
-                VoiceAudio.log.notice("level: words with the gate shut kept out, peak \(Int(level.peak.rounded()), privacy: .public) dBFS, the user's level \(Int(user.rounded()), privacy: .public) dBFS, margin \(margin, privacy: .public) dB (\(count, privacy: .public) words)")
+                        Int(user.rounded()), margin, count, start, end, verdict))
+            if wouldKeep {
+                VoiceAudio.log.notice("level: words with the gate shut \(kept ? "kept out" : "would have been kept out", privacy: .public), peak \(Int(level.peak.rounded()), privacy: .public) dBFS, the user's level \(Int(user.rounded()), privacy: .public) dBFS, margin \(margin, privacy: .public) dB (\(count, privacy: .public) words)")
             }
         }
         return kept
@@ -920,6 +982,9 @@ final class VoiceListener {
         // The user's own words, if any, are timed from here.
         timing.restart(talking: talking)
         endTimer?.cancel()
+        stopHolding()
+        heldWords = nil
+        sentByUser = false
         stopCatchingUp()
         pauseFrom = nil
         let fed = fedSeconds
@@ -1019,6 +1084,7 @@ final class VoiceListener {
             wentOn()
             // The turn goes on: no pause, and no wait for recognition.
             endTimer?.cancel()
+            stopHolding()
             wholeCheck?.cancel()
             stopCatchingUp()
             pauseFrom = nil
@@ -1246,7 +1312,37 @@ final class VoiceListener {
         if VoiceText.onlyFillers(currentTurn), mayHoldFillers?() ?? true {
             pause = max(pause, VoiceText.smartTurnHoldWait)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, pause - Date().timeIntervalSince(started)), execute: work)
+        var holds = pause > rule + 1e-6
+        // The way out of a hold for a turn that was finished: the words
+        // after the held ones are only "that's it" (or the like). It goes
+        // at once, without them (`handOn`).
+        if let held = heldWords, VoiceText.closesHeldTurn(currentTurn, heldWords: held) != nil {
+            pause = 0
+            holds = false
+            mark("turn hold closed by=words")
+            VoiceAudio.log.notice("turn: held, the user closed it in words, sent now")
+        } else if holds {
+            // The words it waits on now, which "that's it" must follow.
+            heldWords = VoiceText.words(currentTurn).count
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, pause - elapsed), execute: work)
+        // Said on the card once the rule's own pause is over, so a pause
+        // the turn goes on from within it never shows.
+        holdingWork?.cancel()
+        holdingWork = nil
+        if holds, pause > 0 {
+            let show = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.talking, self.endTimer === work, !work.isCancelled else { return }
+                    self.isHolding = true
+                }
+            }
+            holdingWork = show
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, rule - elapsed), execute: show)
+        } else {
+            isHolding = false
+        }
     }
 
     /// The pause has run out. The turn is handed on once recognition has
@@ -1428,7 +1524,17 @@ final class VoiceListener {
     }
 
     private func handOn() {
-        let turn = currentTurn
+        var turn = currentTurn
+        stopHolding()
+        // A held turn the user closed with "that's it": sent without those
+        // words, and not as trailed off.
+        var closed = sentByUser
+        if let held = heldWords, let kept = VoiceText.closesHeldTurn(turn, heldWords: held) {
+            turn = kept
+            closed = true
+        }
+        heldWords = nil
+        sentByUser = false
         guard !turn.isEmpty else {
             // A sound with no words, even once recognition caught up with
             // it (a cough, a key): nothing to hand on, and its close is done
@@ -1460,7 +1566,7 @@ final class VoiceListener {
         }
         // A hold kept it open for the user to go on, and ran out with the
         // words unfinished: they trailed off (`VoiceText.trailedOffNote`).
-        let trailedOff = !handingOnAgain && Self.smartTurnHolds
+        let trailedOff = !handingOnAgain && !closed && Self.smartTurnHolds
             && judging.map { $0.heldTo != nil && pauseFrom == $0.close } == true
         if trailedOff { mark("turn trailed off") }
         // Handed on again for its late words: Smart Turn's lines were the

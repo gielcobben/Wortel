@@ -61,6 +61,9 @@ final class VoiceCall {
     private(set) var state: State = .starting {
         didSet {
             panel.show(state: state)
+            // A new state takes its status away; switching, the label
+            // still says so.
+            if audio.isSwitching, state != .ended, oldValue != state { panel.status(Self.switchingLabel) }
             NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
         }
     }
@@ -368,6 +371,7 @@ final class VoiceCall {
     private func connect() throws {
         let listener = self.listener
         audio.onMicBuffer = { buffer, levels in listener.hear(buffer, levels: levels) }
+        audio.onSwitch = { [weak self] event in self?.audioSwitched(event) }
         // A call's start is when recordings past their time go (`VoiceRecorder`).
         VoiceRecorder.queue.async { VoiceRecorder.sweep() }
         try audio.start()
@@ -505,6 +509,47 @@ final class VoiceCall {
         state = .ended
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: waiting)
+    }
+
+    // MARK: A change of device
+
+    static let switchingLabel = "Switching audio"
+    /// The status the switch's label covers, with the state it went with:
+    /// back once it is done, if the state is the same (a sleeping call's
+    /// "Say Hey Claude to wake").
+    private var statusBeforeSwitch: (status: VoiceCallModel.Status, state: State)?
+
+    /// Headphones in or out, AirPods connected: the engine stopped and is
+    /// being built again (`VoiceAudio`'s switch). The call carries on in the
+    /// state it was in: listening, thinking (the mind is untouched), asleep
+    /// (the wake phrase works once the microphone is back), or speaking,
+    /// from the start of the piece that was cut (`VoiceSpeaker.cut`). A
+    /// ringing or missed call has no engine, and hears none of this.
+    private func audioSwitched(_ event: VoiceAudio.SwitchEvent) {
+        guard state != .ended else { return }
+        switch event {
+        case .began:
+            VoiceAudio.log.notice("audio: the call was \(self.state.rawValue, privacy: .public) at the change")
+            // A timed status would outlive its time if put back: let go.
+            statusBeforeSwitch = panel.model.status.flatMap { $0.timed ? nil : ($0, state) }
+            speaker?.cut()
+            listener.cut()
+            panel.status(Self.switchingLabel, detail: "The microphone or speakers changed.")
+        case .done:
+            speaker?.carryOn()
+            listener.carriedOn()
+            if panel.model.status?.text == Self.switchingLabel {
+                if let before = statusBeforeSwitch, before.state == state {
+                    panel.status(before.status.text, detail: before.status.detail)
+                } else {
+                    panel.model.status = nil
+                }
+            }
+            statusBeforeSwitch = nil
+            VoiceAudio.log.notice("audio: the call carries on \(self.state.rawValue, privacy: .public)")
+        case .failed:
+            fail("The microphone or speakers changed and the call could not carry on.")
+        }
     }
 
     // MARK: Wiring
@@ -1476,6 +1521,7 @@ final class VoiceCall {
                 return false
             case .wait:
                 let why = speculation?.turn == turn ? "its reply is a speculation, not yet committed"
+                    : speaker.isSwitching ? "the audio is switching"
                     : speaker.isUndecided ? "the reply is \(speaker.isHeld ? "held" : speaker.isPaused ? "paused" : "ducked") by a sound"
                     : !marked ? "its start in the stream"
                     : announcement == .none ? "the turn's late words may still come"

@@ -317,6 +317,14 @@ final class VoiceListener {
     /// The microphone's buffers, with their loudness window by window
     /// (`VoiceAudio`). The gate steps once a window. Audio thread.
     nonisolated func hear(_ buffer: AVAudioPCMBuffer, levels: UnsafeBufferPointer<Float>) {
+        if afterCut.value {
+            // The first buffer from the new engine after a change of device
+            // (`cut`): the gate starts afresh, closed, as the main thread
+            // already closed it, and the gap is fed as silence.
+            afterCut.value = false
+            gate = VoiceText.Gate()
+            feeder?.bridgeGap(before: buffer)
+        }
         feeder?.feed(buffer)
         guard !levels.isEmpty else { return }
         let overVoice = voiceIsSpeaking.value
@@ -336,6 +344,36 @@ final class VoiceListener {
                 }
             }
         }
+    }
+
+    /// Set by `cut`, cleared by the audio thread at the next buffer.
+    nonisolated let afterCut = LockedFlag()
+
+    /// The microphone went away under the call (`VoiceAudio`'s switch):
+    /// nothing is heard until the new engine is up, and words said
+    /// meanwhile are lost. A gate open now closes here, so a turn under way
+    /// ends after the usual pause with what it has, its end waiting for
+    /// recognition as ever (bounded by `VoiceText.recognitionLag`). The
+    /// first buffer after the gap starts a fresh gate and feeds the
+    /// analyzer silence for the gap (`Feeder.bridgeGap`): the analyzer's
+    /// format is ours, not the device's, so its session and its input
+    /// stream carry on, and the fed audio's time, `audioNow` and a
+    /// recording's file keep counting with the clock.
+    func cut() {
+        mark("device change")
+        afterCut.value = true
+        guard talking else { return }
+        VoiceAudio.log.notice("audio: the gate was open at the change, closed there")
+        // Not a sound without words: its words were cut off. Closed where
+        // the last audio fed ends, so the turn's wait for recognition asks
+        // for nothing past what was fed (`catchUp`).
+        opening = nil
+        talkingChanged(false, run: 0, heardAfter: 0, at: fedSeconds, loudest: -160, overVoice: voiceIsSpeaking.value)
+    }
+
+    /// The new engine is up and its microphone heard.
+    func carriedOn() {
+        mark("device ready")
     }
 
     func stop() {
@@ -1068,6 +1106,50 @@ final class VoiceListener {
             // events are timed against it.
             recording.withLock { $0 }?.take(buffer, fedStart: start)
         }
+
+        /// Silence for the time no audio came (a change of device, `cut`),
+        /// fed before `buffer`, the first after it: from when the last
+        /// buffer was fed to when this one began, as the clock says, up to
+        /// `maxGap`, in buffers of `gapPiece`. Words then are lost either
+        /// way; this keeps the fed audio's time with the clock, so
+        /// `audioNow` never steps back (it runs up to 0.25 s past what was
+        /// fed) and a recording's file stays one stretch of time. The
+        /// converter starts afresh: the device's format may have changed,
+        /// and the old one's filter holds the old device's last samples.
+        func bridgeGap(before buffer: AVAudioPCMBuffer) {
+            converter = nil
+            let last = fed.withLock { $0.at }
+            guard last > 0 else { return }
+            let since = Double(DispatchTime.now().uptimeNanoseconds &- last) / 1e9
+            let gap = min(Self.maxGap, since - Double(buffer.frameLength) / buffer.format.sampleRate)
+            let total = AVAudioFrameCount(max(0, gap) * target.sampleRate)
+            guard total > 0 else { return }
+            // The fed time moves once, by the whole gap: moved a piece at a
+            // time, `audioNow` read between two pieces would step back from
+            // the 0.25 s past what was fed it reads in the gap.
+            let now = DispatchTime.now().uptimeNanoseconds
+            let start = fed.withLock { fed -> Double in
+                let start = fed.seconds
+                fed.seconds += Double(total) / target.sampleRate
+                fed.at = now
+                return start
+            }
+            let piece = AVAudioFrameCount(Self.gapPiece * target.sampleRate)
+            var done: AVAudioFrameCount = 0
+            while done < total {
+                let n = min(total - done, piece)
+                guard let silence = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: n) else { return }
+                silence.frameLength = n
+                for channel in UnsafeMutableAudioBufferListPointer(silence.mutableAudioBufferList) {
+                    if let data = channel.mData { memset(data, 0, Int(channel.mDataByteSize)) }
+                }
+                inputs.yield(AnalyzerInput(buffer: silence))
+                recording.withLock { $0 }?.take(silence, fedStart: start + Double(done) / target.sampleRate)
+                done += n
+            }
+        }
+        static let maxGap: Double = 10
+        static let gapPiece: Double = 0.1
 
         func feed(_ buffer: AVAudioPCMBuffer) {
             if buffer.format == target {

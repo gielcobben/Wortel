@@ -81,7 +81,18 @@ final class VoiceSpeaker {
     /// Paused, held or ducked: whether the reply will be heard isn't
     /// settled yet. Acting tools wait (`VoiceText.toolDecision`), and so
     /// does a hang-up the reply asked for (`VoiceCall.carryOutAfterSpeaking`).
-    var isUndecided: Bool { isPaused || isHeld || isDucked }
+    /// Switching too (`cut`): the user can't be heard then, so nothing may
+    /// go ahead on their silence.
+    var isUndecided: Bool { isPaused || isHeld || isDucked || isSwitching }
+    /// The sound device changed under the call (`cut`), until the new one
+    /// is up (`carryOn`): nothing is made or played.
+    private(set) var isSwitching = false
+    /// When the switch began, for the cancel windows it cut (`carryOn`).
+    private var switchBegan: Date?
+    /// What of the reply had reached the microphone when a switch cut it:
+    /// the echo test's words (`recentlySaid`, `saidSinceDuck`) until the
+    /// piece played again has gone past it. Empty between replies.
+    private var reachedBeforeCut = ""
     /// Ducked or paused by a sound over the voice: the call is judging it.
     var isGivingWay: Bool { isPaused || isDucked }
 
@@ -174,9 +185,18 @@ final class VoiceSpeaker {
         // stopped player's 0, would drop the user's words that matched
         // them as echo.
         guard isSpeaking || !scheduled.isEmpty, firstAudioSent else { return earlier }
-        // A little past the speaker, for markers that run a few ms early.
-        let now = heard(upTo: audio.playedFrames + frames(0.3), margin: 0).heard
+        let now = playedSoFar()
         return [earlier, now].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// The reply as far as it has reached the microphone: a little past the
+    /// speaker, for markers that run a few ms early, and never less than
+    /// what had played when a switch cut it (`reachedBeforeCut`): the piece
+    /// cut is played again from its start, and its echo from before the
+    /// cut can still be on its way.
+    private func playedSoFar() -> String {
+        let now = heard(upTo: audio.playedFrames + frames(0.3), margin: 0).heard
+        return now.count >= reachedBeforeCut.count ? now : reachedBeforeCut
     }
     private var said = ""
     private var finishedAt: Date?
@@ -340,6 +360,79 @@ final class VoiceSpeaker {
         reset()
     }
 
+    // MARK: A change of device
+
+    /// The sound device changed and the engine is down (`VoiceAudio`'s
+    /// switch): what was playing is cut. The piece cut, and every piece
+    /// after it, is made again from its start once the new engine is up
+    /// (`carryOn`), so the user hears a short repeat, never a hole. Until
+    /// then it counts as not heard: the clock goes back to its start
+    /// (`VoiceAudio.continueClock`), so `stop` doesn't count it and a tool
+    /// it announces waits for it. Pieces over before stay over. Made again
+    /// rather than kept: the synthesizer's path is the one every piece
+    /// takes, and a piece half made at the cut needs it anyway. What had
+    /// reached the microphone stays the echo test's (`reachedBeforeCut`).
+    /// Paused, held or ducked, it stays so; a stretch it gave way over that
+    /// is to be played again is forgotten, as it will be heard this time.
+    ///
+    /// Stopping an engine calls every scheduled buffer's played-back
+    /// callback at once, as if played (measured 2026-12-12): the
+    /// generation moves on, so they count for nothing.
+    func cut() {
+        guard !isSwitching else { return }
+        let played = audio.playedFrames
+        let reached = heard(upTo: played + frames(0.3), margin: 0).heard
+        if reached.count > reachedBeforeCut.count { reachedBeforeCut = reached }
+        isSwitching = true
+        switchBegan = Date()
+        lastProgress = Date()
+        generation += 1
+        synthesizer.stopSpeaking(at: .immediate)
+        making = false
+        buffersInFlight = 0
+        let cutAt = scheduled.firstIndex { $0.number > piecesOver }
+        let from = cutAt.map { scheduled[$0].start } ?? played
+        let again = cutAt.map { scheduled.count - $0 } ?? 0
+        if let cutAt {
+            waiting = scheduled[cutAt...].map { (text: $0.text, number: $0.number) } + waiting
+            scheduled.removeSubrange(cutAt...)
+        }
+        gaveWay = gaveWay.compactMap { stretch in
+            guard let to = stretch.to else { return (min(stretch.from, from), nil) }
+            return stretch.from < from ? (stretch.from, min(to, from)) : nil
+        }
+        audio.continueClock(from: from)
+        noteAudible()
+        guard again > 0 else { return }
+        let rate = audio.playFormat.sampleRate
+        VoiceAudio.log.notice("audio: the voice was cut, \(again, privacy: .public) pieces to make again from \(String(format: "%.2f", Double(from) / rate), privacy: .public) s into the reply (\(String(format: "%.2f", Double(max(0, played - from)) / rate), privacy: .public) s of the cut piece had played)")
+    }
+
+    /// The new engine is up and hears the microphone: the pieces cut are
+    /// made again and play, unless paused or held. Words over from the
+    /// last cancel window before the cut on are over now
+    /// (`VoiceText.cancelWindow`): the user couldn't be heard during the
+    /// switch, so a send they announced gets its whole window after it, as
+    /// after a resume.
+    func carryOn() {
+        guard isSwitching else { return }
+        let now = Date()
+        isSwitching = false
+        lastProgress = now
+        if let began = switchBegan?.addingTimeInterval(-VoiceText.cancelWindow) {
+            let moved = overTimes.filter { $0.value >= began }.keys
+            for number in moved { overTimes[number] = now }
+            if !moved.isEmpty { onPlayed?() }
+        }
+        switchBegan = nil
+        makeNext()
+        // A reply that finished meanwhile, all of it played before the cut,
+        // is over now; one stopped meanwhile has nothing left to finish.
+        if !scheduled.isEmpty { finishIfDone() }
+        noteAudible()
+        if !isUndecided { onSettled?() }
+    }
+
     /// Stop for good: what was heard, and what was not said.
     @discardableResult
     func stop() -> (heard: String, unsaid: String) {
@@ -349,7 +442,10 @@ final class VoiceSpeaker {
         let played = audio.playedFrames
         let (all, unsaid) = heard(upTo: played, margin: frames(0.15))
         let heard = heardLeavingOut(gaveWay, of: all, upTo: played)
-        let reached = gaveWay.isEmpty ? heard : self.heard(upTo: played, margin: 0).heard
+        // A piece a switch cut is heard only once played again (`cut`), but
+        // its start reached the microphone before.
+        let sounded = gaveWay.isEmpty ? heard : self.heard(upTo: played, margin: 0).heard
+        let reached = sounded.count >= reachedBeforeCut.count ? sounded : reachedBeforeCut
         let rest = (unsaid + waiting.map(\.text)).joined(separator: " ")
         VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
         reset()
@@ -402,7 +498,7 @@ final class VoiceSpeaker {
     /// paused voice is quiet and gets the tail test.
     var saidSinceDuck: String? {
         guard isDucked, !isPaused, let duck = gaveWay.last, duck.to == nil else { return nil }
-        let now = heard(upTo: audio.playedFrames + frames(0.3), margin: 0).heard
+        let now = playedSoFar()
         let before = heard(upTo: max(0, duck.from - frames(VoiceText.duckLookBack)), margin: 0).heard
         return now.split(separator: " ").dropFirst(before.split(separator: " ").count).joined(separator: " ")
     }
@@ -453,11 +549,12 @@ final class VoiceSpeaker {
         isHeld = false
         gaveWay = []
         gaveWayAt = nil
+        reachedBeforeCut = ""
         audio.duck(false)
         isDucked = false
         noteAudible()
         // Dropped pieces are over: a tool waiting on them asks again, and
-        // finds its turn withdrawn.
+        // finds its turn withdrawn. A switch under way stays (`carryOn`).
         if piecesOver < piecesSaid {
             let now = Date()
             for number in (piecesOver + 1)...piecesSaid { overTimes[number] = now }
@@ -484,7 +581,8 @@ final class VoiceSpeaker {
     static let cushionFrames: AVAudioFramePosition = 9_600
 
     private func makeNext() {
-        guard !making, !waiting.isEmpty else { return }
+        // Switching: made once the new engine is up (`carryOn`).
+        guard !making, !isSwitching, !waiting.isEmpty else { return }
         making = true
         let (text, number) = waiting.removeFirst()
         let utterance = AVSpeechUtterance(string: text)
@@ -591,6 +689,15 @@ final class VoiceSpeaker {
 
     private func played(generation: Int, index: Int) {
         guard generation == self.generation else { return }
+        // The engine stopped, by itself: stopping calls every scheduled
+        // buffer's callback as if it had played (measured 2026-12-12). Not
+        // played, and the engine needs building again. Counted, a change of
+        // device would have finished the reply unheard and let a send it
+        // announced go ahead.
+        guard audio.isRunning else {
+            if !audio.isSwitching { audio.stoppedByItself() }
+            return
+        }
         buffersInFlight -= 1
         lastProgress = Date()
         if scheduled.indices.contains(index) { scheduled[index].inFlight -= 1 }
@@ -629,6 +736,7 @@ final class VoiceSpeaker {
         // The player's clock starts again: frames from this reply mean
         // nothing in the next.
         gaveWay = []
+        reachedBeforeCut = ""
         noteAudible()
         onFinished?()
     }

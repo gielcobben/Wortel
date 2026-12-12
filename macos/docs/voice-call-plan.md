@@ -40,7 +40,6 @@ of each phase, with the list under "The owner checks" for that phase.
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
 | 3. Smart | D | The echo rule on final results | small | Recording and replay are built (2026-12-11); this waits for recorded calls with the voice's echo in them |
-| | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
 | | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
 | 4. Polish | F | What the voice says and what stops it | small | Dashes spoken, "got it" stops the voice, a false wake |
 | | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
@@ -86,9 +85,34 @@ once, and the file plays in QuickTime. Then replay it in both modes
 (`voice-call.md`, "Replaying it") with a marks file.
 
 **After phase 3**: pausing mid-thought ("so I want to... hmm... change the
-header") isn't cut off; a finished sentence is answered sooner than before;
-plugging in headphones or connecting AirPods mid-call carries on, in Dutch
-and in English.
+header") isn't cut off; a finished sentence is answered sooner than before.
+
+**A change of device** (step E, built 2026-12-12 and proved only offline,
+`voice-call.md`, "A change of device"). Each of these while it speaks (a
+long reply), while it listens, and asleep, in one call, with the log
+open (`log stream --level debug --predicate 'category == "voice-call"'`,
+or `log show` after):
+
+1. Wired headphones in, then out.
+2. AirPods connected (put in the ears, or chosen in the menu bar), then
+   disconnected (back in the case).
+
+Each time the label says "Switching audio" for about a second (AirPods
+perhaps two or three), then the state it was in. Speaking, the sentence
+that was cut is said again from its start, with no hole and no garble.
+Listening, say something after the switch: it is heard and answered.
+Asleep, "hey Claude" after the switch wakes it. The log has, in order:
+`audio: the device changed (...)`, `audio: the call was <state> at the
+change`, while speaking `audio: the voice was cut, ...`, any
+`audio: another change in the switch`, then `audio: switched in N ms (...,
+try 1): input A Hz ... to input B Hz ...` with the new rates (AirPods'
+microphone most likely 16 or 24 kHz), and `audio: the call carries on
+<state>`. Worth writing down: how many changes one plug-in posts, N, and
+whether `engine running` said yes or no. A `the switch failed` line, or a
+call ended with "The microphone or speakers changed and the call could not
+carry on.", is a failure to report with its error code. On AirPods the rest
+of the Mac's sound drops to call quality while the call is on: expected
+(Apple's support article 102217).
 
 **After phase 4**: listed with its steps.
 
@@ -172,34 +196,6 @@ card's pure parts (`pacedWords`, `sameWord`, `mergeWords`) moved into
 
 Touches: `VoiceListener.swift`, `VoiceText.swift`, `VoiceTextTests.swift`,
 `voice-call.md`.
-
-## E. A device change mid-call
-
-Nothing in `Voice/` listens for `AVAudioEngineConfigurationChange`. Apple's
-documentation says that on a change of hardware format the engine stops and
-uninitialises itself, and that reconnecting and restarting is the app's job;
-voice processing can't be turned on while the engine runs. So plugging in
-headphones or connecting AirPods mid-call most likely leaves a card that
-says Listening over a dead engine. Not yet tried in a call: try it first and
-write down what happens.
-
-- Observe the notification on the call's engine. Outside the handler (never
-  tear the engine down inside it), stop the taps, rebuild the engine with
-  voice processing, reconnect the player at the new format, start again and
-  carry on in the state the call was in. What the voice was saying is said
-  again from the piece that was cut.
-- The label says "Switching audio" while it happens. If it fails twice, the
-  call ends with the reason on the card.
-- A Bluetooth microphone makes the Mac play everything in call quality while
-  it is in use (Apple's own support article). Nothing to fix; say it in
-  `voice-call.md`.
-
-Touches: `VoiceAudio.swift`, `VoiceListener.swift`, `VoiceSpeaker.swift`
-(formats), `VoiceCall.swift`.
-
-Proof: by the owner's hand, since it needs the devices: wired headphones in
-and out, AirPods connected and disconnected, each while it speaks and while
-it listens.
 
 ## 6. Smart Turn
 

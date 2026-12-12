@@ -17,14 +17,27 @@ import os
 /// the gate) and handed on through `onMicBuffer`, which must not touch
 /// main-thread state. Everything else is main-thread only, but for a
 /// recording's writer (`VoiceRecorder`, Debug's Record This Call).
+///
+/// A change of microphone or speakers under the call (headphones in or
+/// out, AirPods connected) stops the engine: Apple's documentation of
+/// `AVAudioEngineConfigurationChangeNotification` says the engine "stops
+/// itself" and posts it, and that the app "must reestablish connections if
+/// the connection formats need to change (e.g. in an input node chain,
+/// connections must follow the hardware sample rate". Nothing listened for
+/// it until 2026-12-12, and the call went on saying Listening over a dead
+/// microphone. Now the engine is built again (`changed`, `rebuild`).
 @available(macOS 26.0, *)
 final class VoiceAudio {
     nonisolated static let log = Logger(subsystem: "com.gielcobben.Wortel", category: "voice-call")
-    let engine = AVAudioEngine()
+    /// A new one after each change of device (`rebuild`): the same steps
+    /// as the call's start, so the one path proven at every start is the
+    /// one a switch takes.
+    private(set) var engine = AVAudioEngine()
     /// The voice's player. Paused, played, stopped and made quieter only
     /// here (`pausePlayer`, `playPlayer`, `stopPlayer`, `duck`), so
-    /// `playedFrames` and its volume stay right whoever does it.
-    private let player = AVAudioPlayerNode()
+    /// `playedFrames` and its volume stay right whoever does it. A new one
+    /// with each engine: a node belongs to one engine.
+    private var player = AVAudioPlayerNode()
     /// Ducked: the voice plays at `VoiceText.duckedVolume` while a sound
     /// over it is judged (`VoiceSpeaker.duck`).
     private(set) var isDucked = false
@@ -38,7 +51,14 @@ final class VoiceAudio {
     /// never goes back within a reply: on a resume the live value, less the
     /// output's latency, starts below what was held at the pause.
     private var playedFloor: AVAudioFramePosition = 0
+    /// Added to the player's own sample time: where its clock carries on
+    /// from after a switch (`continueClock`), so a reply's frames keep
+    /// counting on from where the cut piece starts. 0 once stopped.
+    private var clockOffset: AVAudioFramePosition = 0
     /// What the player plays: every voice's buffers are converted to this.
+    /// Fixed, whatever the device: the mixer converts it to the speakers'
+    /// rate, so buffers already made and every frame count stay good across
+    /// a change of device.
     let playFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
 
     /// Each microphone buffer, mono, with its loudness in dBFS window by
@@ -59,8 +79,34 @@ final class VoiceAudio {
     /// the call's meter. Written on the audio thread, read on main.
     let micLevel = OSAllocatedUnfairLock<Float>(initialState: -160)
     let voiceLevel = OSAllocatedUnfairLock<Float>(initialState: -160)
+    /// The microphone's buffers so far: a switch is over once one comes
+    /// from the new engine (`waitForMicrophone`). Written on the audio
+    /// thread.
+    let micBuffers = OSAllocatedUnfairLock<Int>(initialState: 0)
+    /// Which build's taps may hand on what they get (`build`), 0 for none
+    /// since a cut: a buffer of the old engine still on its way after a
+    /// switch began is dropped, so the listener takes the first one after
+    /// the gap from the new engine (`VoiceListener.cut`).
+    private let liveBuild = OSAllocatedUnfairLock<Int>(initialState: 0)
+    private var builds = 0
+
+    /// Between `start` and `stop`: only then is a change of device ours to
+    /// carry through.
+    private(set) var isStarted = false
 
     func start() throws {
+        isStarted = true
+        try build()
+    }
+
+    /// The engine as the call needs it: voice processing on, the speakers
+    /// at the microphone's rate, the player, both taps, started. At the
+    /// call's start and after each change of device, on a new engine.
+    private func build() throws {
+        observeChanges()
+        builds += 1
+        let build = builds
+        liveBuild.withLock { $0 = build }
         let input = engine.inputNode
         // Before the engine starts: voice processing can't be turned on while
         // it runs.
@@ -82,35 +128,265 @@ final class VoiceAudio {
         let speakerFormat = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1)
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: speakerFormat)
 
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+        attachPlayer(build: build)
 
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            guard let self, let mono = Self.firstChannel(of: buffer) else { return }
+            guard let self, self.liveBuild.withLock({ $0 }) == build, let mono = Self.firstChannel(of: buffer) else { return }
+            self.micBuffers.withLock { $0 += 1 }
             let level = Self.loudness(of: mono)
             self.micLevel.withLock { $0 = level }
             let count = Self.windowLoudness(of: mono, into: self.windowLevels)
             self.onMicBuffer?(mono, UnsafeBufferPointer(rebasing: self.windowLevels[0..<count]))
         }
+        engine.prepare()
+        try engine.start()
+        formats = Formats(input: format, output: engine.outputNode.outputFormat(forBus: 0))
+    }
+
+    /// The player on the engine at `playFormat`, with its level tap.
+    private func attachPlayer(build: Int) {
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
         player.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
-            guard let self else { return }
+            guard let self, self.liveBuild.withLock({ $0 }) == build else { return }
             let level = Self.loudness(of: buffer)
             self.voiceLevel.withLock { $0 = level }
         }
-        engine.prepare()
-        try engine.start()
+    }
+
+    /// Both taps off. The player's only while it is on an engine: on a
+    /// node on none, removing a tap raises an exception ("NULL != engine",
+    /// measured 2026-12-12), as for a call whose sound never started (a
+    /// ring declined) or a build that failed before the player was on it.
+    private func removeTaps() {
+        engine.inputNode.removeTap(onBus: 0)
+        if player.engine != nil { player.removeTap(onBus: 0) }
     }
 
     func stop() {
-        engine.inputNode.removeTap(onBus: 0)
-        player.removeTap(onBus: 0)
+        isStarted = false
+        switchWork?.cancel()
+        switchWork = nil
+        switching = nil
+        stopObserving()
+        removeTaps()
         stopPlayer()
         engine.stop()
     }
 
+    // MARK: A change of device. Main thread.
+
+    /// The device's formats as the engine was last built, for the log: the
+    /// microphone's side after voice processing, and the speakers'.
+    struct Formats {
+        var input: AVAudioFormat?
+        var output: AVAudioFormat?
+
+        var description: String {
+            func one(_ format: AVAudioFormat?) -> String {
+                format.map { "\(Int($0.sampleRate)) Hz \($0.channelCount) ch" } ?? "-"
+            }
+            return "input \(one(input)), output \(one(output))"
+        }
+    }
+    private(set) var formats = Formats()
+
+    /// A switch began (the engine is down: what plays is cut, the
+    /// microphone gone), is done (the microphone is heard again on a new
+    /// engine), or failed twice (the call can't go on).
+    enum SwitchEvent { case began, done, failed }
+    var onSwitch: ((SwitchEvent) -> Void)?
+
+    /// How long after the last change notification the engine is built
+    /// again. The notifications of one change come in a burst (connecting
+    /// a Bluetooth headset posts several as its routes and formats settle),
+    /// and the documentation gives no time to wait; building too early
+    /// costs only another switch, as the new engine posts its own
+    /// notification when the device changes again. Half a second absorbs a
+    /// burst and keeps a wired switch short.
+    static let settle: TimeInterval = 0.5
+    /// After a failed try, how long before the second: a device still
+    /// settling has had about two seconds by then.
+    static let retryAfter: TimeInterval = 1.5
+    /// How long a started engine has to hand over its first microphone
+    /// buffer before the try counts as failed: a started engine whose
+    /// microphone stays silent is the very failure this is for.
+    static let microphoneWithin: TimeInterval = 2
+    /// The longest a switch may take, however many changes keep coming: a
+    /// device that never settles ends the call rather than leaving it
+    /// switching for ever.
+    static let switchLimit: TimeInterval = 10
+
+    /// The switch under way: when it began, the formats before it, the
+    /// failed tries since the last change notification, and the changes
+    /// seen. Nil when none is.
+    private struct Switching {
+        let began: Date
+        let before: Formats
+        var failures = 0
+        var tries = 0
+        var changes = 1
+    }
+    private var switching: Switching?
+    private var switchWork: DispatchWorkItem?
+    private var changeObserver: NSObjectProtocol?
+
+    /// From a change until the microphone is heard on the new engine: the
+    /// player plays nothing, and its clock holds (`continueClock`).
+    var isSwitching: Bool { switching != nil }
+
+    /// The engine, running: false from the moment it stops itself, before
+    /// the main thread hears of the change.
+    var isRunning: Bool { switching == nil && engine.isRunning }
+
+    private func observeChanges() {
+        stopObserving()
+        let id = ObjectIdentifier(engine)
+        // Never touch the engine here: the notification comes on an
+        // internal queue, and the documentation says tearing the engine
+        // down from its handler can deadlock.
+        changeObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, ObjectIdentifier(self.engine) == id else { return }
+                self.changed("a change notification")
+            }
+        }
+    }
+
+    private func stopObserving() {
+        if let changeObserver { NotificationCenter.default.removeObserver(changeObserver) }
+        changeObserver = nil
+    }
+
+    /// A played-back callback came while the engine wasn't running and no
+    /// switch was under way: the engine stopped by itself (stopping flushes
+    /// every scheduled buffer's callback, measured 2026-12-12). Carried
+    /// through as a change of device: the only way back is a new engine.
+    func stoppedByItself() {
+        changed("stopped by itself")
+    }
+
+    /// The device changed under the engine, or it stopped: everything on it
+    /// is cut at once (`cut`), and it is built again once the changes have
+    /// settled (`settle`). Later changes in the same switch start the wait
+    /// again and forget earlier failures: the device has moved on since.
+    private func changed(_ why: String) {
+        guard isStarted else { return }
+        switchWork?.cancel()
+        if var current = switching {
+            current.changes += 1
+            current.failures = 0
+            switching = current
+            // A new engine already up, waiting for its microphone: down
+            // again too.
+            cut()
+            VoiceAudio.log.notice("audio: another change in the switch (\(current.changes, privacy: .public) so far, \(why, privacy: .public))")
+        } else {
+            VoiceAudio.log.notice("audio: the device changed (\(why, privacy: .public), engine running: \(self.engine.isRunning ? "yes" : "no", privacy: .public)), switching from \(self.formats.description, privacy: .public)")
+            switching = Switching(began: Date(), before: formats)
+            cut()
+            onSwitch?(.began)
+        }
+        later(Self.settle) { [weak self] in self?.tryRebuild() }
+    }
+
+    /// Everything on the engine stopped: the taps, the player, the engine
+    /// (stopped already, by itself; stopped again in case it wasn't). The
+    /// player's scheduled buffers are dropped with it, and their callbacks
+    /// come as if played: `VoiceSpeaker.cut` ignores them. The meters read
+    /// nothing.
+    private func cut() {
+        liveBuild.withLock { $0 = 0 }
+        pausing?.cancel()
+        pausing = nil
+        removeTaps()
+        engine.stop()
+        micLevel.withLock { $0 = -160 }
+        voiceLevel.withLock { $0 = -160 }
+    }
+
+    private func later(_ seconds: TimeInterval, _ body: @escaping () -> Void) {
+        let work = DispatchWorkItem(block: body)
+        switchWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func tryRebuild() {
+        guard isStarted, var current = switching else { return }
+        guard Date().timeIntervalSince(current.began) < Self.switchLimit else {
+            return giveUp("the device didn't settle in \(Int(Self.switchLimit)) s")
+        }
+        current.tries += 1
+        switching = current
+        let heard = micBuffers.withLock { $0 }
+        do {
+            try rebuild()
+        } catch {
+            return failed("error \((error as NSError).code)")
+        }
+        waitForMicrophone(after: heard, until: Date().addingTimeInterval(Self.microphoneWithin))
+    }
+
+    /// A new engine and player, built as at the call's start (`build`).
+    /// Not the old engine restarted: voice processing is set up only on a
+    /// stopped engine, and its formats are read fresh this way. The old
+    /// one is stopped and let go here, on main, never in the notification's
+    /// handler. Its taps are gone (`cut`), so nothing of it reaches the
+    /// call. The clock and the duck carry over (`continueClock`, `volume`).
+    private func rebuild() throws {
+        stopObserving()
+        removeTaps()
+        engine.stop()
+        engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
+        heldAtPause = nil
+        try build()
+    }
+
+    /// Done once the new engine's microphone hands over a buffer; a try
+    /// that started but whose microphone stays silent has failed.
+    private func waitForMicrophone(after heard: Int, until: Date) {
+        guard let current = switching else { return }
+        if micBuffers.withLock({ $0 }) > heard {
+            switching = nil
+            let took = Int(Date().timeIntervalSince(current.began) * 1000)
+            VoiceAudio.log.notice("audio: switched in \(took, privacy: .public) ms (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)): \(current.before.description, privacy: .public) to \(self.formats.description, privacy: .public)")
+            onSwitch?(.done)
+            return
+        }
+        guard Date() < until else {
+            cut()
+            return failed("no microphone audio \(Int(Self.microphoneWithin * 1000)) ms after the start")
+        }
+        later(0.05) { [weak self] in self?.waitForMicrophone(after: heard, until: until) }
+    }
+
+    /// One more try after `retryAfter`, or the call ends.
+    private func failed(_ why: String) {
+        guard var current = switching else { return }
+        current.failures += 1
+        switching = current
+        guard current.failures >= 2 else {
+            VoiceAudio.log.notice("audio: the switch failed (\(why, privacy: .public), try \(current.tries, privacy: .public)), trying again in \(Int(Self.retryAfter * 1000), privacy: .public) ms")
+            return later(Self.retryAfter) { [weak self] in self?.tryRebuild() }
+        }
+        giveUp(why)
+    }
+
+    private func giveUp(_ why: String) {
+        guard let current = switching else { return }
+        let took = Int(Date().timeIntervalSince(current.began) * 1000)
+        VoiceAudio.log.error("audio: the switch failed (\(why, privacy: .public), try \(current.tries, privacy: .public), \(took, privacy: .public) ms after the change), the call ends")
+        onSwitch?(.failed)
+    }
+
     // MARK: The player. Main thread.
 
-    var isPlaying: Bool { player.isPlaying }
+    /// Not while switching: the player then belongs to an engine that is
+    /// down, or to none yet.
+    var isPlaying: Bool { switching == nil && player.isPlaying }
 
     func schedule(_ buffer: AVAudioPCMBuffer, whenPlayed: @escaping AVAudioPlayerNodeCompletionHandler) {
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack, completionHandler: whenPlayed)
@@ -118,13 +394,28 @@ final class VoiceAudio {
 
     /// Plays, at its volume: full, or ducked. From a pause the mixer fades
     /// it in from silence (about 25 ms), so it doesn't click; a fade to a
-    /// pause not yet done turns back from where it got to.
+    /// pause not yet done turns back from where it got to. Not while the
+    /// engine is down: in the moment between it stopping itself and the
+    /// main thread hearing of it, the speaker may still ask.
     func playPlayer() {
+        guard isRunning else { return }
         pausing?.cancel()
         pausing = nil
         player.volume = volume
         player.play()
         heldAtPause = nil
+    }
+
+    /// After a switch: the clock reads `frame` until the new player has
+    /// played past it, and counts on from there (`VoiceSpeaker.cut`: the
+    /// start of the piece that was cut, played again from its start). Not
+    /// paused: a pause the speaker keeps holds the new player unplayed.
+    func continueClock(from frame: AVAudioFramePosition) {
+        pausing?.cancel()
+        pausing = nil
+        heldAtPause = nil
+        playedFloor = frame
+        clockOffset = frame
     }
 
     /// Silent within `VoiceText.fadeToPause`, keeping what is scheduled:
@@ -135,7 +426,9 @@ final class VoiceAudio {
     /// latency off. The fade's 30 ms are still played, at most a short
     /// word's start, and count as played.
     func pausePlayer() {
-        guard pausing == nil, heldAtPause == nil else { return }
+        // Switching, nothing plays: the speaker's pause keeps the new player
+        // from starting.
+        guard switching == nil, pausing == nil, heldAtPause == nil else { return }
         player.volume = 0
         let work = DispatchWorkItem { [weak self] in self?.pauseNow() }
         pausing = work
@@ -157,6 +450,7 @@ final class VoiceAudio {
         player.stop()
         heldAtPause = nil
         playedFloor = 0
+        clockOffset = 0
     }
 
     /// A fifth as loud, or back to full (`VoiceText.duckedVolume`): the
@@ -198,12 +492,15 @@ final class VoiceAudio {
         return playedFloor
     }
 
-    /// The player's own sample time at its last render, or nil when it has
-    /// none (not playing).
+    /// The player's own sample time at its last render, from where its
+    /// clock carries on (`clockOffset`), or nil when it has none (not
+    /// playing, or switching: a stopped engine's player may still answer
+    /// from before). A player on no engine (a build that failed) raises an
+    /// exception when asked for its render time.
     private func sampleTime() -> AVAudioFramePosition? {
-        guard let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
+        guard switching == nil, player.engine != nil, let nodeTime = player.lastRenderTime, nodeTime.isSampleTimeValid,
               let playerTime = player.playerTime(forNodeTime: nodeTime) else { return nil }
-        return playerTime.sampleTime
+        return clockOffset + playerTime.sampleTime
     }
 
     // MARK: - Audio thread

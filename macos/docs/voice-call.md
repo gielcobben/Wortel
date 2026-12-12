@@ -14,7 +14,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 
 | Part | File | What it does |
 | --- | --- | --- |
-| Sound | `Wortel/Voice/VoiceAudio.swift` | `AVAudioEngine` with voice processing on the input (echo cancellation), and a player node on the same engine for the voice, so the echo canceller hears what is played. The mixer feeds the speakers in mono at the mic's rate: left to the hardware's layout, voice processing refuses to start on a multichannel device (below) |
+| Sound | `Wortel/Voice/VoiceAudio.swift` | `AVAudioEngine` with voice processing on the input (echo cancellation), and a player node on the same engine for the voice, so the echo canceller hears what is played. The mixer feeds the speakers in mono at the mic's rate: left to the hardware's layout, voice processing refuses to start on a multichannel device (below). Built again on a change of device ("A change of device") |
 | Ears | `Wortel/Voice/VoiceListener.swift` | `SpeechAnalyzer` transcribing on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift` | `AVSpeechSynthesizer` writing each piece of the reply to buffers, resampled and gathered into 100 ms chunks on the synthesizer's queue, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
@@ -1166,6 +1166,152 @@ and says how many of the call's own gate changes its gate found within
   sound over the voice opened nothing and in quiet it did, and a marks
   file with four pauses (one inside a phrase, which it said had no pause)
   and an end counted as it should.
+
+## A change of device (2026-12-12)
+
+Headphones plugged in or out, AirPods connected or gone: the engine is
+built again and the call carries on.
+
+- **What happened before.** Connecting AirPods during a call on 2026-12-11
+  stopped the microphone, and the card went on saying Listening. The app's
+  log at that moment: Core Audio's voice processor logged "begin
+  configuration change" and "end configuration change", and AVAudioEngine
+  "iounit configuration changed > posting notification". So
+  `AVAudioEngineConfigurationChange` was posted, and nothing in `Voice/`
+  observed it. Apple's documentation of it (the SDK's `AVAudioEngine.h`):
+  on a change of the input or output hardware's channel count or sample
+  rate "the engine stops itself ... and issues this notification", "the app
+  must reestablish connections if the connection formats need to change
+  (e.g. in an input node chain, connections must follow the hardware sample
+  rate", and "the engine must not be deallocated from within the client's
+  notification handler". And of `setVoiceProcessingEnabled`: voice
+  processing "can only be be enabled or disabled when the engine is in a
+  stopped state", and the input node's output format and the output node's
+  input format "have to be the same".
+- **Measured on an engine with a player only (2026-12-12).** Stopping an
+  engine calls every buffer scheduled on its player back at once, as
+  played back (`.dataPlayedBack`, with the engine no longer running), for
+  audio never heard; the player still says it is playing and has no render
+  time. Counted as played, a change of device would have finished the
+  reply unheard, run out a send's cancel window and let the send go.
+  `play()` on a stopped engine's player did nothing (no exception, on this
+  SDK). Removing a tap from a player on no engine, or asking it for its
+  render time, raises an exception ("NULL != engine", "_engine != nil"),
+  as `VoiceAudio.stop` did for a call whose sound never started; it now
+  checks.
+- **Seeing it** (`VoiceAudio.changed`). The notification on the call's
+  engine, hopped to main (the handler never touches the engine), and a
+  played-back callback that comes while the engine isn't running: the
+  engine stopped by itself, whether or not a notification follows. No
+  other observer: the documentation names none, and `AVAudioSession`
+  doesn't exist on macOS. Only between the call's `start` and `stop`: a
+  ringing or missed card has no engine and hears none of it.
+- **The switch.** At once: the taps off (a buffer of the old engine still
+  on its way is dropped, `liveBuild`), the engine stopped, the meters at
+  nothing, the label "Switching audio" (the row's one label; tooltip "The
+  microphone or speakers changed."; said again if the state changes
+  meanwhile, and the status it covered back after, if the state is the
+  same). The engine is built again 0.5 s after the last notification
+  (`VoiceAudio.settle`): a burst coalesces into one rebuild (connecting a
+  Bluetooth headset posts several), and building too early costs only
+  another switch, as the new engine posts its own notification when the
+  device moves again. A new `AVAudioEngine` and player, built by the same
+  steps as at the call's start (`build`): voice processing is set up on a
+  stopped engine, the speakers connected in mono at the new microphone's
+  rate, the player at its fixed 48 kHz, both taps at the new formats. The
+  old one is stopped and let go on main. The switch is done when the new
+  microphone hands over its first buffer: a start whose microphone stays
+  silent for 2 s (`microphoneWithin`) has failed, as a start that throws
+  has. After a failure, one more try 1.5 s later (`retryAfter`: a device
+  still settling has had about 2 s by then); a second failure, or a switch
+  still going 10 s after the change (`switchLimit`, a device that never
+  settles), ends the call with "The microphone or speakers changed and the
+  call could not carry on." on the card. A new change during the switch
+  starts the wait again and forgets the failures: the device has moved on.
+- **The voice** (`VoiceSpeaker.cut`, `carryOn`). The player's format is
+  fixed at 48 kHz mono, whatever the device, and the mixer converts it to
+  the speakers' rate: buffers and every frame count mean the same before
+  and after, at any device rate. At the cut, the piece playing and every
+  one after it go back to be made again from their start by the
+  synthesizer (the path every piece takes; a piece half made needs it
+  anyway), and the player's clock goes back to the cut piece's start
+  (`VoiceAudio.continueClock`): the user hears a short repeat, never a
+  hole, and until it is played again the cut piece counts as not heard,
+  by `stop` and by a tool it announces. Pieces over before stay over;
+  one that finished playing within a cancel window (0.7 s) of the cut is
+  over again at the carry-on, so a send it announced gets its whole
+  window with the microphone back. The callbacks of the stopped engine
+  count for nothing (the generation moves on). While switching the reply
+  is undecided (`isUndecided`): acting tools and a hang-up wait, the
+  reply doesn't finish, no speculation starts. It isn't audible, so the
+  gate's threshold drops as for a quiet voice. What had reached the
+  microphone before the cut stays the echo test's words
+  (`reachedBeforeCut`) until the replay has gone past it: the cut piece's
+  echo can still be on its way. Paused, held (a speculation's audio) or
+  ducked, it stays so: made again, the paused or held reply doesn't
+  start until resumed or released, and the ducked one plays at a fifth.
+  A stretch given way that is to be played again is forgotten. Stopped
+  during the switch, the cut piece is in what was not said.
+- **The ears** (`VoiceListener.cut`). A gate open at the change closes
+  there, where the audio fed ends, and the turn under way ends after the
+  usual pause with what it has; words said during the switch are lost.
+  The analyzer's format is ours, not the device's, so its session and its
+  input stream carry on. The first buffer from the new engine starts a
+  fresh gate and feeds the analyzer silence for the gap, by the clock, in
+  one step (`Feeder.bridgeGap`), and the converter starts afresh at the
+  new rate; the gate's windows follow each buffer's rate as before. The
+  fed audio's time, `audioNow` and a recording's file keep counting with
+  the clock: the file is one stretch, with zeros for the gap, and its
+  events say `device change` at the cut and `device ready` once the
+  microphone is back. Asleep, it stays asleep and hears the wake phrase
+  again once the microphone is back; thinking, the mind is untouched.
+- **The log** (`.notice`, numbers and fixed words, never a device's
+  name): `audio: the device changed (a change notification | stopped by
+  itself, engine running: yes|no), switching from input 48000 Hz 1 ch,
+  output 48000 Hz 2 ch`; `audio: the call was Speaking at the change`;
+  `audio: the voice was cut, N pieces to make again from S s into the
+  reply (P s of the cut piece had played)`; `audio: the gate was open at
+  the change, closed there`; `audio: another change in the switch (N so
+  far, ...)`; `audio: switched in N ms (N changes, try T): input ... to
+  input ...`; `audio: the call carries on Speaking`; and on failure
+  `audio: the switch failed (error C | no microphone audio 2000 ms after
+  the start, try T), trying again in 1500 ms`, then, at `.error`, `audio:
+  the switch failed (..., try T, N ms after the change), the call ends`.
+  A tool waiting meanwhile says `waits, the audio is switching`.
+- **Bluetooth.** While a Bluetooth headset's microphone is in use the Mac
+  plays everything through it in call quality, not only the voice:
+  Bluetooth headphones switch to a mode that carries the microphone, and
+  output quality drops until the microphone is released (Apple's support
+  article "If sound quality is reduced when using Bluetooth headphones
+  with your Mac", support.apple.com/102217). Nothing to fix: the call
+  needs that microphone. Opening it is itself likely to change the
+  device's format again, so a switch to AirPods may take two rebuilds.
+- **Checked (2026-12-12)** with the real `VoiceAudio` (its engine's input
+  side replaced by an offline engine at a chosen rate and a counted
+  stand-in for the microphone: no input node, no microphone) and the real
+  `VoiceSpeaker` with speech from the synthesizer: an engine stopped mid
+  reply plus three notifications 0.25 s apart made one switch and one
+  rebuild, 0.67 s after the last; the flushed callbacks finished nothing;
+  the clock went back 1.26 s to the cut piece's start and the piece played
+  again from it at 44.1 kHz, counting 48,000 frames a second; heard plus
+  not said was the reply, each word once; a piece over 0.3 s before the
+  cut was over again at the carry-on; paused, held and ducked replies
+  stayed so on the new engine; a stop during the switch finished nothing
+  at the carry-on; an engine stopped with no notification switched too; a
+  change while the new engine waited for its microphone made one switch
+  of two builds; a silent microphone was tried again 1.5 s later; two
+  failed starts ended it, 1.5 s apart. And the real `VoiceListener`'s
+  `hear`, `cut`, feeder and `VoiceRecorder`, fed 48 kHz then 16 kHz
+  buffers with 1.2 s of nothing between (no recognition: the analyzer's
+  input stream read by the program): the gate closed at the cut and
+  opened afresh after, the fed time stayed within 0.16 s of the clock,
+  `audioNow` never stepped back across the gap, the analyzer got exactly
+  what was fed, and the recording was one file as long as that, zeros in
+  the gap. **Not checked**: anything with a real device, voice processing
+  on one, how many notifications a real change posts, how long a new
+  engine takes to hand over its first buffer, whether the engine is still
+  running when the notification comes. The owner's checks are in the
+  plan.
 
 ## What was measured
 

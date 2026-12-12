@@ -1556,6 +1556,24 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   them, and short enough that nothing of a call lies about for long; one to
   keep is copied out. A launch-wide switch was not chosen: each call is
   recorded only when asked for, and the next starts unrecorded.
+- **2026-12-12. A voice call builds a new engine when the device changes,
+  and says the cut sentence again.** Connecting AirPods mid-call stopped
+  the microphone: AVAudioEngine posted its configuration change and nothing
+  listened. A new engine, built by the steps of the call's start, rather
+  than the old one reconnected: voice processing is only set up on a
+  stopped engine and its formats are read fresh, and the start's path is
+  the one proven on every call. Rebuilt 0.5 s after the last notification,
+  done when the new microphone is heard, one more try 1.5 s after a
+  failure, and the call ends after two (or 10 s of a device that never
+  settles), with the reason on the card. The player keeps its fixed 48 kHz
+  so frame counts mean the same on any device. The piece cut is made again
+  from its start, a short repeat rather than a hole, and counts as unheard
+  until it plays again; keeping its buffers to replay was the other way,
+  and needed a second bookkeeping for the piece half made. Stopping an
+  engine calls back every scheduled buffer as played (measured), so those
+  callbacks are ignored. The listener feeds the analyzer silence for the
+  gap, so its session and the audio's time carry on. Proved offline only;
+  the owner's device checks are in `macos/docs/voice-call-plan.md`.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

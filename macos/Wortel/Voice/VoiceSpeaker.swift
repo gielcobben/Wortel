@@ -558,7 +558,10 @@ final class VoiceSpeaker {
         let sounded = gaveWay.isEmpty ? heard : self.heard(upTo: played, margin: 0).heard
         let reached = sounded.count >= reachedBeforeCut.count ? sounded : reachedBeforeCut
         let rest = (unsaid + waiting.map(\.text)).joined(separator: " ")
-        if !quietly {
+        // Nothing in play (a mute or a hang-up after the reply was over, or
+        // after an interrupt already stopped it): nothing was cut, and the
+        // line used to read "0 characters heard, 0 not said".
+        if !quietly, !(all.isEmpty && rest.isEmpty) {
             VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
         }
         reset()

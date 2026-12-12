@@ -26,6 +26,9 @@ final class VoiceSpeaker {
         let start: AVAudioFramePosition
         var frames: AVAudioFramePosition
         var finishedMaking = false
+        /// Its number in `piecesSaid`, and its buffers still to be played.
+        let number: Int
+        var inFlight = 0
         /// Where each word starts, in the player's frames from `start`, and
         /// where it ends in `text`: the synthesizer's word markers.
         var words: [Word] = []
@@ -36,7 +39,7 @@ final class VoiceSpeaker {
         let end: String.Index
     }
 
-    private var waiting: [String] = []
+    private var waiting: [(text: String, number: Int)] = []
     private var scheduled: [Scheduled] = []
     private var making = false
     private var replyFinished = true
@@ -68,6 +71,36 @@ final class VoiceSpeaker {
     /// A pause or a hold has ended (`isUndecided` turned false): played on,
     /// or dropped. Once each time, even when both end together.
     var onSettled: (() -> Void)?
+    /// More pieces have been played to the end, or dropped (`overAt`).
+    var onPlayed: (() -> Void)?
+
+    /// Pieces handed to `say` in the call so far, numbered from 1 in order,
+    /// and how many of them are over: played to the end, or dropped by a
+    /// stop. They play in order, so these are the first `piecesOver`.
+    /// For an acting tool, which waits until the words before it have been
+    /// heard (`VoiceText.announcement`).
+    private(set) var piecesSaid = 0
+    private var piecesOver = 0
+    /// When each piece of the reply in progress was over, by number.
+    private var overTimes: [Int: Date] = [:]
+    /// The number the reply in progress's first piece has, or will have.
+    private var replyFirstPiece = 1
+    /// The last sign of the voice moving: audio made or played, or a pause,
+    /// a resume, a hold or a release. A tool waiting to be heard gives up
+    /// after `VoiceText.stallLimit` without one.
+    private(set) var lastProgress = Date()
+
+    /// The words of the reply in progress so far, as a mark to wait on
+    /// (`overAt`): the number of its last piece, or nil when it has said
+    /// nothing yet.
+    var saidSoFar: Int? { piecesSaid >= replyFirstPiece ? piecesSaid : nil }
+
+    /// When the pieces up to `mark` were all over (played, or dropped), or
+    /// nil while some are still to come.
+    func overAt(_ mark: Int) -> Date? {
+        guard mark <= piecesOver else { return nil }
+        return overTimes[mark] ?? .distantPast
+    }
 
     init(audio: VoiceAudio, language: String) {
         self.audio = audio
@@ -112,6 +145,8 @@ final class VoiceSpeaker {
     /// Start a new reply. Pieces follow with `say`, and `finishReply` says
     /// there are no more.
     func beginReply() {
+        replyFirstPiece = piecesSaid + 1
+        overTimes = [:]
         replyFinished = false
         firstChunkMade = false
         firstAudioSent = false
@@ -120,7 +155,9 @@ final class VoiceSpeaker {
     func say(_ piece: String) {
         let text = VoiceText.speakable(piece)
         guard !text.isEmpty else { return }
-        waiting.append(text)
+        piecesSaid += 1
+        waiting.append((text, piecesSaid))
+        lastProgress = Date()
         makeNext()
     }
 
@@ -140,16 +177,27 @@ final class VoiceSpeaker {
 
     /// Silence at once, keeping everything, for the moment it takes to tell
     /// whether someone is talking over the voice or only made a sound.
+    /// A reply in a gap counts (`isInReply`): an acting tool waits there
+    /// for its cancel window, and a sound must hold it as over the voice.
     func pause() {
-        guard isSpeaking, !isPaused else { return }
+        guard isInReply, !isPaused else { return }
         audio.pausePlayer()
+        lastProgress = Date()
         isPaused = true
+    }
+
+    /// Speaking, or between the pieces of a reply that isn't over: the
+    /// words before a tool call have played and the rest waits for the
+    /// tool. Nothing is made or played then, yet the reply goes on.
+    var isInReply: Bool {
+        isSpeaking || (!replyFinished && !scheduled.isEmpty)
     }
 
     /// Nothing of the reply starts playing until `release`; what comes is
     /// still made. For a sound while the reply is being thought of, before
     /// any of it was heard: it may be the user going on.
     func hold() {
+        lastProgress = Date()
         isHeld = true
     }
 
@@ -157,6 +205,7 @@ final class VoiceSpeaker {
     /// finished with nothing to play.
     func release() {
         guard isHeld else { return }
+        lastProgress = Date()
         isHeld = false
         startPlayingIfReady()
         finishIfDone()
@@ -164,15 +213,18 @@ final class VoiceSpeaker {
 
     func resume() {
         guard isPaused else { return }
+        lastProgress = Date()
         isPaused = false
         if buffersInFlight > 0 { audio.playPlayer() } else { startPlayingIfReady() }
+        // Paused in a gap, the reply may have finished meanwhile.
+        finishIfDone()
     }
 
     /// Stop for good: what was heard, and what was not said.
     @discardableResult
     func stop() -> (heard: String, unsaid: String) {
         let (heard, unsaid) = heard(upTo: audio.playedFrames, margin: frames(0.15))
-        let rest = (unsaid + waiting).joined(separator: " ")
+        let rest = (unsaid + waiting.map(\.text)).joined(separator: " ")
         VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
         reset()
         remember(heard)
@@ -240,6 +292,14 @@ final class VoiceSpeaker {
         isPaused = false
         replyFinished = true
         isHeld = false
+        // Dropped pieces are over: a tool waiting on them asks again, and
+        // finds its turn withdrawn.
+        if piecesOver < piecesSaid {
+            let now = Date()
+            for number in (piecesOver + 1)...piecesSaid { overTimes[number] = now }
+            piecesOver = piecesSaid
+            onPlayed?()
+        }
     }
 
     // MARK: Making and playing
@@ -262,13 +322,13 @@ final class VoiceSpeaker {
     private func makeNext() {
         guard !making, !waiting.isEmpty else { return }
         making = true
-        let text = waiting.removeFirst()
+        let (text, number) = waiting.removeFirst()
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
         let generation = self.generation
         // Where it starts: after what is already scheduled, or now.
         let start = max(scheduled.last.map { $0.start + $0.frames } ?? 0, audio.playedFrames)
-        scheduled.append(Scheduled(text: text, start: start, frames: 0))
+        scheduled.append(Scheduled(text: text, start: start, frames: 0, number: number))
         let index = scheduled.count - 1
         let chunker = Chunker(target: audio.playFormat)
         let source = SourceFormat()
@@ -322,17 +382,22 @@ final class VoiceSpeaker {
                 onFirstChunk?()
             }
             scheduled[index].frames += AVAudioFramePosition(chunk.frameLength)
+            scheduled[index].inFlight += 1
             buffersInFlight += 1
+            lastProgress = Date()
             audio.schedule(chunk) { [weak self] _ in
                 let speaker = self
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { speaker?.played(generation: generation) }
+                    MainActor.assumeIsolated { speaker?.played(generation: generation, index: index) }
                 }
             }
         }
         if ended {
             scheduled[index].finishedMaking = true
             making = false
+            lastProgress = Date()
+            // A piece that made no audio is over at once.
+            markOver()
         }
         startPlayingIfReady()
         if ended {
@@ -359,9 +424,12 @@ final class VoiceSpeaker {
     /// is enough.
     private(set) var gaps = 0
 
-    private func played(generation: Int) {
+    private func played(generation: Int, index: Int) {
         guard generation == self.generation else { return }
         buffersInFlight -= 1
+        lastProgress = Date()
+        if scheduled.indices.contains(index) { scheduled[index].inFlight -= 1 }
+        markOver()
         if buffersInFlight == 0, making, !isPaused {
             gaps += 1
             VoiceAudio.log.notice("voice ran dry mid-piece (\(self.gaps, privacy: .public) so far)")
@@ -369,9 +437,23 @@ final class VoiceSpeaker {
         finishIfDone()
     }
 
+    /// Pieces whose audio has all been played back, in order from the
+    /// first not yet over: `piecesOver`, and their times.
+    private func markOver() {
+        let before = piecesOver
+        for piece in scheduled where piece.number > piecesOver {
+            guard piece.finishedMaking, piece.inFlight == 0 else { break }
+            piecesOver = piece.number
+            overTimes[piece.number] = Date()
+        }
+        if piecesOver > before { onPlayed?() }
+    }
+
     private func finishIfDone() {
-        // Held with nothing to play: finished once it is released.
-        guard replyFinished, waiting.isEmpty, !making, buffersInFlight == 0, !isHeld else { return }
+        // Held or paused with nothing to play: finished once it is
+        // released or resumed.
+        guard replyFinished, waiting.isEmpty, !making, buffersInFlight == 0, !isHeld, !isPaused else { return }
+        markOver()
         // Stopped between replies, so the player's clock starts again at the
         // next reply's first sound and the frame sums stay small.
         remember(scheduled.map(\.text).joined(separator: " "))

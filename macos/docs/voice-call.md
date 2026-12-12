@@ -155,7 +155,9 @@ talking. For Claude Code, the whole last message is read from its transcript
   (the mind's first text), `made` (the first chunk of audio made), `sound`
   (the first sound played), `total`, `tool` (when its first tool call began
   in the stream: after `text` when it spoke first), `tools` (tool calls of
-  the reply that ran), `holds` (times a sound held it while it was thought of) and
+  the reply that ran), `waited` (the longest an acting tool waited for the
+  words before it to be heard and the cancel window), `holds` (times a
+  sound held it while it was thought of) and
   `outcome` (done, interrupted, takenBack, error, asleep, replaced, ended).
   Every time is whole ms after the gate closed (`ref=gate`), or the turn's
   end when the gate never closed (a voice too quiet for it), or the send
@@ -341,22 +343,70 @@ talking. For Claude Code, the whole last message is read from its transcript
   before the call reached the tool server, the words before it all in by
   then; checked again in the app's own `VoiceBrain` and `VoiceToolServer`
   against a stand-in `claude` that calls the tool at once: text, then the
-  start, then the call, on the main thread. The words are queued before an
-  acting tool runs, and nothing waits for them to be heard: the tool goes
-  ahead while they play, so by these timings a send is typed about half a
-  second into its own sentence. In the six turns, on two earlier wordings
-  of the prompt, the mind spoke first on three of four tool turns (once a
+  start, then the call, on the main thread. In the six turns, on two
+  earlier wordings of the prompt, the mind spoke first on three of four tool turns (once a
   check went without), and said more after each of the three sends ("It's
   started"), once after checking on it; the wording was tightened after
   that, and the final one isn't measured. Not tried in a call.
-- While the mind waits for a tool after its first words, nothing is made
-  or played, yet the reply isn't over: those words count for the echo test
-  (`VoiceSpeaker.recentlySaid` takes a reply in progress, not only while
-  it plays), or their echo, recognised late, could have been taken for a
-  turn of the user's and cut the tool's turn off. In that gap a sound
-  doesn't pause anything, as nothing plays: a "no, wait" then reaches the
-  mind when the turn ends, as a new turn, and an acting tool still waiting
-  for the paste is refused by it, one already typed isn't.
+- **A send waits to be heard** (2026-12-11, asked for after the owner's
+  first call on the phase 1 build: the voice said "I'll ask Claude Code to
+  say hello back", the message was typed and sent before any of that
+  sentence had been heard, and "no, stop" came too late). A tool that types
+  into the session (`ask_claude_code`, `draft_for_claude_code`, and any
+  acting tool not listed) waits until everything the reply said before the
+  call has been played to the end, then `VoiceText.cancelWindow` (0.5 s, a
+  first value: about 0.3 s to react and 0.1 s for the gate to open) more
+  (`VoiceText.announcement`, one more input to `toolDecision`). Words the
+  mind writes after the call don't lengthen it, and a call with nothing
+  said before it runs at once, as before. While it waits, phase 1's rules
+  hold: a sound pauses or holds the reply and the tool waits for the
+  verdict, words that take the turn stop it and the tool is refused ("Not
+  sent: the user was still talking."), a backchannel or a cough lets it go
+  on and the tool runs. `end_call`, `sleep` and `call_back_when_done` don't
+  wait: what they do already waits for the voice to finish
+  (`VoiceText.actsOnceSpoken`). The row shows the state while it waits
+  ("Thinking", then "Speaking" through the sentence and the window), and
+  "Sending to Claude Code" only once it goes. The cost: a request reaches
+  Claude Code later by the length of its sentence plus the window, and the
+  mind's next words come that much later too (the prompt already asks for
+  none after a send). "I'll ask Claude Code to run the tests." took 3.3 s
+  from being said to its last audio played, in a program running the real
+  `VoiceSpeaker` against an offline engine in real time; with the window
+  that is about 3.8 s before the send. Not timed in a call: the timing
+  line's `waited` says it.
+  Every way the wait ends goes through `VoiceCall.settled`, the one place
+  waiting tools are resumed: the sentence's last piece played
+  (`VoiceSpeaker.onPlayed`, from the player's played-back callbacks) and
+  then a timer at the window's end; a pause or hold ending (`onSettled`);
+  the reply stopped, taken back or put to sleep (the stop marks its pieces
+  over, `onPlayed`, and the turn is no longer wanted: refused); a new reply
+  begun (`beginReply`); the mind's error (stopped, refused); the call's end
+  (refused); a piece the synthesizer made no audio for (over at once: it
+  goes). If the voice makes no progress (no audio made or played, not
+  paused or held) for `VoiceText.stallLimit`, 3 s, while the sentence is
+  unheard, a stalled synthesizer or audio device, the tool is refused and
+  the mind is told the voice stalled before the user heard it. A timer at
+  the window's end or that limit is armed on every wait while the reply is
+  committed; while it is held or paused, the check of the sound ends that
+  within 4 s (`confirmBargeIn`), so no tool waits for ever. Checked in
+  the offline program: the mark is over when its audio has played and not
+  moved by a later piece, a stop marks unplayed pieces over at once and
+  wakes, and a device that stops rendering gives "stalled" 3.0 s after the
+  last progress.
+- While a tool waits after the words before it, nothing is made or played,
+  yet the reply isn't over (`VoiceSpeaker.isInReply`). Those words count
+  for the echo test (`recentlySaid` takes a reply in progress, not only
+  while it plays), or their echo, recognised late, could be taken for a
+  turn of the user's. A sound pauses the reply there as over the voice
+  (`pause` takes a reply in a gap), so the waiting tool waits for the
+  verdict; words that take the turn stop it, and a backchannel at the turn's
+  end no longer goes to the mind as a turn of its own. A reply that
+  finishes while paused there is over once resumed, as a held one is once
+  released. The gate stays at its raised level (-32 dBFS) in the gap, as
+  the voice counts as audible until the reply is over: a user quieter than
+  that pauses nothing, and is heard only when their turn ends, which
+  refuses the tool if it is still waiting, but by then the window has
+  usually passed and the send has gone.
 - The card starts in the bottom-left corner, 16pt in, unless it was left
   somewhere: not the top right, where the Mac's notifications come in, and
   not the top middle, where it began. In the lower half of a screen it grows

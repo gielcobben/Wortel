@@ -1326,13 +1326,26 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   unless the result changes that, following OpenAI's published advice for
   voice agents (no filler, varied wording, nothing before a direct answer).
   The sentence is said the moment the stream says a tool is starting, not
-  held for more text. The acting tool doesn't wait for it to be heard:
-  making it wait would put the sentence's length back on every send, so a
-  "no, wait" over it stops the send only if it comes before the paste.
-  Returning from a send before the paste lands was left out: "Sent" would
-  then mean "being sent". Checking, reading the session and searching the
-  call show in the row's one label while they run, as sending did, not in
-  a new place for status.
+  held for more text. At first the acting tool didn't wait for it to be
+  heard, to keep the sentence's length off every send; changed the same
+  day, below. Returning from a send before the paste lands was left out:
+  "Sent" would then mean "being sent". Checking, reading the session and
+  searching the call show in the row's one label while they run, as
+  sending did, not in a new place for status.
+- **2026-12-11. A voice call's send waits until the user has heard it
+  announced, and a moment more.** Asked for by the owner after a call in
+  which the voice said "I'll ask Claude Code to say hello back" and the
+  message was typed and sent before any of the sentence had been heard, so
+  "no, stop" came too late. A tool that types into a session now waits
+  until the words the reply said before it have played to the end, then a
+  cancel window of 0.5 s (a first value, to be set from real calls), and
+  phase 1's rules decide what a sound or words in that time do. A cancel
+  window was chosen over speed for anything that types into a session: a
+  request reaches Claude Code later by the length of its sentence plus the
+  window, about 3.8 s for "I'll ask Claude Code to run the tests". Hanging
+  up, sleep and a callback don't wait, as what they do already waits for
+  the voice to finish. A tool whose words never finish playing (a stalled
+  voice, 3 s without progress) is refused rather than sent unheard.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

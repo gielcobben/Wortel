@@ -477,10 +477,75 @@ enum VoiceText {
     /// and only once it is committed; until then they wait. A turn the
     /// user took back could otherwise still type into Claude Code and press
     /// Return, or hang up (2026-12-11).
-    static func toolDecision(_ kind: ToolKind, turn: Int, wantedTurn: Int, committed: Bool) -> ToolDecision {
+    ///
+    /// `announcement` is whether the words the reply said before the call
+    /// have been heard (`announcement(said:overAt:lastProgress:now:)`): an
+    /// acting tool waits for them and for the cancel window after, so the
+    /// user can stop it. In the owner's call of 2026-12-11 the voice said
+    /// "I'll ask Claude Code to say hello back" and the message was sent
+    /// before any of the sentence had been heard: the "no, stop" came too
+    /// late. Stalled, it is refused: the user never heard what it would do.
+    static func toolDecision(_ kind: ToolKind, turn: Int, wantedTurn: Int, committed: Bool,
+                             announcement: Announcement = .none) -> ToolDecision {
         guard kind == .acting else { return .run }
         guard turn > 0, turn == wantedTurn else { return .refuse }
-        return committed ? .run : .wait
+        guard committed else { return .wait }
+        switch announcement {
+        case .none, .heard: return .run
+        case .pending: return .wait
+        case .stalled: return .refuse
+        }
+    }
+
+    /// Where the words before an acting tool call stand: nothing was said
+    /// before it (it runs at once, as before), still being made or played
+    /// or in the cancel window after (it waits), heard and the window
+    /// passed (it runs), or the voice made no progress for `stallLimit`
+    /// while it waited (refused, so it can never wait for ever).
+    enum Announcement: Equatable { case none, pending, heard, stalled }
+
+    /// How long after the words before an acting tool have been played the
+    /// tool still waits, for the user to stop it: a first value, to be set
+    /// from real calls. A person needs about 0.3 s to react to what they
+    /// hear, and the loudness gate about 0.1 s to open on it (four buffers),
+    /// which pauses the voice and makes the tool wait for the verdict.
+    static let cancelWindow: TimeInterval = 0.5
+
+    /// How long the voice may make no progress (no audio made or played,
+    /// and not paused or held) while an acting tool waits to be heard
+    /// before the tool is refused: a stalled synthesizer or audio device
+    /// must not hold a tool for ever. Healthy speech makes progress every
+    /// 0.1 s (a chunk); 3 s is far past any of that.
+    static let stallLimit: TimeInterval = 3
+
+    /// `said`: the reply had words before the tool call. `overAt`: when the
+    /// last of them finished playing (or was dropped), nil while they are
+    /// still to come. `lastProgress`: when the voice last made or played
+    /// audio, or was paused, resumed, held or released.
+    static func announcement(said: Bool, overAt: Date?, lastProgress: Date, now: Date) -> Announcement {
+        guard said else { return .none }
+        if let overAt { return now.timeIntervalSince(overAt) >= cancelWindow ? .heard : .pending }
+        return now.timeIntervalSince(lastProgress) >= stallLimit ? .stalled : .pending
+    }
+
+    /// When a tool waiting on its announcement should look again, if
+    /// nothing else wakes it first: the end of the cancel window, or the
+    /// stall limit.
+    static func announcementWake(overAt: Date?, lastProgress: Date) -> Date {
+        overAt.map { $0.addingTimeInterval(cancelWindow) } ?? lastProgress.addingTimeInterval(stallLimit)
+    }
+
+    /// Acting tools whose effect already waits for the voice to finish
+    /// (`VoiceCall.afterSpeaking`): hanging up, sleep and a callback act
+    /// once the goodbye has been spoken, and talking over it calls them off.
+    /// The announcement's wait would be the same wait twice.
+    static let actsOnceSpoken: Set<String> = ["end_call", "sleep", "call_back_when_done"]
+
+    /// Whether an acting tool waits for the words before it to be heard:
+    /// every acting tool but those that act once the voice has finished
+    /// anyway. A name nobody listed waits.
+    static func waitsToBeHeard(_ name: String) -> Bool {
+        toolKind(name) == .acting && !actsOnceSpoken.contains(name)
     }
 
     // MARK: - The timing line
@@ -503,12 +568,15 @@ enum VoiceText {
         /// spoke before the tool, as the prompt asks.
         var toolAt: Date?
         var tools = 0
+        /// The longest an acting tool of the reply waited for the words
+        /// before it to be heard and the cancel window after.
+        var waited: TimeInterval?
         /// Times a sound held the reply while it was being thought of.
         var holds = 0
     }
 
     /// One reply as one line of `key=value`, always in this order:
-    /// `kind ref quiet end sent text made sound total tool tools holds outcome`. Every
+    /// `kind ref quiet end sent text made sound total tool tools waited holds outcome`. Every
     /// time is whole milliseconds after `ref`: the gate closing (`gate`), or
     /// with no gate close the turn's end (`end`), or for a session update the
     /// send (`sent`). `quiet` is the quiet the gate waited through, so
@@ -537,7 +605,7 @@ enum VoiceText {
             "kind=\(timing.kind)", "ref=\(ref)", "quiet=\(ms(timing.quietBeforeGate))",
             "end=\(at(timing.turnEndedAt))", "sent=\(at(timing.sentAt))", "text=\(at(timing.firstTextAt))",
             "made=\(at(timing.firstChunkAt))", "sound=\(at(timing.firstSoundAt))", "total=\(ms(total))",
-            "tool=\(at(timing.toolAt))", "tools=\(timing.tools)", "holds=\(timing.holds)", "outcome=\(outcome)",
+            "tool=\(at(timing.toolAt))", "tools=\(timing.tools)", "waited=\(ms(timing.waited))", "holds=\(timing.holds)", "outcome=\(outcome)",
         ].joined(separator: " ")
     }
 

@@ -183,8 +183,9 @@ final class VoiceTextTests: XCTestCase {
         timing.firstSoundAt = gate.addingTimeInterval(1.55)
         timing.toolAt = gate.addingTimeInterval(1.62)
         timing.tools = 1
+        timing.waited = 2.31
         XCTAssertEqual(VoiceText.timingLine(timing, outcome: "done"),
-                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tool=1620 tools=1 holds=0 outcome=done")
+                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tool=1620 tools=1 waited=2310 holds=0 outcome=done")
     }
 
     /// What didn't happen is a dash; with no gate close the turn's end is
@@ -194,13 +195,13 @@ final class VoiceTextTests: XCTestCase {
         let quiet = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: nil, quietBeforeGate: nil,
                                           turnEndedAt: end, sentAt: end)
         XCTAssertEqual(VoiceText.timingLine(quiet, outcome: "takenBack"),
-                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tool=- tools=0 holds=0 outcome=takenBack")
+                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tool=- tools=0 waited=- holds=0 outcome=takenBack")
         var update = VoiceText.ReplyTiming(kind: "update", gateClosedAt: nil, quietBeforeGate: nil,
                                            turnEndedAt: nil, sentAt: end)
         update.firstTextAt = end.addingTimeInterval(0.9)
         update.holds = 1
         XCTAssertEqual(VoiceText.timingLine(update, outcome: "interrupted"),
-                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tool=- tools=0 holds=1 outcome=interrupted")
+                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tool=- tools=0 waited=- holds=1 outcome=interrupted")
     }
 
     // MARK: - Withdrawn turns
@@ -237,6 +238,62 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(decide(.reading, turn: 3, wanted: 0), .run)
         XCTAssertEqual(decide(.reading, turn: 3, wanted: 3, committed: false), .run)
         XCTAssertEqual(decide(.reading, turn: 0, wanted: 0), .run)
+    }
+
+    /// A send waits for the words before it to be heard and the cancel
+    /// window after; without words before it, it runs at once; stalled, it
+    /// is refused. Not committed or withdrawn decides first, as before.
+    func testAnActingToolWaitsToBeHeard() {
+        func decide(_ announcement: VoiceText.Announcement, kind: VoiceText.ToolKind = .acting, wanted: Int = 3,
+                    committed: Bool = true) -> VoiceText.ToolDecision {
+            VoiceText.toolDecision(kind, turn: 3, wantedTurn: wanted, committed: committed, announcement: announcement)
+        }
+        XCTAssertEqual(decide(.none), .run)
+        XCTAssertEqual(decide(.heard), .run)
+        XCTAssertEqual(decide(.pending), .wait)
+        XCTAssertEqual(decide(.stalled), .refuse)
+        // Paused by a sound while it waits: the sound decides first.
+        XCTAssertEqual(decide(.heard, committed: false), .wait)
+        XCTAssertEqual(decide(.stalled, committed: false), .wait)
+        // Talked over or taken back while it waits: refused.
+        XCTAssertEqual(decide(.pending, wanted: 0), .refuse)
+        XCTAssertEqual(decide(.heard, wanted: 4), .refuse)
+        // Reading never waits.
+        XCTAssertEqual(decide(.pending, kind: .reading), .run)
+        XCTAssertEqual(decide(.stalled, kind: .reading), .run)
+    }
+
+    func testTheAnnouncementIsHeardAfterTheCancelWindow() {
+        let now = Date(timeIntervalSince1970: 5_000)
+        func at(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(seconds) }
+        // Nothing said before the tool: nothing to wait for.
+        XCTAssertEqual(VoiceText.announcement(said: false, overAt: nil, lastProgress: at(-10), now: now), .none)
+        // Still playing, the voice moving.
+        XCTAssertEqual(VoiceText.announcement(said: true, overAt: nil, lastProgress: at(-0.1), now: now), .pending)
+        // Played, inside the window, and just past it.
+        XCTAssertEqual(VoiceText.announcement(said: true, overAt: at(-0.49), lastProgress: at(-0.49), now: now), .pending)
+        XCTAssertEqual(VoiceText.announcement(said: true, overAt: at(-0.5), lastProgress: at(-0.5), now: now), .heard)
+        // Played long ago: no extra wait.
+        XCTAssertEqual(VoiceText.announcement(said: true, overAt: at(-5), lastProgress: at(-5), now: now), .heard)
+        // Not played, and no progress for the stall limit.
+        XCTAssertEqual(VoiceText.announcement(said: true, overAt: nil, lastProgress: at(-2.9), now: now), .pending)
+        XCTAssertEqual(VoiceText.announcement(said: true, overAt: nil, lastProgress: at(-3), now: now), .stalled)
+        // When to look again: the window's end, or the stall limit.
+        XCTAssertEqual(VoiceText.announcementWake(overAt: at(-0.2), lastProgress: at(-1)).timeIntervalSince(now), 0.3, accuracy: 0.001)
+        XCTAssertEqual(VoiceText.announcementWake(overAt: nil, lastProgress: at(-1)).timeIntervalSince(now), 2, accuracy: 0.001)
+    }
+
+    /// Typing into the session waits to be heard; hanging up, sleep and a
+    /// callback already wait for the voice to finish; reading never waits;
+    /// an unknown tool does.
+    func testWhichToolsWaitToBeHeard() {
+        for name in ["ask_claude_code", "draft_for_claude_code", "a_tool_nobody_listed"] {
+            XCTAssertTrue(VoiceText.waitsToBeHeard(name), name)
+        }
+        for name in ["end_call", "sleep", "call_back_when_done", "check_claude_code", "search_this_call",
+                     "read_claude_code_session"] {
+            XCTAssertFalse(VoiceText.waitsToBeHeard(name), name)
+        }
     }
 
     func testAnyWordsTakeBackAReplyNotYetHeard() {

@@ -118,12 +118,13 @@ the timing line.
 ## 3. Returning before the paste (left unbuilt)
 
 Speaking before the tool and saying those words at once landed on
-2026-12-11 (`voice-call.md`). Left out on purpose: returning from
-`ask_claude_code` as soon as the text is handed over and reporting a failed
-send later. It takes the paste wait off the turn, but "Sent" would then
-mean "being sent", and the words before the tool now cover the wait. Decide
-only once the timing lines (`text`, `tool`, `sound`) show a tool turn still
-slow.
+2026-12-11 (`voice-call.md`), and the same day a send was made to wait
+until those words have been heard, plus a cancel window. Left out on
+purpose: returning from `ask_claude_code` as soon as the text is handed
+over and reporting a failed send later. It takes the paste wait off the
+turn, but "Sent" would then mean "being sent", and the words before the
+tool now cover the wait. Decide only once the timing lines (`text`, `tool`,
+`waited`, `sound`) show a tool turn still slow.
 
 ## 4. Speculative replies
 

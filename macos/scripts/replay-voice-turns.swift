@@ -11,6 +11,8 @@
 //
 //   scripts/replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>]
 //                                 [--pause short|normal|long] [--words] [--smart]
+//                                 [--recogniser speech|dictation] [--language <id>]
+//                                 [--rules]
 //
 // The recordings are in the app's data folder, in `voice-recordings/`:
 // `~/Library/Application Support/Wortel Dev/voice-recordings/` for a Debug
@@ -40,6 +42,19 @@
 // refused it hasn't been tried. The hints recognition is given are the fixed ones (Claude Code, Claude,
 // Wortel): the session's name and folder, which a call adds, aren't
 // recorded. The first run for a language may download its model.
+//
+// --recogniser and --language: which recogniser hears it (`VoiceRecogniser`)
+// and in what language, in full mode. By default what the events file's
+// `setup` line says (`recogniser=`, `language=`), or speech recognition in
+// en-US with no events file; a recording made before 2026-12-12 has no
+// `recogniser=` and was heard by speech recognition.
+//
+// --rules (with --words): under each turn, what the call's own word rules
+// make of its words (`VoiceText`): a wake phrase (`afterWake`), a stop
+// (`asksToStop`), fillers alone (`onlyFillers`), a closing phrase
+// (`closesHeldTurn`, as if held at the words before it), and the long pause
+// for unfinished words (`pauseToEndTurn`). For checking a language's words
+// against what a recogniser makes of them.
 //
 // The marks file is written by hand, after listening to the recording: one
 // time a line, in seconds into the recording (or minutes:seconds), where you
@@ -129,6 +144,7 @@ struct Events {
     var bufferSeconds = 0.1
     var pause = "normal"
     var language = "en-US"
+    var recogniser = "speech"
     var voice: [(at: Double, audible: Bool)] = []
     var gate: [GateChange] = []
     var turns: [TurnEnd] = []
@@ -150,6 +166,7 @@ struct Events {
                 rate = values["rate"].flatMap(Double.init)
                 pause = values["pause"] ?? pause
                 language = values["language"] ?? language
+                recogniser = values["recogniser"] ?? recogniser
             case "buffers": bufferSeconds = values["seconds"].flatMap(Double.init) ?? bufferSeconds
             case "voice audible": voice.append((at, true))
             case "voice quiet": voice.append((at, false))
@@ -385,7 +402,8 @@ func judge(_ smart: Smart, from: Double, close: Double, heardAt: Double, scale: 
 // MARK: - Full: the real listener
 
 @MainActor
-func full(_ samples: [Float], rate: Double, events: Events, pause: String, words: Bool, smartModel: URL?) async -> Replay {
+func full(_ samples: [Float], rate: Double, events: Events, pause: String, words: Bool, smartModel: URL?,
+          recogniser: VoiceRecogniserKind, language: String) async -> Replay {
     // The pause the listener reads (`VoiceSettings.pause`), in memory only.
     UserDefaults.standard.register(defaults: [VoiceSettings.Key.pause: pause])
     let listener = VoiceListener()
@@ -441,8 +459,9 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         }
     }
     do {
-        let used = try await listener.prepare(locale: Locale(identifier: events.language), hints: ["Claude Code", "Claude", "Wortel"])
-        print("Speech recognition ready for \(used.identifier). Feeding \(seconds(Double(samples.count) / rate)) s in real time.")
+        let used = try await listener.prepare(locale: Locale(identifier: language), hints: ["Claude Code", "Claude", "Wortel"],
+                                              kind: recogniser) { print("Downloading the model for \(language).") }
+        print("\(recogniser.name) ready for \(used.identifier). Feeding \(seconds(Double(samples.count) / rate)) s in real time.")
     } catch {
         fail("Speech recognition didn't start: \(error.localizedDescription)")
     }
@@ -523,7 +542,7 @@ func describe(_ judged: Judgement) -> String {
     return line
 }
 
-func report(_ result: Replay, events: Events, length: Double, marks: [Mark]?) {
+func report(_ result: Replay, events: Events, length: Double, marks: [Mark]?, rules: Bool) {
     let pauses = gaps(result.gate, end: length)
     func lastSound(before t: Double) -> Double? {
         pauses.last { $0.quietFrom <= t && t <= $0.resumed + 1e-9 }?.quietFrom
@@ -548,7 +567,10 @@ func report(_ result: Replay, events: Events, length: Double, marks: [Mark]?) {
         line += " ended \(seconds(turn.at)) (\(turn.kind)\(turn.words.map { ", \($0) words" } ?? ""))"
         if let sound = lastSound(before: turn.at) { line += ", \(seconds(turn.at - sound)) s after the last sound" }
         print(line)
-        if let text = turn.text { print("        \"\(text)\"") }
+        if let text = turn.text {
+            print("        \"\(text)\"")
+            if rules { print("        rules: " + wordRules(text)) }
+        }
         while let next = judged.first, next.close <= turn.at + 1e-9 {
             judged = judged.dropFirst()
             print("        " + describe(next))
@@ -580,6 +602,21 @@ func report(_ result: Replay, events: Events, length: Double, marks: [Mark]?) {
     if let policy = result.policyTurns {
         count(marks, turns: policy, pauses: pauses, title: "Marks, the policy (Smart Turn)")
     }
+}
+
+/// What the call's word rules make of a turn's words (`--rules`).
+func wordRules(_ text: String) -> String {
+    var found: [String] = []
+    if let rest = VoiceText.afterWake(text) { found.append("wakes (rest: \(VoiceText.words(rest).count) words)") }
+    if VoiceText.asksToStop(VoiceText.words(text)) { found.append("asks to stop") }
+    if VoiceText.onlyFillers(text) { found.append("fillers alone") }
+    if !VoiceText.takesTurn(text) { found.append("backchannel") }
+    let all = VoiceText.words(text).count
+    if all > 1, (1..<all).contains(where: { VoiceText.closesHeldTurn(text, heldWords: $0) != nil }) { found.append("closing phrase") }
+    if VoiceText.pauseToEndTurn(after: text) > VoiceText.turnPause { found.append("sounds unfinished") }
+    let last = text.trimmingCharacters(in: .whitespacesAndNewlines).last.map(String.init) ?? "-"
+    found.append("ends with \(last.rangeOfCharacter(from: .punctuationCharacters) != nil ? "\"\(last)\"" : "a word")")
+    return found.joined(separator: ", ")
 }
 
 /// The marks against one rule's turn ends: each pause mark kept or cut off,
@@ -630,8 +667,8 @@ enum ReplayVoiceTurns {
     @MainActor
     static func main() async {
         var arguments = Array(CommandLine.arguments.dropFirst())
-        var gateOnlyMode = false, words = false, smart = false
-        var marksURL: URL?, pause: String?
+        var gateOnlyMode = false, words = false, smart = false, rules = false
+        var marksURL: URL?, pause: String?, recogniserName: String?, languageName: String?
         var recording: URL?
         while !arguments.isEmpty {
             let argument = arguments.removeFirst()
@@ -639,6 +676,15 @@ enum ReplayVoiceTurns {
             case "--gate-only": gateOnlyMode = true
             case "--words": words = true
             case "--smart": smart = true
+            case "--rules": rules = true
+            case "--recogniser":
+                guard let value = arguments.first, VoiceRecogniserKind(rawValue: value) != nil else {
+                    fail("--recogniser is speech or dictation.")
+                }
+                recogniserName = arguments.removeFirst()
+            case "--language":
+                guard !arguments.isEmpty else { fail("--language needs a language, such as nl-NL.") }
+                languageName = arguments.removeFirst()
             case "--marks":
                 guard !arguments.isEmpty else { fail("--marks needs a file.") }
                 marksURL = URL(fileURLWithPath: arguments.removeFirst())
@@ -648,7 +694,7 @@ enum ReplayVoiceTurns {
                 }
                 pause = arguments.removeFirst()
             case "-h", "--help":
-                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart]")
+                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation] [--language <id>] [--rules]")
                 exit(0)
             default:
                 guard recording == nil, !argument.hasPrefix("-") else { fail("Unknown argument: \(argument)") }
@@ -665,7 +711,9 @@ enum ReplayVoiceTurns {
         let scale = VoiceSettings.Pause(rawValue: pauseName)?.scale ?? 1
         let length = Double(samples.count) / rate
         let marks = marksURL.map(readMarks)
-        print("\(recording.lastPathComponent): \(seconds(length)) s at \(Int(rate)) Hz, \(seconds(events.bufferSeconds)) s buffers, pause \(pauseName) (\(scale)), \(gateOnlyMode ? "gate only" : "speech recognition, \(events.language)").\n")
+        let recogniser = VoiceRecogniserKind(rawValue: recogniserName ?? events.recogniser) ?? .speech
+        let language = languageName ?? events.language
+        print("\(recording.lastPathComponent): \(seconds(length)) s at \(Int(rate)) Hz, \(seconds(events.bufferSeconds)) s buffers, pause \(pauseName) (\(scale)), \(gateOnlyMode ? "gate only" : "\(recogniser.name.lowercased()), \(language)").\n")
         // The model the wrapper compiled (`SmartTurn.mlmodelc`).
         var smartModel: URL?
         if smart {
@@ -680,13 +728,14 @@ enum ReplayVoiceTurns {
         let result: Replay
         if gateOnlyMode {
             let judge = smartModel.map {
-                Smart(detector: VoiceTurnDetector(modelURL: $0), languageHeard: VoiceText.smartTurnHears(language: events.language))
+                Smart(detector: VoiceTurnDetector(modelURL: $0), languageHeard: VoiceText.smartTurnHears(language: language))
             }
             result = await gateOnly(samples, rate: rate, events: events, scale: scale, smart: judge)
         } else {
-            result = await full(samples, rate: rate, events: events, pause: pauseName, words: words, smartModel: smartModel)
+            result = await full(samples, rate: rate, events: events, pause: pauseName, words: words, smartModel: smartModel,
+                                recogniser: recogniser, language: language)
         }
-        report(result, events: events, length: length, marks: marks)
+        report(result, events: events, length: length, marks: marks, rules: rules)
         exit(0)
     }
 }

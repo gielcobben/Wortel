@@ -859,10 +859,11 @@ final class VoiceSpeaker {
 
     // MARK: Choosing a voice
 
-    /// The voice picked in Settings (`VoiceSettings.voice`) when it is
-    /// installed and speaks `language`, otherwise the best one.
+    /// The voice picked for `language` in Settings
+    /// (`VoiceSettings.voice(for:)`) when it is installed and speaks it,
+    /// otherwise the best one.
     static func chosenVoice(for language: String) -> AVSpeechSynthesisVoice? {
-        if let id = VoiceSettings.voice, let voice = AVSpeechSynthesisVoice(identifier: id),
+        if let id = VoiceSettings.voice(for: language), let voice = AVSpeechSynthesisVoice(identifier: id),
            voice.language.hasPrefix(language) {
             return voice
         }

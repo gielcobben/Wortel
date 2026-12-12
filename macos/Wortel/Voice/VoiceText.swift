@@ -3033,4 +3033,91 @@ extension VoiceText {
         let changed = new.count - prefix - suffix
         return WordsMerge(kept: prefix, keptAtEnd: suffix, revised: (0..<changed).map { $0 < oldMiddle || suffix > 0 })
     }
+
+    // MARK: - Languages
+
+    /// A locale identifier as both of Apple's recognisers write theirs
+    /// ("nl_NL"): "nl-NL" and "nl_NL" are the same language.
+    static func localeKey(_ identifier: String) -> String {
+        identifier.replacingOccurrences(of: "-", with: "_")
+    }
+
+    /// The language code of an identifier ("nl" of "nl_NL").
+    static func languageCode(_ identifier: String) -> String {
+        String(localeKey(identifier).split(separator: "_").first ?? "").lowercased()
+    }
+
+    /// The one of `supported` nearest to `wanted`: the same identifier, or
+    /// the same language in the region `region` (the Mac's), or in the
+    /// United States, or in the first region listed; nil when `supported`
+    /// has none of its language. "nl" is "nl_NL" here, "en_CA" falls to
+    /// "en_US" where there is no Canada.
+    static func nearestLocale(_ wanted: String, in supported: [String], region: String?) -> String? {
+        let key = localeKey(wanted)
+        if let same = supported.first(where: { localeKey($0) == key }) { return same }
+        let code = languageCode(key)
+        let sameLanguage = supported.filter { languageCode($0) == code }
+        let wantedRegion = key.split(separator: "_").dropFirst().first.map(String.init)
+        for place in [wantedRegion, region, code == "en" ? "US" : nil, code.uppercased()].compactMap({ $0 }) {
+            if let found = sameLanguage.first(where: { localeKey($0).hasSuffix("_" + place) }) { return found }
+        }
+        return sameLanguage.sorted().first
+    }
+
+    /// The language a Settings default falls to when the chosen recogniser
+    /// can't hear the one set (`VoiceRows`): the nearest it has, else the
+    /// Mac's own language, else English, else its first. Never nil while it
+    /// hears anything.
+    static func fallbackLocale(_ wanted: String, in supported: [String], mac: String) -> String? {
+        let region = localeKey(mac).split(separator: "_").dropFirst().first.map(String.init)
+        return nearestLocale(wanted, in: supported, region: region)
+            ?? nearestLocale(mac, in: supported, region: region)
+            ?? nearestLocale("en_US", in: supported, region: region)
+            ?? supported.sorted().first
+    }
+
+    /// Which recogniser hears `language` (an index into `supported`, one
+    /// list a recogniser): the preferred one when it has the language, else
+    /// the first that does, else the preferred one, which then hears its
+    /// nearest. A session in Dutch with Settings on the recogniser that has
+    /// no Dutch is heard by the one that has.
+    static func recogniser(for language: String, preferred: Int, supported: [[String]]) -> Int {
+        func hears(_ index: Int) -> Bool { nearestLocale(language, in: supported[index], region: nil) != nil }
+        if supported.indices.contains(preferred), hears(preferred) { return preferred }
+        return supported.indices.first(where: hears) ?? preferred
+    }
+
+    /// The languages the card's menu offers: every installed language of
+    /// every recogniser, each once (by `localeKey`), and the one in use
+    /// even if it isn't installed, sorted by `name`.
+    static func menuLanguages(installed: [[String]], current: String, name: (String) -> String) -> [String] {
+        var seen = Set<String>()
+        var all: [String] = []
+        for id in installed.flatMap({ $0 }) + [current] where seen.insert(localeKey(id)).inserted {
+            all.append(localeKey(id))
+        }
+        return all.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
+    }
+
+    /// The sessions' languages (`VoiceSettings.sessionLanguages`, by
+    /// session id) with `id` set to `language` (nil: back to the default),
+    /// and every entry of a session not in `known` gone, when `known` is
+    /// given and not empty: a session closed for good doesn't keep one.
+    static func sessionLanguages(_ stored: [String: String], setting id: String, to language: String?,
+                                 known: Set<String>?) -> [String: String] {
+        var result = stored
+        result[id] = language
+        if let known, !known.isEmpty {
+            result = result.filter { known.contains($0.key) || $0.key == id }
+        }
+        return result
+    }
+
+    /// The mind's note when the call's language is set or changed: read by
+    /// it, never said. English, as every note to it is; it answers in
+    /// `name`.
+    static func languageNote(_ name: String, changed: Bool) -> String {
+        changed ? "(The user switched this call to \(name). From now on speak \(name), and expect to hear it.)"
+            : "(This call is in \(name). Speak \(name), and expect to hear it.)"
+    }
 }

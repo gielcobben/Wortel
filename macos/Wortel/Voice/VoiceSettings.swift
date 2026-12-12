@@ -8,6 +8,9 @@ import Foundation
 ///
 /// Read when a call starts, except the pause and the announcements, which
 /// are read as they are needed, so a change reaches a call in progress.
+/// The language is a default: a session keeps its own, chosen on the call's
+/// microphone button (`sessionLanguages`), and the voice is chosen per
+/// language (`voice(for:)`).
 enum VoiceSettings {
     enum Key {
         static let model = "VoiceCallModel"
@@ -15,6 +18,11 @@ enum VoiceSettings {
         static let locale = "VoiceCallLocale"
         static let pause = "VoiceCallPause"
         static let announcesTurns = "VoiceCallAnnouncesTurns"
+        static let recogniser = "VoiceCallRecogniser"
+        /// Each session's language, by session id (`sessionLanguages`).
+        static let sessionLanguages = "VoiceCallSessionLanguages"
+        /// The voice chosen for each language, by language code (`voice(for:)`).
+        static let voices = "VoiceCallVoices"
     }
 
     // MARK: The model
@@ -76,15 +84,71 @@ enum VoiceSettings {
         UserDefaults.standard.object(forKey: Key.announcesTurns) as? Bool ?? true
     }
 
-    /// The voice chosen in Settings, if any: an `AVSpeechSynthesisVoice`
-    /// identifier.
+    /// The one voice chosen in Settings before voices were chosen per
+    /// language (`voice(for:)`), if any: an `AVSpeechSynthesisVoice`
+    /// identifier. Still counts for its own language until one is chosen
+    /// for it.
     static var voice: String? {
         UserDefaults.standard.string(forKey: Key.voice).flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// The language the call listens for, if one is set; otherwise the Mac's.
+    /// The default language a call listens for, if one is set; otherwise
+    /// the Mac's. A session's own comes first (`language(for:)`).
     static var locale: Locale {
         UserDefaults.standard.string(forKey: Key.locale).flatMap { $0.isEmpty ? nil : Locale(identifier: $0) } ?? Locale.current
+    }
+
+    // MARK: Hearing
+
+    /// The recogniser chosen in Settings: Apple's speech recognition unless
+    /// set. A session in a language it doesn't hear is heard by the other
+    /// (`VoiceRecognition.choose`).
+    static var recogniser: VoiceRecogniserKind {
+        UserDefaults.standard.string(forKey: Key.recogniser).flatMap(VoiceRecogniserKind.init(rawValue:)) ?? .speech
+    }
+
+    /// The language each session's calls hear, by session id, as chosen on
+    /// the card's microphone menu: one dictionary in the app's defaults,
+    /// not the session file. A session with none hears `locale`.
+    static var sessionLanguages: [String: String] {
+        UserDefaults.standard.dictionary(forKey: Key.sessionLanguages) as? [String: String] ?? [:]
+    }
+
+    static func sessionLanguage(_ id: UUID) -> Locale? {
+        sessionLanguages[id.uuidString].map(Locale.init(identifier:))
+    }
+
+    /// Sets a session's language, and lets go of those of sessions that
+    /// are no longer anywhere (`known`: every session and archived one).
+    static func setSessionLanguage(_ identifier: String?, for id: UUID, known: Set<String>?) {
+        let next = VoiceText.sessionLanguages(sessionLanguages, setting: id.uuidString, to: identifier, known: known)
+        UserDefaults.standard.set(next, forKey: Key.sessionLanguages)
+    }
+
+    /// The language a call with session `id` hears: its own, or the default.
+    static func language(for id: UUID?) -> Locale {
+        id.flatMap(sessionLanguage) ?? locale
+    }
+
+    // MARK: Speaking
+
+    /// The voice chosen for each language ("nl", "en"), by language code:
+    /// a voice picked for Dutch stays Dutch's when a call goes back to
+    /// English. The one voice of before (`Key.voice`) still counts for its
+    /// own language until one is chosen for it.
+    static func voice(for language: String) -> String? {
+        let code = VoiceText.languageCode(language)
+        if let chosen = (UserDefaults.standard.dictionary(forKey: Key.voices) as? [String: String])?[code] {
+            return chosen.isEmpty ? nil : chosen
+        }
+        return voice
+    }
+
+    /// `nil` is "Best installed" for that language.
+    static func setVoice(_ id: String?, for language: String) {
+        var all = UserDefaults.standard.dictionary(forKey: Key.voices) as? [String: String] ?? [:]
+        all[VoiceText.languageCode(language)] = id ?? ""
+        UserDefaults.standard.set(all, forKey: Key.voices)
     }
 }
 #endif

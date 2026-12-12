@@ -306,7 +306,7 @@ final class VoiceCall {
         // happened as soon as it connects, and would only wait behind the
         // warm-up. A ringing one has until Answer.
         let warms = incoming == nil || state == .ringing
-        async let recognition = listener.prepare(locale: Self.locale, hints: hints())
+        async let recognition = prepareRecognition()
         var early: VoiceBrain?
         var mindFailure: Error?
         if !carriesOn {
@@ -330,8 +330,8 @@ final class VoiceCall {
             return
         }
         if let mindFailure { throw mindFailure }
-        let language = used.language.languageCode?.identifier ?? "en"
-        let speaker = VoiceSpeaker(audio: audio, language: language)
+        language = used.identifier
+        let speaker = VoiceSpeaker(audio: audio, language: VoiceText.languageCode(used.identifier))
         let brain: VoiceBrain
         if let early {
             brain = early
@@ -343,7 +343,8 @@ final class VoiceCall {
             let ago = VoiceText.spokenDuration(Date().timeIntervalSince(kept.endedAt))
             brain.newCall("""
                 (A new call: the user called again \(ago) after the last call ended. You remember that call; \
-                carry on from it, without going over it again unless they ask.)
+                carry on from it, without going over it again unless they ask.) \
+                \(VoiceText.languageNote(VoiceRecognition.englishName(used.identifier), changed: false))
                 """)
             VoiceAudio.log.notice("mind: carried on from a call that ended \(ago, privacy: .public) ago")
         } else {
@@ -373,7 +374,7 @@ final class VoiceCall {
         panel.spoken = { [weak speaker] in speaker?.spokenSoFar() ?? "" }
         let mind = "\(VoiceBrain.modelName) on your Claude subscription"
         readyVoice = speaker.voice?.name ?? "the default voice"
-        readyDetail = "Hearing \(used.identifier), speaking with \(readyVoice) (\(Self.qualityName(speaker.voice))), thinking with \(mind)."
+        readyDetail = "Hearing \(VoiceRecognition.name(used.identifier)) with \(recogniserKind.name.lowercased()), speaking with \(readyVoice) (\(Self.qualityName(speaker.voice))), thinking with \(mind)."
         prepared = true
         // Ringing: the rest waits for Answer (`answer`).
         guard state != .ended, state != .ringing else { return }
@@ -2316,7 +2317,8 @@ final class VoiceCall {
         - Plain spoken words only. No Markdown, lists, headings, code, symbols, URLs or emoji. \
         Never use a dash between clauses; use a comma or two sentences.
         - Say file names, not paths. Round numbers and summarise rather than reading out output.
-        - Reply in the language the user speaks.
+        - Reply in the language the user speaks. This call is set to \(VoiceRecognition.englishName(language)): speak it, \
+        and expect to hear it, until a note says the call's language changed.
 
         Before every tool call, even a quick look, say one short sentence first, in the same reply, so the user hears you \
         straight away while the tool runs: what you are about to do, then the tool call. Never say how it went before it has happened: \
@@ -2389,9 +2391,26 @@ final class VoiceCall {
         return String(flat.prefix(80))
     }
 
-    /// The language the call listens for (Settings, Voice, Language).
-    private static var locale: Locale {
-        VoiceSettings.locale
+    /// The language this call hears: the session's own, or the Settings
+    /// default (`VoiceSettings.language(for:)`), until recognition is
+    /// ready and says which it hears (`prepareRecognition`).
+    private lazy var language = VoiceSettings.language(for: session?.id).identifier
+    /// The recogniser hearing it (`VoiceRecognition.choose`).
+    private var recogniserKind = VoiceRecogniserKind.speech
+
+    /// Speech recognition for this call: the session's language, heard by
+    /// the recogniser chosen in Settings, or by the other when only it has
+    /// that language. A language whose model isn't on this Mac is fetched
+    /// first, and the card says so rather than waiting in silence.
+    private func prepareRecognition() async throws -> Locale {
+        let locale = Locale(identifier: language)
+        let kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser)
+        recogniserKind = kind
+        let name = VoiceRecognition.name(locale.identifier)
+        VoiceAudio.log.notice("call: hearing \(locale.identifier, privacy: .public) with \(kind.rawValue, privacy: .public)")
+        return try await listener.prepare(locale: locale, hints: hints(), kind: kind) { [weak self] in
+            self?.panel.status("Getting \(name) speech recognition\u{2026}", detail: "Its model is downloading, the first time only.")
+        }
     }
 
     private static func speechAuthorized() async -> Bool {

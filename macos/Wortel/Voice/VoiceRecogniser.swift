@@ -21,8 +21,9 @@ struct VoiceRecognised: Sendable {
     let end: Double
 }
 
-/// Which recogniser hears a call. Speech recognition, as always, until
-/// there is a way to choose.
+/// Which recogniser hears a call: the one chosen in Settings (Voice,
+/// Recogniser), or the other when the session's language is one only the
+/// other hears (`VoiceRecognition.choose`).
 enum VoiceRecogniserKind: String, CaseIterable, Sendable {
     /// `SpeechTranscriber`: Apple's newer model, quick and good with
     /// technical words, in about 45 languages, Dutch not among them.
@@ -132,7 +133,7 @@ final class VoiceRecogniserInput: @unchecked Sendable {
 ///
 /// Today two of Apple's, through one class (`AppleRecogniser`); a third,
 /// not Apple's, conforms the same way and is chosen as they are
-/// (`VoiceRecogniserKind`).
+/// (`VoiceRecogniserKind`, `VoiceRecognition.choose`).
 @available(macOS 26.0, *)
 @MainActor
 protocol VoiceRecogniser: AnyObject {
@@ -227,7 +228,19 @@ final class AppleRecogniser: VoiceRecogniser {
     /// buffer, moved by where that was in the fed audio (`input.base`).
     private func deliver(_ isFinal: Bool, _ text: AttributedString, _ range: CMTimeRange) {
         let base = input?.base ?? 0
-        onResult?(VoiceRecognised(isFinal: isFinal, text: String(text.characters),
+        var words = String(text.characters)
+        if kind == .dictation {
+            // Dictation hands a sentence's full stop or question mark over
+            // at the start of the next stretch ("? What is in"), or alone
+            // as a final of no length ("?" at 8.16 to 8.16), measured
+            // 2026-12-12. Alone it would close the stretch open after it
+            // (`VoiceText.Heard`), and in front it is a stray mark in the
+            // turn: so a result with no word is dropped, and marks before
+            // its first word are taken off. Its range is kept.
+            guard words.contains(where: { $0.isLetter || $0.isNumber }) else { return }
+            words = String(words.drop { !($0.isLetter || $0.isNumber) })
+        }
+        onResult?(VoiceRecognised(isFinal: isFinal, text: words,
                                   start: range.start.seconds + base, end: range.end.seconds + base))
     }
 
@@ -248,4 +261,38 @@ final class AppleRecogniser: VoiceRecogniser {
     }
 }
 
+/// Which recogniser hears a call, and in what language.
+@available(macOS 26.0, *)
+enum VoiceRecognition {
+    /// The recogniser for `locale`: the one chosen in Settings when it
+    /// hears the language, else the other that does
+    /// (`VoiceText.recogniser`). So a session in Dutch is heard by
+    /// dictation whatever Settings says, and nobody has to know which
+    /// recogniser has which language.
+    static func choose(for locale: Locale, preferred: VoiceRecogniserKind) async -> VoiceRecogniserKind {
+        let kinds = VoiceRecogniserKind.allCases
+        var lists: [[String]] = []
+        for kind in kinds { lists.append(await kind.supportedLocales().map(\.identifier)) }
+        let index = VoiceText.recogniser(for: locale.identifier, preferred: kinds.firstIndex(of: preferred) ?? 0, supported: lists)
+        return kinds[index]
+    }
+
+    /// Each recogniser's languages on this Mac now, for the card's menu.
+    static func installed() async -> [[String]] {
+        var lists: [[String]] = []
+        for kind in VoiceRecogniserKind.allCases { lists.append(await kind.installedLocales().map(\.identifier)) }
+        return lists
+    }
+
+    /// A language's name in English, for the mind's note ("Dutch").
+    static func englishName(_ identifier: String) -> String {
+        Locale(identifier: "en").localizedString(forLanguageCode: VoiceText.languageCode(identifier)) ?? identifier
+    }
+
+    /// A language's name as the Mac names it, for the card and its menu
+    /// ("Dutch (Netherlands)").
+    static func name(_ identifier: String) -> String {
+        Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+    }
+}
 #endif

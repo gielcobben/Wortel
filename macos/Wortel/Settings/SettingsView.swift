@@ -590,9 +590,13 @@ struct MenuRow: View {
         let title: String
         var isOn = false
         var isSeparator = false
+        /// A section's name, as the system's menus head a section: not a
+        /// choice.
+        var isHeader = false
         var pick: () -> Void = {}
 
         static let separator = Choice(title: "", isSeparator: true)
+        static func header(_ title: String) -> Choice { Choice(title: title, isHeader: true) }
     }
 
     let title: String
@@ -641,6 +645,10 @@ struct MenuRow: View {
         for choice in choices() {
             if choice.isSeparator {
                 menu.addItem(.separator())
+                continue
+            }
+            if choice.isHeader {
+                menu.addItem(.sectionHeader(title: choice.title))
                 continue
             }
             let item = ClosureMenuItem(title: choice.title, handler: choice.pick)

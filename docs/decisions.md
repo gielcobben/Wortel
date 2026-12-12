@@ -1253,6 +1253,28 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   most of the call so the card wouldn't change height, it was the space that
   looked reserved. Ringing and missed are the same two parts: what happened in
   the large text, Decline and Accept (or Close and Call Back) in the row.
+- **2026-12-12. A voice call has more than one recogniser.** The owner
+  speaks Dutch in some sessions, and `SpeechTranscriber`, which the call
+  was built on, has no Dutch on macOS 26 (45 languages, measured on the
+  owner's Mac). `DictationTranscriber` has 54, Dutch among them, and a
+  word in a guess a little sooner (a median 0.41 to 0.53 s after it ends
+  in the audio, against 0.62 to 0.66 s), but is weaker on technical words
+  and puts its punctuation where it likes. So both stay, behind one seam
+  of the app's own (`VoiceRecogniser`): Settings picks the one a call
+  prefers, and a session in a language it can't hear is heard by the
+  other, so nobody has to know which hears what. The seam is also where a
+  model that isn't Apple's goes (NVIDIA's Nemotron, step 2 of the plan in
+  `macos/docs/voice-call-plan.md`), with no change to the pause, echo and
+  stop rules, which read only its results' text and times.
+- **2026-12-12. A session's language for a voice call is kept in the
+  app's defaults, by session id, not in `sessions.json`.** One dictionary
+  (`VoiceCallSessionLanguages`). The call is a Debug-only prototype: a field in the session file
+  would be read and written by every build, and saved away by an older
+  one (`docs/incidents.md`), for a feature that never ships. An entry
+  goes when it is next written and its session is neither open nor
+  archived. The voice is kept per language (`VoiceCallVoices`), not per
+  session: a Dutch voice chosen once is the Dutch voice everywhere, which
+  is what a person who speaks two languages to it wants.
 - **2026-12-12. A voice call's mute is its sleep with a look of its own,
   and a button of its own.** The owner asked for a mute button beside the
   moon, to talk to someone in the room mid-call without the voice picking

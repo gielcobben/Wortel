@@ -16,12 +16,12 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | --- | --- | --- |
 | Sound | `Wortel/Voice/VoiceAudio.swift` | `AVAudioEngine` with voice processing on the input (echo cancellation), and a player node on the same engine for the voice, so the echo canceller hears what is played. The mixer feeds the speakers in mono at the mic's rate: left to the hardware's layout, voice processing refuses to start on a multichannel device (below). Built again on a change of device ("A change of device") |
 | Ears | `Wortel/Voice/VoiceListener.swift` | Speech recognition on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
-| Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` |
+| Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below) |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift` | `AVSpeechSynthesizer` writing each piece of the reply to buffers, resampled and gathered into 100 ms chunks on the synthesizer's queue, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only: model, voice (picked from those installed, heard once when picked; the best installed unless set), language (`SpeechTranscriber.supportedLocales`; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition or dictation, "Hearing", below), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the voice for that language (picked from those installed, heard once when picked; the best installed unless set), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session may have a language of its own ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the mute, sleep and hang-up buttons |
@@ -1432,7 +1432,9 @@ real gate and turn end. Debug builds only, as the call is.
 - **The events file** has one line an event: seconds into the recording,
   the event, and its numbers. No words of the call: counts, times and
   fixed words, as the log. The lines:
-  - `setup rate= pause= scale= language= bits=` (at 0), and
+  - `setup rate= pause= scale= language= recogniser= bits=` (at 0;
+    `recogniser=speech|dictation` since 2026-12-12, and a recording
+    without it was heard by speech recognition), and
     `buffers seconds=` (the first buffer's length);
   - `gate open run= voice=on|off` (the sound began `run` before) and
     `gate close quiet=` (the quiet began `quiet` before), at the gate's own
@@ -1518,7 +1520,8 @@ real gate and turn end. Debug builds only, as the call is.
 ### Replaying it
 
 `scripts/replay-voice-turns.sh <recording.caf> [--gate-only] [--marks
-<file>] [--pause short|normal|long] [--words]` compiles
+<file>] [--pause short|normal|long] [--words] [--smart] [--recogniser
+speech|dictation] [--language <id>] [--rules]` compiles
 `scripts/replay-voice-turns.swift` with the app's own `VoiceText`,
 `VoiceAudio` and `VoiceListener` (no copy of a rule) and prints, a turn a
 line, when the gate opened and closed and where the turn ended, in the
@@ -1544,6 +1547,14 @@ and says how many of the call's own gate changes its gate found within
   gives recognition the fixed hints (Claude Code,
   Claude, Wortel); a call adds the session's name and folder, which are
   not recorded. `--words` prints each turn's words, to the terminal only.
+  `--recogniser` and `--language` hear it with another recogniser or in
+  another language than the events file says (by default what it says,
+  and speech recognition for a recording from before 2026-12-12, or with
+  no events file, in en-US). `--rules`, with `--words`, prints under each
+  turn what the word rules make of it: a wake, a stop, fillers alone, a
+  backchannel, a closing phrase, words that sound unfinished, and what
+  the turn ends with: for checking a language's word lists against what
+  a recogniser writes ("Hearing", below).
   It asks for no permission and checks none: it was run on 2026-12-12 on
   a 218 s recording from a plain shell, Speech Recognition's status
   undetermined, and `SpeechAnalyzer` ran. Where the permission was
@@ -2352,6 +2363,96 @@ more.
   second, -19 and -20 at its end), only a turn-to-turn spread of about
   ±4 dB, which the median of five absorbs to about ±2. Its quiet floor
   can't be read: voice processing hands silence over as zeros.
+
+## Hearing: two recognisers, and a language per session (2026-12-12)
+
+The owner speaks Dutch in some sessions and English in others, and
+`SpeechTranscriber`, which the call was built on, has no Dutch. So a
+call can be heard by one of two of Apple's recognisers, behind one seam
+of the app's own, and each session keeps its own language.
+
+**The seam.** `VoiceRecogniser` (`VoiceRecogniser.swift`) is all the
+listener asks of a recogniser: `prepare(locale:hints:downloading:)`,
+which downloads the model first if it isn't on the Mac and returns the
+locale used and the audio format it wants; an input the feeder hands each
+buffer to (`VoiceRecogniserInput`, on the audio thread, converting if the
+format differs, and keeping where in the fed audio its first buffer
+began); `finalize(through:)`; results as `VoiceRecognised` (final or
+guess, text, start and end in the fed audio); `stop()`. `VoiceText.Heard`,
+the pause, echo and stop rules read only those, so another recogniser,
+Apple's or not (NVIDIA's Nemotron is step 2 in `voice-call-plan.md`),
+conforms the same way and changes none of them. The seam changed nothing
+in what the built-in recogniser hears: the owner's five recordings of
+2026-12-12 (63 turns), replayed with the old code twice and with the
+seam, had 60 and 62 turns end within 0.3 s of their counterpart (57 and
+60 of them with the same words), where the old code against itself had
+60 (58): the rest are turns one run splits differently from another.
+
+**The two.** Both through `SpeechAnalyzer` (`AppleRecogniser`), measured
+on this Mac on 2026-12-12:
+
+| | Speech recognition (`SpeechTranscriber`) | Dictation (`DictationTranscriber`) |
+| --- | --- | --- |
+| Languages | 45, no Dutch | 54, Dutch (Netherlands, Belgium) among them |
+| Options | as always: volatile and fast results | punctuation; volatile results and frequent finalization; each word's time range |
+| A word first in a guess, after it ends in the audio | median 0.62 to 0.66 s (three English files) | median 0.41 to 0.53 s (the same three, and four Dutch) |
+| A guess's range | from where its stretch began to the audio fed | from where its stretch began to its last word, 0.1 to 0.2 s before the audio fed |
+| A final's range | from where the last final ended | from its first word |
+| Punctuation | in the text | a sentence's mark comes at the start of the next stretch ("? What is in"), or alone as a final of no length |
+| Technical words | good | weaker ("the bill is failing", "pool request") |
+
+What the call's rules assumed of the first holds for the second, with
+one exception the recogniser itself takes care of: a result with no
+word in it would close the stretch open after it in `Heard`, and a mark
+in front is a stray character in the turn, so for dictation a result
+with no letter or digit is dropped and marks before its first word are
+taken off (`AppleRecogniser.deliver`). Its time range is kept. The pause
+rule reads a trailing comma and the last word, never a full stop or a
+question mark, so dictation's punctuation, here or not, changes no turn's
+end; the wake rule reads a comma or question mark after the name, and
+falls back to the pause after it (`afterWake`'s stretches) when the
+mark isn't there. A guess's words still span its
+whole stretch, so words with the gate shut are measured against the same
+windows (`isFromAfar`). The timing line's "how far behind" is the audio
+fed less a result's end: about zero for speech recognition by
+construction, 0.1 to 0.2 s for dictation, neither the lag above.
+
+Fed generated speech through the real listener
+(`scripts/replay-voice-turns.sh --recogniser dictation --language nl-NL
+--words --rules`, 2026-12-12; `say` voices Xander and Samantha, which are
+easier to hear than a person): every turn ended 1.1 to 2.0 s after its
+last sound, as with speech recognition, so finalize returns in time;
+"Stop." and "nee wacht even" ask to stop; "Hey Claude, are you there?"
+wakes. On two of the owner's English recordings dictation ended the same
+turns within 0.8 s of speech recognition, with about as many words.
+
+**Which hears a call.** Settings, Voice, Recogniser is the one a call
+prefers; a session in a language it doesn't hear is heard by the other
+(`VoiceRecognition.choose`, `VoiceText.recogniser(for:preferred:supported:)`).
+Nobody has to know which recogniser has which language: Dutch is heard by
+dictation whatever Settings says. The call's start says which in its
+detail ("Hearing Dutch (Netherlands) with dictation") and in the log
+(`call: hearing nl_NL with dictation`). Changing the recogniser in
+Settings to one that doesn't hear the language set there moves the
+language at once to the nearest it hears (the same language elsewhere,
+the Mac's, English: `VoiceText.fallbackLocale`), shown in its row, so a
+call never fails on it. A language not on the Mac yet is in the menu
+under "Downloaded at the first call", and a call that needs it says
+"Getting Dutch speech recognition…" while it downloads.
+
+**A language per session.** The session's own language comes first, the
+Settings one is the default (`VoiceSettings.language(for:)`). It is kept
+in the app's defaults, one dictionary by session id
+(`VoiceCallSessionLanguages`), not in `sessions.json`
+(`../../docs/decisions.md`, 2026-12-12): an entry goes when the
+dictionary is next written and its session is neither open nor archived.
+The voice is chosen per language (`VoiceCallVoices`, by language code),
+so a Dutch call speaks with the Dutch
+voice chosen once; the one voice of before (`VoiceCallVoice`) still
+counts for its own language. The mind is told the language in its
+system prompt ("This call is set to Dutch: speak it"), and a call that
+carries on with a kept mind is told again in its first note, so the
+first reply is in the call's language.
 
 ## What was measured
 

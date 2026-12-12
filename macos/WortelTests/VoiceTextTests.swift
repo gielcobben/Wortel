@@ -2610,4 +2610,64 @@ final class VoiceTextTests: XCTestCase {
         // A new turn waits for the last to slide away (`earliest`).
         XCTAssertEqual(offsets(VoiceText.pacedWords(2, after: nil, now: now, from: now.addingTimeInterval(0.12))), [0.12, 0.24])
     }
+
+    // MARK: - Languages
+
+    /// The nearest language a recogniser hears: the same one, the same
+    /// language in the Mac's region, in the United States, or the first.
+    func testNearestLocaleFindsTheSameLanguage() {
+        let speech = ["en_AU", "en_CA", "en_GB", "en_US", "de_DE", "fr_FR"]
+        let dictation = ["en_CA", "en_US", "nl_BE", "nl_NL"]
+        XCTAssertEqual(VoiceText.nearestLocale("en-CA", in: speech, region: "CA"), "en_CA")
+        XCTAssertEqual(VoiceText.nearestLocale("nl", in: dictation, region: "CA"), "nl_NL")
+        XCTAssertEqual(VoiceText.nearestLocale("nl_BE", in: dictation, region: nil), "nl_BE")
+        XCTAssertEqual(VoiceText.nearestLocale("en_NZ", in: dictation, region: "CA"), "en_CA")
+        XCTAssertEqual(VoiceText.nearestLocale("en_NZ", in: dictation, region: nil), "en_US")
+        XCTAssertNil(VoiceText.nearestLocale("nl_NL", in: speech, region: "CA"))
+    }
+
+    /// A Settings default the new recogniser can't hear falls to the
+    /// nearest it can, then the Mac's own language, then English: never
+    /// to nothing.
+    func testFallbackLocaleNeverFails() {
+        let speech = ["en_AU", "en_CA", "en_US", "de_DE"]
+        XCTAssertEqual(VoiceText.fallbackLocale("nl_NL", in: speech, mac: "en_CA"), "en_CA")
+        XCTAssertEqual(VoiceText.fallbackLocale("nl_NL", in: speech, mac: "nl_NL"), "en_US")
+        XCTAssertEqual(VoiceText.fallbackLocale("de_AT", in: speech, mac: "en_CA"), "de_DE")
+        XCTAssertEqual(VoiceText.fallbackLocale("nl_NL", in: ["fr_FR"], mac: "nl_NL"), "fr_FR")
+        XCTAssertNil(VoiceText.fallbackLocale("nl_NL", in: [], mac: "nl_NL"))
+    }
+
+    /// A session in a language only the other recogniser hears is heard by
+    /// it; one both hear goes to the one chosen in Settings.
+    func testTheRecogniserFollowsTheLanguage() {
+        let lists = [["en_CA", "en_US", "de_DE"], ["en_CA", "en_US", "nl_NL"]]
+        XCTAssertEqual(VoiceText.recogniser(for: "nl_NL", preferred: 0, supported: lists), 1)
+        XCTAssertEqual(VoiceText.recogniser(for: "nl-NL", preferred: 0, supported: lists), 1)
+        XCTAssertEqual(VoiceText.recogniser(for: "en_CA", preferred: 0, supported: lists), 0)
+        XCTAssertEqual(VoiceText.recogniser(for: "en_CA", preferred: 1, supported: lists), 1)
+        XCTAssertEqual(VoiceText.recogniser(for: "de_AT", preferred: 1, supported: lists), 0)
+        // Heard by neither: the chosen one, which hears its nearest.
+        XCTAssertEqual(VoiceText.recogniser(for: "sw_KE", preferred: 1, supported: lists), 1)
+    }
+
+    /// The card's menu: each installed language once, and the one in use.
+    func testMenuLanguagesAreEachOnce() {
+        let languages = VoiceText.menuLanguages(installed: [["en_CA", "en_US"], ["en_CA", "nl_NL"]], current: "nl-NL",
+                                                name: { $0 })
+        XCTAssertEqual(languages, ["en_CA", "en_US", "nl_NL"])
+        XCTAssertEqual(VoiceText.menuLanguages(installed: [["en_CA"]], current: "fr_FR", name: { $0 }), ["en_CA", "fr_FR"])
+    }
+
+    /// A session's language is kept by its id; sessions that are gone lose
+    /// theirs when one is set, and nothing is pruned when nothing is known.
+    func testSessionLanguagesArePruned() {
+        let stored = ["a": "nl_NL", "b": "en_CA", "gone": "nl_NL"]
+        XCTAssertEqual(VoiceText.sessionLanguages(stored, setting: "c", to: "nl_NL", known: ["a", "b", "c"]),
+                       ["a": "nl_NL", "b": "en_CA", "c": "nl_NL"])
+        XCTAssertEqual(VoiceText.sessionLanguages(stored, setting: "a", to: nil, known: nil),
+                       ["b": "en_CA", "gone": "nl_NL"])
+        XCTAssertEqual(VoiceText.sessionLanguages(stored, setting: "a", to: "en_US", known: []),
+                       ["a": "en_US", "b": "en_CA", "gone": "nl_NL"])
+    }
 }

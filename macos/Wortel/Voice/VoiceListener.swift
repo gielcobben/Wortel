@@ -104,7 +104,8 @@ final class VoiceListener {
     let voiceIsSpeaking = LockedFlag()
 
     /// What hears the words (`VoiceRecogniser`): Apple's speech
-    /// recognition, made in `prepare`.
+    /// recognition, or its dictation, chosen per call
+    /// (`VoiceRecognition.choose`).
     private var recogniser: VoiceRecogniser?
     /// Its way in, which the feeder hands each buffer to on the audio
     /// thread: under a lock, so another can take its place mid-call.
@@ -722,8 +723,9 @@ final class VoiceListener {
         guard let format = analyzerFormat, feeder != nil, recogniser != nil else {
             throw VoiceCallError("Speech recognition isn't running.")
         }
-        let setup = String(format: "rate=%d pause=%@ scale=%.2f language=%@", Int(format.sampleRate),
-                           VoiceSettings.pause.rawValue, VoiceSettings.pause.scale, language)
+        let setup = String(format: "rate=%d pause=%@ scale=%.2f language=%@ recogniser=%@", Int(format.sampleRate),
+                           VoiceSettings.pause.rawValue, VoiceSettings.pause.scale, language,
+                           recogniser?.kind.rawValue ?? VoiceRecogniserKind.speech.rawValue)
         let recorder = try VoiceRecorder(folder: VoiceRecorder.folder, format: format, startFed: fedSeconds, setup: setup)
         self.recorder = recorder
         recording.withLock { $0 = recorder }

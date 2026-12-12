@@ -190,6 +190,23 @@ size is as it was left. Try it with the card over another app's window,
 and on the second screen if there is one. Your own turns are in the text
 colour now, lighter in weight than the voice's.
 
+**The card, snapping** (built 2026-12-12, proved off screen only: its
+feel is the owner's to judge). Move the card slowly into each corner and
+the middles of the top and bottom: it is pulled onto the place a little
+before it gets there, and lets go again a little farther out. Flick it
+quickly across the middle of the screen: it passes through. Pick it up
+from a corner: no tug. Hold Command and drag: no snapping. Open the
+history and drag its top down about two rows below nine: it drops closed;
+back up, it comes out again. A side edge near the standard width stops
+there. Put a wide card in a right corner and drag its left edge: the
+right edge stays. Scroll the history up, then back to the bottom, and
+talk: it follows again. Move the card with the history open: it stays
+open. Put the call to sleep with Wortel in front and wake it: the card
+comes back to where it was, not the top right. A long turn sliding up,
+and the history scrolled, fade out at the card's own top edge. Worth
+saying back: whether the catch is too eager or too shy, and whether the
+centre place gets in the way.
+
 **After phase 4**: listed with its steps.
 
 ---

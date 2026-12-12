@@ -865,10 +865,18 @@ talking. For Claude Code, the whole last message is read from its transcript
   after a call; `VoiceCallCard`'s edge bands, 5pt inside the card and 4pt
   outside). Its sides make it wider, from 420 up to 720 or the screen's
   width, the other side staying put; with the history open its top, and the
-  two top corners, make the history taller, a whole row at a time, up to
-  the menu bar or as many rows as the turns fill. The bottom never moves,
+  two top corners, make the history taller: the top follows the pointer
+  and, let go, settles on the nearest whole row (0.24 s, cut under Reduce
+  Motion), up to the menu bar or as many rows as the turns fill. Dragged
+  down more than two rows past the fewest (or halfway to the resting card
+  for a short history) and let go, the history closes, and its remembered
+  rows stay as they were (the owner's ask after trying it: a way to put the
+  card back by hand). A step of a whole row at a time, as first built,
+  read as unpolished. The bottom never moves,
   the body still moves the card, and a double-click on any edge puts it
-  back to 420 wide and nine rows. The width and the rows are two plain
+  back to 420 wide and nine rows, with the same settle motion as an edge
+  let go; the side that wasn't clicked stays put, and dragging on after
+  the double-click changes nothing. The width and the rows are two plain
   numbers in UserDefaults (`VoiceCallCardWidth`,
   `VoiceCallCardHistoryRows`), removed again at the standard size: not a
   setting, nothing in Settings. The history doesn't close while an edge is
@@ -880,6 +888,50 @@ talking. For Claude Code, the whole last message is read from its transcript
   real panel; a real trackpad, the pointer over a panel of an app in the
   background, and a card saved wide opening on a smaller screen are the
   owner's to try.
+- The words fade out at the card's own edge (2026-12-12, the owner's ask).
+  Both the live turn and the history run up through the card's 12pt top
+  padding, cut by the card's rounded shape, under a fade that is clear at
+  the edge, 55% at the padding's lower boundary and full 10pt below it.
+  Before, a row passing the top was cut flat at the padding, an invisible
+  line inside the card. The fade is there only when there is something
+  above: at the top of the call, or with a turn that fits, nothing fades
+  and the first row sits where it always did. At the bottom, where the
+  history meets the row of controls, a row scrolled out now fades to
+  nothing instead of stopping at 12%, and no text runs into the 6pt gap
+  above the controls.
+- The card snaps (2026-12-12, the owner's idea). Moved, it has seven
+  places on the screen under the pointer, measured on the visible frame
+  (clear of the menu bar and the Dock): the four corners, the middle of
+  the top and of the bottom, and the centre, each 16pt in, which is where
+  a first call opens it. It is caught within 24pt when moving slower than
+  700 pt/s, so a card thrown across the middle passes through; let go
+  again past 40pt; pulled across in about 0.15 s both ways, never a jump;
+  and let go within 24pt it settles onto the place (0.24 s, cut under
+  Reduce Motion). Picked up from a place it moves at once, and that place
+  doesn't catch it again until it has left its reach. Command held turns
+  snapping off. It snaps by the resting card: an open history gives up
+  rows where a place has no room. A card on a place keeps it as its width
+  changes (in a middle place it grows from both sides) and through a
+  reset. The edges stop only at sizes that mean something: a side at 420
+  and at the widest, the history's top at its fewest rows and its most,
+  and below the point where letting go closes it the top drops to the
+  closed card, coming back out 10pt higher. A detent on every row was
+  driven in the harness and not taken: the edge hung at each row and
+  lurched after the pointer. A 120 Hz timer runs only while something is
+  held. Driven off screen only; the catch distance, the speed and the
+  pull are for the owner's hand to judge.
+- The card comes back out of the call button by moving its own window
+  (2026-12-12). Asleep with Wortel in front it shrinks into the titlebar's
+  button, top right, and grows back out when Wortel goes behind or the
+  call wakes. That move went through the window's animator with nothing
+  setting the final place after it, and in the harness on macOS 27 the
+  animator did not move a window at all: the card stayed on the button,
+  where the owner found it after a sleep and a wake, and a drag from there
+  would have saved that as its place. It now steps the window itself for
+  the 0.4 s and always ends exactly at the resting place. Only the person
+  moving the card, or a left edge they drag or double-click, writes the
+  place, and only if the card actually moved. The cause is inferred from
+  the harness and the call's events, not seen in the app.
 - The card is small and quiet (2026-12-11): 420 wide, the turn being spoken
   sliding up on a 0.5 s spring as it wraps, its clip reaching 12pt past the
   text so a word blurring in at a line's end isn't cut off (before the
@@ -912,14 +964,23 @@ talking. For Claude Code, the whole last message is read from its transcript
   rows at most, or the whole rows there is room for under the menu bar
   (it doesn't open for fewer than four), the user's turns in regular weight
   and the voice's semibold, a 14pt gap between turns, the live turn still coming in at the bottom; scrolled
-  up, new words don't move what is being read. The scroll that opens it is
+  up, new words don't move what is being read, and scrolled back to within
+  2pt of the bottom it follows the call again, new words and turns
+  scrolling along as they do at rest (`History` keeps whether it is
+  following: only a person's scroll turns that off. Relying on the scroll
+  view's anchor alone, it stopped following after the first scroll up and
+  down, which the owner met in a call and the harness reproduced,
+  2026-12-12). The scroll that opens it is
   the card's to its end, momentum included: passed on, it moved the turn as
   the card grew. It closes once it is back at the bottom with the pointer
   off the card for 2 s (asked of the pointer's own place each tick, since a
-  panel that is never key can miss the hover's end), on a click on the
-  words, or when the card is dragged: a drag closes it at once, the card's
-  bottom edge staying under the pointer as the top comes down, and the
-  place remembered for the next call is the card at rest; the panel never takes
+  panel that is never key can miss the hover's end), or on a click on the
+  words. Moving the card keeps the history open and as tall as it was
+  (until 2026-12-12 a drag closed it; the owner asked for it to stay):
+  where there is less room above it loses rows from its top, down to the
+  card's three, and gets them back as there is room again; it never closes
+  while the button is down, and the 2 s count from letting go. The place
+  remembered for the next call is the card at rest; the panel never takes
   the keyboard, so there is no Escape and no selection. Not while ringing,
   missed, failed, ended or docked; asleep it opens. An old turn keeps its
   final text only, 200 turns at most, taken from the card's own lines, not

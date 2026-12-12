@@ -79,6 +79,12 @@ final class VoiceCallCard {
     /// the pointer's shape (`followPointer`).
     private var lastPointer = NSPoint(x: -1, y: -1)
     private var setCursor = false
+    /// The card's place on the screen, if it was snapped to one and is
+    /// still there: kept as its width changes (`keepPlace`).
+    private var placed: Place?
+    /// A move's pull onto the places, and an edge's onto its sizes.
+    private let magnet = Magnet()
+    private let heightMagnet = Magnet()
 
     /// Shows the card in its floating window: where it was left last time,
     /// or in the bottom-left corner of the screen that `area` (the session's
@@ -135,6 +141,7 @@ final class VoiceCallCard {
         host.edges = edges
         self.edges = edges
         panel.setFrameTopLeftPoint(Self.startingTopLeft(size: size, screen: screen))
+        placed = Self.place(of: restingCard(panel), on: panel.screen)
         panel.orderFrontRegardless()
         model.shown = true
         let ticker = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
@@ -205,18 +212,13 @@ final class VoiceCallCard {
         // Into the button it goes as the card at rest.
         model.closeHistory()
         model.docked = true
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.reduceMotion ? 0.2 : Self.dockDuration
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.2, 1)
-            if !Self.reduceMotion {
-                panel.animator().setFrameOrigin(NSPoint(x: button.midX - size.width / 2, y: button.midY - size.height / 2))
-            }
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.moves == move, self.inButton, self.panel === panel else { return }
-                panel.orderOut(nil)
-                panel.setFrameOrigin(resting)
-            }
+        let to = Self.reduceMotion ? panel.frame.origin
+            : NSPoint(x: button.midX - size.width / 2, y: button.midY - size.height / 2)
+        glide.run(panel, to: to, duration: Self.reduceMotion ? 0.2 : Self.dockDuration,
+                  curve: (0.3, 0, 0.2, 1)) { [weak self] in
+            guard let self, self.moves == move, self.inButton, self.panel === panel else { return }
+            panel.orderOut(nil)
+            panel.setFrameOrigin(resting)
         }
     }
 
@@ -232,17 +234,19 @@ final class VoiceCallCard {
         model.docked = false
         let move = moves
         growing = true
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.reduceMotion ? 0.2 : Self.dockDuration
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
-            panel.animator().setFrameOrigin(resting)
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.moves == move else { return }
-                self.growing = false
-            }
+        glide.run(panel, to: resting, duration: Self.reduceMotion ? 0.2 : Self.dockDuration,
+                  curve: (0.2, 0.9, 0.3, 1)) { [weak self] in
+            guard let self, self.moves == move else { return }
+            self.growing = false
         }
     }
+
+    /// The card's window moving into the call button and out of it. Its
+    /// own steps, not the window's animator: given a window's frame, that
+    /// didn't move it at all in the harness on macOS 27 (2026-12-12), and
+    /// the card came out of the button and stayed on it, top right, where
+    /// a drag then made it the place the next call opened.
+    private let glide = WindowGlide()
 
     /// The screen the card's remembered top-left corner is on, if one is.
     private static func cornerScreen() -> NSScreen? {
@@ -265,52 +269,221 @@ final class VoiceCallCard {
             return point
         }
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        // The card 16pt in from the corner, its window's clear margin past it.
-        let inset = 16 - CardHostingView.margin
+        // The card on its bottom-left place, its window's clear margin past it.
+        let inset = Place.inset - CardHostingView.margin
         return NSPoint(x: visible.minX + inset, y: visible.minY + inset + size.height)
     }
 
     /// Dragged anywhere on the card: the window follows the pointer, measured
     /// on the screen. The gesture's own translation is in the window's
-    /// coordinates, which move with the window as it is dragged.
+    /// coordinates, which move with the window as it is dragged. Near one
+    /// of the places on the screen under the pointer, it is pulled onto it
+    /// (`Place`, `Magnet`); let go there, it settles on it.
+    ///
+    /// An open history goes with it, as tall as it was (asked after a call
+    /// on 2026-12-12; it used to close as the card was taken). Taken up
+    /// where there is less room above, it loses rows from the top, down to
+    /// the card's three, and gets them back as the card comes down again.
     private func drag() {
-        guard let panel else { return }
-        let mouse = NSEvent.mouseLocation
+        guard let panel, !inButton, !model.docked else { return }
         if dragFrom == nil {
-            dragFrom = (mouse, panel.frame.origin)
-            // A history goes away as the card is moved: its height was the
-            // room above the card where it opened, not where it is taken.
-            // Its bottom stays as it closes, and the drag is measured from
-            // the window's bottom corner, so the card doesn't move under
-            // the pointer; only its top comes down.
-            model.closeHistory()
+            takeOver()
+            dragFrom = (NSEvent.mouseLocation, panel.frame.origin)
+            model.held = true
+            // Ticking while held: a pointer come to rest by a place is
+            // caught, and the pull goes on, with no events to say so.
+            magnet.start { [weak self] in self?.moved() }
         }
-        guard let from = dragFrom else { return }
-        var origin = NSPoint(x: from.origin.x + mouse.x - from.mouse.x,
-                             y: from.origin.y + mouse.y - from.mouse.y)
-        // Kept where it can be grabbed again: the card's top on a screen,
-        // the card at rest, as a history closing is on its way there.
-        let frame = NSRect(origin: origin, size: NSSize(width: panel.frame.width, height: restingHeight))
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? panel.screen
+        moved()
+    }
+
+    /// The card taken while it was on its way somewhere (onto a place,
+    /// out of the call button): it stays under the pointer from here.
+    private func takeOver() {
+        glide.stop()
+        growing = false
+    }
+
+    private func moved() {
+        guard let panel, let from = dragFrom else { return }
+        // A drag whose end never came (the gesture cancelled): over.
+        guard NSEvent.pressedMouseButtons & 1 != 0 else {
+            dragEnded()
+            return
+        }
+        let mouse = NSEvent.mouseLocation
+        let screen = Self.screen(at: mouse) ?? panel.screen
+        let free = freeOrigin(from: from, mouse: mouse, screen: screen)
+        var origin = free
         if let visible = screen?.visibleFrame {
             let margin = CardHostingView.margin
-            origin.x = min(max(origin.x, visible.minX - margin), visible.maxX - frame.width + margin)
-            origin.y = min(max(origin.y, visible.minY - frame.height + 80), visible.maxY - frame.height + margin)
+            let card = NSPoint(x: free.x + margin, y: free.y + margin)
+            let shown = magnet.pull(card, to: placeStops(in: visible), slack: Self.placeSlack,
+                                    off: Self.snapOff, still: Self.reduceMotion)
+            origin = NSPoint(x: shown.x - margin, y: shown.y - margin)
         }
-        panel.setFrameOrigin(origin)
+        if origin != panel.frame.origin { panel.setFrameOrigin(origin) }
+        if model.historyOpen, let visible = screen?.visibleFrame { roomForHistory(in: visible) }
+    }
+
+    /// Where the pointer puts the window: kept where it can be grabbed
+    /// again, the card's top on a screen, the card at rest, its history
+    /// above it limited instead.
+    private func freeOrigin(from: (mouse: NSPoint, origin: NSPoint), mouse: NSPoint, screen: NSScreen?) -> NSPoint {
+        var origin = NSPoint(x: from.origin.x + mouse.x - from.mouse.x,
+                             y: from.origin.y + mouse.y - from.mouse.y)
+        if let visible = screen?.visibleFrame {
+            let margin = CardHostingView.margin
+            let width = panel?.frame.width ?? 0
+            origin.x = min(max(origin.x, visible.minX - margin), visible.maxX - width + margin)
+            origin.y = min(max(origin.y, visible.minY - restingHeight + 80), visible.maxY - restingHeight + margin)
+        }
+        return origin
+    }
+
+    /// The history's rows where the card is now: no more than there is
+    /// room for above it, down to the card's three.
+    private func roomForHistory(in visible: NSRect) {
+        guard let panel else { return }
+        let card = restingCard(panel)
+        let row = CaptionLine.lineHeight + CaptionLine.spacing
+        let rest = card.height - VoiceCallCardView.wordsHeight
+        let room = Int(((visible.maxY - card.minY - rest + CaptionLine.spacing) / row).rounded(.down))
+        model.setHistory(rows: max(3, min(model.historyRows, room)), remember: false)
     }
 
     private func dragEnded() {
+        guard let panel, let from = dragFrom else { return }
+        let mouse = NSEvent.mouseLocation
+        let screen = Self.screen(at: mouse) ?? panel.screen
+        var landing: (place: Place, origin: NSPoint)?
+        if let visible = screen?.visibleFrame {
+            let margin = CardHostingView.margin
+            let free = freeOrigin(from: from, mouse: mouse, screen: screen)
+            let stops = placeStops(in: visible)
+            if let index = magnet.landing(NSPoint(x: free.x + margin, y: free.y + margin), among: stops, off: Self.snapOff) {
+                landing = (Place.allCases[index], NSPoint(x: stops[index].at.x - margin, y: stops[index].at.y - margin))
+            }
+        }
+        magnet.stop()
         dragFrom = nil
-        savePlace()
+        model.held = false
+        model.heldUntil = Date()
+        if let landing {
+            placed = landing.place
+            settle(panel, at: landing.origin, on: screen)
+            savePlace(at: landing.origin)
+        } else if panel.frame.origin != from.origin {
+            // Only a card that moved: a press and let go in place is not a
+            // new place, nor does it leave the one it is on.
+            placed = nil
+            savePlace()
+        }
+    }
+
+    /// Onto a place, with the motion of an edge let go; at once with Reduce
+    /// Motion. The history's rows as there is room for them there.
+    private func settle(_ panel: NSPanel, at origin: NSPoint, on screen: NSScreen?) {
+        let done = { [weak self] in
+            if self?.model.historyOpen == true, let visible = screen?.visibleFrame { self?.roomForHistory(in: visible) }
+        }
+        guard panel.frame.origin != origin else { return done() }
+        if Self.reduceMotion {
+            panel.setFrameOrigin(origin)
+            done()
+        } else {
+            glide.run(panel, to: origin, duration: 0.24, curve: (0.25, 0.8, 0.25, 1), done: done)
+        }
     }
 
     /// The card at rest's corner, not a window still tall from its
-    /// history: the next call's card opens where this one was left.
-    private func savePlace() {
-        guard let panel else { return }
-        let topLeft = NSPoint(x: panel.frame.minX, y: panel.frame.minY + restingHeight)
+    /// history: the next call's card opens where this one was left. Only
+    /// the person moving the card, or its left edge, says where that is:
+    /// never the card on its way into the call button or out of it.
+    private func savePlace(at origin: NSPoint? = nil) {
+        guard let panel, !inButton, !model.docked else { return }
+        let origin = origin ?? panel.frame.origin
+        let topLeft = NSPoint(x: origin.x, y: origin.y + restingHeight)
         UserDefaults.standard.set(NSStringFromPoint(topLeft), forKey: Self.placeKey)
+    }
+
+    // MARK: Places
+
+    /// Where the card snaps to on a screen: its four corners, the middle of
+    /// its top and bottom, and its middle, asked for after a call on
+    /// 2026-12-12. All 16pt in from the screen's edges, clear of the menu
+    /// bar and the Dock, as the card first opens, bottom left. By the card
+    /// at rest: an open history above it gives up rows where there is no
+    /// room, as when dragged there by hand.
+    enum Place: CaseIterable {
+        case bottomLeft, bottom, bottomRight, topLeft, top, topRight, middle
+
+        /// The side it keeps as the card's width changes.
+        var side: VoiceCallModel.Pin {
+            switch self {
+            case .bottomLeft, .topLeft: .left
+            case .bottomRight, .topRight: .right
+            case .bottom, .top, .middle: .middle
+            }
+        }
+
+        /// How far in from the screen's edges the places are: where the
+        /// card first opens (`startingTopLeft`), as a notification sits in
+        /// from its corner.
+        static let inset: CGFloat = 16
+
+        /// The card's bottom-left corner there, for a card of `size`.
+        func origin(_ size: NSSize, in visible: NSRect) -> NSPoint {
+            let inset = Self.inset
+            let x: CGFloat = switch side {
+            case .left: visible.minX + inset
+            case .right: visible.maxX - inset - size.width
+            case .middle: (visible.midX - size.width / 2).rounded()
+            }
+            let y: CGFloat = switch self {
+            case .bottomLeft, .bottom, .bottomRight: visible.minY + inset
+            case .topLeft, .top, .topRight: visible.maxY - inset - size.height
+            case .middle: (visible.midY - size.height / 2).rounded()
+            }
+            return NSPoint(x: x, y: y)
+        }
+    }
+
+    /// How near a place the card is caught, and how much further it is
+    /// let go: near enough to mean it, about a fingertip's travel on a
+    /// trackpad, and a little more back out, so it never flickers there.
+    private static let placeReach: CGFloat = 24
+    private static let placeSlack: CGFloat = 16
+    /// Command held while dragging: no place and no size catches it.
+    private static var snapOff: Bool { NSEvent.modifierFlags.contains(.command) }
+
+    private func placeStops(in visible: NSRect) -> [Magnet.Stop] {
+        guard let panel else { return [] }
+        let size = restingCard(panel).size
+        return Place.allCases.map { Magnet.Stop(at: $0.origin(size, in: visible), reach: Self.placeReach) }
+    }
+
+    /// The place a card is on, if it is on one.
+    private static func place(of card: NSRect, on screen: NSScreen?) -> Place? {
+        guard let visible = screen?.visibleFrame else { return nil }
+        return Place.allCases.first { Magnet.distance($0.origin(card.size, in: visible), card.origin) < 1 }
+    }
+
+    private static func screen(at point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) }
+    }
+
+    /// A card on a place whose width changed: still on it, by its new
+    /// width, and remembered there if that is not where it was (`from`).
+    private func keepPlace(from: NSPoint) {
+        guard let panel, let placed, let visible = panel.screen?.visibleFrame else { return }
+        let margin = CardHostingView.margin
+        let at = placed.origin(restingCard(panel).size, in: visible)
+        let origin = NSPoint(x: at.x - margin, y: at.y - margin)
+        if abs(origin.x - panel.frame.minX) > 0.5 || abs(origin.y - panel.frame.minY) > 0.5 {
+            settle(panel, at: origin, on: panel.screen)
+        }
+        if abs(origin.x - from.x) > 0.5 || abs(origin.y - from.y) > 0.5 { savePlace(at: origin) }
     }
 
     // MARK: Resizing
@@ -326,17 +499,16 @@ final class VoiceCallCard {
     }
 
     /// The card's edges that can be dragged now: the sides whenever the card
-    /// is out, and the top while the history is open and has more to show
-    /// than the fewest rows, or has been made taller than them. Not while a
-    /// history is on its way open or closed, when the window is taller than
-    /// the card.
+    /// is out, and the top while the history is open: up for more rows,
+    /// down for fewer and, past the fewest, to close it. Not while a
+    /// history is on its way closed, when the window is taller than the
+    /// card.
     private func offeredEdges() -> (sides: Bool, top: Bool) {
         guard panel != nil, !inButton, !model.docked else { return (false, false) }
         guard resize == nil else { return (true, model.historyOpen) }
         let settling = model.historyShown && !model.historyOpen
         if settling { return (false, false) }
-        guard model.historyOpen, let limits = rowLimits() else { return (true, false) }
-        return (true, limits.most > limits.fewest || model.historyRows > limits.fewest)
+        return (true, model.historyOpen)
     }
 
     /// How few and how many rows the history may have where the card is:
@@ -353,24 +525,49 @@ final class VoiceCallCard {
         return (fewest, max(fewest, min(room, turns)), room)
     }
 
-    /// An edge taken: the card is resized from it until it is let go. A
-    /// double-click puts the card back to its standard size.
-    private func beginResize(_ edge: CardEdges.Edge, clicks: Int) {
-        guard let panel else { return }
-        resize = (edge, NSEvent.mouseLocation, panel.frame)
-        model.resizing = true
-        model.resizeKeepsBottom = model.historyAtBottom
-        // The other side stays put, also in the frame before SwiftUI has
-        // laid the card out at its new width.
-        model.pinnedRight = edge.movesLeft
-        cursor(for: edge).set()
-        setCursor = true
-        if clicks >= 2 { standardSize(from: edge) }
+    /// How tall the history shows now: its height, or the turns' when they
+    /// are fewer.
+    private var historyShownHeight: CGFloat {
+        min(model.historyMax, max(VoiceCallCardView.wordsHeight, model.historyContentHeight))
     }
 
-    /// The pointer moved with an edge held. The card's bottom never moves,
-    /// as for its history: the row stays where it is.
-    private func resized() {
+    /// An edge taken: the card is resized from it until it is let go. A
+    /// double-click puts the card back to its standard size, and that
+    /// press is the double-click's alone: dragged on, nothing more moves.
+    private func beginResize(_ edge: CardEdges.Edge, clicks: Int) {
+        guard let panel else { return }
+        if clicks >= 2 {
+            standardSize(from: edge)
+            return
+        }
+        resize = (edge, NSEvent.mouseLocation, panel.frame)
+        model.held = true
+        // Only a card that is on its place keeps to it.
+        if let placed, Self.place(of: restingCard(panel), on: panel.screen) != placed { self.placed = nil }
+        // The other side stays put, also in the frame before SwiftUI has
+        // laid the card out at its new width; on a place in the middle,
+        // the middle, both sides going as the one dragged goes.
+        if edge.movesLeft || edge.movesRight {
+            model.pin = placed?.side == .middle ? .middle : (edge.movesLeft ? .right : .left)
+        }
+        takeOver()
+        heightMagnet.stop()
+        magnet.start { [weak self] in self?.resized(byPointer: false) }
+        cursor(for: edge).set()
+        setCursor = true
+    }
+
+    /// How near the standard width or the widest a side is caught, and the
+    /// history's top its fewest rows or its most: less than a place's, as
+    /// a size is aimed at along one line. A row in between has none: the
+    /// top follows the pointer and settles on the nearest row when let go.
+    private static let sizeReach: CGFloat = 12
+    private static let sizeSlack: CGFloat = 10
+
+    /// The pointer moved with an edge held, or the hold's clock ticked
+    /// (`Magnet`). The card's bottom never moves, as for its history: the
+    /// row stays where it is.
+    private func resized(byPointer: Bool = true) {
         guard let panel, let resize, !inButton else { return }
         let mouse = NSEvent.mouseLocation
         let margin = CardHostingView.margin
@@ -378,86 +575,182 @@ final class VoiceCallCard {
         let visible = (panel.screen ?? NSScreen.main)?.visibleFrame
         if resize.edge.movesLeft || resize.edge.movesRight {
             let was = start.width - 2 * margin
-            let dx = mouse.x - resize.mouse.x
-            // As wide as the screen has room for on the side being dragged:
-            // the card stays whole on it.
-            let room = resize.edge.movesLeft
-                ? (visible.map { start.maxX - margin - $0.minX } ?? .infinity)
-                : (visible.map { $0.maxX - (start.minX + margin) } ?? .infinity)
+            let out = resize.edge.movesLeft ? resize.mouse.x - mouse.x : mouse.x - resize.mouse.x
+            let middle = model.pin == .middle
+            // As wide as the screen has room for on the side being dragged,
+            // or on both in the middle: the card stays whole on it.
+            let left = visible.map { start.minX + margin - $0.minX } ?? .infinity
+            let right = visible.map { $0.maxX - (start.maxX - margin) } ?? .infinity
+            let room = middle ? was + 2 * min(left, right) : was + (resize.edge.movesLeft ? left : right)
             let most = max(was, min(Self.widest(on: panel.screen), room))
-            let width = min(max((resize.edge.movesLeft ? was - dx : was + dx).rounded(), VoiceCallCardView.width), most)
-            if width != model.width {
-                model.width = width
-                let x = resize.edge.movesLeft ? start.maxX - width - 2 * margin : start.minX
+            let free = min(max((was + (middle ? 2 : 1) * out).rounded(), VoiceCallCardView.width), most)
+            let stops = [VoiceCallCardView.width, most].map { Magnet.Stop(at: NSPoint(x: $0, y: 0), reach: Self.sizeReach) }
+            let width = magnet.pull(NSPoint(x: free, y: 0), to: stops, slack: Self.sizeSlack,
+                                    off: Self.snapOff, still: Self.reduceMotion).x.rounded()
+            if width > model.width {
+                // Wider: the window first, so the card never meets its edge.
+                let x = switch model.pin {
+                case .left: start.minX
+                case .right: start.maxX - width - 2 * margin
+                case .middle: (start.midX - width / 2 - margin).rounded()
+                }
                 panel.setFrame(NSRect(x: x, y: panel.frame.minY, width: width + 2 * margin, height: panel.frame.height),
                                display: true)
+                model.width = width
+            } else if width < model.width {
+                // Narrower: the card first, and the window takes its size
+                // once it is laid out (`fit`), so the card is never cut by
+                // a window already narrower than it.
+                model.width = width
             }
         }
         if resize.edge.movesTop, model.historyOpen, let limits = rowLimits() {
-            // Whole rows, as the history always opens to, a step at a time
-            // as a terminal's window is resized a row at a time: the card's
-            // top follows the pointer to the nearest row.
+            // The top follows the pointer, past the fewest rows down to the
+            // card's three, where letting go closes the history. Let go, it
+            // settles on a whole row (`endResize`). Near the fewest rows or
+            // the most it is caught there, and below where letting go
+            // closes it, it shows the card closed, however fast it came.
             let card = restingCard(panel)
+            let rest = card.height - VoiceCallCardView.wordsHeight
             let top = start.maxY - margin + mouse.y - resize.mouse.y
-            let words = top - card.minY - (card.height - VoiceCallCardView.wordsHeight)
-            let row = CaptionLine.lineHeight + CaptionLine.spacing
-            let rows = Int(((words + CaptionLine.spacing) / row).rounded())
-            model.resizeHistory(rows: min(max(rows, limits.fewest), limits.most))
+            let words = VoiceCallCardView.wordsHeight
+            let most = VoiceCallModel.historyHeight(rows: limits.most)
+            let free = min(max(top - card.minY - rest, words), most)
+            let shown = heightMagnet.pull(NSPoint(x: 0, y: free), to: heightStops(limits), slack: Self.sizeSlack,
+                                          off: Self.snapOff, still: Self.reduceMotion)
+            model.dragHistory(to: shown.y)
         }
-        cursor(for: resize.edge).set()
+        if byPointer { cursor(for: resize.edge).set() }
+    }
+
+    /// Where the history's top edge stops: closed (the card's three rows)
+    /// all the way up to where letting go closes it, then its fewest rows
+    /// and its most.
+    private func heightStops(_ limits: (fewest: Int, most: Int, room: Int)) -> [Magnet.Stop] {
+        let words = VoiceCallCardView.wordsHeight
+        let fewest = fewestHeight(limits)
+        let closes = fewest - Self.closesBelow(fewest)
+        return [
+            Magnet.Stop(at: NSPoint(x: 0, y: words), reach: max(0, closes - words), always: true),
+            Magnet.Stop(at: NSPoint(x: 0, y: fewest), reach: Self.sizeReach),
+            Magnet.Stop(at: NSPoint(x: 0, y: VoiceCallModel.historyHeight(rows: limits.most)), reach: Self.sizeReach),
+        ]
+    }
+
+    /// The fewest rows the history settles on, as a height: nine, or fewer
+    /// where there is no room or not that many turns.
+    private func fewestHeight(_ limits: (fewest: Int, most: Int, room: Int)) -> CGFloat {
+        min(VoiceCallModel.historyHeight(rows: limits.fewest),
+            max(VoiceCallCardView.wordsHeight, model.historyContentHeight))
+    }
+
+    /// How far below its fewest rows a top edge is let go to close the
+    /// history: two rows, or half the way down to the card's three when
+    /// the turns are fewer. Less, and it goes back to its rows, so a drag
+    /// that only meant to make it shorter doesn't close it.
+    private static func closesBelow(_ fewest: CGFloat) -> CGFloat {
+        min(2 * (CaptionLine.lineHeight + CaptionLine.spacing), (fewest - VoiceCallCardView.wordsHeight) / 2)
     }
 
     private func endResize() {
-        guard let resize else { return }
+        guard let panel, let host, let resize else { return }
         self.resize = nil
-        model.resizedAt = Date()
+        let closing = heightMagnet.caught == 0
+        magnet.stop()
+        heightMagnet.stop()
+        // The last step's size, at once, while still held: the card laid
+        // out at its width and the window taking it, not after the wait a
+        // window shrinking has (`fit`).
+        host.layoutSubtreeIfNeeded()
+        fit()
+        model.held = false
+        model.heldUntil = Date()
         let defaults = UserDefaults.standard
-        if model.width == VoiceCallCardView.width {
-            defaults.removeObject(forKey: Self.widthKey)
-        } else {
-            defaults.set(Double(model.width), forKey: Self.widthKey)
-        }
-        if resize.edge.movesTop {
-            if model.historyRows == VoiceCallModel.standardRows {
-                defaults.removeObject(forKey: Self.rowsKey)
+        if resize.edge.movesLeft || resize.edge.movesRight {
+            if model.width == VoiceCallCardView.width {
+                defaults.removeObject(forKey: Self.widthKey)
             } else {
-                defaults.set(model.historyRows, forKey: Self.rowsKey)
+                defaults.set(Double(model.width), forKey: Self.widthKey)
             }
         }
-        if resize.edge.movesLeft { savePlace() }
-        // The last step reaches the card a moment after the edge is let go
-        // when the two come close together: still as a step, not as the
-        // history's 0.5 s glide, which left the window at a height from
-        // the middle of it (measured in the harness). Then the window takes
-        // the card's size, once.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            guard let self, self.resize == nil else { return }
-            self.fit()
-            self.model.resizing = false
-            self.model.pinnedRight = false
+        if resize.edge.movesTop, model.historyOpen, let limits = rowLimits() {
+            let shown = historyShownHeight
+            let fewest = fewestHeight(limits)
+            if closing || shown < fewest - Self.closesBelow(fewest) {
+                // Its rows stay what they were, for the next time it opens.
+                model.closeHistory()
+            } else {
+                let row = CaptionLine.lineHeight + CaptionLine.spacing
+                let rows = min(max(Int(((shown + CaptionLine.spacing) / row).rounded()), limits.fewest), limits.most)
+                model.setHistory(rows: rows, remember: true, motion: VoiceCallModel.settle)
+                if rows == VoiceCallModel.standardRows {
+                    defaults.removeObject(forKey: Self.rowsKey)
+                } else {
+                    defaults.set(rows, forKey: Self.rowsKey)
+                }
+            }
+        }
+        // On a place, still on it: a side that was dragged past it comes
+        // back. Elsewhere, a left side that moved is where the card starts.
+        if placed != nil, resize.edge.movesLeft || resize.edge.movesRight {
+            keepPlace(from: resize.frame.origin)
+        } else if panel.frame.minX != resize.frame.minX {
+            savePlace()
         }
     }
 
+    /// While the card goes back to its standard width, the window keeps the
+    /// width it had until the card is there (`fit`).
+    private var narrowing = false
+
     /// A double-click on an edge: the standard width and the history's
     /// standard rows, whichever edge it was, so the card is all of it back
-    /// as it came. The side clicked is the side that moves, as in a drag.
+    /// as it came, with the motion of an edge let go. The side clicked is
+    /// the side that moves, as in a drag.
     private func standardSize(from edge: CardEdges.Edge) {
         guard let panel else { return }
-        let margin = CardHostingView.margin
+        resize = nil
+        model.held = false
+        model.heldUntil = Date()
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: Self.widthKey)
+        defaults.removeObject(forKey: Self.rowsKey)
         let width = VoiceCallCardView.width
+        if let placed, Self.place(of: restingCard(panel), on: panel.screen) != placed { self.placed = nil }
         if model.width != width {
-            let x = edge.movesLeft ? panel.frame.maxX - width - 2 * margin : panel.frame.minX
-            model.width = width
-            panel.setFrame(NSRect(x: x, y: panel.frame.minY, width: width + 2 * margin, height: panel.frame.height),
-                           display: true)
-        }
-        if model.historyOpen, let limits = rowLimits() {
-            model.resizeHistory(rows: limits.fewest)
+            // On a place, its side stays; elsewhere the side not clicked.
+            model.pin = placed?.side ?? (edge.movesLeft ? .right : .left)
+            let left = panel.frame.origin
+            if Self.reduceMotion {
+                model.width = width
+                host?.layoutSubtreeIfNeeded()
+                narrowed(from: edge, left: left)
+            } else {
+                narrowing = true
+                withAnimation(VoiceCallModel.settle) { model.width = width } completion: { [weak self] in
+                    // After SwiftUI's turn: inside it the card has no size
+                    // to ask for yet (zero, measured in the harness).
+                    DispatchQueue.main.async { self?.narrowed(from: edge, left: left) }
+                }
+            }
         }
         model.historyRows = VoiceCallModel.standardRows
-        UserDefaults.standard.removeObject(forKey: Self.rowsKey)
-        // Held on and dragged, the drag goes on from here.
-        resize = (edge, NSEvent.mouseLocation, panel.frame)
+        if model.historyOpen, let limits = rowLimits() {
+            model.setHistory(rows: limits.fewest, remember: false, motion: VoiceCallModel.settle)
+        }
+    }
+
+    /// The card is back at its standard width: the window takes its size,
+    /// and a left side that moved is where the card now starts.
+    private func narrowed(from edge: CardEdges.Edge, left: NSPoint) {
+        guard let panel else { return }
+        narrowing = false
+        fit()
+        if placed != nil {
+            keepPlace(from: left)
+        } else if panel.frame.minX != left.x {
+            savePlace()
+        }
     }
 
     /// The system's pointer for resizing from that edge, its arrows only the
@@ -477,13 +770,10 @@ final class VoiceCallCard {
             } else if model.width >= Self.widest(on: panel.screen) {
                 directions = .inward
             }
-        } else if edge == .top, let limits = rowLimits() {
-            let rows = model.historyRows
-            if rows <= limits.fewest {
-                directions = .outward
-            } else if rows >= limits.most {
-                directions = .inward
-            }
+        } else if edge == .top, let limits = rowLimits(),
+                  historyShownHeight >= VoiceCallModel.historyHeight(rows: limits.most) {
+            // Down it always goes: to fewer rows, and past them to close.
+            directions = .inward
         }
         return .frameResize(position: position, directions: directions)
     }
@@ -557,11 +847,12 @@ final class VoiceCallCard {
     /// and the window follows at once both ways.
     private func fit() {
         guard let panel, let host else { return }
-        let size = host.fittingSize
-        guard size != panel.frame.size else { return }
-        if size.height < panel.frame.height, !model.resizing {
+        let size = fitting(host, panel)
+        // Asked in the middle of SwiftUI's own update it can be nothing.
+        guard size != panel.frame.size, size.width > 0, size.height > 0 else { return }
+        if size.height < panel.frame.height, !model.held {
             shrink?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.resize(to: host.fittingSize) }
+            let work = DispatchWorkItem { [weak self] in self?.resize(to: self?.fitting(host, panel) ?? host.fittingSize) }
             shrink = work
             DispatchQueue.main.asyncAfter(deadline: .now() + Motion.opening, execute: work)
         } else {
@@ -576,9 +867,24 @@ final class VoiceCallCard {
     /// that grew as captions came, and the history grew downwards in the
     /// top half of a screen, moving the row.
     private func resize(to size: NSSize) {
-        guard let panel, size != panel.frame.size else { return }
+        guard let panel, size != panel.frame.size, size.width > 0, size.height > 0 else { return }
         if !model.historyShown { restingHeight = size.height }
-        panel.setFrame(NSRect(x: panel.frame.minX, y: panel.frame.minY, width: size.width, height: size.height), display: true)
+        // The side that stays is the one an edge wasn't dragged from, or
+        // the middle of a card on a place in the middle.
+        let x = switch model.pin {
+        case .left: panel.frame.minX
+        case .right: panel.frame.maxX - size.width
+        case .middle: (panel.frame.midX - size.width / 2).rounded()
+        }
+        panel.setFrame(NSRect(x: x, y: panel.frame.minY, width: size.width, height: size.height), display: true)
+    }
+
+    /// The window's size for the card as it is laid out: no narrower than it
+    /// is while the card is on its way back to its standard width.
+    private func fitting(_ host: CardHostingView, _ panel: NSPanel) -> NSSize {
+        var size = host.fittingSize
+        if narrowing { size.width = max(size.width, panel.frame.width) }
+        return size
     }
 
     private func tick() {
@@ -726,6 +1032,11 @@ final class VoiceCallCard {
         ticker?.invalidate()
         ticker = nil
         resize = nil
+        dragFrom = nil
+        magnet.stop()
+        heightMagnet.stop()
+        glide.stop()
+        model.held = false
         if setCursor {
             NSCursor.arrow.set()
             setCursor = false
@@ -745,6 +1056,206 @@ final class VoiceCallCard {
             panel?.contentView = nil
         }
     }
+}
+
+/// A window moved to a point over a time, along a timing curve, a frame at
+/// a time, and always ending exactly there. Only while it moves: nothing
+/// runs at rest. A new move takes over from one under way.
+@MainActor
+private final class WindowGlide {
+    private var timer: Timer?
+    private weak var window: NSWindow?
+    private var from = NSPoint.zero
+    private var to = NSPoint.zero
+    private var began: CFTimeInterval = 0
+    private var duration: TimeInterval = 0
+    private var curve = (0.0, 0.0, 1.0, 1.0)
+    private var done: (() -> Void)?
+
+    func run(_ window: NSWindow, to end: NSPoint, duration: TimeInterval,
+             curve: (Double, Double, Double, Double), done: @escaping () -> Void) {
+        timer?.invalidate()
+        self.window = window
+        from = window.frame.origin
+        to = end
+        began = CACurrentMediaTime()
+        self.duration = duration
+        self.curve = curve
+        self.done = done
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    /// Taken over by the person: where the window is now, it stays, and
+    /// what was to happen at the end doesn't.
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        done = nil
+    }
+
+    private func step() {
+        guard let window else {
+            timer?.invalidate()
+            timer = nil
+            return
+        }
+        let t = min(1, (CACurrentMediaTime() - began) / duration)
+        let p = Self.ease(t, curve)
+        window.setFrameOrigin(NSPoint(x: from.x + (to.x - from.x) * p, y: from.y + (to.y - from.y) * p))
+        guard t >= 1 else { return }
+        timer?.invalidate()
+        timer = nil
+        let done = self.done
+        self.done = nil
+        done?()
+    }
+
+    /// The cubic Bézier curve through (0, 0), the two control points and
+    /// (1, 1), as `CAMediaTimingFunction` has it: its height at `x`.
+    private static func ease(_ x: Double, _ c: (Double, Double, Double, Double)) -> Double {
+        if x <= 0 { return 0 }
+        if x >= 1 { return 1 }
+        func bezier(_ t: Double, _ a: Double, _ b: Double) -> Double {
+            3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t
+        }
+        // The curve's t for this x, by halving: x grows with t.
+        var low = 0.0, high = 1.0, t = x
+        for _ in 0..<24 {
+            t = (low + high) / 2
+            if bezier(t, c.0, c.2) < x { low = t } else { high = t }
+        }
+        return bezier(t, c.1, c.3)
+    }
+}
+
+/// What the card snaps to as it is dragged: its places on the screen, and
+/// the sizes an edge stops at. Caught when it comes within a stop's reach
+/// slowly, so a card thrown across the screen passes through; let go once
+/// it is `slack` further away than that, so it never flickers between the
+/// two at the edge of the reach. Caught or let go, it is pulled across in
+/// a few frames, not jumped (`pull`). Command held, nothing catches.
+/// Runs a clock only while something is held (`start`, `stop`): the pull
+/// goes on, and a pointer coming to rest near a stop is caught, with no
+/// events to say so.
+@MainActor
+private final class Magnet {
+    struct Stop {
+        var at: NSPoint
+        /// How near it catches.
+        var reach: CGFloat
+        /// Caught however fast: a stop that is a zone, as below the history's
+        /// fewest rows, where it closes.
+        var always = false
+    }
+
+    /// The stop it is held at, by its place in the last list of stops.
+    private(set) var caught: Int?
+    /// Where it was last shown, and where the pointer put it then, if it
+    /// has been this hold.
+    private var shown: NSPoint?
+    private var lastFree = NSPoint.zero
+    /// The stops it was taken from, which don't catch it until it has
+    /// been out of their reach: a card picked up from its place moves
+    /// with the pointer from the first point, not after a tug.
+    private var leaving: Set<Int> = []
+    private var samples: [(time: CFTimeInterval, at: NSPoint)] = []
+    private var last: CFTimeInterval = 0
+    private var timer: Timer?
+    private var tick: (@MainActor () -> Void)?
+
+    /// Faster than this, in points a second, it passes stops by: a person
+    /// aiming at a place slows down there, and a card being thrown across
+    /// the screen is not aimed at the places on its way.
+    static let catchSpeed: CGFloat = 700
+    /// How quickly a pull closes the distance: about 95% in 0.15 s.
+    private static let pullTime: CFTimeInterval = 0.05
+
+    /// Held: a clock ticking `tick` until `stop`.
+    func start(_ tick: @escaping @MainActor () -> Void) {
+        stop()
+        last = CACurrentMediaTime()
+        self.tick = tick
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick?() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    /// Let go: the clock stops, and the next hold starts uncaught.
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        tick = nil
+        caught = nil
+        shown = nil
+        leaving = []
+        samples = []
+    }
+
+    /// How fast the dragged thing has moved over the last moment.
+    private var speed: CGFloat {
+        guard let first = samples.first, let latest = samples.last, latest.time - first.time > 0.01 else { return 0 }
+        return hypot(latest.at.x - first.at.x, latest.at.y - first.at.y) / CGFloat(latest.time - first.time)
+    }
+
+    /// Where to show something the pointer puts at `free`, among `stops`.
+    func pull(_ free: NSPoint, to stops: [Stop], slack: CGFloat, off: Bool, still: Bool) -> NSPoint {
+        let now = CACurrentMediaTime()
+        samples.append((now, free))
+        samples.removeAll { now - $0.time > 0.08 }
+        if shown == nil {
+            leaving = Set(stops.indices.filter { Self.distance(free, stops[$0].at) <= stops[$0].reach })
+        }
+        leaving = leaving.filter { $0 < stops.count && Self.distance(free, stops[$0].at) <= stops[$0].reach }
+        if let index = caught {
+            if off || index >= stops.count || Self.distance(free, stops[index].at) > stops[index].reach + slack {
+                caught = nil
+            }
+        }
+        if caught == nil, !off {
+            let fast = speed > Self.catchSpeed
+            caught = stops.indices
+                .filter { !leaving.contains($0) && Self.distance(free, stops[$0].at) <= stops[$0].reach && (stops[$0].always || !fast) }
+                .min { Self.distance(free, stops[$0].at) < Self.distance(free, stops[$1].at) }
+        }
+        let step = still ? 1 : CGFloat(1 - exp(-(now - last) / Self.pullTime))
+        last = now
+        var next = shown ?? free
+        let wasFree = shown == nil ? free : lastFree
+        lastFree = free
+        if let caught {
+            // Onto the stop, whatever the pointer does inside its reach.
+            let at = stops[caught].at
+            next.x += (at.x - next.x) * step
+            next.y += (at.y - next.y) * step
+            if Self.distance(next, at) < 0.25 { next = at }
+        } else {
+            // Back under the pointer: what is left of the way there closes,
+            // and the pointer's own moves are followed as they come.
+            next.x = free.x + (next.x - wasFree.x) * (1 - step)
+            next.y = free.y + (next.y - wasFree.y) * (1 - step)
+            if Self.distance(next, free) < 0.25 { next = free }
+        }
+        shown = next
+        return next
+    }
+
+    /// Let go at `free`: the stop it is held at, or one it is within reach
+    /// of however fast it came.
+    func landing(_ free: NSPoint, among stops: [Stop], off: Bool) -> Int? {
+        guard !off else { return nil }
+        if let caught, caught < stops.count { return caught }
+        return stops.indices
+            .filter { Self.distance(free, stops[$0].at) <= stops[$0].reach }
+            .min { Self.distance(free, stops[$0].at) < Self.distance(free, stops[$1].at) }
+    }
+
+    static func distance(_ a: NSPoint, _ b: NSPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
 }
 
 /// The card's window. AppKit keeps a window's top below the menu bar
@@ -891,20 +1402,29 @@ final class VoiceCallModel {
     /// How wide the card is: the standard width, or as wide as a side was
     /// dragged to, remembered between calls (`VoiceCallCard.resized`).
     var width: CGFloat = VoiceCallCardView.width
-    /// A left edge being dragged: the card is drawn against the window's
-    /// right side, which stays, so a frame where the window has its new
-    /// width and the card not yet doesn't move the card.
-    var pinnedRight = false
-    /// An edge is held: the history follows it a row at a time, without
+    /// The side of the card that stays as its width changes: the one an
+    /// edge wasn't dragged or double-clicked from, or on a place it was
+    /// snapped to, that place's side, its middle for one in the middle
+    /// (`VoiceCallCard.Place`). The card is drawn against that side of the
+    /// window, so a frame where the window has its new width and the card
+    /// not yet doesn't move it, and the window keeps that side as it takes
+    /// the card's size (`VoiceCallCard.resize(to:)`).
+    var pin = Pin.left
+    enum Pin { case left, right, middle }
+    /// An edge or the card is held: the history follows the pointer without
     /// animating, and doesn't close by itself. Not read by a view.
-    @ObservationIgnored var resizing = false
-    /// When an edge was let go: the pointer may have left the card while
-    /// it was held, and the history's two seconds start from here.
-    @ObservationIgnored var resizedAt = Date.distantPast
-    /// The history was at its bottom when an edge was taken: it stays
-    /// there as the turns wrap again to a new width, or it is made shorter
-    /// (`History.keepBottom`).
-    @ObservationIgnored var resizeKeepsBottom = false
+    @ObservationIgnored var held = false
+    /// When the card or an edge was let go: the pointer may have left the
+    /// card while it was held, and the history's two seconds start here.
+    @ObservationIgnored var heldUntil = Date.distantPast
+    /// How the history's next change of height moves, once, in place of
+    /// the flow of new rows: an edge let go settling on a whole row, or the
+    /// card put back to its standard size (`History.grow`).
+    @ObservationIgnored var nextHistoryMotion: Animation?
+    /// How long a top edge let go takes to settle on a row, and the card
+    /// to go back to its standard size. Under the window's wait before it
+    /// shrinks (`Motion.opening`), so the card is never cut off on the way.
+    static let settle = Animation.smooth(duration: 0.24)
     /// Where the history is scrolled to, and where the pointer is, for its
     /// closing by itself (`settleHistory`). Not read by a view.
     @ObservationIgnored var historyAtBottom = true
@@ -983,12 +1503,24 @@ final class VoiceCallModel {
         CGFloat(rows) * CaptionLine.lineHeight + CGFloat(rows - 1) * CaptionLine.spacing
     }
 
-    /// The history's top edge dragged to `rows` (`VoiceCallCard.resized`).
-    func resizeHistory(rows: Int) {
+    /// The history's top edge dragged: as tall as `height`, which follows
+    /// the pointer, between whole rows and below the fewest
+    /// (`VoiceCallCard.resized`). Its rows are what it settles on.
+    func dragHistory(to height: CGFloat) {
+        guard historyOpen, height != historyMax else { return }
+        historyMax = height
+    }
+
+    /// The history at `rows` whole rows: an edge let go, the card moved
+    /// where there is less room or more, or put back to its standard size.
+    /// `remember` keeps them for the next time it opens.
+    func setHistory(rows: Int, remember: Bool, motion: Animation? = nil) {
         guard historyOpen else { return }
-        historyRows = rows
+        if remember { historyRows = rows }
         let height = Self.historyHeight(rows: rows)
-        if height != historyMax { historyMax = height }
+        guard height != historyMax else { return }
+        nextHistoryMotion = motion
+        historyMax = height
     }
 
     /// The history is in the card: open, or on its way closed.
@@ -1015,7 +1547,7 @@ final class VoiceCallModel {
     /// pointer has been off the card a moment. Scrolled up, it stays: the
     /// person is reading.
     private func settleHistory(now: Date) {
-        guard historyOpen, !resizing else { return }
+        guard historyOpen, !held else { return }
         // Hover alone missed the pointer leaving: the window shrinking
         // from under a still pointer, the screen locking, a Space changing.
         // Held, the history never closed and the turn never left.
@@ -1024,7 +1556,7 @@ final class VoiceCallModel {
         // Just outside the card, on its edge, about to drag it taller: hover
         // said the pointer left, but it is still the card's.
         if let onCard = pointerOnCard, onCard() { return }
-        if now.timeIntervalSince(max(pointerLeft, historyOpenedAt, resizedAt)) >= Self.historyCloses { closeHistory() }
+        if now.timeIntervalSince(max(pointerLeft, historyOpenedAt, heldUntil)) >= Self.historyCloses { closeHistory() }
     }
 
     /// How many rows the shown turn fills, as the view laid it out, for how
@@ -1336,13 +1868,21 @@ struct VoiceCallCardView: View {
             // upwards, and the window grows at once, ahead of it (`fit`).
             // Centred in it, as a hosting view puts its content, the row
             // would rise by half of each step. Held to its left side, and
-            // to its right while the left edge is dragged (`pinnedRight`).
-            .frame(maxWidth: .infinity, maxHeight: .infinity,
-                   alignment: model.pinnedRight ? .bottomTrailing : .bottomLeading)
+            // to its right while the left edge is dragged, to its middle on
+            // a place in the middle (`pin`).
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pinned)
             // One group for VoiceOver, in the order it is read: the words, the
             // row, its buttons.
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Voice call")
+    }
+
+    private var pinned: Alignment {
+        switch model.pin {
+        case .left: .bottomLeading
+        case .right: .bottomTrailing
+        case .middle: .bottom
+        }
     }
 
     /// An animation that moves things, or with Reduce Motion the plain fade.
@@ -1356,10 +1896,18 @@ struct VoiceCallCardView: View {
             row
         }
         .padding(.horizontal, 16)
-        .padding(.top, 12)
+        .padding(.top, Self.topInset)
         .padding(.bottom, 10)
         .frame(width: model.width, alignment: .leading)
+        // The words run up through the padding above them to the card's
+        // edge, under its fade (`topFade`): cut there, by its rounding.
+        .clipShape(shape)
     }
+
+    /// The card's padding above the words: where the first row starts, and
+    /// the room a row going out of sight fades through on its way to the
+    /// card's edge.
+    static let topInset: CGFloat = 12
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
@@ -1399,9 +1947,42 @@ struct VoiceCallCardView: View {
     static var wordsHeight: CGFloat {
         3 * CaptionLine.lineHeight + 2 * CaptionLine.spacing
     }
-    /// The soft edge where words go out of sight: a row's height, as a long
-    /// turn's top has at rest (`Turn`).
+    /// The soft edge where words go out of sight below: a row's height
+    /// (`HistoryFrame`).
     static var fadeHeight: CGFloat { 0.34 * wordsHeight }
+    /// The soft edge at the top, where there is more above: the words run
+    /// on through the padding to the card's edge, gone there, `fadeFloor`
+    /// at the padding's lower edge, and whole `fadeBelow` under it. They
+    /// were cut a padding's distance under the card's edge, at a line
+    /// nobody could see (asked for after a call, 2026-12-12).
+    static let fadeBelow: CGFloat = 10
+    static let fadeFloor = 0.55
+
+    /// The top fade as a mask, from the card's edge down: over the padding,
+    /// to the card's edge (`edge`) or flat where something else fades the
+    /// edge, then `below` points, up to `fadeBelow`, to whole. With nothing
+    /// above, `below` is 0 and the words are as they are.
+    static func topFade(below: CGFloat, edge: Bool) -> some View {
+        let floor = 1 - (1 - fadeFloor) * Double(min(1, max(0, below) / fadeBelow))
+        return VStack(spacing: 0) {
+            Group {
+                if edge {
+                    LinearGradient(stops: [
+                        .init(color: .black.opacity(0), location: 0),
+                        .init(color: .black.opacity(0.15 * floor), location: 0.35),
+                        .init(color: .black.opacity(0.6 * floor), location: 0.7),
+                        .init(color: .black.opacity(floor), location: 1),
+                    ], startPoint: .top, endPoint: .bottom)
+                } else {
+                    Color.black.opacity(floor)
+                }
+            }
+            .frame(height: topInset)
+            LinearGradient(colors: [.black.opacity(floor), .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: max(0, below))
+            Color.black
+        }
+    }
     /// How far past the text, left and right, the words' clip reaches, into
     /// the card's padding: a word blurring in at the end of a line spreads a
     /// few points past it, and a clip at the text's edge cut it off.
@@ -1495,9 +2076,14 @@ struct VoiceCallCardView: View {
             }
         }
         .frame(height: Self.wordsHeight, alignment: .topLeading)
-        // A turn sliding out goes out of sight at the area's top, not over
-        // the card's edge; left and right, the words' bleed stays.
-        .mask { Rectangle().padding(.horizontal, -Self.wordsBleed) }
+        // A turn sliding out goes on up through the padding and out of
+        // sight at the card's edge, under the fade; left and right, the
+        // words' bleed stays.
+        .mask {
+            Self.topFade(below: 0, edge: true)
+                .padding(.top, -Self.topInset)
+                .padding(.horizontal, -Self.wordsBleed)
+        }
     }
 
     /// The turn before slides up and out, fading, the way a long turn
@@ -1684,18 +2270,21 @@ private struct Turn: View {
                 .onGeometryChange(for: Int.self) { CaptionLine.rows(forHeight: $0.size.height) } action: { onRows($0) }
             Spacer(minLength: 0)
         }
+            // Drawn up through the card's padding, the text still starting
+            // under it while it fits: a row going out above shows there,
+            // fading to the card's edge (`transcript` fades the edge itself,
+            // which a turn sliding out moves past).
+            .padding(.top, inset)
             .padding(.horizontal, bleed)
-            .frame(height: height, alignment: .bottom)
+            .frame(height: height + inset, alignment: .bottom)
             .clipped()
-            .mask {
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(overflows ? 0.12 : 1), location: 0),
-                    .init(color: .black, location: 0.34),
-                ], startPoint: .top, endPoint: .bottom)
-            }
+            .mask { VoiceCallCardView.topFade(below: overflows ? VoiceCallCardView.fadeBelow : 0, edge: false) }
             .animation(.smooth(duration: 0.35), value: overflows)
             .padding(.horizontal, -bleed)
+            .padding(.top, -inset)
     }
+
+    private var inset: CGFloat { VoiceCallCardView.topInset }
 }
 
 /// The call so far, in the words' place, while the history is open: the
@@ -1723,6 +2312,20 @@ private struct History: View {
     @State private var slotHeight = VoiceCallCardView.wordsHeight
     /// How far up from the bottom it is scrolled.
     @State private var fromBottom: CGFloat = 0
+    /// At the bottom, it follows the call: new words and turns scroll it
+    /// along. Scrolled up, it stays where it is being read, until it is
+    /// scrolled down to the bottom again. Only a scroll changes this, not
+    /// the turns or the history changing size (`followed`).
+    @State private var following = true
+    /// Until when its own scroll to the bottom is on its way: the steps of
+    /// that are not the person scrolling up.
+    @State private var followingUntil = Date.distantPast
+    /// When the turns or the history last changed size: the scroll view
+    /// moves itself a moment after, which is not a scroll either.
+    @State private var resizedAt = Date.distantPast
+    /// What is scrolling it: the person (a trackpad, a wheel), its own
+    /// scroll to the bottom, or nothing.
+    @State private var scrollPhase = ScrollPhase.idle
     @State private var position = ScrollPosition(edge: .bottom)
     /// Whether the earlier turns show, where they fade (`pastOpacity`).
     @State private var revealed = false
@@ -1751,24 +2354,37 @@ private struct History: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 ScrollView(.vertical) {
+                    // Room at the top for the card's padding, which the
+                    // scroll view reaches up through (`HistoryFrame`): at
+                    // the top of the call, the first row is where it is at rest.
                     turns(live)
+                        .padding(.top, VoiceCallCardView.topInset)
                 }
+                // Its scroller under the padding, clear of the card's corner.
+                .contentMargins(.top, VoiceCallCardView.topInset, for: .scrollIndicators)
                 .scrollPosition($position)
                 .defaultScrollAnchor(.bottom, for: .initialOffset)
                 // At the bottom, new words keep it there; scrolled up, they
-                // don't move what is being read.
-                .defaultScrollAnchor(fromBottom < 1 ? .bottom : .top, for: .sizeChanges)
+                // don't move what is being read. After a scroll up and down
+                // again, this alone no longer kept it at the bottom
+                // (measured in the harness, 2026-12-12): `followed` does.
+                .defaultScrollAnchor(following ? .bottom : .top, for: .sizeChanges)
                 // The system's overlay scroller while scrolling, and none
                 // where it would take room from the words and wrap them again.
                 .scrollIndicators(NSScroller.preferredScrollerStyle == .overlay ? .automatic : .never)
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height - $0.visibleRect.maxY } action: { _, below in
-                    fromBottom = max(0, below)
-                    model.historyAtBottom = below < 1
+                .onScrollGeometryChange(for: Scrolled.self) {
+                    Scrolled(content: $0.contentSize.height, container: $0.containerSize.height,
+                             below: $0.contentSize.height - $0.visibleRect.maxY)
+                } action: { old, new in followed(old, new) }
+                .onScrollPhaseChange { _, phase in
+                    scrollPhase = phase
+                    if phase == .idle { arrive() }
                 }
             }
         }
         .modifier(HistoryFrame(height: height, fromBottom: fromBottom, contentHeight: contentHeight,
-                               slotHeight: live == nil ? nil : slotHeight, still: closing))
+                               slotHeight: live == nil ? nil : slotHeight, still: closing,
+                               fadesBelow: closing || !following))
         .padding(.horizontal, -bleed)
         .contentShape(Rectangle())
         // A click on the words puts it away; not the click that ends a drag
@@ -1786,7 +2402,6 @@ private struct History: View {
             if open { reopen() } else { close() }
         }
         .onChange(of: model.historyMax) { grow() }
-        .onChange(of: model.width) { keepBottom() }
         .onDisappear { model.historyClosed() }
         // A list of turns, each read with who said it; nothing announced
         // as it opens.
@@ -1826,7 +2441,6 @@ private struct History: View {
             contentHeight = $0
             model.historyContentHeight = $0
             grow()
-            keepBottom()
         }
     }
 
@@ -1835,27 +2449,85 @@ private struct History: View {
     private func grow() {
         guard model.historyOpen, !closing else { return }
         let target = min(model.historyMax, max(VoiceCallCardView.wordsHeight, contentHeight))
+        let motion = model.nextHistoryMotion
+        model.nextHistoryMotion = nil
         guard target != height else { return }
-        if reduceMotion || model.resizing {
+        if reduceMotion || model.held {
             // A cut, the turns there at once: nothing slides, and a fade
             // after the cut showed the taller card empty first. Its top
-            // edge dragged, it follows the pointer, a row at a time.
+            // edge dragged, it follows the pointer.
             height = target
-            keepBottom()
         } else {
-            withAnimation(opened ? VoiceCallCardView.flow : Self.open) { height = target }
+            withAnimation(motion ?? (opened ? VoiceCallCardView.flow : Self.open)) { height = target }
         }
         opened = true
     }
 
-    /// An edge dragged with the history at its bottom: the turns wrap again
-    /// to a new width, or the history is made shorter, and the bottom is
-    /// still what shows. Measured in the harness, the scroll view kept its
-    /// top as it was made shorter, and its last rows went out of sight with
-    /// no fade to say so.
-    private func keepBottom() {
-        guard model.resizing, model.resizeKeepsBottom, !closing else { return }
-        position.scrollTo(edge: .bottom)
+    /// What a change of the scroll view's geometry was: a scroll, when
+    /// neither the turns nor the history changed size, which says whether
+    /// it follows the call; otherwise the turns or the history grew or
+    /// shrank under it, and following, it goes on to the bottom.
+    private func followed(_ old: Scrolled, _ new: Scrolled) {
+        fromBottom = max(0, new.below)
+        let now = Date()
+        let resized = abs(new.content - old.content) > 0.5 || abs(new.container - old.container) > 0.5
+        if resized { resizedAt = now }
+        // Within a pixel or two: the turns' height is rounded to pixels,
+        // the bottom it is scrolled to not always.
+        if new.below < 2 {
+            following = true
+        } else if resized {
+            // The turns grew (new words): it scrolls along as rows slide up
+            // at rest. The history itself changing height (opening, an edge,
+            // the card put back to its size) has its own motion, and an
+            // animated scroll on top of that was lost: it ended 800 points
+            // from the bottom (measured in the harness). There it is a cut.
+            if following, !closing { follow(animated: abs(new.container - old.container) <= 0.5) }
+        } else {
+            // Up from the bottom: the person scrolling, as the scroll view
+            // says, or a move with nothing else to explain it. Not its own
+            // way down, nor the scroll view settling after a change of size,
+            // nor anything while an edge or the card is held.
+            switch scrollPhase {
+            case .tracking, .interacting, .decelerating:
+                following = false
+            case .animating:
+                break
+            default:
+                if !model.held, now >= followingUntil, now.timeIntervalSince(resizedAt) > 0.3 { following = false }
+            }
+        }
+        model.historyAtBottom = following
+    }
+
+    /// To the bottom, as new rows slide up on the card at rest: with the
+    /// same flow, cut while an edge is held (it follows the pointer) or
+    /// with Reduce Motion.
+    private func follow(animated: Bool) {
+        if !animated || reduceMotion || model.held {
+            cutToBottom()
+        } else {
+            followingUntil = Date().addingTimeInterval(0.6)
+            withAnimation(VoiceCallCardView.flow) { position.scrollTo(edge: .bottom) }
+        }
+        // A scroll can be overtaken by another change and not get there.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { arrive() }
+    }
+
+    /// At the bottom at once, not with the motion of whatever changed the
+    /// history's size: inside that change's animation the scroll was
+    /// animated too, and was lost (measured in the harness).
+    private func cutToBottom() {
+        var cut = Transaction()
+        cut.disablesAnimations = true
+        withTransaction(cut) { position.scrollTo(edge: .bottom) }
+    }
+
+    /// Following, but not at the bottom once nothing is moving it: there,
+    /// at once.
+    private func arrive() {
+        guard following, !closing, model.historyOpen, fromBottom >= 2, Date() >= followingUntil else { return }
+        cutToBottom()
     }
 
     /// Scrolled up again while closing: back to the scroll view, at the
@@ -1864,6 +2536,7 @@ private struct History: View {
         if closing {
             closing = false
             fromBottom = 0
+            following = true
             position.scrollTo(edge: .bottom)
         }
         reveal()
@@ -1903,6 +2576,13 @@ private struct History: View {
     }
 }
 
+/// The history's scroll view's geometry, as `History.followed` reads it.
+private struct Scrolled: Equatable {
+    var content: CGFloat
+    var container: CGFloat
+    var below: CGFloat
+}
+
 /// The history's height, and how far from the bottom it shows, moved a
 /// frame at a time, with its soft edges worked out from them in the same
 /// frame: at the top while there is more above, as a long turn has at
@@ -1918,6 +2598,9 @@ private struct HistoryFrame: ViewModifier, Animatable {
     let slotHeight: CGFloat?
     /// The turns drawn without the scroll view (closing): moved here.
     let still: Bool
+    /// Whether what is below shows as a soft edge: not while the history
+    /// follows the call, on its way down to new words.
+    let fadesBelow: Bool
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(height, fromBottom) }
@@ -1925,26 +2608,32 @@ private struct HistoryFrame: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        let fade = VoiceCallCardView.fadeHeight
-        var top = min(fade, max(0, contentHeight - height - fromBottom))
+        let inset = VoiceCallCardView.topInset
+        // How far under the padding the top fade reaches: as far as there
+        // is more above, up to `fadeBelow`, and never into the box of a
+        // short turn being spoken.
+        var top = min(VoiceCallCardView.fadeBelow, max(0, contentHeight - height - fromBottom))
         if let slotHeight {
             let slotTop = height + fromBottom - slotHeight
             if slotTop > -0.5 { top = min(top, max(0, slotTop)) }
         }
-        let bottom = min(fade, max(0, fromBottom))
+        let bottom = fadesBelow ? min(VoiceCallCardView.fadeHeight, max(0, fromBottom)) : 0
+        // Up through the card's padding to its edge, where the rows above
+        // fade out; the layout's height is still the history's.
         return content
             .offset(y: still ? fromBottom : 0)
-            .frame(height: height, alignment: .bottom)
+            .frame(height: height + inset, alignment: .bottom)
             .clipped()
             .mask {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [.black.opacity(0.12), .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: top)
-                    Color.black
-                    LinearGradient(colors: [.black, .black.opacity(0.12)], startPoint: .top, endPoint: .bottom)
+                    VoiceCallCardView.topFade(below: top, edge: true)
+                    // Gone at its edge, as at the top: at 12% a row cut
+                    // there was a flat line of faint text over the row.
+                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
                         .frame(height: bottom)
                 }
             }
+            .padding(.top, -inset)
     }
 }
 

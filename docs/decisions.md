@@ -1253,6 +1253,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   most of the call so the card wouldn't change height, it was the space that
   looked reserved. Ringing and missed are the same two parts: what happened in
   the large text, Decline and Accept (or Close and Call Back) in the row.
+- **2026-12-12. The voice card snaps to places, and its edges only at
+  sizes that mean something.** The owner's idea after resizing it by hand:
+  corners, the middles of the top and bottom, the centre, 16pt in; a
+  magnet that catches a slow card within 24pt and lets a fast one
+  through, with Command to turn it off. The edges stop at the standard
+  and the largest sizes and at the closed card. A detent on every row was
+  driven and dropped: the edge hung and lurched, the stepping the owner
+  had already called unpolished. In the same round: the words fade out at
+  the card's own edge instead of at a padding line, moving the card no
+  longer closes its history (that was mine, and wrong), the history's top
+  dragged well down closes it, and scrolled back to the bottom it follows
+  the call again.
 - **2026-12-12. The voice card is resized by its edges, and the user's
   turns are in the text colour.** After a real call the owner found their
   own turns faded and the card small. The size is direct: drag a side to

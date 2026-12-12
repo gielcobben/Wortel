@@ -31,7 +31,7 @@ scripts/build-ghostty.sh     # Ghostty from source; first, once per pinned commi
 xcodegen generate            # after a fresh checkout or any change to project.yml
 xcodebuild -project Wortel.xcodeproj -scheme Wortel -configuration Debug build
 xcodebuild -project Wortel.xcodeproj -scheme WortelTests test    # about 85s
-../scripts/check.sh macos    # generate, then the same tests, in one command
+../scripts/check.sh macos    # generate, build the app, the tests, the ratchet
 scripts/check-terminals.sh   # every terminal test, in throwaway copies, about 7 minutes
 ```
 
@@ -39,8 +39,12 @@ scripts/check-terminals.sh   # every terminal test, in throwaway copies, about 7
   truth.
 - `WortelTests` is not hosted by the app. `project.yml` lists each source it
   compiles, so **a new tested file is listed in both targets**.
-- There is no linter and no UI test. For the app itself, "verify" means building
-  it and using it.
+- There is no UI test. For the app itself, "verify" means building it and
+  using it.
+- `check.sh` builds the app, runs the tests, then holds compiler warnings,
+  SwiftLint's bug rules (no style rule) and Periphery's unused code to
+  `quality-baseline.json`: a count may fall, never rise. When one rises, fix
+  it rather than the baseline. `docs/quality.md` has the numbers and why.
 - Don't `clean` a Debug build to fix something. It has cost a link failure on
   the YAML grammar's scanner, and a plain rebuild recovers. (A release does run
   `clean build`, against the pinned packages.)
@@ -74,6 +78,7 @@ scripts/check-terminals.sh   # every terminal test, in throwaway copies, about 7
 | `Grammars/`, a new language | `Grammars/README.md` |
 | Launch time, throughput | `bench/BENCHMARKS.md` |
 | Something that doesn't behave | `docs/debugging.md` |
+| Where bugs come from, what the tests miss, the ratchet | `docs/quality.md` |
 
 Before changing how something works, look it up in `../docs/decisions.md`. A lot
 of what looks unfinished here was tried, measured and taken out.

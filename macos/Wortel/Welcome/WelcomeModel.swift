@@ -5,8 +5,6 @@ import Observation
 /// and the notification centre are the app delegate's (`AppDelegate`).
 @MainActor
 protocol WelcomeHost: AnyObject {
-    /// Put the main window on screen if it was held back, below `window`.
-    func welcomeRevealMainWindow(below window: NSWindow?)
     /// An agent's installer, typed on a terminal's prompt for the person to
     /// run: the session it went into.
     func welcomeOfferInstall(_ line: String) -> Session?
@@ -96,10 +94,10 @@ final class WelcomeModel {
     @ObservationIgnored private var installWatch: Task<Void, Never>?
     @ObservationIgnored private var ended = false
 
-    init(mode: Welcome.Mode, openedWithFolder: String?, settings: AppSettings = .shared) {
+    init(mode: Welcome.Mode, openedWithFolder: String?, settings: AppSettings? = nil) {
         self.mode = mode
         self.openedWithFolder = openedWithFolder
-        commandDraft = settings.newSessionCommand
+        commandDraft = (settings ?? .shared).newSessionCommand
         page = .welcome
         skill = Self.readSkill()
         skillWasThereAtStart = !AgentSkill.isOffered()
@@ -124,8 +122,6 @@ final class WelcomeModel {
     /// Read once: the page should not vanish under the person after they
     /// press Install.
     @ObservationIgnored private let skillWasThereAtStart: Bool
-
-    var isLastPage: Bool { page == pages.last }
 
     func next() {
         guard let index = pages.firstIndex(of: page) else { return }
@@ -271,10 +267,6 @@ final class WelcomeModel {
     }
 
     var trimmedCommand: String { commandDraft.trimmingCharacters(in: .whitespaces) }
-
-    /// The agent a command line starts, or nil for a terminal or one Wortel
-    /// doesn't know.
-    var chosenAgent: String? { AgentCommands.agent(in: trimmedCommand) }
 
     var commandProblem: NewSessionCommand.Problem? {
         if case .failure(let problem) = NewSessionCommand.check(commandDraft) { return problem }

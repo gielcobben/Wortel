@@ -109,8 +109,6 @@ final class PermissionDragHelp {
         NSWorkspace.shared.open(pane)
     }
 
-    func close() { close(because: "closed") }
-
     private func close(because reason: String) {
         if panel != nil { Self.log.notice("card gone: \(reason, privacy: .public)") }
         timer?.invalidate()

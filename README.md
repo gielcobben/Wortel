@@ -116,7 +116,7 @@ and each is read when it is needed rather than all at once.
 ### Requirements
 
 - macOS 14 (Sonoma) or later to **run**
-- **Xcode 26 or later** to build, for the macOS 26 SDK, and its Metal
+- **Xcode 27 or later** to build, for the macOS 27 SDK, and its Metal
   toolchain, which Xcode downloads separately:
   `xcodebuild -downloadComponent MetalToolchain`
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`

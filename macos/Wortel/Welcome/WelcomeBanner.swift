@@ -223,7 +223,7 @@ final class WelcomeBannerAnchor: NSView {
     /// the page's view.
     private func watchPage() {
         withObservationTracking { _ = model.page } onChange: { [weak self] in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 guard let self else { return }
                 if self.model.page == .notifications { self.watchPage() } else { self.hide() }
             }

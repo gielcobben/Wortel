@@ -17,7 +17,7 @@ can point yours at it.
 
 ## Build and test
 
-The [README](README.md#building-from-source) has the steps: Xcode 26 or
+The [README](README.md#building-from-source) has the steps: Xcode 27 or
 later, XcodeGen, Zig at the pinned version, then `scripts/build-ghostty.sh`,
 `xcodegen generate` and an `xcodebuild`. The details are in
 [`macos/docs/building.md`](macos/docs/building.md).
@@ -36,8 +36,12 @@ Before you send a change, run everything that CI runs:
 ./scripts/check.sh macos      # or one of: macos, updates, web
 ```
 
-Nothing in it signs, deploys or publishes. The Swift tests take about a
-minute and a half once Ghostty is built.
+Nothing in it signs, deploys or publishes. For the app it builds the app,
+runs the Swift tests (about three minutes once Ghostty is built), then holds
+compiler warnings, SwiftLint's bug rules and Periphery's unused code to
+`macos/quality-baseline.json`: a count may fall, never rise
+(`macos/docs/quality.md`). It wants `brew install swiftlint periphery`; on
+a Mac without them it says so and skips their counts.
 
 **Tests and `project.yml`.** The test target is not hosted by the app: it
 compiles the sources it tests straight into the bundle, so it never starts a

@@ -69,9 +69,27 @@ persistence of the session list (order, names, cwds and origin cwds, selection,
 git-panel visibility) to `sessions.json` in the data folder (`DataDirectory`:
 `~/Library/Application Support/Wortel`, or `Wortel Dev` for a Debug build
 on a Mac that has not opted in, or `WORTEL_DATA_DIR`).
-This is *app state*, not user config — Wortel stays zero-config. Decoder
-tolerates older files missing fields. `saveNow` runs synchronously on
-termination.
+This is *app state*, not user config — Wortel stays zero-config. The decoder
+needs only a session's id: a field missing, null, or of a type this build
+doesn't expect (one an older or newer build wrote) reads as absent, so it
+costs that field and never the list. `saveNow` runs synchronously on
+termination, and writes nothing until `load` has run (the 2026-09-29
+incident), whoever calls it.
+
+**An agent across a quit** is `SavedAgent` (`Wortel/Sessions/SavedAgent.swift`,
+in `WortelTests`, its process table, clock and conversation records passed
+in): `toSave` is what a save records about a session's
+agent (asleep, running and vouched for by the process table, owed, or ended
+with its shell moments ago), and `restore` is what the next launch makes of
+it (still running, asleep, owed a resume, or nothing, and in which
+conversation). `SessionManager` hands it the session's fields and applies
+what it decides. `SavedAgentTests` has a test per incident behind those
+rules, and `scripts/quality/incident-rules.py` shows each one fails with its
+rule taken out. An agent's own folder is saved beside the session's
+(`runningCwd`), because bash reports its folder only at a prompt and
+`cd ~/b && codex` leaves the session's at `~/a`: the conversation is looked
+for there, and a fresh shell that is to bring the agent back starts there
+(`SavedAgent.shellFolder`).
 
 **Terminal modes** (`Wortel/Ghostty/TerminalModes.swift`): the keeper keeps
 each session's terminal, so the modes a program set travel in every snapshot

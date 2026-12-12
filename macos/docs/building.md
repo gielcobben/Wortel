@@ -127,8 +127,10 @@ every one a glob matches.
   `-resolvePackageDependencies`, check the build and the diff highlighting by
   hand, then copy `Wortel.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
   back over `macos/Package.resolved` and commit it.
-- There is no linter config. For the app itself, "verify" still means building
-  and running it — the UI has no test coverage.
+- `.swiftlint.yml` runs bug rules only (no style rule), held with the
+  compiler's warnings and Periphery's unused code by `../scripts/check.sh`
+  (`docs/quality.md`). For the app itself, "verify" still means building and
+  running it — the UI has no test coverage.
 - The one test target is `WortelTests`, covering the git panel's logic and the
   persisted-session format:
 

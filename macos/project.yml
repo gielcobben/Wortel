@@ -165,6 +165,10 @@ targets:
       # The skill, written to the agents' folders on a yes (`AgentSkill`).
       - path: Resources/wortel-skill.md
         buildPhase: resources
+      # The mark in the menu bar (`MenuBarItem`): the app icon's w and cursor in
+      # one colour, exported from AppIcon.icon by scripts/export-menu-bar-icon.py.
+      - path: Resources/MenuBarIcon.svg
+        buildPhase: resources
       # The site's photos, the four the welcome's pages stand on (`WelcomePhoto`).
       # Read only while the welcome is open.
       - path: Resources/welcome

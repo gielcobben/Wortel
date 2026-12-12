@@ -51,6 +51,10 @@ final class VoiceBrain {
     private var pendingNote: String?
 
     var isResponding: Bool { wanted != 0 && finished < wanted }
+    /// The process is still there to talk to.
+    var isAlive: Bool { process?.isRunning == true && input != nil }
+    /// Something has been said to it: a mind worth carrying on with.
+    var hasTalked: Bool { sent > 0 }
 
     init(system: String) {
         self.system = system
@@ -149,7 +153,18 @@ final class VoiceBrain {
     }
 
     func sessionUpdate(_ text: String, state: String) {
-        send(Self.stateNote(state) + "<session_update>\n\(text)\n</session_update>")
+        var note = ""
+        if let pending = pendingNote {
+            note = pending + "\n"
+            pendingNote = nil
+        }
+        send(Self.stateNote(state) + note + "<session_update>\n\(text)\n</session_update>")
+    }
+
+    /// A new call carrying on with this mind (`VoiceCall.keepMind`): said
+    /// with whatever it is sent first.
+    func newCall(_ note: String) {
+        pendingNote = note
     }
 
     func interrupt(heard: String, unsaid: String) {
@@ -299,6 +314,8 @@ extension VoiceBrain {
     static let endTool = "end_call"
     static let sleepTool = "sleep"
     static let draftTool = "draft_for_claude_code"
+    static let callBackTool = "call_back_when_done"
+    static let readSessionTool = "read_claude_code_session"
 
     static let tools: [[String: Any]] = [
         [
@@ -366,7 +383,41 @@ extension VoiceBrain {
                 Claude or wake up, without ending the call. Use it when the user wants a break but to keep \
                 the call, such as give me a minute, hold on, or mute. Tell them in a few words how to wake \
                 you; you go to sleep once that has been spoken. While asleep nothing the user says reaches \
-                you, and updates from Claude Code wait until you wake.
+                you; an update from Claude Code (finished, a question, an approval, an error) wakes you, \
+                and you tell the user.
+                """,
+            "input_schema": [
+                "type": "object",
+                "properties": [:] as [String: Any],
+                "additionalProperties": false,
+            ],
+        ],
+        [
+            "name": readSessionTool,
+            "description": """
+                Read back through the whole conversation in this session's Claude Code: the user's messages \
+                to it and its replies, from the start, without its tool calls. With a query, the messages \
+                that mention it; without one, the latest messages. Use it when the user asks what Claude \
+                Code said or did earlier, what they asked it, or about anything older than its last message. \
+                It is for you to read; tell the user the gist.
+                """,
+            "input_schema": [
+                "type": "object",
+                "properties": [
+                    "query": ["type": "string", "description": "Words to look for, such as a topic, a file or an error."],
+                    "last": ["type": "integer", "description": "How many messages: the latest ones without a query (default 6), the most matches with one (default 8)."],
+                ],
+                "additionalProperties": false,
+            ],
+        ],
+        [
+            "name": callBackTool,
+            "description": """
+                Hang up now and call the user back later: Wortel rings them when Claude Code in this session \
+                finishes its turn, asks a question, needs an approval or stops with an error. Use it when the \
+                user asks to be called back, or wants to go away and hear when the work is done. Say a short \
+                goodbye that says you'll call, in the same reply; the call ends once it has been spoken. The \
+                microphone is off until they answer.
                 """,
             "input_schema": [
                 "type": "object",
@@ -380,7 +431,8 @@ extension VoiceBrain {
                 Search what has been said in this call so far: the user's words, your own replies as far \
                 as the user heard them, Wortel's session updates, and what you sent Claude Code. Use it \
                 when the user asks whether something came up earlier in the call, or what was said about \
-                it, rather than answering from memory. Only this call is kept, not earlier calls. With no \
+                it, rather than answering from memory. Only this call is kept, and the one before it if \
+                this call carried on from it within 30 minutes. With no \
                 query it gives the latest of the call.
                 """,
             "input_schema": [

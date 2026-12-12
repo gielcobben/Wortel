@@ -138,7 +138,8 @@ chosen: hover is 4% on the glass and selection is 8%.
 
 **Absent, not greyed.** Chrome that has nothing to say is not drawn. The side
 column appears with its first tab and goes with its last. The menu bar item
-exists only while something waits. A status sits beside the thing it describes.
+is the one exception, decided: always there, so Wortel can be reached from
+any app (`docs/decisions.md`, 2026-12-11). A status sits beside the thing it describes.
 
 **Power is in the keys, not in a window of switches.** Everything is a menu
 command with a shortcut, ⌘P finds any of them by name (it reads the menus, so
@@ -294,7 +295,9 @@ ride the sidebar's edge. At the trailing end, two: what the session is
 running, and the session's "…" menu at the edge, where a "more" button
 usually is. Both are about the session. Debug builds on macOS 26 put the
 voice call's phone before them (`VoiceCallButton`): a call with the session
-in front. They stay in their corners whatever
+in front, and a callback's incoming call (green dot) and missed call (red
+dot). A dot on a titlebar glyph sits at one place in every button, the
+running list's top-right corner, whatever the glyph's size (`GlyphBadge`). They stay in their corners whatever
 the splits do. The row under each end makes
 room for it: the leftmost titlebar row for the leading end, the rightmost
 for the trailing one. What the session is running and its "…" were on the

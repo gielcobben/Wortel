@@ -308,4 +308,92 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.spokenDuration(130), "2 min 10 s")
         XCTAssertEqual(VoiceText.spokenDuration(3900), "1 h 5 min")
     }
+
+    // MARK: Calling back
+
+    func testACallbackRingsOnlyWhenNothingElseTakesIt() {
+        func route(armed: Bool = true, same: Bool = false, ringing: Bool = false,
+                   other: Bool = false, mayNot: Bool = false) -> VoiceText.CallbackRoute {
+            VoiceText.callbackRoute(armed: armed, callWithThisSession: same, ringing: ringing,
+                                    onAnotherCall: other, mayNotRing: mayNot)
+        }
+        XCTAssertEqual(route(armed: false, other: true), .ignore)
+        XCTAssertEqual(route(), .ring)
+        // On a call with that very session, the call hears it as any update.
+        XCTAssertEqual(route(same: true, other: true), .intoCall)
+        // One ring at a time.
+        XCTAssertEqual(route(ringing: true, other: true), .queue)
+        XCTAssertEqual(route(other: true), .waiting)
+        XCTAssertEqual(route(mayNot: true), .missed)
+        XCTAssertEqual(route(other: true, mayNot: true), .waiting)
+    }
+
+    func testACallbackRunsOutAfterTwoHours() {
+        let armed = Date(timeIntervalSince1970: 0)
+        XCTAssertTrue(VoiceText.callbackArmed(since: armed, now: armed.addingTimeInterval(7_199)))
+        XCTAssertFalse(VoiceText.callbackArmed(since: armed, now: armed.addingTimeInterval(7_200)))
+    }
+
+    func testTheRingIsSoftAndEndsInQuiet() {
+        let rate = 8_000.0
+        let samples = VoiceText.ringSamples(rate: rate)
+        XCTAssertEqual(samples.count, Int(VoiceText.ringCycle * rate))
+        let peak = samples.map(abs).max() ?? 0
+        XCTAssertEqual(peak, VoiceText.ringPeak, accuracy: 0.001)
+        // The last second of each cycle is the pause between rings.
+        let tail = samples.suffix(Int(rate)).map(abs).max() ?? 1
+        XCTAssertLessThan(tail, 0.01)
+        // Thirty seconds of ringing is a whole number of cycles.
+        XCTAssertEqual(VoiceText.ringsFor.truncatingRemainder(dividingBy: VoiceText.ringCycle), 0)
+    }
+
+    func testTheRingIsAPlayableWave() {
+        let data = VoiceText.wav([0, 0.5, -0.5, 1], rate: 8_000)
+        XCTAssertEqual(data.count, 44 + 8)
+        XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "RIFF")
+        XCTAssertEqual(String(decoding: data[8..<12], as: UTF8.self), "WAVE")
+        XCTAssertEqual(data[44 + 6], 0xFF)
+        XCTAssertEqual(data[44 + 7], 0x7F)
+    }
+
+    // MARK: Claude Code's whole conversation
+
+    func testTheSessionReadsAsTheConversationWithoutTools() {
+        let data = transcript([
+            ["type": "user", "timestamp": "2026-12-11T10:00:00Z", "message": ["content": "Fix the login test"]],
+            ["type": "assistant", "message": ["content": [["type": "text", "text": "Looking at it."],
+                                                          ["type": "tool_use", "name": "Bash", "input": [:]]]]],
+            ["type": "user", "message": ["content": [["type": "tool_result", "content": "ok"]]]],
+            ["type": "assistant", "message": ["content": [["type": "text", "text": "Fixed: a stale token."]]]],
+            ["type": "user", "message": ["content": "<local-command-stdout>hi</local-command-stdout>"]],
+            ["type": "assistant", "isSidechain": true, "message": ["content": [["type": "text", "text": "subagent"]]]],
+            ["type": "user", "message": ["content": "Thanks"]],
+        ])
+        let messages = VoiceText.sessionMessages(data)
+        XCTAssertEqual(messages.map(\.text), ["Fix the login test", "Looking at it.\n\nFixed: a stale token.", "Thanks"])
+        XCTAssertEqual(messages.map(\.fromUser), [true, false, true])
+        XCTAssertNotNil(messages[0].at)
+    }
+
+    func testReadingTheSessionFindsOrTakesTheLatest() {
+        let messages = (1...10).map { VoiceText.SessionMessage(at: nil, fromUser: $0 % 2 == 1, text: "message \($0)") }
+            + [VoiceText.SessionMessage(at: nil, fromUser: false, text: "The migration failed on the users table")]
+        let latest = VoiceText.readSession(messages, query: "", last: 2, now: Date())
+        XCTAssertTrue(latest.contains("message 10"))
+        XCTAssertTrue(latest.contains("migration"))
+        XCTAssertFalse(latest.contains("message 9"))
+        let found = VoiceText.readSession(messages, query: "what did it say about the migrations", last: 5, now: Date())
+        XCTAssertTrue(found.hasPrefix("1 of 11"))
+        XCTAssertTrue(found.contains("[11] Claude Code"))
+        XCTAssertTrue(VoiceText.readSession(messages, query: "kubernetes", last: 5, now: Date()).hasPrefix("Nothing"))
+    }
+
+    func testAVeryLongSessionKeepsTheNewest() {
+        let messages = (1...40).map { VoiceText.SessionMessage(at: nil, fromUser: false, text: "m\($0) " + String(repeating: "x", count: 1400)) }
+        let read = VoiceText.readSession(messages, query: "", last: 40, now: Date())
+        XCTAssertLessThanOrEqual(read.count, VoiceText.updateLimit + 200)
+        XCTAssertTrue(read.contains("m40 "))
+        XCTAssertFalse(read.contains("m1 "))
+        XCTAssertTrue(read.contains("left out for length"))
+    }
 }

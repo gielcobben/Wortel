@@ -90,11 +90,37 @@ talking. For Claude Code, the whole last message is read from its transcript
   `log show --last 10m --info --predicate 'category == "voice-call"'`.
   Words are logged `.private`.
 - Claude Code's permission prompts are answered in the terminal, not by voice.
-- The card's captions are the last four lines drawn whole, in a window
-  about three of the large lines high, held to its bottom: earlier lines
-  scroll up and out under a fade at the top. Before, the line in front was
-  cut off after four lines, so its first three stayed and only the last
-  moved. The card has a two-layer shadow inside its clear margin.
+- The card is words first, as Live Voicemail shows a message being left,
+  with one row under them (picked from sketches 2026-12-11): the turn being
+  spoken, 20pt semibold, one speaker's turn at a time (Claude's in the text
+  colour, the user's in grey), in a window three lines high: from the top
+  left while the turn fits, then held to its bottom, earlier lines sliding
+  up and out under a fade at the top that is there only then (at first it
+  was held to the bottom from the first line, so a short turn sat low with
+  space above it). A new turn takes the last one's place: the last slides
+  up and out, fading, in 0.32 s, and the new one's words start 0.12 s later
+  (it blurred and faded where it was, under the new words, and the owner
+  didn't like it). The row is the status label, the session, and the
+  buttons; the reply's delay in seconds was shown there too and was taken
+  out (it doesn't matter to the user; the log still has it). The card has
+  a close shadow for its edge and a deep soft one, 26% black, 18pt of blur,
+  9pt down, inside its clear margin: the 16%, 12pt one before was at most
+  4% darker than the desktop and gone 16pt under the card, and read as no
+  shadow (measured 2026-12-11 by rendering the card off screen).
+- Every status is the row's one label, in place of the state (`VoiceCallCard.status`):
+  "Preparing speech recognition", "Starting Claude", "Voice: Ava" (for
+  3 s), "Ending the call", "Sleeping. Say Hey Claude to wake", a call
+  waiting ("docs is calling", with Later and End & Answer beside it). What
+  more it could say (the first time downloads the model, everything the
+  call was set up with) is the label's tooltip. A status lasts until the
+  state changes, or for its few seconds. A call that couldn't go on says
+  why where the words go.
+- The card is one height in every state, ringing, in a call and missed,
+  from the moment it opens: 420 by 131pt, measured 2026-12-11 by rendering
+  each state off screen. It used to open short and grow when the user first
+  spoke; then it kept a slot of one height under the captions for a note or
+  a call waiting, empty most of the call, which read as space reserved for
+  nothing (2026-12-11).
 - `search_this_call`, the third tool, searches what has been said in the
   current call: the user's turns, the voice's replies as far as they were
   heard (a reply cut off is cut back to what was heard), Wortel's session
@@ -110,9 +136,26 @@ talking. For Claude Code, the whole last message is read from its transcript
   (2026-12-11): `end_call` hangs up once its goodbye has been spoken;
   `sleep` stops taking turns once its last sentence has been spoken, until a
   turn holds a wake phrase (`VoiceText.wakePhrases`: hey Claude, wake up, I'm
-  back and a few more), and Claude Code's updates wait meanwhile; nothing is
-  sent to the mind while asleep, and the audio is heard on this Mac only, as
+  back and a few more), or until Claude Code reports, which wakes it to say
+  so (since the same day; "Call back" below); what the user says while
+  asleep is sent nowhere, and the audio is heard on this Mac only, as
   always. Talking over the goodbye or the sleep line calls either off.
+  `call_back_when_done` hangs up the same way, and Wortel rings when the
+  session reports ("Call back"). `read_claude_code_session` reads back
+  through the whole conversation in the session's Claude Code (the user's
+  messages and its replies, not its tool calls, up to the transcript's last
+  32 MB): the messages matching a query, or the latest. Measured 2026-12-11
+  on a 15 MB transcript: 114 messages, read in about half a second.
+- **A call carries on from the last one** (2026-12-11, asked for: calling
+  again a few minutes later, it should remember). When a call ends, its
+  `claude` process is kept running for 30 minutes (`VoiceCall.keepMind`),
+  and the next call with that session, started by the user or a callback
+  ringing, carries on with it and with that call's record for
+  `search_this_call`; the mind is told it is a new call, and how long after.
+  After 30 minutes, or when Wortel quits, it ends, and the next call starts
+  fresh. In memory only; nothing of a call is written down
+  (`--no-session-persistence`). A mind that was never talked to (a ring
+  declined at once) isn't kept.
   `draft_for_claude_code` types into the agent's input without pressing
   Return, for the user to change and send. Still to come: switching session,
   reading the terminal aloud, stopping Claude Code.
@@ -127,20 +170,24 @@ talking. For Claude Code, the whole last message is read from its transcript
   how many of its words the turn took, and its later results lose those
   words. `SpeechAnalyzer.finalize(through:)` to close the stretch instead
   hung in that test, and per-word times are only on final results.
-- The card is small and quiet (2026-12-11): 420 wide, the transcript one
-  stream like a song's lyrics (14pt for every line, four lines high always,
-  bottom-aligned and drifting up on a 0.5 s spring, older lines fading by
-  opacity alone towards the top, its clip reaching 12pt past the text
-  so a word blurring in at a line's end isn't cut off; it was a large line in front and a small
-  one before it, and the card grew with each), on the system's popover material blurring
+- The card is small and quiet (2026-12-11): 420 wide, the turn being spoken
+  sliding up on a 0.5 s spring as it wraps, its clip reaching 12pt past the
+  text so a word blurring in at a line's end isn't cut off (before the
+  words-first card: a stream of the last lines at 14pt, four high, and
+  before that a large line in front and a small one before it, the card
+  growing with each), on the system's popover material blurring
   what is behind the window (`CardMaterial`, an `NSVisualEffectView`), with
   a faint edge and a soft shadow. It was Liquid Glass, which made a near
   black of a dark desktop. Its moves are springs with no bounce
   (`.smooth`). Words come in one by one (`BlurIn`, a `TextRenderer`): from
   2.5pt of blur, clear and 1.5pt low to sharp and in place over 0.4 s on a
-  critically damped spring, words that arrive together 45 ms apart and all
-  within 0.4 s (`VoiceCallModel.stagger`), without the line around them
-  cross-fading. Heavier tries (7pt and 5pt, then 3pt and 2pt, on Wortel's
+  critically damped spring, without the line around them cross-fading.
+  Words come in at least 0.12 s apart, after the word before them, as a
+  voice reads them out (`VoiceCallModel.paced`), and never more than 0.6 s
+  behind what was heard: speech recognition hands over the user's words
+  three to six at a time, and 45 ms apart within 0.4 s, as at first, each
+  word's fade overlapped the next and a batch came in as a clump. Claude's
+  words, arriving as the voice says them, are never held back. Heavier tries (7pt and 5pt, then 3pt and 2pt, on Wortel's
   curve, which jumps most of the way in the first frames) were too much. A
   guess revised by speech recognition keeps the words it shares with the
   last guess at its start and its end, compared without case or punctuation
@@ -149,7 +196,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   rise. Matched by place, as at first, one word put in early made the whole
   sentence come in again. The window grows at once and shrinks once the
   card's animation has landed. After 6 s with nothing said and nobody
-  talking, and while asleep, the captions step back to a third. The header's
+  talking, and while asleep, the words step back to a third. The row's
   small meter is the only sign of listening: a ribbon of the last ten
   seconds of sound, and before it a wave that came forward when the call
   was quiet, were tried and taken out. The end button is a small red pill.
@@ -161,10 +208,9 @@ talking. For Claude Code, the whole last message is read from its transcript
   no call to the mind, and one with more is answered by the mind as usual.
   Before, waking waited for the end of the turn and then a reply from the
   mind: about two seconds before anything was heard.
-- Sending to Claude Code (or typing a draft for it) shows in the header, in
-  place of the state, with a paper plane (or a keyboard): "Sending to
-  Claude Code", at least 1.2 s, then the state again. Same place and size,
-  so the card keeps its height. It was a note under the captions with the
+- Sending to Claude Code (or typing a draft for it) shows in the row's
+  label, in place of the state, with a paper plane (or a keyboard): "Sending
+  to Claude Code", at least 1.2 s, then the state again. It was a note under the captions with the
   whole message, and the card jumped taller with each send.
 - The card starts in the bottom-left corner, 16pt in, unless it was left
   somewhere: not the top right, where the Mac's notifications come in, and
@@ -174,6 +220,13 @@ talking. For Claude Code, the whole last message is read from its transcript
   the card stopped 40pt short (measured 2026-12-11); the panel no longer
   constrains itself (`CardPanel`), and the drag keeps the card's top at the
   menu bar at most.
+- Wortel's menu bar item (`MenuBarItem`) has the call too: Start Voice
+  Call with any session, from any app, without bringing Wortel forward;
+  during a call its state and the session, Show Voice Call (Wortel in front
+  with that session, and the card), Put to Sleep or Wake, and End; ringing,
+  Answer and Decline; with a missed call, Call Back. Beside the mark, the
+  titlebar button's dot: green in a call or ringing, orange asleep, red
+  missed.
 - The titlebar's trailing corner has a call button (`VoiceCallButton`): a
   phone that starts a call with the session in front (as ⌃⌘T), filled with
   a green dot during one, where a click puts the call to sleep, and while
@@ -247,86 +300,109 @@ talking. For Claude Code, the whole last message is read from its transcript
 - A better local voice (Kokoro via FluidAudio), with a cloud voice as the
   fallback if it still sounds robotic.
 
-## Call back (a proposal, not built)
+## Call back (built 2026-12-11, not yet tried in a call)
 
-Asked for 2026-12-11: hand Claude Code some work, hang up or go to sleep,
-and be called back when it is done. Researched the same day; nothing here
-is built.
+Hand Claude Code some work, hang up or go to sleep, and hear back when it
+is done, as a phone call would. Built the same day it was asked for, to
+the answers the owner gave; not yet tried by the owner in a call.
 
-### What it is
+### Asleep: the voice wakes itself
 
-- **Opt in, once per request.** The voice gets a tool, `call_back_when_done`:
-  "call me back when it's done" arms one callback for the call's session and
-  the voice says it will, then hangs up. Nothing rings for work handed over
-  without it. One ring per request; it disarms when it has rung, when the
-  session closes, when Wortel quits, or after two hours with nothing.
-- **What counts as done.** The same reports the call already hears
-  (`SessionManager.raiseReported`): a finished turn, a block waiting for the
-  user (a question, an approval), or an error. They arrive whether or not a
-  call is open, so no new detection is needed: an armed callback is one more
-  listener there, beside `VoiceCall.current`.
-- **Sleep and call back are one idea.** A call asleep (`sleep`) that is told
-  "wake me when it's done" wakes on the same reports and speaks the update;
-  the call never closed, so nothing rings. Hanging up is for longer waits, and
-  rings.
+A call asleep (`sleep`) wakes by itself on any update from its session (a
+finished turn, a question, an approval, an error) and says it
+(`VoiceCall.queueUpdate`). A finished turn only when Settings, Voice,
+"Say when Claude Code finishes" is on, as when awake. The call never
+closed, so nothing rings.
 
-### The ring
+### Hung up: Wortel rings
 
-- **Wortel draws its own incoming call.** CallKit's incoming-call screen is
-  documented for macOS 13 and later, but Apple's pages disagree about it, and
-  developers report it doesn't appear on the Mac
-  (developer.apple.com/forums/thread/719002, thread/726813). So the ring is
-  the voice card, floating above every app as it does now, in an incoming
-  state: the session's name, "Claude Code finished" or "needs you", the
-  first sentence of its answer (`AgentAnswer`, as the banner has it), a
-  green Answer and a red Decline. A soft ring from Wortel's bundle, played
-  through `NSSound`, twice in all, then quiet.
-- **And a notification, in a signed build.** A category with Answer and
-  Decline actions (`UNNotificationCategory`), so the ring is answered from
-  Notification Center too. On macOS a banner shows its buttons only under
-  the pointer, unless the user sets Wortel's style to Alerts in System
-  Settings; clicking the banner itself answers. To get past a Focus it would
-  need `interruptionLevel = .timeSensitive` and the Time Sensitive
-  Notifications entitlement, and the user can turn that off per app. Until
-  it is signed, the card is the ring: an ad-hoc Debug build is told it may
-  post, and nothing is shown (`AGENTS.md`).
-- **Focus and a locked screen.** `NSSound` is not routed by Notification
-  Center and would ring through a Focus. While a Focus is on
-  (`INFocusStatusCenter`, which asks permission) or the screen is locked, it
-  doesn't ring: the notification alone, which the system holds or shows.
-- **Answer** opens a call with the session at once. The mind's process is
-  started when the ring starts, so it is warm; the first message it gets is
-  the update, with a note that the user asked to be called back: say which
-  session, whether it worked and what it needs, in a sentence or two, then
-  offer the details. About a second from Answer to the first words, by the
-  timings measured with Sonnet 5.5.
-- **Decline** stops the ring and leaves what any finished turn leaves: the
-  session's dot, its Dock badge and its banner with the start of the answer.
-  The summary is one click away in the session. **Missed** (30 s and no
-  answer) is a decline, with "Missed call" in the banner's title.
+- **Asked for each time.** The voice's `call_back_when_done` tool, for
+  "call me back" or "ring me when it's done": it says it will call, and
+  hangs up once that is spoken. The microphone is off while it waits. One
+  callback per request, for the call's session; it is used up by its ring
+  and runs out after two hours, or when Wortel quits (`VoiceCallback`, in
+  memory only).
+- **What rings.** The session's next report, the same ones a call hears
+  (`SessionManager.raiseReported`): a finished turn, a question or an
+  approval, an error. A plain command finishing doesn't.
+- **The ring** is the call card itself, in its place and at its size, in
+  an incoming state (`VoiceCallModel.Phase`): what happened in the large
+  text ("Claude Code finished", "needs you", "stopped with an error"), and
+  in the row a wiggling green phone, "Incoming call", the session, a red
+  Decline and a green Accept; the report's text is the label's tooltip.
+  Wortel's icon with rings going out from it, and the report's text under
+  "Claude Code", were taken out the same day: too much for a ring. Accept
+  turns the card into the call in place: what happened fades into the
+  words, and Decline glides into the red hang-up button. The Dock icon
+  bounces while it rings. 30 seconds, then a missed call. While it rings,
+  the voice's mind starts (or the last call's carries on), so it is warm;
+  speech recognition is prepared, but the microphone starts only on Accept.
+  The titlebar's phone shows an incoming call (green dot), and ⌃⌘T or a
+  click on it answers. Tried the same day and changed: the voice card in its
+  corner, silent (the owner's first callback rang unseen and unheard); then
+  a window of its own at the top of the screen, whose look and place didn't
+  match the card it turned into.
+- **Answer** opens the call, and the voice speaks first, as a caller does:
+  which session, what happened and what it needs, in a sentence or two,
+  then it offers the details (`VoiceCall.callbackOpening`). Another report
+  from that session while it rings replaces what the card says, and the
+  call opens with the latest.
+- **Decline** stops the ring, as on a Mac's FaceTime call: no missed call.
+  What any report leaves stays: the session's dot, its Dock badge, its
+  banner.
+- **Missed** (30 seconds and no answer): the card stays, as "Missed call"
+  with Close and Call Back, and the titlebar's phone keeps a red dot,
+  "Missed call about ...". Call Back, or a click on the phone, turns the
+  card into a call with that session, answered at once, opening with what
+  happened. Close clears both; a call the user starts closes the card, and
+  clears the dot when it is with that session. Nothing rang (a locked
+  screen, another app's call): the missed card opens where the call card
+  goes.
+- **Sound.** A two-note chime, twice, every 3 seconds, as a phone's ring
+  and pause (`VoiceText.ringSamples`), for the 30 seconds. Aloud, Focus or
+  not, for now: Wortel can't tell whether a Focus is on without the
+  Communication Notifications entitlement (without it the Focus always
+  reads as off, developer.apple.com/forums/thread/856012), and the Focus's
+  own file needs Full Disk Access (checked 2026-12-11). It rang silently at
+  first, and the owner missed the callback. With the entitlement, in a
+  signed build, it rings only when no Focus is on (`INFocusStatusCenter`).
 
-### Edge cases
+### Edge cases, as a real call has them
 
-- **On a call already:** nothing rings. The same session's update arrives in
-  the call as now; another session's is said in a sentence ("Wortel says the
-  other session finished too") without switching the call.
-- **Several sessions at once:** one ring at a time. The first rings; the
-  others wait, and are told in the call it opens.
-- **The user is in that session already** (typing in it in the last
-  minute, `isActivelyViewing`): no ring; the card offers the call quietly,
-  without sound.
-- **Repeats:** never rings twice for one request. A block followed by a
-  finished turn, each after the ring was missed, is one missed call.
-- **Asleep or away from the Mac:** rings unheard, missed, and the banner is
-  there when the user is back.
+- **On a call with that session already:** nothing rings; the call hears
+  the report as any update, and the callback is used up.
+- **On a call with another session (call waiting):** the voice says so in a
+  sentence, and the card's label says who is calling, with End & Answer and
+  Later beside it.
+  End & Answer ends this call and opens that one; Later, or hanging up, makes
+  it a missed call. No hold: one call at a time.
+- **Several at once:** one ring at a time. Others wait; they ring after a
+  decline or a missed call, and are told in the call an answer opens.
+- **On another app's call or meeting** (another app recording from a
+  microphone, read from Core Audio's process list; a system daemon doesn't
+  count): no ring at all, a missed call. A Mac doesn't ring over a call.
+- **The screen locked or asleep:** no ring, a missed call, there when the
+  user is back.
 
-### A phone in the window
+### Apple's calling APIs, and what waits for a signed build
 
-A small phone control in the session's row of the sidebar, or beside its
-tabs, for the call ⌃⌘T starts now: a call with this session, open (the
-glyph filled), ringing (green, pulsing) or missed (a dot until seen). One
-control for every state, so the incoming call has somewhere to live in the
-window as well as on the card. Debug-only while the call is.
+Researched 2026-12-11. CallKit's `CXProvider` and LiveCommunicationKit's
+`ConversationManager` are `API_UNAVAILABLE(macos)` in the macOS 27 SDK:
+Mac Catalyst only, where developers report the incoming screen doesn't
+appear (developer.apple.com/forums/thread/719002). The 30-second ringtone
+sound for a call notification (`UNNotificationSound.ringtoneSoundNamed`)
+is iOS only. What macOS does offer, all needing a signed build in
+`/Applications` (an ad-hoc Debug build shows no notification, `AGENTS.md`):
+
+- a notification with Answer and Decline (`UNNotificationCategory`), time
+  sensitive to come through a Focus that allows it (the Time Sensitive
+  entitlement), so a ring also shows on a locked screen and in Notification
+  Center;
+- the Focus itself (`INFocusStatusCenter`), with the Communication
+  Notifications entitlement. Whether Apple grants that to a Developer ID app
+  that isn't a messaging app is not known.
+
+Both are for the signed beta, not built.
 
 ### Hibernation
 
@@ -335,19 +411,7 @@ new one with no shortcut. What it costs: the microphone stays open, with the
 orange light in the menu bar the whole time; Apple's speech recognition runs
 on this Mac nonstop (a full transcriber, not a low-power wake word spotter
 like Siri's), using CPU and battery; and the audio never leaves the Mac, as
-now. The proposal is not to build it yet: sleep covers a short break with
+now. Not built, as decided 2026-12-11: sleep covers a short break with
 the call kept, and call back covers a long one with the microphone off. If
 it is built: opted into each time, a pill on screen saying it is listening,
 one click to stop, and an end after 30 minutes.
-
-### Open questions
-
-- Ring on a block (a question or an approval) as well as a finished turn,
-  or only when the turn is done?
-- Should "call me back" also cover the other sessions ("when they're all
-  done")? The call belongs to one session today.
-- Decline with "call me again in 10 minutes"?
-- Should an armed callback survive Wortel quitting and coming back?
-- Is a ring that ignores the Mac's Focus ever right, for a callback the user
-  asked for?
-- Hibernation at all, given the microphone light?

@@ -3,13 +3,14 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// What a voice call shows (`VoiceCall`): a card of glass in a small window
-/// of its own that floats above every app, on every Space and over full-screen
-/// apps, so the call stays in view whatever is in front. It holds the
-/// conversation as captions: what is being said now, large, and the line
-/// before it, small, above. Words fade in as they are heard: Claude's as the
-/// voice reaches them (`VoiceSpeaker.spokenSoFar`), the user's as speech
-/// recognition hears them.
+/// What a voice call shows (`VoiceCall`): a card in a small window of its
+/// own that floats above every app, on every Space and over full-screen
+/// apps, so the call stays in view whatever is in front. Words first, as
+/// Live Voicemail shows a message being left: the turn being spoken, large,
+/// its words fading in as they are heard (Claude's as the voice reaches
+/// them, `VoiceSpeaker.spokenSoFar`; the user's as speech recognition hears
+/// them). Under them one row: what the call is doing, in one label, and the
+/// buttons (`VoiceCallCardView`).
 ///
 /// It used to be a view in the session's window, hanging from its tab row,
 /// so it hid and moved with that window. Asked for 2026-12-11: above all
@@ -22,6 +23,14 @@ final class VoiceCallCard {
     var onClose: (() -> Void)?
     /// The moon: asleep, or awake again (`VoiceCall.toggleSleep`).
     var onSleep: (() -> Void)?
+    /// A call waiting: End & Answer, and Later.
+    var onSwitch: (() -> Void)?
+    var onLater: (() -> Void)?
+    /// Ringing: Accept. Decline is `onClose`, as hanging up is.
+    var onAccept: (() -> Void)?
+    /// Missed: Call Back, and Close.
+    var onCallBack: (() -> Void)?
+    var onDismiss: (() -> Void)?
     let model = VoiceCallModel()
     private var host: CardHostingView?
     private var panel: NSPanel?
@@ -62,6 +71,11 @@ final class VoiceCallCard {
         model.title = title
         model.onClose = { [weak self] in self?.onClose?() }
         model.onSleep = { [weak self] in self?.onSleep?() }
+        model.onSwitch = { [weak self] in self?.onSwitch?() }
+        model.onAccept = { [weak self] in self?.onAccept?() }
+        model.onCallBack = { [weak self] in self?.onCallBack?() }
+        model.onDismiss = { [weak self] in self?.onDismiss?() }
+        model.onLater = { [weak self] in self?.onLater?() }
         model.onDrag = { [weak self] _ in self?.drag() }
         model.onDragEnded = { [weak self] in self?.dragEnded() }
         let host = CardHostingView(rootView: VoiceCallCardView(model: model))
@@ -122,6 +136,13 @@ final class VoiceCallCard {
 
     /// Awake: the card. Asleep: shrunk into the call button when it can be
     /// seen, and otherwise the card as it is, never gone with the mic on.
+    /// The menu bar's Show Voice Call: the card in front of other windows,
+    /// unless it is in the call button, which is then in sight.
+    func bringForward() {
+        guard let panel, model.shown, !inButton else { return }
+        panel.orderFrontRegardless()
+    }
+
     private func place() {
         guard let panel, model.shown else { return }
         let button = Self.buttonFrame?()
@@ -286,25 +307,72 @@ final class VoiceCallCard {
     }
 
     func show(state: VoiceCall.State) {
-        if state == .thinking || state == .speaking { model.note = nil }
-        if state != model.state { model.lastActivity = Date() }
+        if state != model.state {
+            model.lastActivity = Date()
+            // A status that lasts until the state changes goes with it; one
+            // timed stays its time, unless the voice is under way.
+            if model.status?.timed == false || state == .thinking || state == .speaking {
+                model.status = nil
+            }
+        }
         model.state = state
         place()
     }
     func heard(_ words: String) { model.youSaid(words, final: false) }
     func you(_ turn: String) { model.youSaid(turn, final: true) }
-    func latency(_ seconds: Double) { model.latency = seconds }
     /// Talked to while asleep: a soft pulse, and how to wake it.
     func hintAsleep() {
-        model.note = "Say \u{201C}Hey Claude\u{201D} to wake me."
+        status("Say \u{201C}Hey Claude\u{201D} to wake me", for: 4)
         model.pulse += 1
     }
-    func note(_ text: String) { model.note = text }
 
-    /// The header says what the call is doing for a moment, in place of its
-    /// state: sending to Claude Code. In the same place and size, so the
-    /// card doesn't grow. It used to be a note under the captions with the
-    /// whole message, and the card jumped taller with each send (2026-12-11).
+    /// What the call is doing, in the row's label in place of the state:
+    /// preparing, the voice it speaks with, ending, asleep. Every status goes
+    /// here, one line, the rest of what it could say in `detail`, the
+    /// label's tooltip. Until the state changes, or `seconds` when given.
+    /// They were notes in a slot under the captions, kept empty most of the
+    /// call so the card kept its height (2026-12-11).
+    func status(_ text: String, detail: String? = nil, for seconds: TimeInterval? = nil) {
+        statusToken += 1
+        model.status = .init(text: text, detail: detail, timed: seconds != nil)
+        guard let seconds else { return }
+        let token = statusToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, self.statusToken == token else { return }
+            self.model.status = nil
+        }
+    }
+    private var statusToken = 0
+
+    /// The call couldn't go on: why, where the words go, as there is no more
+    /// to say.
+    func failed(_ message: String) {
+        model.status = nil
+        model.failure = message
+    }
+
+    /// A callback ringing: the same card, saying who is calling and about
+    /// what, with Decline and Accept (`VoiceCallback`). The incoming call
+    /// was a window of its own at the top of the screen, and the card
+    /// appeared somewhere else on Accept (2026-12-11): now Accept turns
+    /// this card into the call, in place.
+    func incoming(session: String, headline: String, detail: String) {
+        model.caller = .init(session: session, headline: headline, detail: detail)
+        model.phase = .incoming
+    }
+    /// Unanswered: the card stays, with Close and Call Back.
+    func missed() { model.phase = .missed }
+    /// Answered, or called back: the card becomes the call.
+    func connect() { model.phase = .call }
+    /// Another session's callback during this call, or nil once it is
+    /// dealt with: the label says who is calling, with Later and End &
+    /// Answer beside it.
+    func waiting(_ call: VoiceCallModel.Waiting?) { model.waiting = call }
+
+    /// The label says what the call is doing for a moment, in place of its
+    /// state: sending to Claude Code. It used to be a note under the
+    /// captions with the whole message, and the card jumped taller with
+    /// each send (2026-12-11).
     func activity(_ activity: VoiceCallModel.Activity) {
         activityToken += 1
         activityShownAt = Date()
@@ -363,8 +431,16 @@ final class VoiceCallModel {
     var title = ""
     var state: VoiceCall.State = .starting
     var shown = false
-    var note: String?
-    var latency: Double?
+    /// In the row's label in place of the state (`VoiceCallCard.status`).
+    var status: Status?
+    struct Status: Equatable {
+        var text: String
+        var detail: String?
+        /// Goes by itself after a while, rather than with the state.
+        var timed: Bool
+    }
+    /// Why the call couldn't go on, shown where the words go.
+    var failure: String?
     var micLevel: CGFloat = 0
     var voiceLevel: CGFloat = 0
     /// Nothing said for a while and nobody talking: the captions step back
@@ -376,7 +452,7 @@ final class VoiceCallModel {
     var pulse = 0
     /// Shrinking into the call button, or out of it.
     var docked = false
-    /// Shown in the header in place of the state while it lasts.
+    /// Shown in the label in place of the state while it lasts.
     var activity: Activity?
 
     enum Activity: Equatable {
@@ -384,11 +460,32 @@ final class VoiceCallModel {
         var label: String { self == .sending ? "Sending to Claude Code" : "Typing for Claude Code" }
         var symbol: String { self == .sending ? "paperplane.fill" : "keyboard" }
     }
-    /// The conversation, oldest first; the last four are drawn, and what
-    /// fits of them shown (`VoiceCallCardView.captions`).
+    /// The conversation, oldest first, a turn a line; the last is shown
+    /// (`VoiceCallCardView.transcript`).
     var lines: [Line] = []
     var onClose: (() -> Void)?
     var onSleep: (() -> Void)?
+    var onSwitch: (() -> Void)?
+    var onLater: (() -> Void)?
+    var onAccept: (() -> Void)?
+    var onCallBack: (() -> Void)?
+    var onDismiss: (() -> Void)?
+    /// What the card is: a call, a callback ringing, or one missed.
+    enum Phase: Equatable { case call, incoming, missed }
+    var phase: Phase = .call
+    /// Who is calling, ringing or missed.
+    var caller: Caller?
+    struct Caller: Equatable {
+        var session: String
+        var headline: String
+        var detail: String
+    }
+    /// A call waiting: who, and what happened.
+    var waiting: Waiting?
+    struct Waiting: Equatable {
+        var session: String
+        var headline: String
+    }
     var onDrag: ((CGSize) -> Void)?
     var onDragEnded: (() -> Void)?
 
@@ -448,11 +545,13 @@ final class VoiceCallModel {
         // A line of Claude's still open ends with the user's next words.
         if let last = lines.last, !last.final { lines[lines.count - 1].final = true }
         let now = Date()
-        let delays = Self.stagger(words.count)
+        // After another turn, a moment for it to slide away first.
+        let times = Self.paced(words.count, after: nil, now: now,
+                               from: lines.isEmpty ? now : now.addingTimeInterval(Self.turnLead))
         nextID += 1
         let line = Line(id: nextID, who: who, words: words.enumerated().map { index, word in
             nextID += 1
-            return Word(id: nextID, text: word, appeared: now.addingTimeInterval(delays[index]))
+            return Word(id: nextID, text: word, appeared: times[index])
         }, final: final)
         lines.append(line)
         if lines.count > 6 { lines.removeFirst(lines.count - 6) }
@@ -485,13 +584,20 @@ final class VoiceCallModel {
         }
         let oldMiddle = old.count - prefix - suffix
         let changed = Array(new[prefix..<(new.count - suffix)])
-        let delays = Self.stagger(changed.count)
+        // In a place already shown, or put in before words that stay: a
+        // revision, swapped now. Past the end of what was shown: new, and
+        // paced after the words before them.
+        let revised = changed.indices.map { $0 < oldMiddle || suffix > 0 }
+        let times = Self.paced(revised.filter { !$0 }.count, after: old.map(\.appeared).max(), now: now)
+        var next = 0
         for (offset, text) in changed.enumerated() {
             nextID += 1
-            // In a place already shown, or put in before words that stay:
-            // a revision. Past the end of what was shown: new.
-            let revised = offset < oldMiddle || suffix > 0
-            result.append(Word(id: nextID, text: text, appeared: now.addingTimeInterval(delays[offset]), revised: revised))
+            var appeared = now
+            if !revised[offset] {
+                appeared = times[next]
+                next += 1
+            }
+            result.append(Word(id: nextID, text: text, appeared: appeared, revised: revised[offset]))
         }
         for index in (old.count - suffix)..<old.count {
             var word = old[index]
@@ -501,13 +607,35 @@ final class VoiceCallModel {
         return result
     }
 
-    /// When each of `count` words arriving together starts coming in: one
-    /// after another, 45 ms apart, the whole of them under 0.4 s however
-    /// many there are. Speech recognition hands over words a few at a time.
-    static func stagger(_ count: Int) -> [TimeInterval] {
-        guard count > 1 else { return Array(repeating: 0, count: count) }
-        let gap = min(0.045, 0.4 / Double(count - 1))
-        return (0..<count).map { Double($0) * gap }
+    /// Words come in one at a time, at least this far apart, as a voice
+    /// reads them out.
+    static let wordGap: TimeInterval = 0.12
+    /// The furthest the words shown may fall behind those heard: past it,
+    /// they come in faster, down to `quickestGap`, so the card never lags.
+    static let mostBehind: TimeInterval = 0.6
+    static let quickestGap: TimeInterval = 0.04
+    /// How long a new turn waits for the last to slide away.
+    static let turnLead: TimeInterval = 0.12
+
+    /// When each of `count` new words starts coming in: after the word
+    /// before them (`previous`, which may itself still be to come), one at
+    /// a time, `wordGap` apart, and all within `mostBehind` of now.
+    ///
+    /// Speech recognition hands over the user's words three to six at a
+    /// time; 45 ms apart and all within 0.4 s, as at first (2026-12-11),
+    /// each word's 0.4 s fade overlapped the next and a batch came in as a
+    /// clump, while Claude's, arriving as the voice says them, came in one
+    /// by one. Claude's still do: spoken a quarter second apart, they are
+    /// never held back.
+    static func paced(_ count: Int, after previous: Date?, now: Date, from earliest: Date? = nil) -> [Date] {
+        guard count > 0 else { return [] }
+        let limit = now.addingTimeInterval(mostBehind)
+        var start = max(earliest ?? now, now)
+        if let previous { start = max(start, previous.addingTimeInterval(wordGap)) }
+        start = min(start, limit)
+        guard count > 1 else { return [start] }
+        let gap = max(quickestGap, min(wordGap, limit.timeIntervalSince(start) / Double(count - 1)))
+        return (0..<count).map { start.addingTimeInterval(Double($0) * gap) }
     }
 
     /// The same word, but for its case and the punctuation round it.
@@ -521,27 +649,44 @@ final class VoiceCallModel {
 
 // MARK: - The view
 
+/// Words first, as Live Voicemail shows a message being left: what is being
+/// said, large, one speaker's turn at a time, older lines sliding up under a
+/// fade. Under it one row: what the call is doing, in one label, and the
+/// buttons. The same two parts ringing, in a call and missed, so the card is
+/// one size in every state. Picked from sketches 2026-12-11; before, a header
+/// on top, four small lines of captions, and a slot underneath kept for a
+/// note or a waiting call, mostly empty.
 @available(macOS 26.0, *)
 struct VoiceCallCardView: View {
     let model: VoiceCallModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Decline turning into the call's red button on Accept.
+    @Namespace private var controls
+    /// Ringing into the call: the card stays where it is, and what is in it
+    /// changes, Decline gliding into the hang-up button.
+    static let morph = Animation.smooth(duration: 0.5)
 
     /// Springs with no bounce, as the system's own moves are: the card
-    /// coming and going, a note, a change of state.
+    /// coming and going, a status, a change of state.
     private static let settle = Animation.smooth(duration: 0.35)
-    /// For the captions as words come in: the stream drifting up as a line
-    /// wraps or a new one starts. Gentle, as lyrics scroll.
+    /// For the words as they come in: the turn sliding up as a line wraps.
     static let flow = Animation.smooth(duration: 0.5)
     /// Small and quiet (2026-12-11: 520 wide with 19pt words was too much).
     static let width: CGFloat = 420
     static let radius: CGFloat = 18
+    /// The row along the bottom: the status and the buttons.
+    static let rowHeight: CGFloat = 30
 
     var body: some View {
         styled
             .animation(Self.flow, value: model.lines)
-            .animation(Self.settle, value: model.note)
+            .animation(Self.settle, value: model.status)
+            .animation(Self.settle, value: model.failure)
             .animation(Self.settle, value: model.state)
             .animation(Self.settle, value: model.activity)
+            .animation(Self.settle, value: model.waiting)
+            .animation(Self.morph, value: model.phase)
+            .animation(Self.settle, value: model.caller)
             // Stepping back is slow and calm; coming forward again is quick.
             .animation(model.quiet ? .smooth(duration: 1.0) : Self.flow, value: model.quiet)
             // Asleep: the whole card steps back, and comes forward for a
@@ -568,24 +713,13 @@ struct VoiceCallCardView: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            captions
-                // Quiet: the last words stay readable, well back.
-                .opacity(model.quiet ? 0.32 : 1)
-            if let note = model.note {
-                Text(note)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
-                    .transition(.opacity)
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            words
+            row
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
         .frame(width: Self.width, alignment: .leading)
     }
 
@@ -596,14 +730,18 @@ struct VoiceCallCardView: View {
     /// The system's popover material, blurring what is behind the window: a
     /// soft grey in dark, not the near black the glass made of a dark
     /// desktop (2026-12-11), with a faint edge as a popover has, and a close
-    /// shadow for its edge and a soft one to lift it, inside the clear margin
-    /// (`CardHostingView.margin`).
+    /// shadow for its edge and a deep soft one to lift it off what is
+    /// behind, as a notification is, inside the clear margin
+    /// (`CardHostingView.margin`). The soft one was 16% black, 12pt, 5pt
+    /// down: 4% darker than the desktop at most and gone 16pt under the
+    /// card, it read as no shadow (2026-12-11).
     private var styled: some View {
         content
             .background { CardMaterial(radius: Self.radius) }
             .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
             .shadow(color: .black.opacity(0.08), radius: 1, y: 0.5)
-            .shadow(color: .black.opacity(0.16), radius: 12, y: 5)
+            .shadow(color: .black.opacity(0.12), radius: 3, y: 1.5)
+            .shadow(color: .black.opacity(0.26), radius: 18, y: 9)
             .contentShape(shape)
             // Dragged anywhere on the card, its window follows (`VoiceCallCard.drag`).
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
@@ -611,105 +749,242 @@ struct VoiceCallCardView: View {
                 .onEnded { _ in model.onDragEnded?() })
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Group {
-                if let activity = model.activity {
-                    Image(systemName: activity.symbol)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                } else if model.state == .sleeping {
-                    Image(systemName: "moon.fill")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                } else {
-                    VoiceMeter(state: model.state, mic: model.micLevel, voice: model.voiceLevel)
+    // MARK: The words
+
+    /// Three of the large lines, always, words or not, so the card is one
+    /// size from the moment it opens.
+    static var wordsHeight: CGFloat {
+        3 * CaptionLine.lineHeight + 2 * CaptionLine.spacing
+    }
+    /// How far past the text, left and right, the words' clip reaches, into
+    /// the card's padding: a word blurring in at the end of a line spreads a
+    /// few points past it, and a clip at the text's edge cut it off.
+    static let wordsBleed: CGFloat = 12
+
+    /// In a call, the turn being spoken; ringing or missed, what happened;
+    /// a call that couldn't go on, why. From the top left, as a page starts.
+    private var words: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            switch model.phase {
+            case .call:
+                if let failure = model.failure {
+                    Self.large(Text(failure), color: .secondary)
                         .transition(.opacity)
+                } else {
+                    transcript
+                        // Quiet: the last words stay readable, well back.
+                        .opacity(model.quiet ? 0.32 : 1)
+                        .transition(.opacity.combined(with: .blurReplace))
                 }
+            case .incoming, .missed:
+                Self.large(Text(model.caller?.headline ?? ""), color: .primary)
+                    .transition(.opacity.combined(with: .blurReplace))
             }
-            .frame(width: 18, height: 14)
-            Text(model.activity?.label ?? model.state.rawValue)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(model.quiet ? .primary : .secondary)
-                .contentTransition(.opacity)
-            Text(model.title)
-                .font(.system(size: 12))
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            if let latency = model.latency {
-                Text(String(format: "%.1f s", latency))
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.tertiary)
-                    .help("How long after you stopped talking the voice began")
-                    .contentTransition(.numericText())
-            }
-            SleepButton(asleep: model.state == .sleeping, action: { model.onSleep?() })
-            EndButton(action: { model.onClose?() })
         }
-        .frame(height: 26)
+        .frame(height: Self.wordsHeight)
     }
 
-    /// The transcript as one stream, like a song's lyrics on screen: every
-    /// line in the same type, the newest words coming in at the bottom and
-    /// the stream drifting up, older lines fading by opacity alone towards
-    /// the top. Four lines high, always, so the card keeps its size while
-    /// the words move (2026-12-11: before, the line in front was larger and
-    /// the one before smaller, and the card grew with each).
-    static let captionsHeight: CGFloat = 4 * CaptionLine.lineHeight
-    /// How far past the text, left and right, the captions' clip and fade
-    /// reach, into the card's padding. A word blurring in at the end of a
-    /// line spreads a few points past it; clipped at the text's own edge it
-    /// showed a hard cut on the right, where the newest words are
-    /// (2026-12-11).
-    static let captionsBleed: CGFloat = 12
+    private static func large(_ text: Text, color: Color) -> some View {
+        text
+            .font(CaptionLine.font)
+            .foregroundStyle(color)
+            .lineSpacing(CaptionLine.spacing)
+            .lineLimit(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// One speaker's turn at a time, as Live Voicemail shows one caller: the
+    /// new turn takes the place of the last.
+    private var transcript: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(model.lines.suffix(1)) { line in
+                // A new turn's words blur in one by one (`BlurIn`), so the
+                // turn itself just arrives; the one before steps out.
+                Turn(line: line, height: Self.wordsHeight, bleed: Self.wordsBleed)
+                    .transition(.asymmetric(insertion: .identity, removal: Self.turnOut))
+            }
+        }
+        .frame(height: Self.wordsHeight, alignment: .topLeading)
+        // A turn sliding out goes out of sight at the area's top, not over
+        // the card's edge; left and right, the words' bleed stays.
+        .mask { Rectangle().padding(.horizontal, -Self.wordsBleed) }
+    }
+
+    /// The turn before slides up and out, fading, the way a long turn
+    /// already moves, as the conversation going on. It blurred and faded
+    /// where it was, under the new turn's first words (2026-12-11).
+    private static let turnOut = AnyTransition.move(edge: .top)
+        .combined(with: .opacity)
+        .animation(.smooth(duration: 0.32))
+
+    // MARK: The row
+
+    /// What the call is doing, in one label: ringing or missed, a call
+    /// waiting, sending to Claude Code, a status (`VoiceCallCard.status`),
+    /// or the state. Where it could say more, the rest is its tooltip.
+    private var label: (text: String, detail: String?) {
+        switch model.phase {
+        case .incoming: return ("Incoming call", model.caller?.detail)
+        case .missed: return ("Missed call", model.caller?.detail)
+        case .call:
+            if let waiting = model.waiting { return ("\(waiting.session) is calling", waiting.headline) }
+            if let activity = model.activity { return (activity.label, nil) }
+            if let status = model.status { return (status.text, status.detail) }
+            return (model.state.rawValue, nil)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 8) {
+            glyph
+                .frame(width: 18, height: 14)
+            Text(label.text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(model.quiet ? .primary : .secondary)
+                .lineLimit(1)
+                .contentTransition(.opacity)
+                .help(label.detail ?? "")
+                .layoutPriority(1)
+            if model.waiting == nil || model.phase != .call {
+                Text(model.phase == .call ? model.title : (model.caller?.session ?? model.title))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            buttons
+        }
+        .frame(height: Self.rowHeight)
+    }
 
     @ViewBuilder
-    private var captions: some View {
-        let shown = Array(model.lines.suffix(5))
-        if !shown.isEmpty {
-            VStack(alignment: .leading, spacing: CaptionLine.gap) {
-                ForEach(shown) { line in
-                    // A new line's words blur in one by one (`BlurIn`),
-                    // so the line itself just arrives.
-                    CaptionLine(line: line)
-                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
-                }
+    private var glyph: some View {
+        let symbol: (name: String, color: Color)? = switch model.phase {
+        case .incoming: ("phone.fill", Color(nsColor: .systemGreen))
+        case .missed: ("phone.arrow.down.left", Color(nsColor: .systemRed))
+        case .call:
+            if model.waiting != nil {
+                ("phone.arrow.down.left", Color(nsColor: .systemGreen))
+            } else if let activity = model.activity {
+                (activity.symbol, Color.secondary)
+            } else if model.state == .sleeping {
+                ("moon.fill", Color.secondary)
+            } else {
+                nil
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, Self.captionsBleed)
-            .frame(height: Self.captionsHeight, alignment: .bottom)
-            .clipped()
-            .mask {
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0), location: 0),
-                    .init(color: .black.opacity(0.35), location: 0.22),
-                    .init(color: .black.opacity(0.7), location: 0.5),
-                    .init(color: .black, location: 0.76),
-                ], startPoint: .top, endPoint: .bottom)
+        }
+        if let symbol {
+            Image(systemName: symbol.name)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(symbol.color)
+                .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 1.4)),
+                              isActive: model.phase == .incoming && !reduceMotion)
+                .id(symbol.name)
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
+        } else {
+            VoiceMeter(state: model.state, mic: model.micLevel, voice: model.voiceLevel)
+                .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        switch model.phase {
+        case .incoming:
+            CallPill(title: "Decline", symbol: "phone.down.fill", color: Color(nsColor: .systemRed)) {
+                model.onClose?()
             }
-            .padding(.horizontal, -Self.captionsBleed)
-            .padding(.top, 6)
+            .matchedGeometryEffect(id: "hangUp", in: controls)
+            CallPill(title: "Accept", symbol: "phone.fill", color: Color(nsColor: .systemGreen)) {
+                model.onAccept?()
+            }
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+        case .missed:
+            CallPill(title: "Close", symbol: nil, color: Color.primary.opacity(0.1), foreground: .primary) {
+                model.onDismiss?()
+            }
+            CallPill(title: "Call Back", symbol: "phone.fill", color: Color(nsColor: .systemGreen)) {
+                model.onCallBack?()
+            }
             .transition(.opacity)
+        case .call:
+            if model.waiting != nil {
+                Button("Later") { model.onLater?() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .transition(.opacity)
+                CallPill(title: "End & Answer", symbol: nil, color: Color(nsColor: .systemGreen)) {
+                    model.onSwitch?()
+                }
+                .transition(.opacity)
+            } else {
+                SleepButton(asleep: model.state == .sleeping, action: { model.onSleep?() })
+                    .transition(.opacity)
+            }
+            EndButton(label: "End Call (\u{2303}\u{2318}T)", action: { model.onClose?() })
+                .matchedGeometryEffect(id: "hangUp", in: controls)
         }
     }
 }
 
-/// One line of the conversation, its words fading in from when each was
-/// heard. The line in front is large; the one before it steps back.
+/// A turn in the words area: from the top left while it fits in its three
+/// lines, then held to the bottom so it slides up line by line, its oldest
+/// lines going out under a fade at the top, which is there only then. It
+/// was held to the bottom from its first line, so a short turn sat low with
+/// space above it (asked for 2026-12-11). Each turn places itself, so the
+/// one going out and the one coming in don't move each other.
+@available(macOS 26.0, *)
+private struct Turn: View {
+    let line: VoiceCallModel.Line
+    let height: CGFloat
+    /// How far past the text, left and right, the clip and fade reach.
+    let bleed: CGFloat
+    @State private var overflows = false
+
+    var body: some View {
+        // The text and room under it: the area's height with the text at
+        // its top while it fits, so a short turn starts at the top left;
+        // taller, the text's own height, held to the bottom below.
+        VStack(alignment: .leading, spacing: 0) {
+            CaptionLine(line: line)
+                // Its whole height, however tall, not the height offered.
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: Bool.self) { $0.size.height > height + 0.5 } action: { overflows = $0 }
+            Spacer(minLength: 0)
+        }
+            .padding(.horizontal, bleed)
+            .frame(height: height, alignment: .bottom)
+            .clipped()
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(overflows ? 0.12 : 1), location: 0),
+                    .init(color: .black, location: 0.34),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+            .animation(.smooth(duration: 0.35), value: overflows)
+            .padding(.horizontal, -bleed)
+    }
+}
+
+/// One turn of the conversation, large, its words fading in from when each
+/// was heard: Claude's in the text colour, the user's in grey, so the two
+/// sides read apart without names. 20pt semibold, as Live Voicemail's text
+/// is large; the stream of 14pt lines it replaced (2026-12-11) read as small
+/// print.
 @available(macOS 26.0, *)
 private struct CaptionLine: View {
     let line: VoiceCallModel.Line
-    /// Every line's type, one size for all.
-    static let size: CGFloat = 14
-    static let spacing: CGFloat = 3
-    /// The space between two lines of the conversation.
-    static let gap: CGFloat = 4
-    /// A line of text, for the stream's height.
+    static let size: CGFloat = 20
+    static let weight: Font.Weight = .semibold
+    static var font: Font { .system(size: size, weight: weight) }
+    /// Between the lines of a turn.
+    static let spacing: CGFloat = 2
+    /// A line of the text, as AppKit lays out the system font at this size.
     static var lineHeight: CGFloat {
-        ceil(NSFont.systemFont(ofSize: size).boundingRectForFont.height * 0.95) + spacing
+        ceil(NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: size, weight: .semibold)))
     }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -718,7 +993,7 @@ private struct CaptionLine: View {
         // Runs only while a word is still coming in.
         TimelineView(.animation(paused: Date().timeIntervalSince(newest) > BlurIn.duration + 0.05)) { context in
             text
-                .font(.system(size: Self.size))
+                .font(Self.font)
                 .foregroundStyle(line.who == .claude ? Color.primary : Color.secondary)
                 .lineSpacing(Self.spacing)
                 .textRenderer(BlurIn(now: context.date.timeIntervalSinceReferenceDate, still: reduceMotion))
@@ -753,7 +1028,7 @@ private struct WordTime: TextAttribute {
 /// Draws a caption with each word coming in on its own: from blurred,
 /// clear and a point and a half low, to sharp and in place, in 0.4 s on a
 /// spring with no bounce, words that come together one after another
-/// (`VoiceCallModel.stagger`), and a word changed in place more quietly
+/// (`VoiceCallModel.paced`), and a word changed in place more quietly
 /// still. The text is laid out
 /// whole and only drawn word by word, so a word coming in never
 /// moves the ones around it. With Reduce Motion a word only fades in.
@@ -859,7 +1134,7 @@ private struct VoiceMeter: View {
         case .sleeping:
             // Barely breathing.
             return 0.08 + 0.1 * CGFloat((sin(time * 1.2 - Double(index) * 0.6) + 1) / 2)
-        case .ended: return 0
+        case .ended, .ringing: return 0
         }
     }
 }
@@ -903,8 +1178,8 @@ private struct SleepButton: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(asleep ? Color.primary : Color.secondary)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 26, height: 22)
-                .background(Capsule().fill(Color.primary.opacity(asleep ? 0.14 : (hovering ? 0.08 : 0.04))))
+                .frame(width: 28, height: 26)
+                .background(Capsule().fill(Color.primary.opacity(asleep ? 0.14 : (hovering ? 0.08 : 0.06))))
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScale())
@@ -925,25 +1200,61 @@ private struct PressScale: ButtonStyle {
 }
 
 /// The card's main control, as a call's is: a red pill with the hang-up
-/// glyph, 28pt high as every control. Was a grey glyph (2026-12-11).
+/// glyph, 26pt high as every button in the row. Was a grey glyph
+/// (2026-12-11).
 @available(macOS 26.0, *)
 private struct EndButton: View {
+    let label: String
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: "phone.down.fill")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 34, height: 22)
+                .frame(width: 44, height: 26)
                 .background(Capsule().fill(Color(nsColor: .systemRed).opacity(hovering ? 1 : 0.88)))
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScale())
         .onHover { hovering = $0 }
-        .help("End Call (\u{2303}\u{2318}T)")
-        .accessibilityLabel("End Call")
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A button in the row with words on it: Decline, Accept, Close, Call Back,
+/// End & Answer.
+@available(macOS 26.0, *)
+private struct CallPill: View {
+    let title: String
+    let symbol: String?
+    let color: Color
+    var foreground: Color = .white
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .fixedSize()
+            }
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 12)
+            .frame(height: 26)
+            .background(Capsule().fill(color).opacity(hovering ? 1 : 0.9))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScale())
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
     }
 }
 
@@ -951,8 +1262,8 @@ private struct EndButton: View {
 /// lets clicks in that margin through to what is under it.
 @available(macOS 26.0, *)
 final class CardHostingView: NSHostingView<VoiceCallCardView> {
-    /// Room for the card's soft shadow, which reaches about 34pt below it
-    /// (14pt of blur, 6pt down): 24 cut it off at the bottom.
+    /// Room for the card's soft shadow, which reaches about 36pt below it
+    /// (18pt of blur, 9pt down): 24 cut an earlier one off at the bottom.
     static let margin: CGFloat = 40
     /// The card's size changed: its window follows (`VoiceCallCard.fit`).
     var onSizeChange: (() -> Void)?

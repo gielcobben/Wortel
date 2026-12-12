@@ -240,7 +240,7 @@ enum VoiceText {
             return score > 0 ? (index, score) : nil
         }
         guard !scored.isEmpty else {
-            return "Nothing in this call so far mentions \(terms.sorted().joined(separator: ", ")). Only this call is kept; earlier calls are not."
+            return "Nothing in this call so far mentions \(terms.sorted().joined(separator: ", ")). Earlier calls are not kept, except one this call carried on from."
         }
         let best = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index > $1.index }
             .prefix(limit).map(\.index).sorted()
@@ -420,6 +420,105 @@ enum VoiceText {
         return nil
     }
 
+    // MARK: - Claude Code's whole conversation
+
+    /// One message of the conversation in a Claude Code session: the user's,
+    /// or Claude Code's text (a turn's pieces joined), without tool calls.
+    struct SessionMessage: Equatable {
+        let at: Date?
+        let fromUser: Bool
+        let text: String
+    }
+
+    /// The conversation in the transcript `data`, oldest first. The user's
+    /// typed messages (not tool results, not Claude Code's own notes such as
+    /// a command's output) and what Claude Code wrote; its tool calls and
+    /// subagents left out.
+    static func sessionMessages(_ data: Data) -> [SessionMessage] {
+        var messages: [SessionMessage] = []
+        for entry in Array(AgentAnswer.entries(data)).reversed() {
+            if entry["isSidechain"] as? Bool == true || entry["isMeta"] as? Bool == true { continue }
+            if entry["isApiErrorMessage"] as? Bool == true { continue }
+            let at = (entry["timestamp"] as? String).flatMap(date)
+            let content = (entry["message"] as? [String: Any])?["content"]
+            switch entry["type"] as? String {
+            case "user":
+                let text: String
+                if let plain = content as? String {
+                    text = plain
+                } else {
+                    text = (content as? [[String: Any]] ?? [])
+                        .filter { $0["type"] as? String == "text" }
+                        .compactMap { $0["text"] as? String }
+                        .joined(separator: "\n")
+                }
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Claude Code's own notes ride as user entries in tags.
+                guard !trimmed.isEmpty, !trimmed.hasPrefix("<") else { continue }
+                messages.append(SessionMessage(at: at, fromUser: true, text: trimmed))
+            case "assistant":
+                let text = (content as? [[String: Any]] ?? [])
+                    .filter { $0["type"] as? String == "text" }
+                    .compactMap { $0["text"] as? String }
+                    .joined(separator: "\n\n")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                if let last = messages.last, !last.fromUser {
+                    messages[messages.count - 1] = SessionMessage(at: at ?? last.at, fromUser: false,
+                                                                  text: last.text + "\n\n" + text)
+                } else {
+                    messages.append(SessionMessage(at: at, fromUser: false, text: text))
+                }
+            default:
+                continue
+            }
+        }
+        return messages
+    }
+
+    /// What `read_claude_code_session` answers: the messages matching
+    /// `query`, or with none the latest `last`, oldest first, each cut to
+    /// `perMessage` and the whole to `updateLimit`.
+    static func readSession(_ messages: [SessionMessage], query: String, last: Int, now: Date,
+                            perMessage: Int = 1500) -> String {
+        guard !messages.isEmpty else { return "Nothing has been said in this Claude Code session yet." }
+        let terms = Set(words(query.lowercased()).filter { $0.count > 2 && !searchFiller.contains($0) }.map(stem))
+        var picked: [Int]
+        var heading: String
+        if terms.isEmpty {
+            let count = min(max(last, 1), 50)
+            picked = Array(messages.indices.suffix(count))
+            heading = "The latest \(picked.count) of \(messages.count) messages in this Claude Code session, oldest first:"
+        } else {
+            let scored = messages.enumerated().compactMap { index, message -> (index: Int, score: Int)? in
+                let text = message.text.lowercased()
+                let score = terms.filter { text.contains($0) }.count
+                return score > 0 ? (index, score) : nil
+            }
+            guard !scored.isEmpty else {
+                return "Nothing in this Claude Code session mentions \(terms.sorted().joined(separator: ", ")) (\(messages.count) messages searched)."
+            }
+            picked = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index > $1.index }
+                .prefix(min(max(last, 1), 20)).map(\.index).sorted()
+            heading = "\(picked.count) of \(messages.count) messages in this Claude Code session match, oldest first:"
+        }
+        // Newest first into the budget, so what is cut is the oldest.
+        var budget = updateLimit
+        var lines: [String] = []
+        for index in picked.reversed() {
+            let message = messages[index]
+            let when = message.at.map { "\(spokenDuration(max(0, now.timeIntervalSince($0)))) ago" } ?? "earlier"
+            var text = message.text
+            if text.count > perMessage { text = String(text.prefix(perMessage)) + " (cut)" }
+            let line = "[\(index + 1)] \(message.fromUser ? "The user" : "Claude Code"), \(when): \(text)"
+            guard line.count <= budget else { break }
+            budget -= line.count
+            lines.insert(line, at: 0)
+        }
+        if lines.count < picked.count { heading += " (the oldest \(picked.count - lines.count) left out for length)" }
+        return heading + "\n" + lines.joined(separator: "\n")
+    }
+
     // MARK: - What Claude Code is doing now
 
     /// What the transcript says Claude Code is doing in its current turn: the
@@ -511,6 +610,85 @@ enum VoiceText {
         }
         let m = (total % 3600) / 60
         return m == 0 ? "\(total / 3600) h" : "\(total / 3600) h \(m) min"
+    }
+
+    // MARK: Calling back
+
+    /// What a report does for a callback the user asked for
+    /// (`VoiceCallback`), given what is going on when it comes.
+    enum CallbackRoute: Equatable {
+        /// No callback asked for this session, or it has run out.
+        case ignore
+        /// A call with this session is on already: it hears the report, as
+        /// any call does, and the callback is done.
+        case intoCall
+        /// Another session's call is ringing: this one rings after it.
+        case queue
+        /// On a call with another session: the voice says so, and the card
+        /// offers End & Answer.
+        case waiting
+        /// Ringing would go unheard or be in the way (the screen locked or
+        /// asleep, the microphone in use by another app): a missed call.
+        case missed
+        case ring
+    }
+
+    static func callbackRoute(armed: Bool, callWithThisSession: Bool, ringing: Bool,
+                              onAnotherCall: Bool, mayNotRing: Bool) -> CallbackRoute {
+        guard armed else { return .ignore }
+        if callWithThisSession { return .intoCall }
+        if ringing { return .queue }
+        if onAnotherCall { return .waiting }
+        return mayNotRing ? .missed : .ring
+    }
+
+    /// How long a callback waits for its session, and how long a ring goes
+    /// unanswered before it is a missed call.
+    static let callbackLasts: TimeInterval = 2 * 3600
+    static let ringsFor: TimeInterval = 30
+
+    static func callbackArmed(since: Date, now: Date) -> Bool {
+        now.timeIntervalSince(since) < callbackLasts
+    }
+
+    /// One cycle of the ring, 3 seconds: two soft two-note chimes close
+    /// together, then quiet, as a phone's ring and pause. Mono samples at
+    /// `rate`, never above `ringPeak`.
+    static let ringCycle: TimeInterval = 3
+    static let ringPeak: Float = 0.35
+
+    static func ringSamples(rate: Double = 44_100) -> [Float] {
+        let count = Int(ringCycle * rate)
+        var samples = [Float](repeating: 0, count: count)
+        // A high E and the B below it, twice.
+        let strikes: [(at: Double, hz: Double)] = [(0, 1318.5), (0.15, 987.8), (0.5, 1318.5), (0.65, 987.8)]
+        for strike in strikes {
+            let start = Int(strike.at * rate)
+            let length = Int(0.9 * rate)
+            for i in 0..<min(length, count - start) {
+                let t = Double(i) / rate
+                let attack = min(1, t / 0.005)
+                let envelope = attack * exp(-t / 0.22)
+                let tone = sin(2 * .pi * strike.hz * t) + 0.3 * sin(4 * .pi * strike.hz * t)
+                samples[start + i] += Float(envelope * tone / 1.3)
+            }
+        }
+        let scale = ringPeak / max(samples.map(abs).max() ?? 1, .ulpOfOne)
+        return samples.map { $0 * scale }
+    }
+
+    /// 16-bit mono PCM samples as a WAV file, for `AVAudioPlayer(data:)`.
+    static func wav(_ samples: [Float], rate: Int = 44_100) -> Data {
+        var data = Data()
+        func put<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        let bytes = samples.count * 2
+        data.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + bytes))
+        data.append(contentsOf: Array("WAVE".utf8))
+        data.append(contentsOf: Array("fmt ".utf8)); put(UInt32(16)); put(UInt16(1)); put(UInt16(1))
+        put(UInt32(rate)); put(UInt32(rate * 2)); put(UInt16(2)); put(UInt16(16))
+        data.append(contentsOf: Array("data".utf8)); put(UInt32(bytes))
+        for sample in samples { put(Int16(max(-1, min(1, sample)) * Float(Int16.max))) }
+        return data
     }
 
     private static func date(_ stamp: String) -> Date? {

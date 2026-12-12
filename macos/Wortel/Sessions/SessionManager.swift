@@ -4943,8 +4943,12 @@ final class SessionManager {
                                quietly: Bool = false) {
         #if DEBUG
         // A voice call with this session hears it whether or not anyone is
-        // looking (the prototype, `VoiceCall`).
-        if #available(macOS 26.0, *) { VoiceCall.current?.reported(session, kind: kind, body: body) }
+        // looking (the prototype, `VoiceCall`), and a callback asked for
+        // rings (`VoiceCallback`).
+        if #available(macOS 26.0, *) {
+            VoiceCall.current?.reported(session, kind: kind, body: body)
+            VoiceCallback.shared.reported(session, kind: kind, body: body, manager: self)
+        }
         #endif
         raiseAttention(session, kind: kind, title: session.name, body: body, source: source, quietly: quietly)
         if session.attention == kind { reportRaised[session.id] = kind }

@@ -33,6 +33,11 @@ blue block cursor beside it.
 - **Never redraw it, restyle it or approximate it.** Every icon on the site is
   exported from that file (`web/README.md` has the `ictool` commands). An icon
   drawn for the site was rejected on sight.
+- In the menu bar the mark is one colour, as macOS asks of every item there:
+  the icon's own w and cursor layers without the tile, put down where the
+  file places them (`macos/Resources/MenuBarIcon.svg`, exported by
+  `macos/scripts/export-menu-bar-icon.py`; run it again when the icon
+  changes). It is the only form of the mark without its tile.
 - The cursor's blue is the brand's one accent colour, everywhere.
 
 ## The look, in one line

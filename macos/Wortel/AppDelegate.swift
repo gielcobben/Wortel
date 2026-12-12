@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// and read synchronously by the close sheet.
     private let processes = ProcessMonitor()
     /// The waiting sessions in the menu bar, while there are any.
-    private var attentionItem: AttentionStatusItem?
+    private var menuBarItem: MenuBarItem?
     /// The preview windows. Accessories to the main windows: they close with
     /// the last of them, so quitting stays what it has always been.
     private lazy var previewWindows = PreviewWindows(highlighter: DiffHighlighter.shared)
@@ -218,18 +218,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         manager.onNeedsAttention = { [weak self] session, kind, title, body, alert in
             self?.postAttentionNotification(session, kind: kind, title: title, body: body, alert: alert)
         }
-        // Picking a row there is a click on its notification: that session,
-        // with Wortel in front.
-        let attentionItem = AttentionStatusItem(
-            manager: manager,
-            open: { [weak self] id in
-                self?.manager.select(id: id)
-                NSApp.activate(ignoringOtherApps: true)
-                self?.window?.makeKeyAndOrderFront(nil)
-            },
-            showApp: { [weak self] in self?.bringForward(activating: true) })
-        self.attentionItem = attentionItem
-        manager.onAttentionChanged = { [weak attentionItem] in attentionItem?.refresh() }
+        // Picking a waiting session there is a click on its notification:
+        // that session, with Wortel in front.
+        let open: (Session.ID) -> Void = { [weak self] id in
+            self?.manager.select(id: id)
+            NSApp.activate(ignoringOtherApps: true)
+            self?.window?.makeKeyAndOrderFront(nil)
+        }
+        let showApp: () -> Void = { [weak self] in self?.bringForward(activating: true) }
+        #if DEBUG
+        let actions = MenuBarItem.Actions(
+            open: open, showApp: showApp,
+            startCall: { [weak self] session in self?.startVoiceCall(with: session) },
+            showCall: { [weak self] in self?.showVoiceCall() },
+            callBack: { [weak self] in self?.callBackMissed() })
+        #else
+        let actions = MenuBarItem.Actions(open: open, showApp: showApp)
+        #endif
+        let menuBarItem = MenuBarItem(manager: manager, actions: actions)
+        self.menuBarItem = menuBarItem
+        manager.onAttentionChanged = { [weak menuBarItem] in menuBarItem?.refresh() }
         watchCommandHold()
         // A command finished in the selected session → refresh the git panel
         // (it debounces and no-ops while hidden).
@@ -2821,11 +2829,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         VoiceCall.toggle(for: manager.selected, manager: manager, over: active?.split.mainArea?.view)
     }
 
+    /// The menu bar's Start Voice Call: a call with `session`, wherever you
+    /// are. The card opens on its own; Wortel stays where it is.
+    func startVoiceCall(with session: Session) {
+        guard #available(macOS 26.0, *), VoiceCall.current == nil else { return }
+        VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
+        VoiceCall.toggle(for: session, manager: manager, over: active?.split.mainArea?.view)
+    }
+
+    /// The menu bar's Show Voice Call: Wortel in front with the call's
+    /// session, and the card over it.
+    func showVoiceCall() {
+        guard #available(macOS 26.0, *), let call = VoiceCall.current else { return }
+        if let session = call.session { manager.select(id: session.id) }
+        bringForward(activating: true)
+        call.bringCardForward()
+    }
+
+    /// The menu bar's Call Back: the missed call returned, as the titlebar's
+    /// button does.
+    func callBackMissed() {
+        guard #available(macOS 26.0, *), VoiceCall.current == nil else { return }
+        VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
+        VoiceCallback.shared.returnMissed()
+    }
+
     /// The titlebar's call button (`VoiceCallButton`): a call with the
-    /// session in front, or, during one, asleep or awake again.
+    /// session in front, or, during one, asleep or awake again. Ringing, it
+    /// answers; with a missed call on it, it calls that session back.
     @objc func voiceCallButton(_ sender: Any?) {
         guard #available(macOS 26.0, *) else { return }
-        if let call = VoiceCall.current { return call.toggleSleep() }
+        if let call = VoiceCall.current {
+            return call.state == .ringing ? call.answer() : call.toggleSleep()
+        }
+        VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
+        if VoiceCallback.shared.returnMissed() { return }
         toggleVoiceCall(sender)
     }
 
@@ -2879,7 +2917,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         #if DEBUG
         if #available(macOS 26.0, *), menuItem.action == #selector(toggleVoiceCall(_:)) {
-            menuItem.title = VoiceCall.current == nil ? "Start Voice Call" : "End Voice Call"
+            menuItem.title = switch VoiceCall.current?.state {
+            case nil: "Start Voice Call"
+            case .ringing: "Answer Voice Call"
+            default: "End Voice Call"
+            }
             return VoiceCall.current != nil || manager.selected != nil
         }
         #endif

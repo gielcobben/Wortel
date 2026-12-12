@@ -1,0 +1,344 @@
+#if DEBUG
+import AppKit
+import AVFoundation
+import CoreAudio
+import Intents
+import os
+
+/// A report from a session that the user asked to be called back about, as
+/// it rings, waits or is missed.
+@available(macOS 26.0, *)
+struct VoiceIncoming {
+    weak var session: Session?
+    let sessionName: String
+    var kind: AttentionKind
+    var body: String
+
+    /// What the ring says happened, in a few words.
+    var headline: String {
+        switch kind {
+        case .needsInput: "Claude Code needs you"
+        case .failed: "Claude Code stopped with an error"
+        case .turnDone, .finished: "Claude Code finished"
+        }
+    }
+}
+
+/// Calling the user back (`docs/voice-call.md`, "Call back"). The voice's
+/// `call_back_when_done` tool arms a callback for the call's session and hangs
+/// up; the session's next report (a finished turn, a question, an approval,
+/// an error) rings: the voice card in an incoming state, Answer and Decline,
+/// for 30 seconds, then a missed call on the titlebar's phone until it is
+/// returned. Apple's calling frameworks (CallKit, LiveCommunicationKit) are
+/// not available to a Mac app (`API_UNAVAILABLE(macos)` in the macOS 27
+/// SDK, checked 2026-12-11), so the ring is Wortel's own.
+///
+/// In memory only: a callback doesn't outlive Wortel, and runs out after two
+/// hours (`VoiceText.callbackLasts`).
+@available(macOS 26.0, *)
+@MainActor
+final class VoiceCallback {
+    static let shared = VoiceCallback()
+
+    private struct Armed {
+        weak var session: Session?
+        let since: Date
+    }
+    private var armed: [Session.ID: Armed] = [:]
+    /// The call ringing now, and when it stops being answerable.
+    private weak var ringing: VoiceCall?
+    private var ringTimer: Timer?
+    private var player: AVAudioPlayer?
+    /// The missed call's card, staying where the call card is until it is
+    /// called back (when it turns into the call) or closed.
+    private var missedCard: VoiceCallCard?
+    /// The Dock icon bouncing while it rings.
+    private var attention: Int?
+    /// Reports that came while another session's call was ringing: each
+    /// rings after it, or is told in the call it opens.
+    private var queue: [VoiceIncoming] = []
+    /// A call nobody answered, on the titlebar's phone until it is returned
+    /// or its session closes.
+    private(set) var missed: VoiceIncoming? {
+        didSet { NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil) }
+    }
+    private weak var manager: SessionManager?
+    private var screensAsleep = false
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let center = NSWorkspace.shared.notificationCenter
+        observers = [
+            center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screensAsleep = true }
+            },
+            center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screensAsleep = false }
+            },
+        ]
+    }
+
+    // MARK: Arming
+
+    /// "Call me back": the next report from `session` rings.
+    func arm(_ session: Session) {
+        armed[session.id] = Armed(session: session, since: Date())
+        VoiceAudio.log.notice("callback: armed")
+    }
+
+    /// A call with `session` started by the user: its missed call is answered.
+    /// The missed call's card is closed (a call starting takes its place;
+    /// the phone keeps the red dot for another session's).
+    func calling(_ session: Session) {
+        closeMissedCard()
+        if missed?.session === session { missed = nil }
+    }
+
+    private func closeMissedCard() {
+        missedCard?.close()
+        missedCard = nil
+    }
+
+    /// The missed call, if its session is still open.
+    var missedCall: VoiceIncoming? {
+        guard let missed, missed.session != nil else { return nil }
+        return missed
+    }
+
+    // MARK: Reports
+
+    /// Every report a session makes (`SessionManager.raiseReported`), whether
+    /// or not anything was armed for it.
+    func reported(_ session: Session, kind: AttentionKind, body: String, manager: SessionManager) {
+        guard kind != .finished else { return }
+        self.manager = manager
+        let since = armed[session.id]?.since
+        let isArmed = since.map { VoiceText.callbackArmed(since: $0, now: Date()) } ?? false
+        if since != nil, !isArmed { armed[session.id] = nil }
+        let call = VoiceCall.current.flatMap { $0.state == .ended ? nil : $0 }
+        let route = VoiceText.callbackRoute(
+            armed: isArmed,
+            callWithThisSession: call?.sessionIs(session) == true,
+            ringing: call?.state == .ringing,
+            onAnotherCall: call != nil,
+            mayNotRing: isArmed && mayNotRing())
+        guard route != .ignore else { return }
+        armed[session.id] = nil
+        let incoming = VoiceIncoming(session: session, sessionName: session.name, kind: kind, body: body)
+        VoiceAudio.log.notice("callback: \(String(describing: route), privacy: .public)")
+        switch route {
+        case .ignore, .intoCall:
+            break
+        case .queue:
+            queue.append(incoming)
+        case .waiting:
+            call?.callWaiting(incoming)
+        case .missed:
+            showMissed(incoming)
+        case .ring:
+            ring(incoming)
+        }
+    }
+
+    /// The screen locked or asleep: nobody would see or hear it. The
+    /// microphone taken by another app: a call or a meeting going on, which
+    /// a ring would talk over.
+    private func mayNotRing() -> Bool {
+        screensAsleep || Self.screenLocked() || Self.microphoneInUse()
+    }
+
+    // MARK: The ring
+
+    private func ring(_ incoming: VoiceIncoming) {
+        guard let manager else { return }
+        // One card on screen: a missed call's gives way (its red dot stays).
+        closeMissedCard()
+        guard let call = VoiceCall.ring(incoming, manager: manager) else { return }
+        ringing = call
+        attention = NSApp.requestUserAttention(.criticalRequest)
+        if Self.mayRingAloud() { playRing() }
+        let timer = Timer(timeInterval: VoiceText.ringsFor, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.ringRanOut() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        ringTimer = timer
+    }
+
+    /// Thirty seconds and no answer: a missed call.
+    private func ringRanOut() {
+        guard let call = ringing, call.state == .ringing else { return }
+        ringMissed(call)
+    }
+
+    /// The ring went unanswered, or its call couldn't start: the call ends,
+    /// and its card stays, as the missed call.
+    func ringMissed(_ call: VoiceCall) {
+        guard call === ringing else { return }
+        VoiceAudio.log.notice("callback: missed")
+        let incoming = call.incoming
+        ringing = nil
+        let card = call.endKeepingCard()
+        stopRing()
+        if let incoming { showMissed(incoming, card: card) } else { card.close() }
+        ringNext()
+    }
+
+    /// The ringing call was answered: the ring stops, and what came in the
+    /// meantime is told in the call.
+    func answered(_ call: VoiceCall) {
+        guard call === ringing else { return }
+        ringing = nil
+        stopRing()
+        if let incoming = call.incoming, missed?.session === incoming.session { missed = nil }
+        let waiting = queue
+        queue = []
+        for incoming in waiting where incoming.session != nil { call.callWaiting(incoming) }
+    }
+
+    /// A call ended: declined while ringing, or hung up with a call still
+    /// waiting, which is then a missed call.
+    func ended(_ call: VoiceCall, waiting: VoiceIncoming?) {
+        if let waiting, waiting.session != nil { missed = waiting }
+        guard call === ringing else { return }
+        VoiceAudio.log.notice("callback: declined")
+        ringing = nil
+        stopRing()
+        ringNext()
+    }
+
+    private func ringNext() {
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard next.session != nil else { continue }
+            if mayNotRing() { showMissed(next) } else { return ring(next) }
+        }
+    }
+
+    /// A missed call: the card says so and stays, with Call Back and Close,
+    /// and the titlebar's phone keeps a red dot. `card` is the ring's own,
+    /// handed on; with none (nothing rang: the screen locked, the
+    /// microphone taken), a card opens where the call card goes.
+    private func showMissed(_ incoming: VoiceIncoming, card: VoiceCallCard? = nil) {
+        missed = incoming
+        if let card, card !== missedCard { closeMissedCard() }
+        let shown = card ?? missedCard ?? VoiceCallCard()
+        shown.onCallBack = { [weak self] in self?.returnMissed() }
+        shown.onDismiss = { [weak self] in
+            self?.closeMissedCard()
+            self?.missed = nil
+        }
+        shown.incoming(session: incoming.sessionName, headline: incoming.headline, detail: incoming.body)
+        shown.missed()
+        if card == nil, missedCard == nil { shown.open(title: incoming.sessionName, over: nil) }
+        missedCard = shown
+    }
+
+    private func stopRing() {
+        if let attention { NSApp.cancelUserAttentionRequest(attention) }
+        attention = nil
+        ringTimer?.invalidate()
+        ringTimer = nil
+        player?.stop()
+        player = nil
+    }
+
+    private func playRing() {
+        let data = VoiceText.wav(VoiceText.ringSamples())
+        guard let player = try? AVAudioPlayer(data: data) else { return }
+        player.numberOfLoops = Int(VoiceText.ringsFor / VoiceText.ringCycle) - 1
+        player.play()
+        self.player = player
+    }
+
+    // MARK: Returning a call
+
+    /// The phone clicked with a missed call on it: a call with that session,
+    /// answered at once, that opens with what happened.
+    @discardableResult
+    func returnMissed() -> Bool {
+        guard let incoming = missedCall, let manager else {
+            missed = nil
+            closeMissedCard()
+            return false
+        }
+        missed = nil
+        // The missed card turns into the call, where it is.
+        let card = missedCard
+        missedCard = nil
+        VoiceCall.callBack(incoming, manager: manager, card: card)
+        return true
+    }
+
+    /// End & Answer on a call waiting: this call ends, and the other opens.
+    func switchTo(_ incoming: VoiceIncoming, from call: VoiceCall) {
+        call.end(keepingWaiting: false)
+        guard incoming.session != nil, let manager else { return }
+        VoiceCall.callBack(incoming, manager: manager)
+    }
+
+    /// Later on a call waiting: a missed call, to return when the user wants.
+    func later(_ incoming: VoiceIncoming) {
+        if incoming.session != nil { missed = incoming }
+    }
+
+    // MARK: The Mac's state
+
+    private static func screenLocked() -> Bool {
+        guard let info = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return info["CGSSessionScreenIsLocked"] as? Bool == true
+    }
+
+    /// Another app recording: Core Audio's processes with input running,
+    /// other than Wortel, that are apps (a browser's helper is one, a system
+    /// daemon is not). Measured 2026-12-11 during a call: Wortel was the only
+    /// one listed. The whole device's "running somewhere" flag would not do:
+    /// it can't tell whose it is.
+    private static func microphoneInUse() -> Bool {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 else { return false }
+        var processes = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &processes) == noErr else { return false }
+        let me = ProcessInfo.processInfo.processIdentifier
+        return processes.contains { process in
+            var input: UInt32 = 0
+            var pid: pid_t = -1
+            var inputSize = UInt32(MemoryLayout<UInt32>.size)
+            var pidSize = UInt32(MemoryLayout<pid_t>.size)
+            var inputAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyIsRunningInput,
+                mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var pidAddress = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyPID,
+                mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            guard AudioObjectGetPropertyData(process, &inputAddress, 0, nil, &inputSize, &input) == noErr, input != 0,
+                  AudioObjectGetPropertyData(process, &pidAddress, 0, nil, &pidSize, &pid) == noErr,
+                  pid != me else { return false }
+            return NSRunningApplication(processIdentifier: pid) != nil
+        }
+    }
+
+    /// Whether the ring may make a sound. With the Communication
+    /// Notifications entitlement (a signed build, not yet), only when no
+    /// Focus is on. Without it Wortel can't tell: the Focus always reads as
+    /// off (developer.apple.com/forums/thread/856012), and its file needs
+    /// Full Disk Access (checked 2026-12-11). It rang silently then, and the
+    /// owner missed the first callback: it rings aloud, Focus or not, until
+    /// a build can tell.
+    private static func mayRingAloud() -> Bool {
+        guard hasFocusEntitlement else { return true }
+        let center = INFocusStatusCenter.default
+        return center.authorizationStatus == .authorized && center.focusStatus.isFocused == false
+    }
+
+    private static let hasFocusEntitlement: Bool = {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        let value = SecTaskCopyValueForEntitlement(
+            task, "com.apple.developer.usernotifications.communication" as CFString, nil)
+        return (value as? Bool) == true
+    }()
+}
+#endif

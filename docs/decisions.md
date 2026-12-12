@@ -1214,6 +1214,59 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   another app). Asleep with the titlebar's call button in view, it still
   shrinks into that button. The 2026-11-19 entry above still holds for
   every window but the last.
+- **2026-12-11. A voice callback rings with Wortel's own card, not Apple's
+  call screen.** Asked for: "call me back" hangs up and Wortel rings when
+  the session finishes or needs the user. CallKit's incoming call and
+  LiveCommunicationKit's `ConversationManager` are marked unavailable on
+  macOS in the macOS 27 SDK (Mac Catalyst only, where developers report the
+  screen doesn't show), and the ringtone notification sound is iOS only. So
+  the ring is the voice card in an incoming state, with Answer, Decline, 30
+  seconds and a missed call on the titlebar's phone, built to behave as a
+  Mac's FaceTime call does where that makes sense (`macos/docs/voice-call.md`,
+  "Call back"). The ring is the call card in an incoming state, with
+  Decline and Accept, a ring and the Dock bouncing, and Accept turns it into
+  the call in place. The first version was the card in its corner, silent
+  until Wortel could read the Focus, and the owner's first callback went
+  unseen and unheard; the second a window of its own at the top of the
+  screen, which looked unlike the card that replaced it. So it rings aloud,
+  Focus or not, until a signed build with the Communication Notifications
+  entitlement can tell. A
+  time-sensitive notification with Answer and Decline is for the signed
+  beta, as is that entitlement. Debug builds only, like the call.
+- **2026-12-11. A voice call carries on from one that ended in the last 30
+  minutes.** The call's `claude` process is kept running that long, so the
+  next call with the session (or a callback's ring) remembers what was said.
+  This changes the same day's "only this call is searched": the call before
+  is searched too when this one carries on from it. Not saving the
+  conversation to disk and resuming it, which would outlive a quit: in
+  memory only, it ends with Wortel, and nothing of a call is written down.
+- **2026-12-11. The voice card is words first, with one row under them.**
+  Picked from sketches (Apple Music's lyrics, iPhone Live Captions and Live
+  Voicemail, each with its controls on top, along the bottom, or as an
+  upright card in a corner): Live Voicemail's look, with the row along the
+  bottom. The turn being spoken is large (20pt semibold), one speaker's turn
+  at a time, three lines high, from the top left and sliding up under a fade
+  once full; the user's turn is grey. Every status (preparing speech recognition, the voice in use, a call
+  waiting, asleep, ending) is the row's one label, where Speaking and
+  Listening already were, with any more it could say as its tooltip. The slot
+  under the captions that held a note or a waiting call is gone: kept empty
+  most of the call so the card wouldn't change height, it was the space that
+  looked reserved. Ringing and missed are the same two parts: what happened in
+  the large text, Decline and Accept (or Close and Call Back) in the row.
+- **2026-12-11. Wortel is always in the menu bar, as its mark.** The item was
+  there only while a session waited ("absent, not greyed"), so nothing of
+  Wortel could be reached from another app the rest of the day. The owner
+  wanted to start a voice call with any session, bring the call up and bring
+  Wortel up from the menu bar at any time. Now the item is always there, in
+  release builds too, and its menu has the waiting sessions, the call (Debug
+  builds, as the call is) and Show Wortel (`MenuBarItem`). Its image is the
+  mark in one colour: the app icon's own w and cursor layers, without the
+  tile, put down where `icon.json` places them and exported by
+  `macos/scripts/export-menu-bar-icon.py` (99.3% the same pixels as Icon
+  Composer's render), not drawn for the menu bar. The menu bar takes only a
+  template image, which macOS tints, so the colours and the tile can't come
+  along. A phone symbol was offered and turned down: it's Wortel's item, not
+  the call's.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

@@ -456,10 +456,28 @@ enum GlyphBadge {
     static let gap: CGFloat = 1.5
 
     /// Where the dot's centre sits on a glyph of `size`, in the glyph's own
-    /// (unflipped) coordinates.
+    /// (unflipped) coordinates: at one place in every button, the running
+    /// list's top-right corner, whatever the glyph. A glyph is drawn centred
+    /// in its button, so that place is found from how much larger or smaller
+    /// than the list's this glyph is.
+    ///
+    /// It used to be each glyph's own top-right corner. Symbols differ in
+    /// size (the list 17 by 12 points, the phone 16 by 15, the sidebar 20 by
+    /// 15), so the dots sat at different heights, and the phone's floated in
+    /// the empty corner above the handset (2026-12-11).
     static func dotCenter(in size: NSSize) -> NSPoint {
-        NSPoint(x: size.width - 1.5, y: size.height - 1.5)
+        let reference = referenceSize
+        return NSPoint(x: reference.width - 1.5 - (reference.width - size.width) / 2,
+                       y: reference.height - 1.5 - (reference.height - size.height) / 2)
     }
+
+    /// The running list's glyph, whose corner the dot sits on, at the
+    /// titlebar's glyph size (`Chrome.glyph`, which is main-actor only,
+    /// and this is read while an image draws).
+    private static let referenceSize: NSSize =
+        NSImage(systemSymbolName: "list.bullet", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .regular))?.size
+            ?? NSSize(width: 17, height: 12)
 
     /// The glyph with a ring cut out where the dot goes. Still a template, so
     /// it takes the button's tint in light and dark like any other glyph.
@@ -628,7 +646,7 @@ final class RunningButton: BadgedGlyphButton {
 /// pill and ⌃⌘T end it.
 @MainActor
 final class VoiceCallButton: BadgedGlyphButton {
-    private enum Look { case idle, inCall, asleep }
+    private enum Look: Equatable { case idle, inCall, asleep, ringing(String), missed(String) }
     private var look: Look?
     private var observer: NSObjectProtocol?
 
@@ -650,8 +668,16 @@ final class VoiceCallButton: BadgedGlyphButton {
 
     private func update() {
         var now = Look.idle
-        if #available(macOS 26.0, *), let call = VoiceCall.current, call.state != .ended {
-            now = call.state == .sleeping ? .asleep : .inCall
+        if #available(macOS 26.0, *) {
+            if let call = VoiceCall.current, call.state != .ended {
+                now = switch call.state {
+                case .sleeping: .asleep
+                case .ringing: .ringing(call.incoming?.sessionName ?? "a session")
+                default: .inCall
+                }
+            } else if let missed = VoiceCallback.shared.missedCall {
+                now = .missed(missed.sessionName)
+            }
         }
         guard now != look else { return }
         look = now
@@ -660,6 +686,8 @@ final class VoiceCallButton: BadgedGlyphButton {
         case .inCall: ("phone.fill", .systemGreen, "In a voice call. Click to put it to sleep")
         case .asleep: ("moon.fill", .systemOrange,
                        "Asleep, the mic is on and listening for \u{201C}Hey Claude\u{201D}. Click to wake it")
+        case .ringing(let name): ("phone.arrow.down.left", .systemGreen, "Incoming call about \(name). Click to answer")
+        case .missed(let name): ("phone.arrow.down.left", .systemRed, "Missed call about \(name). Click to call back")
         }
         setGlyph(NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
             .withSymbolConfiguration(Chrome.glyph))

@@ -31,16 +31,23 @@ final class VoiceCall {
     /// Start a call with `session`, or end the one going.
     static func toggle(for session: Session?, manager: SessionManager, over area: NSView?) {
         if let call = current {
+            // Ringing: ⌃⌘T answers, as the card's green button does.
+            if call.state == .ringing { return call.answer() }
             call.end()
             return
         }
         guard let session else { return NSSound.beep() }
+        VoiceCallback.shared.calling(session)
         let call = VoiceCall(session: session, manager: manager, over: area)
         current = call
         call.start()
     }
 
     enum State: String {
+        /// A callback ringing (`VoiceCallback`): the card offers Answer and
+        /// Decline, the mind starts so it is warm, and the microphone stays
+        /// off until the call is answered.
+        case ringing = "Incoming call"
         case starting = "Starting\u{2026}"
         case listening = "Listening"
         case thinking = "Thinking"
@@ -58,7 +65,20 @@ final class VoiceCall {
         }
     }
 
-    private weak var session: Session?
+    private(set) weak var session: Session?
+    /// The report this call calls back about (`VoiceCallback`): rung for,
+    /// or returned from a missed call. The call opens with it.
+    private(set) var incoming: VoiceIncoming?
+    /// Another session's callback, come in during this call: the card offers
+    /// End & Answer, and it is a missed call if this call ends first.
+    private var waiting: VoiceIncoming?
+    /// Speech recognition, the voice and the mind are ready; the microphone
+    /// starts at `connect`, which waits for an answer while ringing.
+    private var prepared = false
+    /// The voice it speaks with, for the label once the call starts, and
+    /// all it was set up with, for the label's tooltip.
+    private var readyVoice = ""
+    private var readyDetail = ""
     private let manager: SessionManager
     private let audio = VoiceAudio()
     private let listener = VoiceListener()
@@ -67,7 +87,10 @@ final class VoiceCall {
     /// When the turn or update in progress was handed to the mind, to time
     /// its first words; nil once they came.
     private var replyAskedAt: Date?
-    private let panel = VoiceCallCard()
+    private let panel: VoiceCallCard
+    /// End without closing the card: a ring missed, the card staying as a
+    /// missed call (`endKeepingCard`).
+    private var keepCard = false
 
     /// Text of the reply not yet cut into a piece to speak.
     private var unspoken = ""
@@ -106,13 +129,65 @@ final class VoiceCall {
     /// (`sessionState`).
     private var activity: VoiceText.ClaudeActivity?
 
-    private init(session: Session, manager: SessionManager, over area: NSView?) {
+    private init(session: Session, manager: SessionManager, over area: NSView?,
+                 incoming: VoiceIncoming? = nil, ringing: Bool = false, card: VoiceCallCard? = nil) {
         self.session = session
         self.manager = manager
+        self.incoming = incoming
+        self.panel = card ?? VoiceCallCard()
         panel.onClose = { [weak self] in self?.end() }
         panel.onSleep = { [weak self] in self?.toggleSleep() }
-        panel.open(title: session.name, over: area)
+        panel.onAccept = { [weak self] in self?.answer() }
+        panel.onSwitch = { [weak self] in
+            guard let self, let waiting = self.waiting else { return }
+            VoiceCallback.shared.switchTo(waiting, from: self)
+        }
+        panel.onLater = { [weak self] in
+            guard let self, let waiting = self.waiting else { return }
+            self.waiting = nil
+            self.panel.waiting(nil)
+            VoiceCallback.shared.later(waiting)
+        }
+        // Ringing, the card says who is calling, with Decline and Accept,
+        // and Accept turns it into the call in place. A card handed on (a
+        // missed call called back) is open already, and turns into it now.
+        if ringing, let incoming {
+            panel.incoming(session: incoming.sessionName, headline: incoming.headline, detail: incoming.body)
+        }
+        if card != nil {
+            panel.model.title = session.name
+            panel.connect()
+        } else {
+            panel.open(title: session.name, over: area)
+        }
+        if ringing { state = .ringing }
     }
+
+    /// A callback ringing, with no call going (`VoiceCallback.ring`).
+    static func ring(_ incoming: VoiceIncoming, manager: SessionManager) -> VoiceCall? {
+        guard current == nil, let session = incoming.session else { return nil }
+        let call = VoiceCall(session: session, manager: manager, over: nil, incoming: incoming, ringing: true)
+        current = call
+        call.start()
+        return call
+    }
+
+    /// A missed call returned, or a call waiting switched to: answered at
+    /// once, and opening with what happened.
+    static func callBack(_ incoming: VoiceIncoming, manager: SessionManager, card: VoiceCallCard? = nil) {
+        guard current == nil, let session = incoming.session else {
+            card?.close()
+            return
+        }
+        let call = VoiceCall(session: session, manager: manager, over: nil, incoming: incoming, card: card)
+        current = call
+        call.start()
+    }
+
+    func sessionIs(_ other: Session) -> Bool { session === other }
+
+    /// The card in front (the menu bar's Show Voice Call).
+    func bringCardForward() { panel.bringForward() }
 
     // MARK: Start and end
 
@@ -133,47 +208,163 @@ final class VoiceCall {
         guard await Self.speechAuthorized() else {
             throw VoiceCallError("Wortel may not use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition.")
         }
-        panel.note("Preparing speech recognition (the first time downloads its model)\u{2026}")
+        panel.status("Preparing speech recognition\u{2026}", detail: "The first time downloads its model.")
         let used = try await listener.prepare(locale: Self.locale, hints: hints())
         let language = used.language.languageCode?.identifier ?? "en"
         let speaker = VoiceSpeaker(audio: audio, language: language)
-        panel.note("Starting Claude on your subscription\u{2026}")
-        let brain = VoiceBrain(system: systemPrompt())
-        try await brain.start()
+        let brain: VoiceBrain
+        if let session, let kept = Self.takeMind(for: session) {
+            // The last call with this session ended in the last half hour:
+            // this one carries on with its mind, and its record.
+            brain = kept.brain
+            record = kept.record + record
+            let ago = VoiceText.spokenDuration(Date().timeIntervalSince(kept.endedAt))
+            brain.newCall("""
+                (A new call: the user called again \(ago) after the last call ended. You remember that call; \
+                carry on from it, without going over it again unless they ask.)
+                """)
+            VoiceAudio.log.notice("mind: carried on from a call that ended \(ago, privacy: .public) ago")
+        } else {
+            panel.status("Starting Claude\u{2026}", detail: "On your Claude subscription.")
+            brain = VoiceBrain(system: systemPrompt())
+            try await brain.start()
+        }
         self.speaker = speaker
         self.brain = brain
         wire(speaker, brain)
         let audio = self.audio
         panel.levels = { (audio.micLevel.withLock { $0 }, audio.voiceLevel.withLock { $0 }) }
         panel.spoken = { [weak speaker] in speaker?.spokenSoFar() ?? "" }
+        let mind = "\(VoiceBrain.modelName) on your Claude subscription"
+        readyVoice = speaker.voice?.name ?? "the default voice"
+        readyDetail = "Hearing \(used.identifier), speaking with \(readyVoice) (\(Self.qualityName(speaker.voice))), thinking with \(mind)."
+        prepared = true
+        // Ringing: the rest waits for Answer (`answer`).
+        guard state != .ended, state != .ringing else { return }
+        try connect()
+    }
 
+    /// The microphone on, and the call begun: "I'm listening", or, calling
+    /// back, what happened, said first.
+    private func connect() throws {
         let listener = self.listener
         audio.onMicBuffer = { buffer, level in listener.hear(buffer, level: level) }
         try audio.start()
         guard state != .ended else { return audio.stop() }
-        let mind = "\(VoiceBrain.modelName) on your Claude subscription"
-        panel.note("Hearing \(used.identifier), speaking with \(speaker.voice?.name ?? "the default voice") (\(Self.qualityName(speaker.voice))), thinking with \(mind).")
+        panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
         state = .listening
-        speaker.announce("I'm listening.")
+        if let incoming {
+            Task {
+                let text = await callbackOpening(incoming)
+                guard state != .ended else { return }
+                queueUpdate(text)
+            }
+        } else {
+            speaker?.announce("I'm listening.")
+        }
     }
 
-    func end() {
+    /// Answer, on the card or the titlebar's phone, or ⌃⌘T.
+    func answer() {
+        guard state == .ringing else { return }
+        VoiceAudio.log.notice("callback: answered")
+        panel.connect()
+        state = .starting
+        VoiceCallback.shared.answered(self)
+        // Not ready yet: `begin` connects when it is.
+        guard prepared else { return }
+        do {
+            try connect()
+        } catch {
+            fail(error.localizedDescription)
+        }
+    }
+
+    /// Hung up, or declined while ringing. A call still waiting is then a
+    /// missed call, unless it is the one being switched to.
+    func end(keepingWaiting: Bool = true) {
         // Ended already by a failure, its card still saying why: closing
         // the card is what is left.
         guard state != .ended else { return panel.close() }
         state = .ended
         confirmInterruption?.cancel()
-        brain?.end()
+        keepMind()
         speaker?.stop()
         listener.stop()
         audio.stop()
-        panel.close()
+        if !keepCard { panel.close() }
         if Self.current === self { Self.current = nil }
+        VoiceCallback.shared.ended(self, waiting: keepingWaiting ? waiting : nil)
+    }
+
+    // MARK: The mind between calls
+
+    /// A call's mind, kept running after it ends, so a call with the same
+    /// session within `keepMindFor` carries on with what was said (asked
+    /// for 2026-12-11: calling back a few minutes later, it should
+    /// remember). In memory only: the process ends after that, or when
+    /// Wortel quits, and nothing of the call is written down.
+    private struct Kept {
+        let brain: VoiceBrain
+        let record: [VoiceText.CallEntry]
+        let endedAt: Date
+        let timer: Timer
+    }
+    private static var kept: [Session.ID: Kept] = [:]
+    static let keepMindFor: TimeInterval = 30 * 60
+
+    private func keepMind() {
+        guard let brain else { return }
+        self.brain = nil
+        guard let session, brain.isAlive, brain.hasTalked else { return brain.end() }
+        brain.cancel()
+        brain.onText = nil
+        brain.onReplyDone = nil
+        brain.onError = nil
+        brain.onTool = nil
+        let id = session.id
+        if let old = Self.kept.removeValue(forKey: id) {
+            old.timer.invalidate()
+            old.brain.end()
+        }
+        let timer = Timer(timeInterval: Self.keepMindFor, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                VoiceAudio.log.notice("mind: a kept mind ran out")
+                Self.kept.removeValue(forKey: id)?.brain.end()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        let ended = VoiceText.CallEntry(at: Date(), who: .wortel, text: "(the call ended)")
+        Self.kept[id] = Kept(brain: brain, record: record + [ended], endedAt: Date(), timer: timer)
+        VoiceAudio.log.notice("mind: kept for the next call")
+    }
+
+    private static func takeMind(for session: Session) -> Kept? {
+        guard let kept = kept.removeValue(forKey: session.id) else { return nil }
+        kept.timer.invalidate()
+        guard kept.brain.isAlive else {
+            kept.brain.end()
+            return nil
+        }
+        return kept
+    }
+
+    /// A ring that ran out: the call ends, and its card is handed on, to
+    /// stay as the missed call (`VoiceCallback`).
+    func endKeepingCard() -> VoiceCallCard {
+        keepCard = true
+        end()
+        return panel
     }
 
     private func fail(_ message: String) {
-        panel.note(message)
+        // Ringing, there is no call to say it in: a missed call.
+        if state == .ringing {
+            VoiceAudio.log.error("callback: the ring's call couldn't start: \(message, privacy: .public)")
+            return VoiceCallback.shared.ringMissed(self)
+        }
         panel.show(state: .ended)
+        panel.failed(message)
         confirmInterruption?.cancel()
         brain?.end()
         speaker?.stop()
@@ -181,6 +372,7 @@ final class VoiceCall {
         audio.stop()
         state = .ended
         if Self.current === self { Self.current = nil }
+        VoiceCallback.shared.ended(self, waiting: waiting)
     }
 
     // MARK: Wiring
@@ -198,7 +390,6 @@ final class VoiceCall {
                 // The gate says "stopped" after `buffersToStop` quiet buffers,
                 // about a quarter second after the voice actually stopped.
                 let seconds = Date().timeIntervalSince(stopped) + 0.25
-                self.panel.latency(seconds)
                 VoiceAudio.log.notice("timing: first sound \(VoiceListener.ms(seconds), privacy: .public) after the user stopped talking")
                 self.stoppedTalkingAt = nil
             }
@@ -218,7 +409,9 @@ final class VoiceCall {
         brain.onReplyDone = { [weak self] in self?.replyDone() }
         brain.onError = { [weak self] message in
             guard let self else { return }
-            self.panel.note(message)
+            // Ringing, there is no call to say it in: a missed call (`fail`).
+            if self.state == .ringing { return self.fail(message) }
+            self.panel.status("Claude ran into a problem", detail: message, for: 6)
             self.speaker?.stop()
             self.speaker?.announce(message)
             self.state = .listening
@@ -381,7 +574,7 @@ final class VoiceCall {
         if afterSpeaking != nil {
             VoiceAudio.log.notice("tools: talked over, the hang-up or sleep is called off")
             afterSpeaking = nil
-            panel.note("Still here.")
+            panel.status("Still here", for: 2.5)
         }
         let (heard, unsaid) = speaker.stop()
         noteHeard(heard)
@@ -468,28 +661,76 @@ final class VoiceCall {
     /// Something the session's agent reported (`SessionManager.raiseReported`).
     func reported(_ reportingSession: Session, kind: AttentionKind, body: String) {
         guard reportingSession === session, state != .ended else { return }
-        Task { await refreshActivity() }
-        switch kind {
-        case .turnDone:
-            guard VoiceSettings.announcesTurns else { return }
-            Task {
-                let message = await lastMessage() ?? body
-                queueUpdate("Claude Code finished its turn. Its last message:\n\(message)")
+        // Still ringing: the card says the latest, and the call opens with it.
+        if state == .ringing {
+            guard kind != .finished else { return }
+            incoming?.kind = kind
+            incoming?.body = body
+            if let incoming {
+                panel.incoming(session: incoming.sessionName, headline: incoming.headline, detail: incoming.body)
             }
-        case .needsInput:
-            queueUpdate("""
-                Claude Code is waiting for the user: \(body)
-                For now the user answers this in the terminal; you can't answer it for them.
-                """)
-        case .failed:
-            queueUpdate("Claude Code stopped with an error: \(body)")
-        case .finished:
-            break
+            return
+        }
+        Task { await refreshActivity() }
+        if kind == .turnDone, !VoiceSettings.announcesTurns { return }
+        Task {
+            guard let text = await updateText(kind: kind, body: body), state != .ended else { return }
+            queueUpdate(text)
         }
     }
 
+    /// What the mind is told of a report.
+    private func updateText(kind: AttentionKind, body: String) async -> String? {
+        switch kind {
+        case .turnDone:
+            let message = await lastMessage() ?? body
+            return "Claude Code finished its turn. Its last message:\n\(message)"
+        case .needsInput:
+            return """
+                Claude Code is waiting for the user: \(body)
+                For now the user answers this in the terminal; you can't answer it for them.
+                """
+        case .failed:
+            return "Claude Code stopped with an error: \(body)"
+        case .finished:
+            return nil
+        }
+    }
+
+    /// The first thing the mind hears in a call that calls back.
+    private func callbackOpening(_ incoming: VoiceIncoming) async -> String {
+        let what = await updateText(kind: incoming.kind, body: incoming.body) ?? incoming.headline
+        let name = Self.quotable(incoming.sessionName)
+        return """
+            You are calling the user back, as they asked, and they have just answered. Open by saying it is about \
+            the session \(name), then what happened in a sentence or two: whether it worked and what it needs from \
+            them. Then offer the details.
+            \(what)
+            """
+    }
+
+    /// Another session's callback, during this call (`VoiceCallback`): the
+    /// voice mentions it, and the card offers End & Answer.
+    func callWaiting(_ incoming: VoiceIncoming) {
+        if let old = waiting { VoiceCallback.shared.later(old) }
+        waiting = incoming
+        panel.waiting(.init(session: incoming.sessionName, headline: incoming.headline))
+        let name = Self.quotable(incoming.sessionName)
+        queueUpdate("""
+            Another Wortel session, \(name), reported: \(incoming.headline). The user asked to be called back about it. \
+            Tell them in one short sentence, without details: they can switch to it with End and Answer on the card.
+            """)
+    }
+
+    /// Asleep, an update wakes the voice to say it (asked for 2026-12-11):
+    /// a finished turn, a question, an approval or an error.
     private func queueUpdate(_ text: String) {
         pendingUpdates.append(text)
+        if state == .sleeping {
+            VoiceAudio.log.notice("sleep: woken by a session update")
+            wake(byVoice: false)
+            return
+        }
         deliverUpdates()
     }
 
@@ -524,13 +765,29 @@ final class VoiceCall {
             afterSpeaking = .hangUp
             record.append(.init(at: Date(), who: .voice, text: "(ended the call)"))
             VoiceAudio.log.notice("tools: \(VoiceBrain.endTool, privacy: .public), once the goodbye is spoken")
-            panel.note("Ending the call\u{2026}")
+            panel.status("Ending the call\u{2026}")
             return "The call ends once your goodbye has been spoken. If the user talks over it, it stays open."
+        case VoiceBrain.callBackTool:
+            guard let session else { return "The session has closed, so there is nothing to call back about." }
+            VoiceCallback.shared.arm(session)
+            afterSpeaking = .hangUp
+            record.append(.init(at: Date(), who: .voice, text: "(hung up, to call back)"))
+            VoiceAudio.log.notice("tools: \(VoiceBrain.callBackTool, privacy: .public), once the goodbye is spoken")
+            panel.status("Hanging up to call you back", detail: "Wortel calls you back when Claude Code is done or needs you.")
+            return """
+                Done. The call ends once your goodbye has been spoken, and Wortel rings the user when Claude Code in \
+                this session finishes its turn, asks a question, needs an approval or stops with an error. \
+                If the user talks over the goodbye, the call stays open.
+                """
         case VoiceBrain.sleepTool:
             afterSpeaking = .sleep
             record.append(.init(at: Date(), who: .voice, text: "(went to sleep)"))
             VoiceAudio.log.notice("tools: \(VoiceBrain.sleepTool, privacy: .public), once this reply is spoken")
-            return "You go to sleep once this reply has been spoken. The user wakes you by saying hey Claude, or wake up."
+            return "You go to sleep once this reply has been spoken. The user wakes you by saying hey Claude, or wake up, and you wake by yourself when Claude Code finishes, asks something or hits an error."
+        case VoiceBrain.readSessionTool:
+            let query = input["query"] as? String ?? ""
+            let last = (input["last"] as? Int) ?? (input["last"] as? Double).map { Int($0) } ?? (query.isEmpty ? 6 : 8)
+            return await readSession(query: query, last: last)
         case VoiceBrain.searchTool:
             let query = input["query"] as? String ?? ""
             VoiceAudio.log.notice("search: \(VoiceBrain.searchTool, privacy: .public) over \(self.record.count, privacy: .public) entries")
@@ -543,7 +800,7 @@ final class VoiceCall {
     /// The card's moon or the titlebar's call button: asleep at once,
     /// whatever the voice was doing, or awake again.
     func toggleSleep() {
-        guard state != .ended, state != .starting else { return }
+        guard state != .ended, state != .starting, state != .ringing else { return }
         if state == .sleeping {
             wake(byVoice: false)
             speaker?.announce("I'm here.")
@@ -564,7 +821,7 @@ final class VoiceCall {
     private func goToSleep() {
         VoiceAudio.log.notice("sleep: asleep")
         state = .sleeping
-        panel.note("Asleep. Say \u{201C}Hey Claude\u{201D}, or click the moon, to wake it.")
+        panel.status("Sleeping. Say \u{201C}Hey Claude\u{201D} to wake", detail: "Wakes by itself when Claude Code is done or needs you.")
     }
 
     /// Awake: listening for turns again. By voice, the turn the phrase was
@@ -574,7 +831,7 @@ final class VoiceCall {
         VoiceAudio.log.notice("sleep: woken \(byVoice ? "by voice" : "from the card", privacy: .public)")
         wokeThisTurn = byVoice
         state = .listening
-        panel.note("Awake.")
+        panel.status("Awake", for: 2)
         if !byVoice { deliverUpdates() }
     }
 
@@ -690,6 +947,23 @@ final class VoiceCall {
         return await Task.detached(priority: .userInitiated) { VoiceText.lastClaudeMessage(data) }.value
     }
 
+    /// `read_claude_code_session`: the whole conversation in this session's
+    /// Claude Code (up to its last 32 MB), searched or its latest messages.
+    private func readSession(query: String, last: Int) async -> String {
+        guard let session, session.runningAgent == "claude", let id = session.liveConversationID,
+              let cwd = session.runningCwd ?? session.cwd else {
+            return "There is no Claude Code conversation running in this session to read."
+        }
+        let now = Date()
+        return await Task.detached(priority: .userInitiated) {
+            guard let url = AgentResumeStore.claudeTranscript(id: id, cwd: cwd),
+                  let data = AgentFiles.tail(of: url, maxBytes: 32 << 20)?.data else {
+                return "Claude Code's conversation couldn't be read."
+            }
+            return VoiceText.readSession(VoiceText.sessionMessages(data), query: query, last: last, now: now)
+        }.value
+    }
+
     /// The tail of Claude Code's transcript in this session, read off main.
     private func transcriptTail() async -> Data? {
         guard let session, session.runningAgent == "claude", let id = session.liveConversationID,
@@ -735,12 +1009,18 @@ final class VoiceCall {
         Never say it is done unless the state says it is idle or a session update says it finished.
 
         When the user asks whether something came up earlier in this call, or what was said about it, \
-        look it up with \(VoiceBrain.searchTool) instead of answering from memory. It searches this call only; \
-        earlier calls are not kept, so say so if asked about one.
+        look it up with \(VoiceBrain.searchTool) instead of answering from memory. It searches this call, \
+        and the one before it if this call carried on from it; other earlier calls are not kept, so say so if asked about one. \
+        When the user asks what Claude Code said or did earlier, what they asked it, or anything older than its last message, \
+        read back through its conversation with \(VoiceBrain.readSessionTool).
 
         When the user says they are done (goodbye, that's it for now, hang up), say a short goodbye and call \(VoiceBrain.endTool). \
         When they want a break but to keep the call (give me a minute, hold on, mute), tell them briefly how to wake you and call \(VoiceBrain.sleepTool). \
-        If it isn't clear which, ask. When they want a message written but not sent, use \(VoiceBrain.draftTool).
+        If it isn't clear which, ask. While asleep you wake by yourself when Claude Code finishes, asks something or hits an error, \
+        and tell them. When they want to go away and hear when Claude Code is done (call me back, ring me when it's done, \
+        let me know later), say in a few words that you'll call, and call \(VoiceBrain.callBackTool): the call ends, \
+        and Wortel rings them when the session finishes or needs them. \
+        When they want a message written but not sent, use \(VoiceBrain.draftTool).
 
         Messages in <session_update> tags come from Wortel, not from the user: Claude Code finished, or needs something. \
         Tell the user the gist in a sentence or two: what happened, whether it worked, and what it needs from them. \

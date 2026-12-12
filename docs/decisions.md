@@ -1256,7 +1256,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
 - **2026-12-12. The voice card snaps to places, and its edges only at
   sizes that mean something.** The owner's idea after resizing it by hand:
   corners, the middles of the top and bottom, the centre, 16pt in; a
-  magnet that catches a slow card within 24pt and lets a fast one
+  magnet that catches a slow card within 48pt (24 at first, which the
+  owner found too shy) and lets a fast one
   through, with Command to turn it off. The edges stop at the standard
   and the largest sizes and at the closed card. A detent on every row was
   driven and dropped: the edge hung and lurched, the stepping the owner

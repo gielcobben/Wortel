@@ -145,7 +145,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
                 let name = call.incoming?.sessionName ?? "a session"
                 menu.addItem(Self.header("Incoming call about \u{201c}\(name)\u{201d}"))
                 menu.addItem(ClosureMenuItem(title: "Answer Voice Call") { call.answer() })
-                menu.addItem(ClosureMenuItem(title: "Decline Voice Call") { call.end() })
+                menu.addItem(ClosureMenuItem(title: "Decline Voice Call") { call.end(by: "the menu bar") })
                 return
             }
             let name = call.session?.leafName ?? "a session"
@@ -166,7 +166,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
                 : NSMenuItem(title: "Record This Call", action: nil, keyEquivalent: "")
             record.state = call.isRecording ? .on : .off
             menu.addItem(record)
-            menu.addItem(ClosureMenuItem(title: "End Voice Call") { call.end() })
+            menu.addItem(ClosureMenuItem(title: "End Voice Call") { call.end(by: "the menu bar") })
             return
         }
         if let missed = VoiceCallback.shared.missedCall {

@@ -33,7 +33,7 @@ final class VoiceCall {
         if let call = current {
             // Ringing: ⌃⌘T answers, as the card's green button does.
             if call.state == .ringing { return call.answer() }
-            call.end()
+            call.end(by: "the Start Voice Call command")
             return
         }
         guard let session else { return NSSound.beep() }
@@ -191,7 +191,7 @@ final class VoiceCall {
         self.manager = manager
         self.incoming = incoming
         self.panel = card ?? VoiceCallCard()
-        panel.onClose = { [weak self] in self?.end() }
+        panel.onClose = { [weak self] in self?.end(by: "the card's button") }
         panel.onSleep = { [weak self] in self?.toggleSleep() }
         panel.onAccept = { [weak self] in self?.answer() }
         panel.onSwitch = { [weak self] in
@@ -407,10 +407,15 @@ final class VoiceCall {
 
     /// Hung up, or declined while ringing. A call still waiting is then a
     /// missed call, unless it is the one being switched to.
-    func end(keepingWaiting: Bool = true) {
+    ///
+    /// `by` is who ended it, fixed words for the log: on 2026-12-12 a call
+    /// ended under the owner in the middle of a sentence, and the log
+    /// could say only that a click had done it, not on what.
+    func end(keepingWaiting: Bool = true, by: StaticString = "the call itself") {
         // Ended already by a failure, its card still saying why: closing
         // the card is what is left.
         guard state != .ended else { return panel.close() }
+        VoiceAudio.log.notice("call: ended by \(by.description, privacy: .public), \(self.state.rawValue, privacy: .public)")
         state = .ended
         confirmInterruption?.cancel()
         abandonSpeculation(.ended)
@@ -1890,7 +1895,7 @@ final class VoiceCall {
         switch action {
         case .hangUp, .callBack:
             VoiceAudio.log.notice("tools: hung up")
-            end()
+            end(by: "a tool")
         case .sleep:
             goToSleep()
         }

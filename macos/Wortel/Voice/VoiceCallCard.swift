@@ -450,10 +450,14 @@ final class VoiceCallCard {
     }
 
     /// How near a place the card is caught, and how much further it is
-    /// let go: near enough to mean it, about a fingertip's travel on a
-    /// trackpad, and a little more back out, so it never flickers there.
-    private static let placeReach: CGFloat = 24
-    private static let placeSlack: CGFloat = 16
+    /// let go: near enough that a card brought roughly to a corner ends
+    /// up on it, and a little more back out, so it never flickers there.
+    /// 24 and 16 at first, with a catch only under 700 pt/s: the owner
+    /// found that too shy with the card in hand, into the corners and
+    /// into the centre alike (2026-12-12), so both the reach and the speed
+    /// it is caught at are doubled.
+    private static let placeReach: CGFloat = 48
+    private static let placeSlack: CGFloat = 24
     /// Command held while dragging: no place and no size catches it.
     private static var snapOff: Bool { NSEvent.modifierFlags.contains(.command) }
 
@@ -1170,7 +1174,7 @@ private final class Magnet {
     /// Faster than this, in points a second, it passes stops by: a person
     /// aiming at a place slows down there, and a card being thrown across
     /// the screen is not aimed at the places on its way.
-    static let catchSpeed: CGFloat = 700
+    static let catchSpeed: CGFloat = 1400
     /// How quickly a pull closes the distance: about 95% in 0.15 s.
     private static let pullTime: CFTimeInterval = 0.05
 

@@ -903,10 +903,13 @@ talking. For Claude Code, the whole last message is read from its transcript
   places on the screen under the pointer, measured on the visible frame
   (clear of the menu bar and the Dock): the four corners, the middle of
   the top and of the bottom, and the centre, each 16pt in, which is where
-  a first call opens it. It is caught within 24pt when moving slower than
-  700 pt/s, so a card thrown across the middle passes through; let go
-  again past 40pt; pulled across in about 0.15 s both ways, never a jump;
-  and let go within 24pt it settles onto the place (0.24 s, cut under
+  a first call opens it. It is caught within 48pt when moving slower than
+  1400 pt/s, so a card thrown across the middle passes through; let go
+  again past 72pt; pulled across in about 0.15 s both ways, never a jump
+  (24pt, 40pt and 700 pt/s as first built: too shy in the owner's hand,
+  into the corners and the centre alike, so the reach and the speed were
+  doubled the same day);
+  and let go within 48pt it settles onto the place (0.24 s, cut under
   Reduce Motion). Picked up from a place it moves at once, and that place
   doesn't catch it again until it has left its reach. Command held turns
   snapping off. It snaps by the resting card: an open history gives up

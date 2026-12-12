@@ -30,6 +30,8 @@ final class VoiceSpeaker {
     /// (`VoiceSpeaking`): it speaks once it has loaded, a reply at a time,
     /// so a reply is never in two voices.
     private let chosen: VoiceSupertonicEngine?
+    /// The chosen engine, for the card's menu to list and change its voice.
+    var chosenEngine: VoiceSupertonicEngine? { chosen }
     /// Whether the reply in progress is the chosen engine's: decided as
     /// it begins (`beginReply`), by whether the engine is ready then.
     private var replyUsesChosen = false

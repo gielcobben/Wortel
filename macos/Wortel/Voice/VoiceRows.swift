@@ -7,7 +7,10 @@ import SwiftUI
 /// (`VoiceSettings`), Debug-only as the call is. How it hears (the
 /// recogniser, the language, the pause before it answers), how it speaks
 /// (the voice, and whether it speaks up when Claude Code finishes), and what
-/// it thinks with. It always thinks on the user's Claude subscription
+/// it thinks with. How it speaks starts with which engine makes the voice
+/// (`VoiceSpeaking`): Apple's, or Supertonic 3 once its model is fetched,
+/// which the row under it offers and shows (`VoiceModelRow`). It always
+/// thinks on the user's Claude subscription
 /// (`VoiceBrain`). Interrupting it has no setting: it is meant to just work.
 ///
 /// The language here is every session's default: a session keeps its own,
@@ -23,6 +26,8 @@ struct VoiceRows: View {
     /// Bumped when a voice is chosen: the choices live in one dictionary in
     /// the defaults (`VoiceSettings.voices`), which `@AppStorage` can't hold.
     @State private var voicesChanged = 0
+    /// The engine, Supertonic's voice and its model's download.
+    private var speaking: VoiceSpeaking { .shared }
 
     /// Asked of each recogniser when the tab is shown: what it hears, and
     /// what of that is on this Mac. Empty until they answer, and the
@@ -55,8 +60,26 @@ struct VoiceRows: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle(text: "Speaking")
             SettingsBox {
-                MenuRow(title: "Voice", note: "For \(name(language)). More in System Settings, Accessibility, Spoken Content.",
-                        value: voiceValue) { voiceChoices }
+                MenuRow(title: "Engine", note: speaking.engine.note, value: speaking.engine.name) {
+                    VoiceSpeaking.engines.map { option in
+                        MenuRow.Choice(title: option.name, isOn: option.id == speaking.chosenEngine) {
+                            speaking.choose(option.id)
+                        }
+                    }
+                }
+                // Supertonic's model: what it costs, then getting it, then
+                // having it. Absent for Apple's, which needs nothing.
+                if usesSupertonic {
+                    Hairline()
+                    VoiceModelRow(speaking: speaking)
+                }
+                Hairline()
+                if usesSupertonic, !supertonicVoices.isEmpty {
+                    MenuRow(title: "Voice", note: "The same voice in every language.",
+                            value: VoiceSpeaking.supertonicVoiceName(speaking.supertonicVoice)) { supertonicChoices }
+                } else {
+                    MenuRow(title: "Voice", note: appleVoiceNote, value: voiceValue) { voiceChoices }
+                }
                 Hairline()
                 SwitchRow(title: "Say when Claude Code finishes",
                           note: "It always says when Claude Code needs you.",
@@ -105,6 +128,32 @@ struct VoiceRows: View {
     }
 
     // MARK: Voice
+
+    private var usesSupertonic: Bool { speaking.chosenEngine == VoiceSpeaking.supertonic }
+
+    private var supertonicVoices: [VoiceSpeaking.Voice] { VoiceSpeaking.supertonicVoices(for: language) }
+
+    /// Female 1 to 5, then Male 1 to 5. No sample is played on a pick, as
+    /// Apple's voices do: that would load the model for one line.
+    private var supertonicChoices: [MenuRow.Choice] {
+        var choices: [MenuRow.Choice] = []
+        for voice in supertonicVoices {
+            if voice.id.hasPrefix("M"), choices.last.map({ !$0.title.hasPrefix("Male") }) ?? false {
+                choices.append(.separator)
+            }
+            choices.append(MenuRow.Choice(title: voice.name, isOn: voice.id == speaking.supertonicVoice) {
+                speaking.supertonicVoice = voice.id
+            })
+        }
+        return choices
+    }
+
+    /// Apple's voices are for one language each. With Supertonic chosen
+    /// and no voice of its for this language, Apple's speaks it.
+    private var appleVoiceNote: String {
+        if usesSupertonic { return "Supertonic has no \(name(language)), so Apple\u{2019}s voice speaks it." }
+        return "For \(name(language)). More in System Settings, Accessibility, Spoken Content."
+    }
 
     /// The default language's code: what the voices are for.
     private var language: String {
@@ -231,6 +280,140 @@ struct VoiceRows: View {
         case .normal: "Waits a moment after you stop talking."
         case .long: "Gives you time to think, and answers later."
         }
+    }
+}
+
+/// Supertonic 3's model, under the Engine row while it is the one chosen:
+/// its size and licence before anything is fetched, and Download; then how
+/// far it is, with Cancel; Preparing while Core ML sets it up for this Mac;
+/// then Remove, which puts it in the Trash. A failure says why in the
+/// line and offers Try Again, which goes on from what came down. Until it
+/// is ready, a call speaks with Apple's voice. Buttons in the pop-ups'
+/// shape: 28pt, 8pt corners, a field's fill and line.
+@available(macOS 26.0, *)
+struct VoiceModelRow: View {
+    let speaking: VoiceSpeaking
+
+    private var size: String { VoiceSpeaking.size(VoiceSupertonicModel.downloadBytes) }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            label
+            HStack(spacing: 8) { control }
+                .frame(width: SettingsMetrics.controlWidth, alignment: .trailing)
+        }
+        .padding(.vertical, SettingRow.padding)
+    }
+
+    private var title: String {
+        switch speaking.supertonicState {
+        case .notDownloaded: "Not downloaded"
+        case .downloading: "Downloading"
+        case .preparing: "Preparing"
+        case .ready: "Downloaded"
+        case .failed: "Stopped"
+        }
+    }
+
+    /// One or two short lines, the licence a link where it is shown: before
+    /// the download, and once it is here.
+    private var note: AttributedString {
+        let licence = VoiceSpeaking.engines.first { $0.id == VoiceSpeaking.supertonic }?.licenceLink
+        let link = licence.map { "Its [licence](\($0.absoluteString)) rules out some uses." } ?? ""
+        let text: String
+        switch speaking.supertonicState {
+        case .notDownloaded: text = "\(size). " + link
+        case .downloading(let done):
+            text = done.map { "\(VoiceSpeaking.size(Int64($0 * Double(VoiceSupertonicModel.downloadBytes)))) of \(size)." }
+                ?? "Starting."
+        case .preparing: text = "Setting it up for this Mac."
+        case .ready: text = "\(size), on this Mac. " + link
+        case .failed(let why): text = why
+        }
+        return (try? AttributedString(markdown: text)) ?? AttributedString(text)
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundStyle(Color(nsColor: .labelColor))
+            Text(note)
+                .font(.system(size: 12))
+                .foregroundStyle(Color(nsColor: isFailed ? .labelColor : .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var isFailed: Bool {
+        if case .failed = speaking.supertonicState { return true }
+        return false
+    }
+
+    @ViewBuilder private var control: some View {
+        switch speaking.supertonicState {
+        case .notDownloaded:
+            RowButton(title: "Download") { speaking.download() }
+        case .downloading(let done):
+            // A bar once there is a count; a spinner, as for preparing,
+            // until then: an empty bar that doesn't move reads as stuck.
+            if let done {
+                ProgressView(value: done)
+                    .progressViewStyle(.linear)
+                    .controlSize(.small)
+                    .accessibilityLabel("Downloading Supertonic 3")
+            } else {
+                Spinner(label: "Starting the download")
+            }
+            RowButton(title: "Cancel") { speaking.cancelDownload() }
+        case .preparing:
+            Spinner(label: "Preparing Supertonic 3")
+        case .ready:
+            RowButton(title: "Remove") { speaking.remove() }
+        case .failed:
+            RowButton(title: "Remove") { speaking.remove() }
+            RowButton(title: "Try Again") { speaking.download() }
+        }
+    }
+}
+
+/// The system's small spinner, for a step with no count, at the column's end.
+@available(macOS 26.0, *)
+private struct Spinner: View {
+    let label: String
+
+    var body: some View {
+        ProgressView()
+            .progressViewStyle(.circular)
+            .controlSize(.small)
+            .frame(height: Chrome.controlSize)
+            .accessibilityLabel(label)
+    }
+}
+
+/// A button in a row of the Voice tab, the shape of the pop-ups beside it.
+@available(macOS 26.0, *)
+private struct RowButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .padding(.horizontal, 12)
+                .frame(minWidth: 80)
+                .frame(height: Chrome.controlSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
+            .fill(Color(nsColor: .textBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
+            .strokeBorder(Color(nsColor: Chrome.hairlineStrong)))
+        .fixedSize()
     }
 }
 

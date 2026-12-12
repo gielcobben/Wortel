@@ -5102,7 +5102,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   in 50 to 100 ms, gives no word marks (where its words are is estimated,
   `voice-call.md`), and any piece it can't make is Apple's.
 - **2026-12-12. Supertonic's model lives in the data folder, fetched only
-  when chosen.** 209 MB in `voice-models/supertonic-3`, a pinned Hugging
+  when asked for.** Choosing the engine in Settings chooses it; the
+  download is a button of its own under it, after its size and a link to
+  its licence, whose use restrictions the person is agreeing to. Until it
+  is down, and in a call started before, Apple's voice speaks. 209 MB in `voice-models/supertonic-3`, a pinned Hugging
   Face revision, with a mark written only once a test sentence had sound,
   so nothing half-downloaded is used. Not in `~/.cache` (FluidAudio's
   default): the data folder is what Wortel removes, backs up and counts as

@@ -21,7 +21,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition or dictation, "Hearing", below), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the voice for that language (picked from those installed, heard once when picked; the best installed unless set), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's mic ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition or dictation, "Hearing", below), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's mic ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the mute, sleep and hang-up buttons |
@@ -1472,14 +1472,31 @@ the choice in `VoiceSpeaking.swift`). It sounded best of the voices tried
 in Dutch and well in English. Apple's voice stays the default and needs
 nothing downloaded.
 
-**Choosing it.** `VoiceSpeaking` holds the engines (id, name, a one-line
-note, download size, licence line), the chosen one in UserDefaults
-(`VoiceCallSpeakingEngine`: `apple` or `supertonic-3`), a voice per engine
-(`VoiceCallSpeakingVoice.supertonic-3`, F1 to F5 and M1 to M5, F1 by
-default; Apple's stays `VoiceCallVoice`), and the model's state for a
-Settings row: not downloaded, downloading with a fraction, preparing,
-ready, or failed with a reason. Nothing is fetched until Supertonic is
-chosen. From the command line:
+**Choosing it.** Settings, Voice, Speaking: the Engine row picks Apple or
+Supertonic 3. With Supertonic chosen, the row under it is its model's:
+"Not downloaded", its size (222 MB) and a link to its licence, and
+Download. Nothing is fetched until Download is clicked; choosing the
+engine only chooses it. Then a bar with the megabytes and Cancel (a
+spinner until the first count), Preparing with a spinner while Core ML
+sets it up, and "Downloaded" with Remove, which puts the folder in the
+Trash and leaves the engine chosen, to be downloaded again. A failure is
+"Stopped", with the reason as the row's line (the connection, or that it
+couldn't be set up), Try Again and Remove. The Voice row under it lists
+Supertonic's ten voices, named Female 1 to 5 and Male 1 to 5 (the model's
+F1 to M5 presets have no names), one voice for every language, as a
+person sounds the same in each; for a language Supertonic hasn't got it
+lists Apple's and says Apple's voice speaks it. The card's microphone
+menu follows the same engine: Supertonic's voices when the call has it,
+Apple's otherwise. Drawn off screen in every state, light and dark, and
+looked at (2026-12-12); not clicked.
+
+`VoiceSpeaking` holds it: the engines (id, name, a one-line note, download
+size, licence line and link), the chosen one in UserDefaults
+(`VoiceCallSpeakingEngine`: `apple` or `supertonic-3`), Supertonic's voice
+(`VoiceCallSpeakingVoice.supertonic-3`, F1 unless set; Apple's stay
+`VoiceSettings.voice(for:)`, one per language), and the model's state:
+not downloaded, downloading with a fraction, preparing, ready, or failed
+with a reason. From the command line:
 
 ```sh
 defaults write com.gielcobben.Wortel VoiceCallSpeakingEngine supertonic-3
@@ -1487,8 +1504,20 @@ defaults write com.gielcobben.Wortel VoiceCallSpeakingVoice.supertonic-3 M1   # 
 defaults delete com.gielcobben.Wortel VoiceCallSpeakingEngine                  # back to Apple
 ```
 
-A call that starts with Supertonic chosen and not downloaded starts the
-download and speaks with Apple's voice.
+The download is still asked for in Settings: a call that starts with
+Supertonic chosen and not downloaded fetches nothing and speaks with
+Apple's voice (the log says so).
+
+**In a call, changing things.** A language chosen on the card's menu
+(`VoiceCall.chooseLanguage`) reaches the speaker between replies
+(`speak(in:)`): Apple's voice for it, and the same Supertonic model told
+the other language, or Apple's for a language it hasn't got. A session
+whose language is Dutch, with Supertonic chosen, speaks Dutch with
+Supertonic from its first reply after the load. A Supertonic voice chosen
+on the menu is the voice for every call from then on, and this call's from
+its next piece: the voice's style, a small file, is read off main and
+swapped in, the model staying loaded (`VoiceSupertonicEngine.use`). One
+chosen while the model loads is taken when it has.
 
 **The model.** `FluidInference/supertonic-3-coreml` on Hugging Face, pinned
 to revision `2b5b939dfa1bca362c5212dcafeb8aadde90b1bc`: FluidAudio's

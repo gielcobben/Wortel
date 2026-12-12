@@ -2544,6 +2544,17 @@ extension VoiceCall {
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "Voice"))
         let code = VoiceText.languageCode(current)
+        // The chosen engine's voices when it speaks this language (it may
+        // still be loading), Apple's otherwise: the voice that will speak.
+        if let engine = speaker?.chosenEngine {
+            let voices = VoiceSpeaking.supertonicVoices(for: code)
+            for voice in voices {
+                let item = ClosureMenuItem(title: voice.name) { [weak self] in self?.chooseSupertonicVoice(voice) }
+                item.state = voice.id == engine.voice ? .on : .off
+                menu.addItem(item)
+            }
+            if !voices.isEmpty { return menu }
+        }
         let voices = VoiceSpeaker.voices(for: code)
         let using = pendingLanguage == nil ? speaker?.voice?.identifier : VoiceSpeaker.chosenVoice(for: code)?.identifier
         for voice in voices {
@@ -2632,6 +2643,16 @@ extension VoiceCall {
     func chooseVoice(_ voice: AVSpeechSynthesisVoice, for language: String) {
         VoiceSettings.setVoice(voice.identifier, for: language)
         speaker?.use(voice)
+        panel.status("Voice: \(voice.name)", for: 2)
+    }
+
+    /// One of Supertonic's voices chosen on the mic's menu: its voice from
+    /// now on, for every language (`VoiceSpeaking.supertonicVoice`), and
+    /// this call's from its next piece (`VoiceSupertonicEngine.use`).
+    func chooseSupertonicVoice(_ voice: VoiceSpeaking.Voice) {
+        VoiceSpeaking.shared.supertonicVoice = voice.id
+        speaker?.chosenEngine?.use(voice: voice.id)
+        if let speaker { readyVoice = speaker.voiceName }
         panel.status("Voice: \(voice.name)", for: 2)
     }
 }

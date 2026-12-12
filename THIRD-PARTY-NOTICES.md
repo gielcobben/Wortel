@@ -28,6 +28,7 @@ and `spm.ref` for Ghostty. When a pin changes, check this file.
 | [tree-sitter grammars](#tree-sitter-grammars) | MIT | Diff syntax highlighting; four scanners vendored in `macos/Grammars` |
 | [herdr](#herdr) | Apache-2.0 | Two word lists in `macos/Wortel/Git/GitWorktree.swift` |
 | [Smart Turn](#smart-turn) | BSD-2-Clause, with Whisper's MIT | The voice call's model, `macos/Resources/SmartTurn.mlpackage`: Debug builds only, not in a release |
+| [FluidAudio and Supertonic 3](#fluidaudio-and-supertonic-3) | Apache-2.0, with BSD-2-Clause parts; the weights OpenRAIL-M | The voice call's second voice: linked into Debug builds only, not in a release; the weights are downloaded on demand, not shipped |
 | [Photos on the website](#photos-on-the-website) | Unsplash License | `web/public/img`, not in the app |
 
 Full texts of the longer licences are at the end: [Apache License 2.0](#apache-license-20),
@@ -2398,6 +2399,60 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## FluidAudio and Supertonic 3
+
+The voice call (a Debug build's feature, not in a release) can speak with
+Supertone's Supertonic 3, run through FluidAudio by FluidInference
+(https://github.com/FluidInference/FluidAudio, version 0.18.7, commit
+`a4a2679591e9c9c2fa73c417f60c5cdc1930bdfb`), under the Apache License 2.0
+(full text [below](#apache-license-20)). FluidAudio publishes no NOTICE file
+of its own. A Debug build links it with the parts it brings: fastcluster
+(BSD-2-Clause, below), FluidInference's `text-processing-rs` v0.3.0
+(Apache-2.0, with Apache-2.0 and MIT parts) and a resource bundle of LuxTTS
+pronunciation data, which Wortel doesn't use and FluidAudio lists as derived
+from eSpeak NG (GPL-3.0-or-later) and FrequencyWords (CC-BY-SA-4.0). A
+release links none of it and carries no bundle (`macos/docs/building.md`).
+
+```text
+Copyright:
+  * Until package version 1.1.23: © 2011 Daniel Müllner <https://danifold.net>
+  * All changes from version 1.1.24 on: © Google Inc. <https://www.google.com>
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+  * Redistributions of source code must retain the above copyright notice,
+    this list of conditions and the following disclaimer.
+  * Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+The voice itself is Supertonic 3's weights, Copyright (c) 2026 Supertone
+Inc. (https://huggingface.co/Supertone/supertonic-3), converted to Core ML
+and quantised by FluidInference
+(https://huggingface.co/FluidInference/supertonic-3-coreml, revision
+`2b5b939dfa1bca362c5212dcafeb8aadde90b1bc`), under the BigScience OpenRAIL-M
+License of 2022-08-18. Wortel doesn't include them: when the person chooses
+the voice, their Mac downloads them from that revision into Wortel's data
+folder. The licence, with the uses it rules out (its paragraph 5 and
+Attachment A), is at
+https://huggingface.co/FluidInference/supertonic-3-coreml/blob/2b5b939dfa1bca362c5212dcafeb8aadde90b1bc/LICENSE,
+and anyone using the voice through Wortel agrees to keep to those
+restrictions. Supertone claims no rights in what is said with it.
 
 ## Photos on the website
 

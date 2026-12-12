@@ -133,6 +133,34 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.speakable("Pages 3 \u{2013} 5 changed", language: "nl"), "Pages 3 tot 5 changed")
     }
 
+    // MARK: - Spelled out for Supertonic
+
+    func testSpelledOutWritesWhatSupertonicMisreadsAsWords() {
+        XCTAssertEqual(VoiceText.spelledOut("The meeting is at 9:30, and the build took 1,234 ms.", language: "en"),
+                       "The meeting is at 9 30, and the build took one thousand two hundred thirty-four milliseconds.")
+        XCTAssertEqual(VoiceText.spelledOut("De vergadering is om 9:30, en de build duurde 1.234 ms.", language: "nl"),
+                       "De vergadering is om 9 uur 30, en de build duurde duizendtweehonderdvierendertig milliseconden.")
+        XCTAssertEqual(VoiceText.spelledOut("Version 0.18.7 fixed it, e.g. the API.", language: "en"),
+                       "Version 0 point 18 point 7 fixed it, for example the API.")
+        XCTAssertEqual(VoiceText.spelledOut("Versie 0.18.7 loste het op, bijv. de API.", language: "nl"),
+                       "Versie 0 punt 18 punt 7 loste het op, bijvoorbeeld de API.")
+        XCTAssertEqual(VoiceText.spelledOut("Open main.swift and README.md at 10:00.", language: "en"),
+                       "Open main dot swift and README dot md at 10 o'clock.")
+        XCTAssertEqual(VoiceText.spelledOut("Om 10:00 in main.swift.", language: "nl"), "Om 10 uur in main punt swift.")
+    }
+
+    /// What reads right is left alone: decimals, sentence ends, a Dutch
+    /// million, and every language without words here.
+    func testSpelledOutLeavesWhatReadsRight() {
+        for text in ["It took 2.5 seconds.", "Done. Next one.", "About 40% of 3 files.", "Run it at 12.", "Line 42 of 99."] {
+            XCTAssertEqual(VoiceText.spelledOut(text, language: "en"), text)
+        }
+        XCTAssertEqual(VoiceText.spelledOut("Het duurde 2,5 seconde.", language: "nl"), "Het duurde 2,5 seconde.")
+        XCTAssertEqual(VoiceText.spelledOut("Het waren 1.234.567 regels.", language: "nl"), "Het waren een miljoen tweehonderdvierendertigduizendvijfhonderdzevenenzestig regels.")
+        XCTAssertEqual(VoiceText.spelledOut("It's 1.234 and 1,5.", language: "en"), "It's 1.234 and 1,5.")
+        XCTAssertEqual(VoiceText.spelledOut("Um 9:30 in main.swift.", language: "de"), "Um 9:30 in main.swift.")
+    }
+
     // MARK: - Heard
 
     /// Cut back to the last whole word: a word cut in half counts as unheard.

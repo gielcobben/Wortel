@@ -1464,6 +1464,139 @@ and compared (2026-12-12, a harness outside the repository running the
 code before and after side by side; the synthesizer is deterministic, two
 runs the old way were identical too).
 
+## Supertonic 3, a second voice (2026-12-12)
+
+A second engine, Debug only like the call: Supertone's Supertonic 3, run
+on the Neural Engine through FluidAudio (`Wortel/Voice/VoiceSupertonic.swift`,
+the choice in `VoiceSpeaking.swift`). It sounded best of the voices tried
+in Dutch and well in English. Apple's voice stays the default and needs
+nothing downloaded.
+
+**Choosing it.** `VoiceSpeaking` holds the engines (id, name, a one-line
+note, download size, licence line), the chosen one in UserDefaults
+(`VoiceCallSpeakingEngine`: `apple` or `supertonic-3`), a voice per engine
+(`VoiceCallSpeakingVoice.supertonic-3`, F1 to F5 and M1 to M5, F1 by
+default; Apple's stays `VoiceCallVoice`), and the model's state for a
+Settings row: not downloaded, downloading with a fraction, preparing,
+ready, or failed with a reason. Nothing is fetched until Supertonic is
+chosen. From the command line:
+
+```sh
+defaults write com.gielcobben.Wortel VoiceCallSpeakingEngine supertonic-3
+defaults write com.gielcobben.Wortel VoiceCallSpeakingVoice.supertonic-3 M1   # optional
+defaults delete com.gielcobben.Wortel VoiceCallSpeakingEngine                  # back to Apple
+```
+
+A call that starts with Supertonic chosen and not downloaded starts the
+download and speaks with Apple's voice.
+
+**The model.** `FluidInference/supertonic-3-coreml` on Hugging Face, pinned
+to revision `2b5b939dfa1bca362c5212dcafeb8aadde90b1bc`: FluidAudio's
+int6 Neural Engine variant (its default since it loses no words on 110
+character chunks, where int4 did), the shared encoder, duration predictor
+and vocoder, `tts.json`, `unicode_indexer.json` and the ten voice styles.
+209 MB on disk (214,428 KB measured), about 222 MB to fetch, of a repository
+of 3.15 GB. It lives in the data folder, `voice-models/supertonic-3`
+(`~/Library/Application Support/Wortel/voice-models/supertonic-3`, or
+`Wortel Dev`), never in `~/.cache`. FluidAudio downloads the files
+(resuming a `.partial`, refetching a file whose size is wrong); then
+Wortel loads them and says "Hello." once, and only if that has sound does
+it write `wortel-ready` with the revision in it. The engine is used only
+with that mark, so a download that stopped, failed or was cancelled is
+never half used: the next try goes on from what is there. Measured
+2026-12-12 on this Mac: 8.7 s to fetch, 7 s to prepare (Core ML compiling
+for this Mac), and a cancel at 31% left it "not downloaded" with no mark,
+the next try finishing from 50%. Remove puts the folder in the Trash and
+goes back to Apple's voice.
+
+**A call.** As a call begins (`VoiceCall.begin`), the chosen engine is made
+and loads off main, beside recognition and the mind: 159 ms with Core ML's
+compiled cache warm, including a word said to warm it. Until it is ready a
+reply is Apple's; a reply that begins with it ready is Supertonic's to its
+end, so a reply is never in two voices. When the call ends (`end`, `fail`)
+the model is let go. The call's language is set on the engine when the
+speaker is made; a language the model hasn't got means Apple's voice for
+the call, with a line in the log. It has 31: all the call's main ones.
+
+**A piece.** Supertonic makes a piece whole, not as a stream: 42 to 100 ms
+for 24 to 126 characters, warm (Apple's first buffer: 10 to 80 ms warm,
+1.2 s the first time in a process). Longer than 110 characters, FluidAudio
+splits it and joins the parts with 50 ms, which the model surrounds with
+its own quiet, up to 0.9 s measured. Its pieces also start with 275 to
+460 ms of quiet and end with 310 to 610 ms. So each is tightened first
+(`VoiceSamples.tightened`, tested): 20 ms kept before the first sound, 200
+ms after the last (Apple's own end, and what `breakInTail` counts on), and
+any pause inside cut to 250 ms. Sound is a 5 ms window peaking at -60 dBFS
+or more: the model's quiet is -94 to -102, its soft "f" and "h" pass -60
+30 to 70 ms before their vowel, and the breath at its end sits at -55 to
+-65. Then it goes into the chunker as Apple's does, 44.1 kHz in. Pieces are
+made one at a time while earlier ones play, so one ready ahead is enough:
+a piece takes at most 150 ms to make and every one measured plays for over
+a second. No gap between pieces but their own 200 ms and 20 ms.
+
+**Text.** `VoiceText.speakable` runs first, as for Apple. Then, for this
+engine only, `VoiceText.spelledOut` writes as words what it misread when
+its samples were read back (Parakeet v3, 2026-12-12): times ("9:30" was
+"39" in Dutch), versions ("0.18.7" was "19.7"), a number of three digits
+or more ("1234" was "134", "123" was "133": now in words with
+`NumberFormatter`), thousands separators, "ms", a file name's dot, and
+"e.g.", "bijv." and the like. The piece's text is unchanged, so captions and
+what was heard count in what the card shows. Still read wrongly, not fixed:
+English words inside Dutch are read the Dutch way ("main" as "mijn",
+"build" as "beeld", "branch" as "branche"); "src" is read as a word;
+"README" in Dutch. Supertonic's own front end turns `/ # _ |` into spaces,
+"@" into "at", and drops emoji. A character it doesn't know is masked;
+Dutch spelled-out numbers came with soft hyphens, which made a piece
+silent, so they are taken out.
+
+**What was heard.** It gives no word marks. A piece made whole has its
+words placed instead (`VoiceText.estimatedWordStarts`): its speech, all
+but the 20 ms and 200 ms kept, shared out by characters, a word's comma or
+full stop inside the piece counting two more. Read as marks are, a word
+counts as heard 0.15 s into it, and the captions go word by word with it.
+Measured against Apple's marks (136 words, English and Dutch): when a word
+counts as heard is off by 150 ms at the median, 424 ms at the 90th
+percentile and 793 ms at most, mostly late, so it says less was heard
+rather than more. The share of characters it replaced was 322, 682 and
+1520 ms. Not measured on Supertonic's own audio, which has no truth to
+hold it to. A piece cut while still being made keeps the old share.
+
+**Cancel and failure.** A cut cancels the engine with the speaker's
+generation: the piece is claimed once, under a lock, by its result, its
+2 s timeout or a cancel, whichever is first, and nothing of a claimed
+piece is handed on. Measured: cancelled at 0, 10 and 30 ms into making,
+no buffer and no end arrived after. A piece that fails, times out or has
+no sound is made by Apple's voice instead, and the log says
+`voice: supertonic-3 couldn't make a piece (failed)` (or `timed out`,
+`no sound`, `not loaded`). The call never goes quiet over the model.
+
+**Release.** Not in it: the package is compiled but not linked, and its
+resource bundle is removed (`docs/building.md`). A release's size, linked
+libraries and symbols were checked against one without it.
+
+**Licences.** This is diligence, not legal advice.
+- FluidAudio is Apache-2.0: a copy of the licence and its notices with
+  what is distributed. It is linked into Debug builds only, which Wortel
+  doesn't distribute; it is credited in `THIRD-PARTY-NOTICES.md` all the
+  same. Linked with it in Debug: fastcluster (BSD-2-Clause), FluidAudio's
+  `text-processing-rs` (Apache-2.0, with Apache-2.0 and MIT parts), and a
+  resource bundle of LuxTTS pronunciation data from espeak-ng
+  (GPL-3.0-or-later) and word keys from FrequencyWords (CC-BY-SA-4.0),
+  which Wortel doesn't use. Wortel is GPL-3.0, so it can carry them; Release
+  carries none of it.
+- The weights are Supertone's, under BigScience OpenRAIL-M (2022-08-18),
+  converted by FluidInference. Wortel doesn't ship them: the person's Mac
+  fetches them from Hugging Face when they choose the voice. Paragraph 4
+  (keep the use restrictions in any licence you distribute under, give a
+  copy of the licence, mark modified files) binds whoever distributes; a
+  download on the person's behalf is likely not that, but it is not settled here.
+  Paragraph 5 binds Wortel either way: it must require its users to keep
+  to the use restrictions of Attachment A. So the engine's entry carries a
+  licence line and a link to the licence at the pinned revision, to be
+  shown before the download. Paragraph 6: Supertone claims nothing in what
+  is said with it. Paragraph 7 lets Supertone restrict use of the model
+  by an update; a pinned revision doesn't change that.
+
 ## Recording a call, and replaying its turns (2026-12-11)
 
 To judge the turn rules on real turns, and Smart Turn after them (the

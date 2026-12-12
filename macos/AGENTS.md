@@ -162,6 +162,15 @@ Skills are in `../.agents/skills/` (Claude Code reads them through
   its place mid-call, and the input keeps, under a lock of its own, where
   in the fed audio its first buffer began, which main reads to place the
   recogniser's results. Nothing else of the call's state is touched there.
+  The tenth is a voice call's speech engine (`VoiceSpeechEngine`): a piece's
+  text goes from main to the engine's own thread (Apple's synthesizer's
+  queue, or a detached task for Supertonic 3 with the model in FluidAudio's
+  actor), and its sound comes back through `VoicePieceOutput`'s closures,
+  gathered into 100 ms chunks there by a chunker that belongs to that one
+  piece, then handed to main with the call's generation. Only the text, the
+  chunks, word marks and a fixed-word failure cross; the speaker's state
+  is touched only on main, and a piece's end is claimed once under a lock,
+  so a cancel or a timeout and the engine can't both end it.
 - **Nothing about the user's work leaves the machine.** Wortel reports anonymous
   feature usage (`Wortel/Telemetry/`, opt-out, `docs/telemetry.md`) and that is
   the whole of it. No case in `TelemetryEvent` takes a `String`, which is what

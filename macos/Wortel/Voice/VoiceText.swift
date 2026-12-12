@@ -140,6 +140,69 @@ enum VoiceText {
         return text
     }
 
+    /// `piece` with what Supertonic 3 reads out wrongly written as words, in
+    /// English and Dutch: a time ("9:30"), thousands ("1,234", Dutch
+    /// "1.234"), a version ("0.18.7"), "ms" after a number, the dot of a
+    /// file name ("main.swift") and a few abbreviations ("e.g.", "bijv.").
+    /// Apple's voice reads all of these right, so only the Supertonic engine
+    /// runs this, on what it is given to say; the piece's text, which the
+    /// captions and what was heard count in, stays as it was. Each was
+    /// heard wrong in its samples (2026-12-12, read back with Parakeet): a
+    /// version came out as "19.7", "1,234 ms" as "two ones and thirty-four
+    /// Miz", "9:30" in Dutch as "39". Other languages pass unchanged.
+    static func spelledOut(_ piece: String, language: String) -> String {
+        guard let words = spelledWords[language] else { return piece }
+        var text = piece
+        for (short, long) in words.abbreviations {
+            text = text.replacingOccurrences(of: #"(?<![\p{L}.])"# + NSRegularExpression.escapedPattern(for: short) + #"(?=\s|$|,)"#,
+                                             with: long, options: [.regularExpression, .caseInsensitive])
+        }
+        // A version, before a decimal or thousands: three or more numbers
+        // with dots, unless it is a Dutch number in thousands ("1.234.567").
+        let version = try! NSRegularExpression(pattern: #"(?<![\d.])\d+(?:\.\d+){2,}(?![\d]|\.\d)"#)
+        for match in version.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: text) else { continue }
+            let groups = text[range].split(separator: ".")
+            if words.thousands == ".", groups.dropFirst().allSatisfy({ $0.count == 3 }) { continue }
+            text.replaceSubrange(range, with: groups.joined(separator: " \(words.point) "))
+        }
+        // Thousands: the language's separator between groups of three.
+        let thousands = NSRegularExpression.escapedPattern(for: words.thousands)
+        while let range = text.range(of: #"(?<![\d.,])\d{1,3}(?:"# + thousands + #"\d{3})+(?![\d]|[.,]\d)"#, options: .regularExpression) {
+            text.replaceSubrange(range, with: text[range].replacingOccurrences(of: words.thousands, with: ""))
+        }
+        text = text.replacingOccurrences(of: #"(\d)\s?ms\b"#, with: "$1 \(words.milliseconds)", options: .regularExpression)
+        // A number of three digits or more, in words: the model drops and
+        // changes digits in them ("1234" was heard as "134" and "24",
+        // "123" as "133"). Dutch is written as one word, with soft hyphens
+        // that are taken out.
+        let spell = NumberFormatter()
+        spell.numberStyle = .spellOut
+        spell.locale = Locale(identifier: language)
+        let long = try! NSRegularExpression(pattern: #"(?<![\d.,])\d{3,9}(?![\d]|[.,]\d)"#)
+        for match in long.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let range = Range(match.range, in: text), let number = Int(text[range]),
+                  let spelled = spell.string(from: NSNumber(value: number)) else { continue }
+            text.replaceSubrange(range, with: spelled.replacingOccurrences(of: "\u{00AD}", with: ""))
+        }
+        // A time: "9:30" is "9 30" ("9 uur 30"), "9:00" "9 o'clock" ("9 uur").
+        text = text.replacingOccurrences(of: #"\b(\d{1,2}):00\b"#, with: "$1 \(words.oclock)", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"\b(\d{1,2}):([0-5]\d)\b"#, with: words.time, options: .regularExpression)
+        // A file name's dot, between letters ("main.swift", "README.md").
+        text = text.replacingOccurrences(of: #"(?<=\p{L})\.(?=\p{L}{1,5}\b)"#, with: " \(words.dot) ", options: .regularExpression)
+        return text
+    }
+
+    /// The words `spelledOut` uses, by the call's language code.
+    private static let spelledWords: [String: (point: String, dot: String, thousands: String, time: String, oclock: String,
+                                               milliseconds: String, abbreviations: [(String, String)])] = [
+        "en": ("point", "dot", ",", "$1 $2", "o'clock", "milliseconds",
+               [("e.g.", "for example"), ("i.e.", "that is"), ("etc.", "et cetera"), ("vs.", "versus")]),
+        "nl": ("punt", "punt", ".", "$1 uur $2", "uur", "milliseconden",
+               [("bijv.", "bijvoorbeeld"), ("bv.", "bijvoorbeeld"), ("o.a.", "onder andere"), ("d.w.z.", "dat wil zeggen"),
+                ("m.a.w.", "met andere woorden"), ("enz.", "enzovoort"), ("etc.", "enzovoort"), ("i.p.v.", "in plaats van")]),
+    ]
+
     /// How a range and an arrow are read, by the call's language code.
     private static let rangeWords: [String: (range: String, arrow: String)] = [
         "en": ("to", "to"),
@@ -173,6 +236,52 @@ enum VoiceText {
         guard let space = before.lastIndex(where: \.isWhitespace) else { return "" }
         return String(piece[..<space]).trimmingCharacters(in: .whitespaces)
     }
+
+    /// Where each word of a piece likely starts, in frames from the piece's
+    /// start, with where it ends in the piece: for a piece made whole by an
+    /// engine that gives no word marks (Supertonic 3), so what was heard
+    /// (`VoiceSpeaker.stop`, a word counted from 0.15 s in) and the
+    /// captions go word by word as with marks, rather than by the share of
+    /// characters, which counted a word only once its end was passed.
+    ///
+    /// The piece's frames are exact once it is whole; only the spread is a
+    /// guess. Its speech is all of it but the quiet kept before and after
+    /// (`VoiceSamples.lead`, `tail`: an engine's piece is tightened to
+    /// them, and Apple's end with about as much), shared out by characters,
+    /// a word's punctuation inside the piece counting `pauseWeight` more
+    /// for the pause the voice makes there (65 to 205 ms measured in
+    /// Supertonic's, about two characters at its pace).
+    static func estimatedWordStarts(_ piece: String, frames: Int64, rate: Double) -> [(offset: Int64, end: String.Index)] {
+        var words: [(start: Int, end: String.Index)] = []
+        var weight = 0
+        var index = piece.startIndex
+        while index < piece.endIndex {
+            guard !piece[index].isWhitespace else {
+                weight += 1
+                index = piece.index(after: index)
+                continue
+            }
+            let start = weight
+            var end = index
+            while end < piece.endIndex, !piece[end].isWhitespace {
+                weight += 1
+                end = piece.index(after: end)
+            }
+            words.append((start, end))
+            if end < piece.endIndex, let last = piece[..<end].last, ",;:.?!".contains(last) {
+                weight += pauseWeight
+            }
+            index = end
+        }
+        guard weight > 0 else { return [] }
+        let lead = Double(VoiceSamples.lead * rate)
+        let speech = max(1, Double(frames) - lead - Double(VoiceSamples.tail * rate))
+        return words.map { (Int64(lead + speech * Double($0.start) / Double(weight)), $0.end) }
+    }
+
+    /// What a pause at a comma or a sentence's end inside a piece counts
+    /// for, in characters (`estimatedWordStarts`).
+    static let pauseWeight = 2
 
     /// The note that opens the next message after the voice was interrupted,
     /// so the model knows what was said and what wasn't. Long unsaid text is

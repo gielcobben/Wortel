@@ -126,6 +126,26 @@ every one a glob matches.
   (`EXCLUDED_SOURCE_FILE_NAMES`), so a release has no model and no
   compile step for it. It is made once, outside the build, by
   `scripts/smart-turn/` (its README says how, from which weights).
+- **FluidAudio is the voice call's second voice, linked in Debug only.**
+  The package (https://github.com/FluidInference/FluidAudio, Apache-2.0) is
+  pinned `exactVersion: 0.18.7` (commit `a4a26795`), the first with
+  `Supertonic3Manager` and the int6 voice it defaults to; its model is not in
+  the app but downloaded on demand (`docs/voice-call.md`, "Supertonic 3").
+  Xcode fetches and compiles the package for every configuration, so a
+  release build is about 45 s slower (measured 2026-12-12: 1:50 to 2:35 for
+  a universal Release). Linking it, even unused, made the Release app 48 MB
+  larger (111,840 KB to 159,480 KB: its static archive is mostly NeMo's
+  text-processing library, 62 MB a slice) and added Core ML,
+  NaturalLanguage, Accelerate and CFNetwork to what it loads. So Release
+  leaves out the package's four object files (`EXCLUDED_SOURCE_FILE_NAMES`:
+  `FluidAudio.o`, `FastClusterWrapper.o`, `MachTaskSelfWrapper.o`,
+  `LuxTtsG2pResources.o`), and the build phase "No voice call in a release"
+  deletes the `FluidAudio_*.bundle` Xcode copies in anyway. Measured after:
+  the Release app is 111,840 KB again, both slices' segments the size of
+  the baseline's, the same libraries linked, and no FluidAudio symbol or
+  bundle in it. Its sources are all `#if DEBUG`, so nothing in Release asks
+  for the symbols. When the version moves, check those four names still
+  cover what `nm` finds of it in a Release build.
 - **Package versions are pinned in `macos/Package.resolved`** (tracked; the
   project's own copy is generated and ignored). `release.sh` copies it into the
   generated project and builds with `-onlyUsePackageVersionsFromResolvedFile`,
@@ -135,7 +155,11 @@ every one a glob matches.
   `revision:`), run `xcodegen generate`, resolve in Xcode or with
   `-resolvePackageDependencies`, check the build and the diff highlighting by
   hand, then copy `Wortel.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
-  back over `macos/Package.resolved` and commit it.
+  back over `macos/Package.resolved` and commit it. Xcode 27 rewrites the file
+  as version 2 and drops the `originHash` when it resolves without
+  `-onlyUsePackageVersionsFromResolvedFile`; FluidAudio's pin was added to the
+  version 3 file by hand instead (2026-12-12), and a resolve with the flag
+  then took it unchanged.
 - `.swiftlint.yml` runs bug rules only (no style rule), held with the
   compiler's warnings and Periphery's unused code by `../scripts/check.sh`
   (`docs/quality.md`). For the app itself, "verify" still means building and

@@ -4,8 +4,9 @@ import Foundation
 
 /// The voice of a call (`VoiceCall`): pieces of a reply, spoken one after
 /// another as they arrive, made by a speech engine (`VoiceSpeechEngine`:
-/// Apple's on-device synthesizer), played through the call's engine
-/// (`VoiceAudio`) so the echo cancellation hears it.
+/// Apple's on-device synthesizer, or Supertonic 3 when it is chosen and
+/// loaded), played through the call's engine (`VoiceAudio`) so the echo
+/// cancellation hears it.
 ///
 /// It keeps where each piece starts and how long it is in the player's frames,
 /// so when the voice is cut off it can say what was heard and what wasn't
@@ -19,11 +20,28 @@ import Foundation
 @MainActor
 final class VoiceSpeaker {
     private let audio: VoiceAudio
-    /// Apple's synthesizer: what makes every piece.
+    /// Apple's synthesizer: what makes every piece the chosen engine
+    /// can't, and every piece when none other was chosen.
     private let apple: AppleSpeechEngine
     /// The Apple voice it speaks with: the one for the call's language,
     /// changed with the language (`speak(in:)`).
     var voice: AVSpeechSynthesisVoice? { apple.voice }
+    /// The engine chosen in Settings, when it isn't Apple's
+    /// (`VoiceSpeaking`): it speaks once it has loaded, a reply at a time,
+    /// so a reply is never in two voices.
+    private let chosen: VoiceSupertonicEngine?
+    /// Whether the reply in progress is the chosen engine's: decided as
+    /// it begins (`beginReply`), by whether the engine is ready then.
+    private var replyUsesChosen = false
+    /// Pieces the chosen engine couldn't make, by number: made by Apple's
+    /// instead, again too if a change of device has them made again.
+    private var madeByApple: Set<Int> = []
+    /// The voice's name, for the call's status: the chosen engine's when
+    /// there is one, even before it has loaded.
+    var voiceName: String {
+        guard let chosen else { return voice?.name ?? "the default voice" }
+        return "Supertonic 3, \(VoiceSpeaking.supertonicVoiceName(chosen.voice))"
+    }
 
     /// One piece of a reply, once it has been handed to the engine.
     private struct Scheduled {
@@ -37,6 +55,9 @@ final class VoiceSpeaker {
         /// Where each word starts, in the player's frames from `start`, and
         /// where it ends in `text`: the engine's word marks, if it has them.
         var words: [Word] = []
+        /// Where each word likely starts, for a piece made whole with no
+        /// marks (`VoiceText.estimatedWordStarts`): read as marks are.
+        var estimated: [Word] = []
     }
 
     struct Word {
@@ -168,10 +189,24 @@ final class VoiceSpeaker {
         return overTimes[mark] ?? .distantPast
     }
 
-    init(audio: VoiceAudio, language: String) {
+    /// `chosen`: the engine chosen in Settings, made and loading as the
+    /// call began (`VoiceSpeaking.engineForCall`), or nil for Apple's alone.
+    init(audio: VoiceAudio, language: String, chosen: VoiceSupertonicEngine? = nil) {
         self.audio = audio
         self.language = language
         self.apple = AppleSpeechEngine(voice: Self.chosenVoice(for: language))
+        self.chosen = chosen
+        chosen?.language = VoiceSupertonicModel.language(for: language)
+        if chosen != nil, chosen?.language == nil {
+            VoiceAudio.log.notice("voice: \(VoiceSpeaking.supertonic, privacy: .public) has no voice for the call's language, Apple's voice speaks")
+        }
+    }
+
+    /// The call is over: the chosen engine lets its model go. What is
+    /// said after, if anything, is Apple's.
+    func endCall() {
+        chosen?.release()
+        replyUsesChosen = false
     }
     /// The call's language code, for how a range or an arrow is read
     /// (`VoiceText.speakable`).
@@ -183,6 +218,13 @@ final class VoiceSpeaker {
     func speak(in language: String) {
         self.language = language
         apple.voice = Self.chosenVoice(for: language)
+        // The same model, told the other language; Apple's for one it hasn't.
+        if let chosen {
+            chosen.language = VoiceSupertonicModel.language(for: language)
+            if chosen.language == nil {
+                VoiceAudio.log.notice("voice: \(chosen.id, privacy: .public) has no voice for the call's language, Apple's voice speaks")
+            }
+        }
     }
 
     /// The voice for `language` was chosen on the card's menu: taken at
@@ -249,6 +291,7 @@ final class VoiceSpeaker {
         replyFinished = false
         firstChunkMade = false
         firstAudioSent = false
+        replyUsesChosen = chosen?.isReady ?? false
     }
 
     func say(_ piece: String) {
@@ -415,6 +458,7 @@ final class VoiceSpeaker {
         lastProgress = Date()
         generation += 1
         apple.cancel()
+        chosen?.cancel()
         making = false
         buffersInFlight = 0
         let cutAt = scheduled.firstIndex { $0.number > piecesOver }
@@ -644,9 +688,10 @@ final class VoiceSpeaker {
                 continue
             }
             let part: String
-            if !piece.words.isEmpty {
+            let marks = piece.words.isEmpty ? piece.estimated : piece.words
+            if !marks.isEmpty {
                 let into = played - piece.start - margin
-                part = piece.words.last(where: { $0.offset <= into })
+                part = marks.last(where: { $0.offset <= into })
                     .map { String(piece.text[..<$0.end]) } ?? ""
             } else {
                 part = VoiceText.heard(piece.text, fraction: Double(played - piece.start) / Double(max(piece.frames, 1)))
@@ -670,6 +715,7 @@ final class VoiceSpeaker {
         breakCheck = nil
         finishAfterSwitch = false
         apple.cancel()
+        chosen?.cancel()
         audio.stopPlayer()
         waiting = []
         scheduled = []
@@ -723,8 +769,14 @@ final class VoiceSpeaker {
         let index = scheduled.count - 1
         let chunker = Chunker(target: audio.playFormat)
         let playRate = audio.playFormat.sampleRate
+        let engine: VoiceSpeechEngine = if let chosen, replyUsesChosen, chosen.isReady, !madeByApple.contains(number) {
+            chosen
+        } else {
+            apple
+        }
+        let engineID = engine.id
         let owner = WeakSpeaker(self)
-        apple.make(text, output: VoicePieceOutput(audio: { buffer in
+        engine.make(text, output: VoicePieceOutput(audio: { buffer in
             // The engine's own thread: converted and gathered here, so
             // main sees a buffer every 100ms instead of every 10.
             guard let chunk = chunker.add(buffer) else { return }
@@ -741,14 +793,30 @@ final class VoiceSpeaker {
                     owner.speaker?.marked(words, generation: generation, index: index)
                 }
             }
-        }, end: { _ in
-            nonisolated(unsafe) let handed = chunker.finish()
+        }, end: { failure in
+            nonisolated(unsafe) let handed = failure == nil ? chunker.finish() : nil
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    owner.speaker?.received(handed, ended: true, generation: generation, index: index)
+                    if let failure {
+                        owner.speaker?.failed(failure, engine: engineID, generation: generation, index: index)
+                    } else {
+                        owner.speaker?.received(handed, ended: true, generation: generation, index: index)
+                    }
                 }
             }
         }))
+    }
+
+    /// The engine couldn't make a piece, and gave nothing of it: Apple's
+    /// voice makes it instead, so the call never goes quiet over a model.
+    private func failed(_ failure: StaticString, engine: String, generation: Int, index: Int) {
+        guard generation == self.generation, index == scheduled.count - 1, scheduled[index].frames == 0 else { return }
+        let piece = scheduled.removeLast()
+        VoiceAudio.log.error("voice: \(engine, privacy: .public) couldn't make a piece (\(failure.description, privacy: .public)), Apple's voice says it")
+        madeByApple.insert(piece.number)
+        waiting.insert((piece.text, piece.number), at: 0)
+        making = false
+        makeNext()
     }
 
     private func marked(_ words: [Word], generation: Int, index: Int) {
@@ -776,6 +844,12 @@ final class VoiceSpeaker {
         }
         if ended {
             scheduled[index].finishedMaking = true
+            // No marks: where its words likely start, now its length is known.
+            if scheduled[index].words.isEmpty, scheduled[index].frames > 0 {
+                scheduled[index].estimated = VoiceText.estimatedWordStarts(
+                    scheduled[index].text, frames: scheduled[index].frames, rate: audio.playFormat.sampleRate
+                ).map { Word(offset: $0.offset, end: $0.end) }
+            }
             making = false
             lastProgress = Date()
             // A piece that made no audio is over at once.

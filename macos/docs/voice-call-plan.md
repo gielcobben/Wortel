@@ -315,6 +315,35 @@ far this turn". When the agents finish: if Claude Code adds something, you
 hear it; if not, one short line that they finished. No answer is told
 twice. The sidebar, its dot and the banner behave as before.
 
+**Supertonic 3, the second voice** (built 2026-12-12, proved offline in a
+harness, never in a call; `voice-call.md`, "Supertonic 3, a second
+voice"). With the log open (`log stream --level debug --predicate
+'category == "voice-call"'`):
+
+1. Listen to the samples first (the report gives their folder) and say
+   whether it is worth trying in a call.
+2. `defaults write com.gielcobben.Wortel VoiceCallSpeakingEngine
+   supertonic-3`, then start a call: it speaks with Apple's voice, and the
+   log says `voice: supertonic-3 chosen and not downloaded, Apple's voice speaks this call` and `download started`, then `ready`.
+   About 220 MB lands in the data folder's `voice-models/supertonic-3`.
+   Nothing else is fetched (Little Snitch or `nettop` if you want to see
+   it: huggingface.co and its CDN only).
+3. End it; start another: `voice: supertonic-3 loaded in N ms` within the
+   first second, and the first reply after that line is in the new voice.
+   Its first audio comes as quickly as Apple's did.
+4. In English, then Dutch (set the call's language): a reply of several
+   sentences has no long gaps and no clipped first sounds ("f", "h", "s").
+   Times, versions and numbers are read right ("at 9:30", "version
+   0.18.7", "1234 lines"); listen for English words in a Dutch sentence.
+5. Cut in halfway through a long reply, then ask what you heard last: it
+   knows, within a word or two, and the card's words stopped where it did.
+6. Pick another voice: `defaults write com.gielcobben.Wortel
+   VoiceCallSpeakingVoice.supertonic-3 M1`, new call.
+7. `defaults delete com.gielcobben.Wortel VoiceCallSpeakingEngine`: back
+   to Apple's voice, nothing loaded (no `supertonic-3` line).
+8. Worth writing down: N from step 3, any `couldn't make a piece` line
+   (Apple's voice says that piece), and whether a reply ever mixed voices.
+
 **After phase 4**: listed with its steps.
 
 **After languages, step 1**, in the order to try them:

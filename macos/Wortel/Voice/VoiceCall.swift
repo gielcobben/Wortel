@@ -311,6 +311,10 @@ final class VoiceCall {
         // happened as soon as it connects, and would only wait behind the
         // warm-up. A ringing one has until Answer.
         let warms = incoming == nil || state == .ringing
+        // The voice chosen in Settings, if not Apple's, loads beside
+        // recognition and the mind (`VoiceSpeaking`); until it has, Apple's
+        // speaks. Let go if the call never gets a speaker.
+        let chosenVoice = VoiceSpeaking.shared.engineForCall()
         async let recognition = prepareRecognition()
         var early: VoiceBrain?
         var mindFailure: Error?
@@ -336,7 +340,7 @@ final class VoiceCall {
         }
         if let mindFailure { throw mindFailure }
         language = used.identifier
-        let speaker = VoiceSpeaker(audio: audio, language: VoiceText.languageCode(used.identifier))
+        let speaker = VoiceSpeaker(audio: audio, language: VoiceText.languageCode(used.identifier), chosen: chosenVoice)
         let brain: VoiceBrain
         if let early {
             brain = early
@@ -378,8 +382,10 @@ final class VoiceCall {
         panel.levels = { (audio.micLevel.withLock { $0 }, audio.voiceLevelHeard) }
         panel.spoken = { [weak speaker] in speaker?.spokenSoFar() ?? "" }
         let mind = "\(VoiceBrain.modelName) on your Claude subscription"
-        readyVoice = speaker.voice?.name ?? "the default voice"
-        readyDetail = "Hearing \(VoiceRecognition.name(used.identifier)) with \(recogniserKind.name.lowercased()), speaking with \(readyVoice) (\(Self.qualityName(speaker.voice))), thinking with \(mind)."
+        readyVoice = speaker.voiceName
+        let voiceDetail = chosenVoice == nil ? "\(readyVoice) (\(Self.qualityName(speaker.voice)))"
+            : "\(readyVoice) once it has loaded, \(speaker.voice?.name ?? "Apple's voice") until then"
+        readyDetail = "Hearing \(VoiceRecognition.name(used.identifier)) with \(recogniserKind.name.lowercased()), speaking with \(voiceDetail), thinking with \(mind)."
         prepared = true
         // Ringing: the rest waits for Answer (`answer`).
         guard state != .ended, state != .ringing else { return }
@@ -461,6 +467,7 @@ final class VoiceCall {
         brain?.turnDropped()
         keepMind()
         speaker?.stop()
+        speaker?.endCall()
         settled()
         listener.stop()
         audio.stop()
@@ -544,6 +551,7 @@ final class VoiceCall {
         logReply("ended")
         brain?.end()
         speaker?.stop()
+        speaker?.endCall()
         settled()
         listener.stop()
         audio.stop()

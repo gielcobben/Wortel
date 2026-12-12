@@ -93,6 +93,14 @@ packages:
   TreeSitterTOML:
     url: https://github.com/tree-sitter-grammars/tree-sitter-toml
     from: "0.7.0"
+  # The voice call's second voice, Supertonic 3 (`VoiceSupertonic`,
+  # docs/voice-call.md), run through FluidAudio's Core ML port. Debug only, as
+  # the call is. Exact-pinned: the model files it downloads are pinned to a
+  # revision that this version's code was written against, so a newer
+  # FluidAudio is taken by hand, with that pin checked against it.
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio
+    exactVersion: 0.18.7
 
 settings:
   base:
@@ -250,6 +258,8 @@ targets:
         product: TreeSitterJava
       - package: TreeSitterTOML
         product: TreeSitterTOML
+      - package: FluidAudio
+        product: FluidAudio
     settings:
       base:
         # Not needed by WortelTests (which compiles the git sources it exercises
@@ -264,9 +274,15 @@ targets:
         COREML_CODEGEN_LANGUAGE: None
         COREML_DEPLOYMENT_TARGET: "15.0"
       configs:
-        # The voice call is Debug only (`#if DEBUG`), and so is its model.
+        # The voice call is Debug only (`#if DEBUG`), and so are its model and
+        # FluidAudio: a package product is linked in every configuration, so
+        # a release leaves out its objects by name (FluidAudio's own and the
+        # three targets it brings: measured 2026-12-12, linked they added
+        # 48 MB to a universal binary, CoreML and NaturalLanguage among its
+        # libraries, and fastcluster's code), and the script below takes out
+        # the resource bundle Xcode copies in regardless.
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: SmartTurn.mlpackage
+          EXCLUDED_SOURCE_FILE_NAMES: SmartTurn.mlpackage FluidAudio.o FastClusterWrapper.o MachTaskSelfWrapper.o LuxTtsG2pResources.o
         # A Debug build is another app from the installed one, with its own
         # UserDefaults, until this Mac opts in: see scripts/debug-bundle-id.sh
         # and DataDirectory.
@@ -281,6 +297,14 @@ targets:
         basedOnDependencyAnalysis: false
       - name: Display name
         script: '"$SRCROOT/scripts/display-name.sh"'
+        basedOnDependencyAnalysis: false
+      # A release carries nothing of the voice call (see EXCLUDED_SOURCE_FILE_NAMES
+      # above): Xcode copies FluidAudio's resource bundle (LuxTTS's English
+      # pronunciations, GPL and CC-BY-SA data) into every configuration.
+      - name: No voice call in a release
+        script: |
+          [ "$CONFIGURATION" = Release ] || exit 0
+          rm -rf "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"/FluidAudio_*.bundle
         basedOnDependencyAnalysis: false
     info:
       path: Wortel/Info.plist
@@ -750,6 +774,10 @@ targets:
       # to speak, what is taken out before one is spoken, what was heard of an
       # interrupted piece. Every miss is heard, not seen. Foundation only.
       - path: Wortel/Voice/VoiceText.swift
+      # Where the speech is in a piece's samples, and the quiet around and
+      # inside it cut to Apple's shape (Supertonic's pieces). A wrong cut is
+      # a clipped consonant or a long gap, heard and not seen. Foundation only.
+      - path: Wortel/Voice/VoiceSamples.swift
       # A session's ten ports. A block handed out twice, or one that moves
       # between launches, is two dev servers fighting over a port with nothing
       # on screen saying why. Foundation and Darwin only.

@@ -5088,3 +5088,32 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   for `SavedAgent`, pure and tested, and `SessionStore.saveNow` writes
   nothing until `load` has run, whoever calls it (the 2026-09-29 rule, which
   only `SessionManager` kept before).
+
+- **2026-12-12. A voice call has a second voice, Supertonic 3, behind an
+  engine boundary; Apple's stays the default.** Apple's best Dutch voices
+  sounded flat next to it, and of those tried it was the one good in Dutch
+  as well as English (Kokoro has no Dutch). It runs on the Neural Engine
+  through FluidAudio (Apache-2.0), pinned at 0.18.7, the first version
+  with it; FluidAudio was already the candidate for Silero and Kokoro.
+  Every engine is one protocol (`VoiceSpeechEngine`): a piece in, its
+  sound, word marks if it has them and an end out, and a cancel; the
+  speaker does the rest the same for all, so a third is one file. Apple
+  behind it is unchanged sample for sample. Supertonic makes a piece whole
+  in 50 to 100 ms, gives no word marks (where its words are is estimated,
+  `voice-call.md`), and any piece it can't make is Apple's.
+- **2026-12-12. Supertonic's model lives in the data folder, fetched only
+  when chosen.** 209 MB in `voice-models/supertonic-3`, a pinned Hugging
+  Face revision, with a mark written only once a test sentence had sound,
+  so nothing half-downloaded is used. Not in `~/.cache` (FluidAudio's
+  default): the data folder is what Wortel removes, backs up and counts as
+  its own, and a Debug build's `Wortel Dev` keeps it apart. Not in the
+  app: 220 MB is too much for a choice few make, and the weights'
+  OpenRAIL-M licence asks less of an app that doesn't ship them.
+- **2026-12-12. A release doesn't carry FluidAudio.** Linked but unused, it
+  made the app 48 MB larger and loaded Core ML and NaturalLanguage at
+  launch. The voice call is Debug only, so Release leaves the package's
+  object files out of the link and removes its resource bundle
+  (`macos/docs/building.md`). Measured: the same size, libraries and
+  symbols as before. The package is still fetched and compiled, about 45 s
+  of a release build, rather than a second project or a Debug-only
+  package, which XcodeGen can't express without either.

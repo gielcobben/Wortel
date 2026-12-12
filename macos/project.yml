@@ -182,6 +182,13 @@ targets:
         buildPhase: resources
       - path: ../THIRD-PARTY-NOTICES.md
         buildPhase: resources
+      # Smart Turn (`VoiceTurnDetector`, docs/voice-call.md): the voice call's
+      # model of whether the user has finished, compiled by Xcode into
+      # Contents/Resources/SmartTurn.mlmodelc. Debug only, as the call is: the
+      # Release configuration leaves it out (EXCLUDED_SOURCE_FILE_NAMES
+      # below), so a release doesn't carry its 9 MB.
+      - path: Resources/SmartTurn.mlpackage
+        buildPhase: sources
     dependencies:
       # The `wortel` command, copied into Contents/Resources/bin. There is no
       # install step: GhosttyRuntime puts that directory on the PATH of every
@@ -250,7 +257,16 @@ targets:
         ENABLE_TESTABILITY: true
         # Lets the vendored scanner .c files resolve #include "tree_sitter/...".
         HEADER_SEARCH_PATHS: $(SRCROOT)/Grammars/include
+        # The model is read by name at run time (`VoiceTurnDetector`); no
+        # generated Swift class for it. An ML Program needs macOS 15, and only
+        # code for macOS 26 loads it: compiled for 15, not the app's 14,
+        # which coremlc warns about.
+        COREML_CODEGEN_LANGUAGE: None
+        COREML_DEPLOYMENT_TARGET: "15.0"
       configs:
+        # The voice call is Debug only (`#if DEBUG`), and so is its model.
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: SmartTurn.mlpackage
         # A Debug build is another app from the installed one, with its own
         # UserDefaults, until this Mac opts in: see scripts/debug-bundle-id.sh
         # and DataDirectory.

@@ -27,6 +27,7 @@ and `spm.ref` for Ghostty. When a pin changes, check this file.
 | [SwiftTreeSitter and tree-sitter](#swifttreesitter-and-tree-sitter) | BSD-3-Clause, MIT | Diff syntax highlighting |
 | [tree-sitter grammars](#tree-sitter-grammars) | MIT | Diff syntax highlighting; four scanners vendored in `macos/Grammars` |
 | [herdr](#herdr) | Apache-2.0 | Two word lists in `macos/Wortel/Git/GitWorktree.swift` |
+| [Smart Turn](#smart-turn) | BSD-2-Clause, with Whisper's MIT | The voice call's model, `macos/Resources/SmartTurn.mlpackage`: Debug builds only, not in a release |
 | [Photos on the website](#photos-on-the-website) | Unsplash License | `web/public/img`, not in the app |
 
 Full texts of the longer licences are at the end: [Apache License 2.0](#apache-license-20),
@@ -2328,6 +2329,75 @@ The adjectives and nouns Wortel uses to name a new worktree's branch
 https://github.com/herdrdev/herdr. herdr is licensed under the Apache License
 2.0 (full text [below](#apache-license-20)) and publishes no NOTICE file.
 Wortel uses the two lists unchanged.
+
+## Smart Turn
+
+The voice call (a Debug build's feature, not in a release) hears whether the
+user has finished speaking with Smart Turn v3.2, by Daily for the Pipecat
+project: the code from https://github.com/pipecat-ai/smart-turn (commit
+`4e12f2bbef04e47c348836f57100885f6973a5ae`) and the weights from
+https://huggingface.co/pipecat-ai/smart-turn-v3 (revision
+`f766f81d3cfdf7737ac64aad813d91bbfd56bf93`, `smart-turn-v3.2-gpu.onnx`).
+The model was converted to Core ML by Wortel: rebuilt in PyTorch with those
+weights, a log-mel front end added, and its weights palettised to 8 bits
+(`macos/scripts/smart-turn/`, whose README says how). It is
+`macos/Resources/SmartTurn.mlpackage` in the repository and
+`Wortel.app/Contents/Resources/SmartTurn.mlmodelc` in a Debug build.
+
+```text
+BSD 2-Clause License
+
+Copyright (c) 2024-2025, Daily
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+Smart Turn's encoder is the encoder of OpenAI's Whisper Tiny
+(https://github.com/openai/whisper), and its front end Whisper's log-mel
+filters, under the MIT License:
+
+```text
+MIT License
+
+Copyright (c) 2022 OpenAI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Photos on the website
 

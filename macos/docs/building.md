@@ -117,6 +117,15 @@ every one a glob matches.
   v1.3.1 reproduced the previous file byte for byte. A changed entry reaches
   hosts that `ssh` already set up on their next `ssh`, because the cache in
   `Resources/ghostty/bin/ghostty` is keyed by the file's checksum.
+- **`Resources/SmartTurn.mlpackage` is the voice call's model, compiled by
+  Xcode, in Debug only.** No step of its own: it is in the app target's
+  sources, and Xcode's `CoreMLModelCompile` turns it into
+  `Contents/Resources/SmartTurn.mlmodelc` (no generated Swift class,
+  `COREML_CODEGEN_LANGUAGE: None`; compiled for macOS 15, as an ML Program
+  needs). The Release configuration leaves it out
+  (`EXCLUDED_SOURCE_FILE_NAMES`), so a release has no model and no
+  compile step for it. It is made once, outside the build, by
+  `scripts/smart-turn/` (its README says how, from which weights).
 - **Package versions are pinned in `macos/Package.resolved`** (tracked; the
   project's own copy is generated and ignored). `release.sh` copies it into the
   generated project and builds with `-onlyUsePackageVersionsFromResolvedFile`,

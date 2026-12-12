@@ -16,7 +16,7 @@ really stopped:
 
 | Step | Where | How long |
 | --- | --- | --- |
-| The loudness gate says the user stopped | `VoiceListener.buffersToStop`: 12 quiet buffers | **1.2 s**, not the quarter second the code assumed: the microphone's buffers are 100 ms each, not 21 ms (`quiet=1200` in every line) |
+| The loudness gate says the user stopped | `VoiceText.Gate`: a quarter second of quiet, counted in 20 ms windows | **1.2 s** in that call (it counted 12 buffers, and the microphone's are 100 ms, not 21 ms: `quiet=1200` in every line). Fixed the same day (step I, `voice-call.md`): 0.25 to 0.35 s expected, plus the wait for recognition to catch up, both in the next call's timing lines |
 | The pause that ends the turn, counted from the gate | `VoiceText.pauseToEndTurn`, times the Settings pause (0.7, 1, 1.5) | 0.7 s, 1.5 s after a comma or a word like "and" |
 | The mind's first words | `VoiceBrain` | 0.55 to 0.75 s on six of seven plain turns; 2 to 5 s when it used a tool first (before step 3) |
 | The first piece made | `VoiceText.pieces`, the synthesizer | about 0.3 s after the first text, most of it waiting for a clause to end |
@@ -24,8 +24,9 @@ really stopped:
 
 A plain turn was a median 2.9 s from the user stopping to the first sound
 (seven turns): 1.9 s of it before the mind was even sent the turn. Step I
-takes a second off that; step 4 then runs the pause and the mind side by
-side.
+(built 2026-12-11) takes about a second off that, less whatever the wait for
+recognition to catch up costs; step 4 then runs the pause and the mind side
+by side.
 
 ## Order
 
@@ -36,8 +37,7 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 2. Fast | I | The gate counts time, not buffers | small | 1.2 s of every reply, measured; before 4, which starts at the gate's close |
-| | 4 | Speculative replies | medium | The pause and the mind side by side; needs 1, done |
+| 2. Fast | 4 | Speculative replies | medium | The pause and the mind side by side; needs 1 and I, done |
 | | 5 | Barge-in and the stop gate | small to medium | Needed A and B, done: stopping on words leans on the echo test |
 | 3. Smart | D | Recorded turns, replayed | medium | Smart Turn can only be judged on real turns |
 | | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
@@ -100,50 +100,6 @@ turn, but "Sent" would then mean "being sent", and the words before the
 tool now cover the wait. Decide only once the timing lines (`text`, `tool`,
 `waited`, `sound`) show a tool turn still slow.
 
-## I. The gate counts time, not buffers
-
-**The problem, measured.** The gate opens after `buffersToStart` (4) loud
-buffers and closes after `buffersToStop` (12) quiet ones, written when a
-buffer was thought to be 1,024 frames, about 21 ms. The microphone's tap
-delivers 100 ms buffers whatever size is asked for (every reply's timing
-line in the first call says `quiet=1200`, and a loud run began 0.400 s
-before the gate opened in the echo lines). So the gate takes 0.4 s to open
-and 1.2 s to close: a turn ends 1.9 s after the user stops, not 0.95 s, and
-the voice talks on for 0.4 s after the user starts over it.
-
-**The fix.**
-
-- The gate's two lengths are times: about 0.1 s of sound to open, 0.25 s of
-  quiet to close (named constants in seconds, first values).
-- A 100 ms buffer is too coarse to count them in. The loudness is measured
-  in windows of about 20 ms inside each buffer and the gate steps once a
-  window, so it is right whatever length the device hands over. It still
-  hears of the audio a buffer at a time, so a close is noticed 0.25 to
-  0.35 s after the sound stopped.
-- A short window's loudness moves more than a long one's. A key click must
-  not open the gate and the dip between two syllables must not close it:
-  the pure gate is in `VoiceText` with tests for a click, a cough, a word
-  with a stop in it, and steady speech.
-- Everything that was written in buffers follows: the timing line's
-  `quiet`, the echo rule's margin (`openingMarginBuffers`), the run's start,
-  the tail grace, and each comment and doc sentence that says "a quarter
-  second" or "85 ms".
-
-**What it changes for the user.** A reply comes about a second sooner. And
-a pause in the middle of a thought ends the turn after about 0.95 s (1.75 s
-after "and", "so" or a comma), where it was 1.9 s (2.7 s) by accident: more
-turns will be cut short until step 6. The Settings pause (0.7, 1, 1.5 times)
-is the user's way to lengthen it. Say so in `voice-call.md`, and write the
-decision down: the pause is what the design always said, and the extra
-second was a bug that happened to be forgiving.
-
-Touches: `VoiceListener.swift` (the gate), `VoiceAudio.swift` (loudness by
-window), `VoiceText.swift` and `VoiceTextTests.swift` (the pure gate),
-`voice-call.md`, `../../docs/decisions.md`.
-
-Proof: the tests, and in a call every reply's `quiet=` near 250 to 350 and
-its `total=` about a second less than the same kind of turn before.
-
 ## 4. Speculative replies
 
 Start the reply when the user stops talking, not when the pause has run out,
@@ -172,8 +128,9 @@ the card stays on Listening and shows nothing of the reply):
   paused" (`VoiceSpeaker.isUndecided`); the speculation joins it.
 - `deliverUpdates` doesn't send while one is open.
 
-**Commit**: the pause runs out with the same turn (compared as
-`VoiceCallModel.same` compares, without case or punctuation). The speaker is
+**Commit**: the pause runs out and recognition has caught up with the
+gate's close (`VoiceListener.catchUp`, step I) with the same turn (compared
+as `VoiceCallModel.same` compares, without case or punctuation). The speaker is
 released, the state goes to Thinking or Speaking, the record gets the turn,
 waiting tools run. If recognition changed the words in between, treat it as
 an abort and send the turn again.
@@ -200,11 +157,12 @@ Touches: `VoiceCall.swift` (the speculation, `talkingChanged`,
 ## 5. Barge-in and the stop gate
 
 **What cutting in does now** (`talkingChanged`, `confirmBargeIn`,
-`wordsArrived`): over the voice the gate needs -32 dBFS (not -42) for four
-buffers (about 85 ms), then the voice pauses and waits 0.8 s for words, then
-every 0.3 s up to 4 s. Words stop it only while it is paused or the gate is
-open. A user speaking under -32 dBFS never opens the gate over the voice,
-and is only acted on when their turn ends, 0.7 s after they stop: that, not
+`wordsArrived`): over the voice the gate needs -32 dBFS (not -42) for 0.2 s
+(0.4 s before step I), then the voice pauses and waits 0.8 s for words, then
+every 0.3 s while the gate is open or closed less than a second, up to 4 s.
+Words stop it only while it is paused or the gate is open. A user speaking
+under -32 dBFS never opens the gate over the voice, and is only acted on
+when their turn ends, 0.7 s after they stop: that, not
 the pause itself, is the likely "not instant". Confirm with the timing and
 decision lines (`voice-call.md`) before changing anything: onset to pause,
 and how often words came with the gate shut (`wordsBeforeGate`).
@@ -219,15 +177,15 @@ and how often words came with the gate shut (`wordsBeforeGate`).
   Mac's speakers, not headphones, since that is where echo lives.
 - **A shorter confirm.** 0.8 s was set before the recogniser's lag was
   measured; use the "gate to first words" of the "timing: turn" line to set it.
-- **The stop gate** is step I. Step 6's speech detector then replaces the
-  loudness gate's stop altogether.
+- **The stop gate** was step I (built). Step 6's speech detector then
+  replaces the loudness gate's stop altogether.
 - **A quiet user in the gap before a send.** A send waits for its
   announcement and half a second more (`voice-call.md`), but over the voice
   the gate needs -32 dBFS, so a quiet "no, stop" pauses nothing and is heard
   only when the turn ends, after the send has gone. "Words stop it without
   the gate" above closes this: check it does.
 
-Touches: `VoiceListener.swift` (thresholds, `buffersToStop` as time),
+Touches: `VoiceText.swift` (the gate's thresholds and times),
 `VoiceCall.swift` (`talkingChanged`, `confirmBargeIn`, `wordsArrived`),
 `VoiceSpeaker.swift` and `VoiceAudio.swift` (ducking).
 

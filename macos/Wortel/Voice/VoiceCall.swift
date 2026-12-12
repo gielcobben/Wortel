@@ -126,7 +126,6 @@ final class VoiceCall {
     /// dropped (`mayAct`). Every end of a hold or a pause resumes them
     /// (`settled`), as does the end of the call.
     private var undecidedWaiters: [CheckedContinuation<Void, Never>] = []
-    private var talking = false
     /// What the transcript last said Claude Code is doing, read in the
     /// background when the user starts talking and when the session reports,
     /// so every turn can carry the live state without waiting on a file read
@@ -299,7 +298,7 @@ final class VoiceCall {
     /// back, what happened, said first.
     private func connect() throws {
         let listener = self.listener
-        audio.onMicBuffer = { buffer, level in listener.hear(buffer, level: level) }
+        audio.onMicBuffer = { buffer, levels in listener.hear(buffer, levels: levels) }
         try audio.start()
         guard state != .ended else { return audio.stop() }
         panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
@@ -488,7 +487,6 @@ final class VoiceCall {
 
     private func talkingChanged(_ nowTalking: Bool) {
         guard state != .ended, let speaker else { return }
-        talking = nowTalking
         guard nowTalking else { return }
         // Read now, so the turn this starts carries a fresh state.
         Task { await refreshActivity() }
@@ -523,8 +521,9 @@ final class VoiceCall {
     /// The voice is paused because someone made a sound over it, or the
     /// reply is held because of one before any of it was heard: stopped (or
     /// taken back) if words that take a turn have been heard, kept paused
-    /// (or held) while the sound goes on (words can take a second to come),
-    /// and resumed (or played) once it is quiet with nothing said. It never
+    /// (or held) while the sound goes on and for `VoiceText.recognitionLag`
+    /// after it (words can take a second to come), and resumed (or played)
+    /// once it is quiet with nothing said. It never
     /// resumes over someone still talking, short of `giveUpAt`, so a sound
     /// that never stops still can't hold the reply for longer.
     private func confirmBargeIn(after delay: TimeInterval, giveUpAt: Date) {
@@ -546,7 +545,14 @@ final class VoiceCall {
                         VoiceAudio.log.notice("barge-in: words that take the turn, voice stopped")
                         self.interrupt()
                     }
-                } else if self.listener.isTalking, Date() < giveUpAt {
+                } else if self.listener.wordsMayStillCome, Date() < giveUpAt {
+                    // A sound still going, or one that stopped less than
+                    // `VoiceText.recognitionLag` ago, whose words may still
+                    // be on their way. The gate used to stay open 1.2 s after
+                    // a sound, which gave them that time by accident; it now
+                    // closes in a quarter second, and without this a short
+                    // "stop" over the voice would let it carry on before its
+                    // word had come.
                     self.confirmBargeIn(after: 0.3, giveUpAt: giveUpAt)
                 } else {
                     let why = self.listener.isTalking ? "still a sound when it gave up"
@@ -910,9 +916,11 @@ final class VoiceCall {
     }
 
     /// Updates are told when nobody is talking: never over the user, never
-    /// over a reply.
+    /// over a reply. Nor in the second after a sound, when its words may
+    /// still be on their way (`wordsMayStillCome`): the gate used to stay
+    /// open that long after a sound, and now closes in a quarter second.
     private func deliverUpdates() {
-        guard state == .listening, !talking, listener.currentTurn.isEmpty,
+        guard state == .listening, !listener.wordsMayStillCome, listener.currentTurn.isEmpty,
               brain?.isResponding == false, !pendingUpdates.isEmpty, let brain else { return }
         let text = pendingUpdates.joined(separator: "\n\n")
         pendingUpdates = []

@@ -414,7 +414,7 @@ final class VoiceTextTests: XCTestCase {
     /// The echo rule with times: the voice went quiet at 10.0 s in the fed
     /// audio, and the user's opening's loud run began at 10.6 s.
     private func verdict(_ heard: String, of said: String, audible: Bool = false, opened: Bool = true,
-                         start: Double? = 10.6, opening: Double? = 10.6, margin: Double = 0.043) -> VoiceText.EchoVerdict {
+                         start: Double? = 10.6, opening: Double? = 10.6, margin: Double = VoiceText.openingMargin) -> VoiceText.EchoVerdict {
         VoiceText.echoVerdict(heard, of: said, voiceAudible: audible, gateOpenedSince: opened,
                               wordsStart: start, openingStart: opening, margin: margin)
     }
@@ -450,9 +450,11 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(verdict("send it", of: said, start: 9.4), .droppedTail)
         // The same words placed after the opening: the user's.
         XCTAssertEqual(verdict("send it", of: said, start: 10.7), .skippedTail)
-        // The margin: up to two buffers early still counts, more doesn't.
-        XCTAssertEqual(verdict("send it", of: said, start: 10.56), .skippedTail)
-        XCTAssertEqual(verdict("send it", of: said, start: 10.6 - 0.043), .skippedTail)
+        // The margin: up to two of the gate's windows early still counts,
+        // more doesn't.
+        XCTAssertEqual(verdict("send it", of: said, start: 10.58), .skippedTail)
+        XCTAssertEqual(verdict("send it", of: said, start: 10.6 - VoiceText.openingMargin), .skippedTail)
+        XCTAssertEqual(verdict("send it", of: said, start: 10.55), .droppedTail)
         XCTAssertEqual(verdict("send it", of: said, start: 10.5), .droppedTail)
         XCTAssertEqual(verdict("send it", of: said, start: 10.5, margin: 0.2), .skippedTail)
         // Any doubt means the tail test: no start, no opening's run.
@@ -471,6 +473,150 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.gateOpeningIsUsers(afterVoiceStopped: 0.1))
         XCTAssertTrue(VoiceText.gateOpeningIsUsers(afterVoiceStopped: VoiceText.voiceTailGrace))
         XCTAssertTrue(VoiceText.gateOpeningIsUsers(afterVoiceStopped: 0.6))
+    }
+
+    // MARK: - The loudness gate
+
+    /// Sound as stretches of steady loudness (seconds, dBFS), handed over
+    /// in buffers of `frames` at 48 kHz, each cut into windows and measured
+    /// as `VoiceAudio` does (RMS over the window, the buffer's length shared
+    /// out evenly), stepped through the gate: its changes.
+    private func gateChanges(_ sound: [(seconds: Double, level: Float)], frames: Int,
+                             overVoice: Bool = false) -> [VoiceText.Gate.Change] {
+        let rate = 48_000.0
+        var power: [Float] = []
+        for part in sound {
+            power += Array(repeating: Float(pow(10, Double(part.level) / 10)), count: Int((part.seconds * rate).rounded()))
+        }
+        var gate = VoiceText.Gate()
+        var changes: [VoiceText.Gate.Change] = []
+        var at = 0
+        while at < power.count {
+            let length = min(frames, power.count - at)
+            let count = min(length, VoiceText.Gate.windows(in: Double(length) / rate))
+            for window in 0..<count {
+                let start = at + length * window / count
+                let end = at + length * (window + 1) / count
+                let mean = power[start..<end].reduce(0, +) / Float(end - start)
+                let level = mean > 0 ? 10 * log10(mean) : -160
+                if let change = gate.step(level: level, seconds: Double(length) / rate / Double(count), overVoice: overVoice) {
+                    changes.append(change)
+                }
+            }
+            at += length
+        }
+        return changes
+    }
+
+    /// The microphone's real buffers (100 ms, measured 2026-12-11), the
+    /// 1,024 frames the tap asks for (21 ms), and 10 ms.
+    private let bufferSizes = [4_800, 1_024, 480]
+    private let quiet: Float = -70
+    private let speech: Float = -25
+
+    func testABufferIsCutIntoWindowsOfAbout20ms() {
+        XCTAssertEqual(VoiceText.Gate.windows(in: 0.1), 5)
+        XCTAssertEqual(VoiceText.Gate.windows(in: 1_024 / 48_000), 1)
+        XCTAssertEqual(VoiceText.Gate.windows(in: 0.01), 1)
+        XCTAssertEqual(VoiceText.Gate.windows(in: 0), 1)
+        XCTAssertEqual(VoiceText.Gate.windows(in: 0.5), 25)
+        XCTAssertEqual(VoiceText.Gate.windows(in: 10), VoiceText.Gate.maxWindows)
+    }
+
+    /// A key click is too short to open it, alone, at a buffer's edge, or
+    /// typed eight to a second.
+    func testAClickDoesNotOpenTheGate() {
+        for frames in bufferSizes {
+            XCTAssertEqual(gateChanges([(0.5, quiet), (0.015, -10), (1, quiet)], frames: frames), [], "\(frames)")
+            XCTAssertEqual(gateChanges([(0.495, quiet), (0.015, -10), (1, quiet)], frames: frames), [], "\(frames)")
+            let typing = Array(repeating: [(0.015, Float(-10)), (0.11, quiet)], count: 8).flatMap { $0 }
+            XCTAssertEqual(gateChanges([(0.3, quiet)] + typing + [(1, quiet)], frames: frames), [], "\(frames)")
+        }
+    }
+
+    /// A cough is a sound: it opens 0.1 s in, and closes a quarter second
+    /// after it ends. What it means is for the words to say.
+    func testACoughOpensAndClosesTheGate() {
+        for frames in bufferSizes {
+            let changes = gateChanges([(0.5, quiet), (0.3, -20), (1, quiet)], frames: frames)
+            XCTAssertEqual(changes.map(\.talking), [true, false], "\(frames)")
+            guard changes.count == 2 else { continue }
+            XCTAssertEqual(changes[0].runStart, 0.5, accuracy: 0.025, "\(frames)")
+            XCTAssertEqual(changes[0].at, 0.6, accuracy: 0.025, "\(frames)")
+            XCTAssertEqual(changes[1].runStart, 0.8, accuracy: 0.025, "\(frames)")
+            XCTAssertEqual(changes[1].at, 1.05, accuracy: 0.025, "\(frames)")
+        }
+    }
+
+    /// The closure of a stop (80 ms) inside a word, or the dip between
+    /// syllables, doesn't close it.
+    func testAStopInsideAWordDoesNotCloseTheGate() {
+        for frames in bufferSizes {
+            let word = gateChanges([(0.5, quiet), (0.2, speech), (0.08, quiet), (0.2, speech), (1, quiet)], frames: frames)
+            XCTAssertEqual(word.map(\.talking), [true, false], "\(frames)")
+            XCTAssertEqual(word.last?.runStart ?? 0, 0.98, accuracy: 0.025, "\(frames)")
+            let syllables = gateChanges([(0.5, quiet), (0.15, speech), (0.03, -50), (0.15, speech), (0.05, -60),
+                                         (0.2, speech), (1, quiet)], frames: frames)
+            XCTAssertEqual(syllables.map(\.talking), [true, false], "\(frames)")
+        }
+    }
+
+    /// Steady speech opens it once, 0.1 s in, and it stays open.
+    func testSteadySpeechOpensTheGateOnce() {
+        for frames in bufferSizes {
+            let changes = gateChanges([(0.3, quiet), (2, speech)], frames: frames)
+            XCTAssertEqual(changes.map(\.talking), [true], "\(frames)")
+            XCTAssertEqual(changes.first?.at ?? 0, 0.4, accuracy: 0.025, "\(frames)")
+            XCTAssertEqual(changes.first?.run ?? 0, 0.1, accuracy: 0.01, "\(frames)")
+        }
+    }
+
+    /// After speech it closes once a quarter second is quiet, not before:
+    /// a 0.24 s gap between phrases keeps it open.
+    func testTheGateClosesAfterAQuarterSecondOfQuiet() {
+        for frames in bufferSizes {
+            let changes = gateChanges([(0.2, quiet), (0.5, speech), (0.24, quiet), (0.5, speech), (0.6, quiet)],
+                                      frames: frames)
+            XCTAssertEqual(changes.map(\.talking), [true, false], "\(frames)")
+            guard let close = changes.last, !close.talking else { continue }
+            XCTAssertGreaterThanOrEqual(close.at - 1.44, VoiceText.Gate.closeAfter - 1e-6, "\(frames)")
+            XCTAssertLessThanOrEqual(close.at - 1.44, VoiceText.Gate.closeAfter + 0.045, "\(frames)")
+            XCTAssertGreaterThanOrEqual(close.run, VoiceText.Gate.closeAfter - 1e-6, "\(frames)")
+        }
+    }
+
+    /// 100 ms buffers and 21 ms ones give the same changes, within a window.
+    func testTheBufferLengthDoesNotChangeTheAnswer() {
+        let sounds: [[(seconds: Double, level: Float)]] = [
+            [(0.5, quiet), (0.3, -20), (1, quiet)],
+            [(0.3, quiet), (0.7, speech), (0.3, quiet), (0.4, speech), (0.9, quiet)],
+            [(0.25, quiet), (0.12, speech), (0.6, quiet), (0.05, speech), (0.6, quiet)],
+        ]
+        for sound in sounds {
+            let long = gateChanges(sound, frames: 4_800)
+            let short = gateChanges(sound, frames: 1_024)
+            XCTAssertEqual(long.map(\.talking), short.map(\.talking))
+            for (a, b) in zip(long, short) {
+                XCTAssertEqual(a.at, b.at, accuracy: 0.025)
+                XCTAssertEqual(a.runStart, b.runStart, accuracy: 0.025)
+            }
+        }
+    }
+
+    /// Over the voice it takes -32 dBFS, not -42, for 0.2 s, not 0.1, so its
+    /// own echo is less likely to pause it.
+    func testOverTheVoiceTheGateTakesLouderAndLonger() {
+        for frames in bufferSizes {
+            XCTAssertEqual(gateChanges([(0.5, quiet), (0.15, speech), (1, quiet)], frames: frames, overVoice: true), [], "\(frames)")
+            XCTAssertEqual(gateChanges([(0.5, quiet), (0.15, speech), (1, quiet)], frames: frames).map(\.talking),
+                           [true, false], "\(frames)")
+            let longer = gateChanges([(0.5, quiet), (0.3, speech), (1, quiet)], frames: frames, overVoice: true)
+            XCTAssertEqual(longer.map(\.talking), [true, false], "\(frames)")
+            XCTAssertEqual(longer.first?.at ?? 0, 0.7, accuracy: 0.025, "\(frames)")
+            XCTAssertEqual(gateChanges([(0.5, quiet), (1, -38), (1, quiet)], frames: frames, overVoice: true), [], "\(frames)")
+            XCTAssertEqual(gateChanges([(0.5, quiet), (1, -38), (1, quiet)], frames: frames).map(\.talking),
+                           [true, false], "\(frames)")
+        }
     }
 
     func testHandedWordsLineUpWithTokens() {

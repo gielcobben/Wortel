@@ -12,8 +12,9 @@ import os
 /// The microphone tap runs on the audio thread, which is the one place a call
 /// leaves the main thread: each buffer is cut to its first channel (voice
 /// processing hands over several, the first being the processed voice),
-/// measured for loudness and handed on through `onMicBuffer`, which must not
-/// touch main-thread state. Everything else is main-thread only.
+/// measured for loudness (the whole, for the meter, and window by window, for
+/// the gate) and handed on through `onMicBuffer`, which must not touch
+/// main-thread state. Everything else is main-thread only.
 @available(macOS 26.0, *)
 final class VoiceAudio {
     nonisolated static let log = Logger(subsystem: "com.gielcobben.Wortel", category: "voice-call")
@@ -33,8 +34,19 @@ final class VoiceAudio {
     /// What the player plays: every voice's buffers are converted to this.
     let playFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
 
-    /// Each microphone buffer, mono, with its loudness in dBFS. Audio thread.
-    var onMicBuffer: ((AVAudioPCMBuffer, Float) -> Void)?
+    /// Each microphone buffer, mono, with its loudness in dBFS window by
+    /// window (`VoiceText.Gate.windows`, about 20 ms each). Audio thread;
+    /// the levels are only good until it returns.
+    var onMicBuffer: ((AVAudioPCMBuffer, UnsafeBufferPointer<Float>) -> Void)?
+
+    /// Where the microphone's tap writes each buffer's window levels:
+    /// allocated once, so the audio thread allocates nothing for them.
+    /// Only touched on the audio thread, one buffer at a time.
+    private let windowLevels = UnsafeMutableBufferPointer<Float>.allocate(capacity: VoiceText.Gate.maxWindows)
+
+    deinit {
+        windowLevels.deallocate()
+    }
 
     /// The latest loudness of the microphone and of the voice, in dBFS, for
     /// the call's meter. Written on the audio thread, read on main.
@@ -70,7 +82,8 @@ final class VoiceAudio {
             guard let self, let mono = Self.firstChannel(of: buffer) else { return }
             let level = Self.loudness(of: mono)
             self.micLevel.withLock { $0 = level }
-            self.onMicBuffer?(mono, level)
+            let count = Self.windowLoudness(of: mono, into: self.windowLevels)
+            self.onMicBuffer?(mono, UnsafeBufferPointer(rebasing: self.windowLevels[0..<count]))
         }
         player.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self else { return }
@@ -169,6 +182,26 @@ final class VoiceAudio {
         for frame in 0..<Int(buffer.frameLength) { sum += data[frame] * data[frame] }
         let rms = (sum / Float(buffer.frameLength)).squareRoot()
         return rms > 0 ? 20 * log10(rms) : -160
+    }
+
+    /// The buffer's loudness window by window, as RMS in dBFS, written into
+    /// `levels`; how many windows. The buffer is cut into
+    /// `VoiceText.Gate.windows` nearly equal windows: the microphone hands
+    /// over 100 ms at a time (measured 2026-12-11), too coarse for the gate
+    /// to count a quarter second in.
+    private static func windowLoudness(of buffer: AVAudioPCMBuffer, into levels: UnsafeMutableBufferPointer<Float>) -> Int {
+        guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        let frames = Int(buffer.frameLength)
+        let count = min(frames, levels.count, VoiceText.Gate.windows(in: Double(frames) / buffer.format.sampleRate))
+        for window in 0..<count {
+            let start = frames * window / count
+            let end = frames * (window + 1) / count
+            var sum: Float = 0
+            for frame in start..<end { sum += data[frame] * data[frame] }
+            let rms = (sum / Float(end - start)).squareRoot()
+            levels[window] = rms > 0 ? 20 * log10(rms) : -160
+        }
+        return count
     }
 }
 #endif

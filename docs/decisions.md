@@ -1357,6 +1357,37 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   shown or kept and whose tool calls are refused. It costs one small turn
   of the user's subscription per call. A user who speaks first stops it,
   losing only the head start.
+- **2026-12-11. A voice call's loudness gate counts time, not buffers, and
+  a turn waits for recognition to catch up.** The gate opened after four
+  loud buffers and closed after twelve quiet ones, written for 21 ms
+  buffers; the microphone hands over 100 ms, so it took 0.4 s to open and
+  1.2 s to close (`quiet=1200` in every reply of the owner's first call),
+  and a turn ended 1.9 s after the user stopped. Now each buffer is
+  measured in windows of about 20 ms and the gate opens on 0.1 s of sound
+  (0.2 s over the voice) and closes on 0.25 s of quiet. Each window is
+  judged on its own rather than by a running mean, which would smear a key
+  click over its length and close every turn later; the time a run takes
+  already keeps out clicks and the gaps inside words. Opening over the
+  voice takes twice as long on purpose: pausing for its own echo is worse
+  than giving way 0.2 s later. The pause after the gate (0.7 s, 1.5 s after
+  "and" or a comma, times the Settings pause) is unchanged: it is what the
+  design always said, and the extra second was a bug that happened to be
+  forgiving. A pause in the middle of a thought now ends the turn after
+  about 0.95 s (1.75 s after "and"), not 1.9 s (2.7 s), so more turns are
+  cut short until Smart Turn; the Settings pause is the way to lengthen
+  it. The slow gate had hidden speech recognition's lag (its words come in
+  bursts about a second apart), so a turn whose pause runs out now waits
+  until the analyzer has finalized through the gate's close
+  (`finalize(through:)`), at most 1 s, and words for audio before the
+  close no longer start the pause again. Finalizing at every close was
+  turned down: the gate closes in each quarter-second gap between phrases,
+  and that would cut sentences into separately recognised pieces. What
+  had leaned on the slow close now waits that second itself: a sound over
+  the voice is judged, and a session update held, until a second after
+  the gate closes. The echo rule's margin, two buffers (meant as 43 ms, in
+  fact 0.2 s), is two windows, 40 ms: the safe side. Tested with synthetic
+  loudness; not yet tried in a call, where the `catch-up` part of the
+  turn's timing line measures the wait.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

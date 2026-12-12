@@ -31,17 +31,73 @@ talking. For Claude Code, the whole last message is read from its transcript
 
 ## Phase 1, what it does and doesn't
 
-- A turn ends on a pause: the loudness gate closes after 12 quiet buffers
-  (about a quarter second at 48 kHz, `VoiceListener.buffersToStop`), and
-  the turn ends 0.7 s after that, or 1.5 s when it stops mid-sentence ("so
-  I want to", "and um,"), times the Settings pause
-  (`VoiceText.pauseToEndTurn`). The review of 2026-12-11 put the first sound
-  of a plain turn at about 1.9 s after you stop; each reply's timing line
-  (below) says what it really was.
-- Talking over the voice silences it at once. Words that take a turn stop it;
-  while the sound goes on it stays paused (up to 4 s) waiting for them, and
-  only quiet with nothing said, or a backchannel ("mm-hm", "yeah"), lets it
-  carry on. Words over the voice stop it even when the pause has come and
+- A turn ends on a pause: the loudness gate closes after a quarter second
+  of quiet (`VoiceText.Gate`), and the turn ends 0.7 s after that, or
+  1.5 s when it stops mid-sentence ("so I want to", "and um,"), times the
+  Settings pause (`VoiceText.pauseToEndTurn`): about 0.95 s after you stop
+  (1.75 s after "and", "so" or a comma), and as soon as speech recognition
+  has caught up (below). Until 2026-12-11 the gate counted buffers, written
+  for 21 ms ones, and the microphone hands over 100 ms: it closed after
+  1.2 s and a turn ended 1.9 s after you stopped (2.7 s after "and"). That
+  extra second was a bug that happened to be forgiving: a pause in the
+  middle of a thought now ends the turn sooner, and more turns will be cut
+  short until a model hears whether a sentence is finished (Smart Turn, the
+  plan's step 6). The Settings pause (0.7, 1 or 1.5 times) is the way to
+  lengthen it. Each reply's timing line (below) says what it really was.
+- **The loudness gate counts time** (2026-12-11). The microphone's tap
+  measures each buffer in windows of about 20 ms (`VoiceAudio`,
+  `VoiceText.Gate.windows`: five in a 100 ms buffer, one in a 21 ms one)
+  and the gate steps once a window: 0.1 s of loud windows in a row opens
+  it, 0.2 s over the voice, and 0.25 s of quiet ones closes it, whatever
+  length the device hands over. Loud is above -42 dBFS, -32 while the voice
+  plays. Each window is judged on its own, not a running mean: a key click
+  is one or two windows and can't open it, and the closure of a stop or the
+  dip between syllables is far short of the quarter second that closes it,
+  while a mean would smear a click over its length and close every turn
+  later by it. Over the voice it takes twice as long to open, the cautious
+  side: a voice that pauses for its own echo is worse than one that takes
+  0.2 s to give way. The gate still hears the audio a buffer at a time, so
+  a close is noticed 0.25 to 0.35 s after the sound stopped. All first
+  values, to be set from recorded turns. Tested with synthetic loudness
+  (`VoiceTextTests`: a click, typing, a cough, a stop inside a word,
+  steady speech, a 0.24 s gap that doesn't close it, 100 ms, 21 ms and
+  10 ms buffers giving the same answers); not yet tried in a call.
+- **A turn waits for recognition to catch up** (2026-12-11). Speech
+  recognition hands its words over in bursts about a second apart (the
+  first call's `echo-result` lines), and with the gate closing in a quarter
+  second the pause can run out before a turn's last words have come. When
+  it does, the turn isn't handed on until the analyzer has been asked to
+  finalize through the gate's close (`SpeechAnalyzer.finalize(through:)`,
+  which returns once that audio has been analysed and its final results
+  published), and at most `VoiceText.recognitionLag` (1 s) more: a stuck
+  recogniser costs a turn no more than the slow gate always did, and the
+  turn then ends with what it has. One finalize at a time; a turn ending
+  while one is still out doesn't wait. Never at the gate's close itself,
+  which comes in every quarter-second gap between phrases and would cut a
+  sentence into separately recognised pieces. Words for audio before the
+  close that come during the pause don't start it again (they did, which
+  would have added the recogniser's lag to every turn); the pause is timed
+  again against them, so a late "and" still gets the longer pause. Words
+  of audio after the close, or once recognition has caught up, start it
+  again, as they always did, and a turn of words with no gate (a voice too
+  quiet for it) ends as before, without waiting. A close with no words yet
+  (a cough, or a short answer whose words come after its own close) runs
+  the same pause and wait; with no words by then, nothing is handed on. A
+  stretch the analyzer
+  made final without a final result of its own (allowed for a guess the
+  finalize left unchanged) keeps its guess as its words when the next
+  stretch's guesses begin (`stretchEndedWithoutFinal`); it used to be
+  replaced, or, open when its turn was handed on, to have its words dropped
+  by count from the next turn. Not tried in a call: the `catch-up` part of
+  the turn's timing line (below) measures it.
+- Talking over the voice silences it once the gate opens (0.2 s of sound
+  over -32 dBFS; 0.4 s until 2026-12-11). Words that take a turn stop it;
+  while the sound goes on, and for a second after it
+  (`VoiceText.recognitionLag`, `VoiceListener.wordsMayStillCome`), it stays
+  paused (up to 4 s) waiting for them, and only quiet with nothing said, or
+  a backchannel ("mm-hm", "yeah"), lets it carry on. The slow gate used to
+  stay open 1.2 s after the sound, which gave the words that second by
+  accident. Words over the voice stop it even when the pause has come and
   gone. What was heard is estimated by how much of the sentence had played,
   cut back to a whole word.
 - While the voice is paused, what it had played is the player's sample
@@ -147,7 +203,16 @@ talking. For Claude Code, the whole last message is read from its transcript
 - Timing, once a turn, to the `voice-call` log category ("timing:" lines): gate
   to first words, how far the recogniser runs behind the audio (what was fed
   less the end of each result), first words to the card, the pause to the
-  end of the turn, late results and echo drops; at the start, how long speech
+  end of the turn (from the gate's close to the turn handed on, the wait
+  for recognition included), late results and echo drops, and the
+  catch-up: `catch-up behind N ms` (how far the furthest result was short
+  of the gate's close when the pause ran out; `-` when the turn ended on
+  words with no close), `waited N ms` (how long the turn's end then waited
+  for the analyzer's finalize) and `gave up 0` or `1` (1 when it waited
+  the whole `recognitionLag`, or didn't wait as a finalize was still
+  out). The invariant, read from the log: `gave up 0` on every turn, and
+  `late results dropped 0` on the turn after it (a result for a turn
+  already handed on is counted there). At the start, how long speech
   recognition took to be ready.
 - **One timing line a reply** ("timing: reply", `VoiceText.timingLine`),
   logged once the reply is over, however it ended, as `key=value` in a fixed
@@ -162,10 +227,12 @@ talking. For Claude Code, the whole last message is read from its transcript
   Every time is whole ms after the gate closed (`ref=gate`), or the turn's
   end when the gate never closed (a voice too quiet for it), or the send
   for a session update. `quiet` is how long the user had been quiet when
-  the gate closed, measured from the buffers' own length (it used to be a
-  fixed 0.25 s added on), so `total`, quiet plus sound, is from the user
-  stopping to the first sound. `-` for what didn't happen. A gate close
-  before words whose audio begins after it (a cough, then a voice too quiet
+  the gate's close was heard: the quarter second of quiet windows and the
+  rest of the buffer it closed in, in the audio's own time (it used to be a
+  fixed 0.25 s added on, then the buffers' whole length: 1200 in every
+  reply of the first call), so `total`, quiet plus sound, is from the user
+  stopping to the first sound: expect 250 to 350. `-` for what didn't
+  happen. A gate close before words whose audio begins after it (a cough, then a voice too quiet
   for the gate) isn't theirs: the turn is timed from its end instead.
 - **Decisions are logged at `.notice`**, since macOS keeps `.notice` and
   above and drops `.info`: a day's log had none of the barge-in, interrupted
@@ -275,7 +342,11 @@ talking. For Claude Code, the whole last message is read from its transcript
   pause. Now the stretch still open when a turn is handed on is noted with
   how many of its words the turn took, and its later results lose those
   words. `SpeechAnalyzer.finalize(through:)` to close the stretch instead
-  hung in that test, and per-word times are only on final results.
+  hung in that test, and per-word times are only on final results. The
+  test program stopped feeding audio while it waited, and `finalize` waits
+  for the analyzer to consume audio up to the time it is given; in a call
+  the microphone feeds it all along. Since 2026-12-11 a turn's end asks for
+  it, bounded (above).
 - The card is small and quiet (2026-12-11): 420 wide, the turn being spoken
   sliding up on a 0.5 s spring as it wraps, its clip reaching 12pt past the
   text so a word blurring in at a line's end isn't cut off (before the
@@ -355,7 +426,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   into the session (`ask_claude_code`, `draft_for_claude_code`, and any
   acting tool not listed) waits until everything the reply said before the
   call has been played to the end, then `VoiceText.cancelWindow` (0.5 s, a
-  first value: about 0.3 s to react and 0.1 s for the gate to open) more
+  first value: about 0.3 s to react and 0.2 s for the gate to open over
+  the voice, heard up to a buffer, 0.1 s, late: no margin left) more
   (`VoiceText.announcement`, one more input to `toolDecision`). Words the
   mind writes after the call don't lengthen it, and a call with nothing
   said before it runs at once, as before. While it waits, phase 1's rules
@@ -402,9 +474,9 @@ talking. For Claude Code, the whole last message is read from its transcript
   verdict; words that take the turn stop it, and a backchannel at the turn's
   end no longer goes to the mind as a turn of its own. A reply that
   finishes while paused there is over once resumed, as a held one is once
-  released. The gate stays at its raised level (-32 dBFS) in the gap, as
-  the voice counts as audible until the reply is over: a user quieter than
-  that pauses nothing, and is heard only when their turn ends, which
+  released. The gate stays at its raised level (-32 dBFS for 0.2 s) in the
+  gap, as the voice counts as audible until the reply is over: a user
+  quieter than that pauses nothing, and is heard only when their turn ends, which
   refuses the tool if it is still waiting, but by then the window has
   usually passed and the send has gone.
 - The card starts in the bottom-left corner, 16pt in, unless it was left
@@ -457,9 +529,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   only when both hold (`VoiceText.echoVerdict`): the loudness gate opened
   since its last sound (`VoiceListener.gateOpenedSinceVoice`), and the
   words' audio begins at or after where that opening's loud run began, less
-  two of its buffers (`openingMarginBuffers`, about 43 ms). The run's start,
-  not the moment the gate said open: it needs four loud buffers, so speech
-  began before it. The words' start is the earliest start of the results the
+  two of the gate's windows (`VoiceText.openingMargin`, 40 ms; it was two
+  buffers, meant as 43 ms and in fact 0.2 s). The run's start, not the
+  moment the gate said open: it needs 0.1 s of sound, so speech began
+  before it. The words' start is the earliest start of the results the
   turn is made of. A new opening alone was tried first (885b65a6, the same
   day) and a review turned it down: recognition runs 0.3 to 1 s behind the
   audio, so words for the voice's last second arrive after it went quiet,
@@ -471,7 +544,13 @@ talking. For Claude Code, the whole last message is read from its transcript
   (`VoiceText.voiceTailGrace`): the threshold has just dropped from -32 to
   -42 dBFS and the last of the voice, heard late through the microphone,
   can open it with a run that begins inside that last sound. 0.2 s is
-  reasoned, not measured. While the voice plays, nothing changed.
+  reasoned, not measured. Since the gate opens on 0.1 s of sound
+  (2026-12-11; it took 0.4 s), the voice's last 0.1 s, heard a buffer late,
+  can open it on its own: inside the 0.2 s, so it doesn't count, and an
+  opening after it has a run that begins at most a little before the voice
+  went quiet, which with the 40 ms margin leaves only a last word under
+  about 0.1 s long inside it (with buffers it was any word in the last
+  0.5 s). While the voice plays, nothing changed.
   **The cautious form, not measured in a call.** It rests on the note
   above that a guess carries one time, where its stretch began. Whether a
   result after a silence starts at the new speech or at the end of the

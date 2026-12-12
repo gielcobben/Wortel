@@ -413,20 +413,25 @@ enum VoiceText {
     }
 
     /// How far before the start of the loud run that opened the gate words
-    /// may begin and still be counted after it, in buffers of that run: two.
+    /// may begin and still be counted after it: two of the gate's windows.
     /// Recognition may place the words' start a frame early, and the first
-    /// buffer of speech may be just under the threshold, so the run starts
-    /// a buffer late. About 43 ms at 1,024 frames and 48 kHz; far less than
-    /// the 0.2 s grace between the voice going quiet and an opening that
-    /// counts, so the voice's own words can't fall inside it.
-    static let openingMarginBuffers = 2.0
+    /// window of speech may be just under the threshold, so the run starts
+    /// a window late. It was two buffers (`openingMarginBuffers`), meant as
+    /// 43 ms; with the microphone's real 100 ms buffers it was 0.2 s
+    /// (2026-12-11). Words that begin earlier than this get the tail test,
+    /// the safe side; far less than the 0.2 s grace between the voice going
+    /// quiet and an opening that counts, so the voice's own words can't fall
+    /// inside it.
+    static let openingMargin: TimeInterval = 0.04
 
     /// How soon after the voice's last sound a gate opening may still be
     /// the voice itself. Once it is quiet the gate's threshold drops from
     /// -32 to -42 dBFS, and the microphone's buffers run a little behind
-    /// the speaker, so the last of the voice and the room's ring after it
-    /// can open the gate in the first moments. The user answering takes
-    /// longer: about 0.2 s to start and 85 ms of sound to open the gate.
+    /// the speaker (up to a buffer, 100 ms, before the gate hears them), so
+    /// the last of the voice and the room's ring after it can open the gate
+    /// in the first moments: 0.1 s of sound is enough (`Gate.openAfter`).
+    /// The user answering takes longer: about 0.2 s to start, then 0.1 s of
+    /// sound to open the gate.
     /// Still needed with the start test in `echoVerdict`: an opening made by
     /// the voice's own last sound, heard late through the microphone, has a
     /// loud run that begins inside that sound, and its words could count as
@@ -447,6 +452,115 @@ enum VoiceText {
         guard let last = words(trimmed).last else { return 0.7 }
         if trimmed.hasSuffix(",") || continuing.contains(last) { return 1.5 }
         return 0.7
+    }
+
+    /// How long after the audio speech recognition may still hand over its
+    /// words: a first value. In the owner's first call (2026-12-11) guesses
+    /// came in bursts about a second apart, each reaching the audio fed by
+    /// then, and a turn's first words came up to 1 s after the gate opened.
+    /// The gate used to take 1.2 s to close, which hid this; it now closes
+    /// in a quarter second, so what waited on that slowness waits on this.
+    /// The end of a turn waits at most this long for recognition to catch up
+    /// (`VoiceListener`), so a stuck recogniser costs a turn no more than the
+    /// slow gate always did. A sound over the voice is judged no sooner than
+    /// this after the gate closed (`VoiceCall.confirmBargeIn`), and a session
+    /// update isn't told in that time (`VoiceCall.deliverUpdates`).
+    static let recognitionLag: TimeInterval = 1.0
+
+    // MARK: - The loudness gate
+
+    /// Says when someone starts and stops talking, from the microphone's
+    /// loudness alone, sooner than words can (`VoiceListener`). Stepped once
+    /// a window of about 20 ms (`windows(in:)`, measured on the audio
+    /// thread by `VoiceAudio`) with the window's loudness and length, so it
+    /// counts time, not buffers, whatever length the device hands over.
+    ///
+    /// It counted buffers until 2026-12-11: four loud to open and twelve
+    /// quiet to close, written for 1,024-frame buffers (21 ms). The
+    /// microphone hands over 100 ms whatever size is asked for, so it took
+    /// 0.4 s to open and 1.2 s to close (`quiet=1200` in every reply of the
+    /// owner's first call), and a turn ended 1.9 s after the user stopped.
+    ///
+    /// "Loud" is each window on its own against the threshold, and a run is
+    /// broken by one window the other way, as it was with buffers. Not a
+    /// running mean: a key click (about 15 ms) is one or two loud windows,
+    /// far short of the 0.1 s it takes to open, where a mean would spread
+    /// it over the mean's length; the closure of a stop (up to about 0.1 s)
+    /// and the dip between syllables are far short of the 0.25 s of quiet it
+    /// takes to close, so they need no smoothing; and a mean would keep the
+    /// last syllable in it and close every turn later by its length. The
+    /// cost: one quiet window in the first 0.1 s of a word starts the
+    /// opening again (it opens a little later), and one click in the 0.25 s
+    /// of quiet starts the close again. Over the voice, one window lifted by
+    /// a burst of its echo can't make a run on its own, where a 100 ms mean
+    /// could be lifted over the threshold by it.
+    ///
+    /// The thresholds were set against the 100 ms buffers' loudness; a
+    /// vowel's 20 ms is louder than that and a consonant's quieter, so a
+    /// voice near -42 dBFS may open a little later than it did. Every value
+    /// here is a first value, to be set from recorded turns.
+    struct Gate {
+        /// Loudness, in dBFS after voice processing, that counts as talking.
+        /// Higher while the voice is speaking, so what the echo cancellation
+        /// leaves of it isn't taken for the user.
+        static let talkingLevel: Float = -42
+        static let talkingLevelOverVoice: Float = -32
+        /// How long a run of loud windows opens it: 0.1 s in silence. Over
+        /// the voice twice that, the cautious side: the gate opening on the
+        /// voice's own echo pauses the voice for nothing, which is worse than
+        /// a voice that takes 0.2 s to give way. With buffers it was 0.4 s
+        /// either way.
+        static let openAfter: TimeInterval = 0.1
+        static let openAfterOverVoice: TimeInterval = 0.2
+        /// How long a run of quiet windows closes it.
+        static let closeAfter: TimeInterval = 0.25
+        /// About how long a window is, and the most windows a buffer is cut
+        /// into (a longer buffer gets longer windows, still right).
+        static let window: TimeInterval = 0.02
+        static let maxWindows = 64
+
+        /// How many windows a buffer of `seconds` is cut into: as near 20 ms
+        /// each as whole windows allow, at least one. 100 ms is five, a
+        /// 1,024-frame buffer at 48 kHz (21 ms) one.
+        static func windows(in seconds: TimeInterval) -> Int {
+            min(maxWindows, max(1, Int((seconds / window).rounded())))
+        }
+
+        /// The gate opened or closed: `run` is how long the run that changed
+        /// it lasted (the sound before an opening, the quiet before a
+        /// close), and `at` where it changed, in seconds stepped through.
+        struct Change: Equatable {
+            let talking: Bool
+            let run: TimeInterval
+            let at: TimeInterval
+            /// Where that run began.
+            var runStart: TimeInterval { at - run }
+        }
+
+        private(set) var talking = false
+        /// Seconds stepped through so far.
+        private(set) var elapsed: TimeInterval = 0
+        private var run: TimeInterval = 0
+
+        /// One window: its loudness in dBFS, its length, and whether the
+        /// voice is speaking. The change it makes, if any.
+        mutating func step(level: Float, seconds: TimeInterval, overVoice: Bool) -> Change? {
+            elapsed += seconds
+            let loud = level > (overVoice ? Self.talkingLevelOverVoice : Self.talkingLevel)
+            guard loud != talking else {
+                run = 0
+                return nil
+            }
+            run += seconds
+            let needed = talking ? Self.closeAfter : overVoice ? Self.openAfterOverVoice : Self.openAfter
+            // A hair under, so five windows of 20 ms make 0.1 s whatever
+            // the rounding.
+            guard run >= needed - 1e-6 else { return nil }
+            talking.toggle()
+            let change = Change(talking: talking, run: run, at: elapsed)
+            run = 0
+            return change
+        }
     }
 
     // MARK: - Tools and withdrawn turns
@@ -507,8 +621,10 @@ enum VoiceText {
     /// How long after the words before an acting tool have been played the
     /// tool still waits, for the user to stop it: a first value, to be set
     /// from real calls. A person needs about 0.3 s to react to what they
-    /// hear, and the loudness gate about 0.1 s to open on it (four buffers),
-    /// which pauses the voice and makes the tool wait for the verdict.
+    /// hear, and the loudness gate 0.2 s to open on it (the voice counts as
+    /// audible in the gap, `Gate.openAfterOverVoice`), heard up to a buffer
+    /// (0.1 s) late, which pauses the voice and makes the tool wait for the
+    /// verdict. That is 0.5 to 0.6 s: no margin left.
     static let cancelWindow: TimeInterval = 0.5
 
     /// How long the voice may make no progress (no audio made or played,
@@ -579,9 +695,10 @@ enum VoiceText {
     /// `kind ref quiet end sent text made sound total tool tools waited holds outcome`. Every
     /// time is whole milliseconds after `ref`: the gate closing (`gate`), or
     /// with no gate close the turn's end (`end`), or for a session update the
-    /// send (`sent`). `quiet` is the quiet the gate waited through, so
-    /// `total` (quiet plus sound) runs from the user stopping to the first
-    /// sound. `-` for what didn't happen. Times and counts only: the line
+    /// send (`sent`). `quiet` is the quiet the gate waited through, and the
+    /// rest of the buffer it closed in (the gate hears of a buffer only once
+    /// it is whole), so `total` (quiet plus sound) runs from the user
+    /// stopping to the first sound. `-` for what didn't happen. Times and counts only: the line
     /// never carries what was said.
     static func timingLine(_ timing: ReplyTiming, outcome: String) -> String {
         let ref: String

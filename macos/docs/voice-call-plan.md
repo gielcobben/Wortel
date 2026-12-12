@@ -207,6 +207,35 @@ and the history scrolled, fade out at the card's own top edge. Worth
 saying back: whether the catch is too eager or too shy, and whether the
 centre place gets in the way.
 
+**Mute** (built 2026-12-12, the card drawn off screen only, not tried in
+a call). With Record This Call on and the log open:
+
+1. Press the mic (left of the moon) while the voice is mid-sentence: it
+   stops at once, the mic is lit and struck through, the label says
+   "Muted. Say “Hey Claude” to unmute", and the card stays where it is,
+   Wortel in front or not. Talk to someone in the room for a while:
+   nothing is sent, and the card doesn't pulse at you.
+2. Press the mic again: no "I'm here.", the label says "Unmuted" for two
+   seconds, then Listening. Mute again and say "hey Claude": it is a
+   wake by voice ("I'm here.", or an answer if you said more).
+3. Mute, then ask Claude Code something from the terminal and let it
+   finish: the voice stays quiet (the label's tooltip says there is news,
+   the log `sleep: muted, a session update is held`). Unmute: it tells
+   you.
+4. Mute, then press the moon: the moon lights, the mic goes out, the label
+   says Sleeping, and with Wortel in front the card tucks into the
+   titlebar's button. Press the moon (or the mic) to wake it: "I'm here."
+5. Say "hold on a minute": the voice says you can say hey Claude or press
+   the mute button, then the call is muted, the card in place.
+6. Muted, look at the titlebar's call button (a struck-through mic, orange
+   dot, "Click to unmute") and the menu bar's item ("Muted · session",
+   "Unmute Voice Call"); click either: unmuted, without a word.
+7. With the history open, mute and unmute: it stays open. Move and resize
+   the card while muted: nothing different.
+8. After the call, the recording's events file has `mute` and `unmute
+   by=card` or `by=voice`, and `sleep` where the moon turned a mute into
+   a sleep.
+
 **After phase 4**: listed with its steps.
 
 ---

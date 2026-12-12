@@ -23,7 +23,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only: model, voice (picked from those installed, heard once when picked; the best installed unless set), language (`SpeechTranscriber.supportedLocales`; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
-| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep), and the sleep and hang-up buttons |
+| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the mute, sleep and hang-up buttons |
 
 Claude Code's results come in through `SessionManager.raiseReported`, the one
 funnel for what an agent reports, and are told as their gist when nobody is
@@ -789,7 +789,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   shadow (measured 2026-12-11 by rendering the card off screen).
 - Every status is the row's one label, in place of the state (`VoiceCallCard.status`):
   "Preparing speech recognition", "Starting Claude", "Voice: Ava" (for
-  3 s), "Ending the call", "Sleeping. Say Hey Claude to wake", a call
+  3 s), "Ending the call", "Sleeping. Say Hey Claude to wake", "Muted.
+  Say Hey Claude to unmute", a call
   waiting ("docs is calling", with Later and End & Answer beside it), and
   "Recording this call" in place of Listening while a call is recorded
   ("Recording a call", below). What
@@ -824,10 +825,14 @@ talking. For Claude Code, the whole last message is read from its transcript
   (2026-12-11): `end_call` hangs up once its goodbye has been spoken;
   `sleep` stops taking turns once its last sentence has been spoken, until a
   turn opens with a wake phrase (`VoiceText.afterWake`: the name, alone or
-  after a greeting, wake up, I'm back and a few more), or until Claude Code reports, which wakes it to say
-  so (since the same day; "Call back" below); what the user says while
-  asleep is sent nowhere, and the audio is heard on this Mac only, as
-  always. Talking over the goodbye or the sleep line calls either off.
+  after a greeting, wake up, I'm back and a few more), or until the card's
+  mic is pressed; what the user says while asleep is sent nowhere, and
+  the audio is heard on this Mac only, as always. Talking over the
+  goodbye or the sleep line calls either off. Since 2026-12-12 the
+  break it asks for is a mute (below, "Muted"): the card stays in view,
+  and what Claude Code reports meanwhile is held and told once the user
+  is back. Before, a report woke it to say so, as the moon's sleep still
+  does ("Call back" below).
   `call_back_when_done` hangs up the same way, and Wortel rings when the
   session reports ("Call back"). `read_claude_code_session` reads back
   through the whole conversation in the session's Claude Code (the user's
@@ -985,7 +990,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   while the button is down, and the 2 s count from letting go. The place
   remembered for the next call is the card at rest; the panel never takes
   the keyboard, so there is no Escape and no selection. Not while ringing,
-  missed, failed, ended or docked; asleep it opens. An old turn keeps its
+  missed, failed, ended or docked; asleep or muted it opens. An old turn keeps its
   final text only, 200 turns at most, taken from the card's own lines, not
   the call's record, so a call that carries on from an earlier one starts
   with none; and a finished turn doesn't leave while the history is open.
@@ -1012,20 +1017,57 @@ talking. For Claude Code, the whole last message is read from its transcript
   are one element whose value is the text and which is not announced (the
   voice says it aloud already), the row's label and each button are read,
   and an incoming call, a call waiting, a missed call, a failed call,
-  falling asleep and waking are announced once each. Read from the
+  falling asleep and waking, and muting and unmuting ("Muted",
+  "Unmuted") are announced once each. Read from the
   accessibility tree, not heard with VoiceOver (2026-12-11). The row's
   small meter is the only sign of listening: a ribbon of the last ten
   seconds of sound, and before it a wave that came forward when the call
   was quiet, were tried and taken out. The end button is a small red pill.
 - Asleep, the card dims, a moon stands in for the meter, and a moon button
   beside the red pill puts the voice to sleep at once (stopping what it was
-  saying or about to say) or wakes it (`VoiceCall.toggleSleep`). A call
-  that failed or ended has no moon button. A wake
+  saying or about to say) or wakes it (`VoiceCall.press`). A call
+  that failed or ended has no moon button, nor a mic. A wake
   phrase wakes the call the moment it is recognized, not when the turn ends;
   a turn that was only the phrase is answered "I'm here." on this Mac, with
   no call to the mind, and one with more is answered by the mind as usual.
   Before, waking waited for the end of the turn and then a reply from the
   mind: about two seconds before anything was heard.
+- **Muted** (2026-12-12, asked for to talk to someone in the room
+  mid-call). A mic button left of the moon, the same small capsule, mutes
+  the call at once, as the moon puts it to sleep, and a second press
+  unmutes it. Muted is asleep with a flag (`VoiceCall.muted`,
+  `VoiceText.Quiet`): the same state (`State.sleeping`), the voice
+  stopped, a turn under way dropped, the room ignored but for the wake
+  phrase, a recording running on. Its own look: the mic lit and struck
+  through (`microphone.slash.fill`, swapped with the system's replace
+  transition), the same mic standing in for the meter, the label "Muted.
+  Say “Hey Claude” to unmute", the card dimmed as asleep, and the card
+  staying where it is: it never shrinks into the titlebar's call button,
+  Wortel in front or not (`VoiceText.cardPlace`). The rules are in
+  `VoiceText` and tested: the mic mutes and unmutes; the moon puts a
+  call to sleep, a muted one too (the same state, now with the sleeping
+  look, so it may tuck away); either wakes a call asleep; the mic is lit
+  only muted and the moon only asleep (`quietStep`, `isLit`). The mic's
+  tooltip and VoiceOver label say what a press does: Mute, Unmute, or
+  Wake while asleep. Unmuted by a click (the mic, the titlebar's button,
+  the menu bar) the voice says nothing aloud, unlike "I'm here." after a
+  sleep: the label says "Unmuted" for 2 s and VoiceOver announces it. By
+  the wake phrase it is a wake by voice, and the mind's note says it was
+  muted. What Claude Code reports while muted is held, not woken for
+  (`VoiceText.updateWakes`): the label's tooltip says there is news, and
+  it is told on unmuting, as held updates are after a wake from the
+  card. Talked to while muted, the card doesn't nudge with how to wake
+  (`hintsWhenTalkedTo`): talking to the room is the point. A break the
+  person asks for out loud (the `sleep` tool) is a mute too. Muting while
+  ringing, starting, failed or ended does nothing, as the moon.
+- The row's label keeps its room: the session's name after it is whole,
+  cut short to no fewer than 44pt, or left out with its gap
+  (`TitleFit`). With the mic, a quiet label and the recording dot at 420
+  wide, the name was drawn as a stray letter or two and the label was cut
+  ("Muted. Say “Hey Claude” to un..."), rendered off screen 2026-12-12.
+  The gap before the buttons is at least 16pt (it was 24). The name is
+  one view throughout, so coming back it slides along the row as before:
+  chosen among views, it flew in from the card's corner.
 - Each of the voice's tools that takes a moment shows in the row's label
   while it runs, in place of the state, with a symbol: "Sending to Claude
   Code" (a paper plane), "Typing for Claude Code" (a keyboard, a draft),
@@ -1123,7 +1165,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   end no longer goes to the mind as a turn of its own. A reply that
   finishes while paused there is over once resumed, as a held one is once
   released. Put to sleep in the gap, the mind is told what was heard, as
-  over the voice (`toggleSleep` asks `isInReply`).
+  over the voice (`VoiceCall.quietNow` asks `isInReply`; muted too).
 - **The voice is audible only while sound comes out**
   (`VoiceSpeaker.isAudible`, 2026-12-11): the player running, not paused,
   with audio queued. It is the one source for
@@ -1159,19 +1201,21 @@ talking. For Claude Code, the whole last message is read from its transcript
   menu bar at most.
 - Wortel's menu bar item (`MenuBarItem`) has the call too: Start Voice
   Call with any session, from any app, without bringing Wortel forward;
-  during a call its state and the session, Show Voice Call (Wortel in front
-  with that session, and the card), Put to Sleep or Wake, Record This Call
+  during a call its state and the session ("Muted" for a mute), Show Voice
+  Call (Wortel in front with that session, and the card), Put to Sleep,
+  Wake, or Unmute for a mute, Record This Call
   ("Recording a call", below), and End; ringing,
   Answer and Decline; with a missed call, Call Back. Beside the mark, the
-  titlebar button's dot: green in a call or ringing, orange asleep, red
-  missed.
+  titlebar button's dot: green in a call or ringing, orange asleep or
+  muted, red missed.
 - The titlebar's trailing corner has a call button (`VoiceCallButton`): a
   phone that starts a call with the session in front (as ⌃⌘T), filled with
   a green dot during one, where a click puts the call to sleep, and while
   asleep a moon with an orange dot (the Mac's mic-in-use colour: the mic
   is on, listening for the wake phrase), the same still dot as the running
   list's, where a click
-  wakes it. Asleep, the card shrinks into that button, the window moving to
+  wakes it; muted, a struck-through mic with the same dot, the tooltip
+  saying so, where a click unmutes. Asleep, the card shrinks into that button, the window moving to
   it as the card scales down and fades (`VoiceCallCard.shrink`), and grows
   back out of it on waking. Only while the button can be seen, Wortel in
   front with that window showing (`VoiceText.cardPlace`): otherwise the
@@ -1243,7 +1287,8 @@ talking. For Claude Code, the whole last message is read from its transcript
 - Talked to while asleep, without the wake phrase, the card comes forward
   for a moment (a soft lift of its opacity and scale) and says how to wake
   it: once a whole turn has ended without the phrase, and at most every 20 s
-  (`VoiceCall.sleepHintEvery`), never on each word.
+  (`VoiceCall.sleepHintEvery`), never on each word. Not while muted: the
+  label already says how to unmute, and the person is talking to the room.
 - Measured 2026-12-11 (`claude` 2.1.345, Haiku 5.5, Wortel's own
   `VoiceToolServer` and the brain in a test program): first words 1.0 to
   1.1 s after a turn with a tool call, 0.35 to 0.5 s after a plain turn in a
@@ -1321,7 +1366,7 @@ real gate and turn end. Debug builds only, as the call is.
   (`VoiceCall.setRecording`), while the call is on and awake (listening,
   thinking or speaking). Every call starts unrecorded and nothing about it
   is stored. On starts a file there; off closes it, and on again starts
-  another. It goes on through sleep and waking (2026-12-12: it used to end
+  another. It goes on through sleep and waking, and a mute and an unmute (2026-12-12: it used to end
   at sleep, and the owner's failed wakes that morning weren't in it), and
   can be unticked asleep. The call ending, failing, a hang-up and End &
   Answer end it (`VoiceListener.stop`), and so does a quit: the call isn't
@@ -1373,7 +1418,12 @@ real gate and turn end. Debug builds only, as the call is.
   - `echo dropped words=N`;
   - `sleep`, `wake by=voice|card`, and `asleep ignored words=N
     greeting=yes|no name=yes|no` for each turn heard asleep that didn't
-    wake it (its shape, `VoiceText.wakeShape`);
+    wake it (its shape, `VoiceText.wakeShape`); a mute is `mute` and
+    `unmute by=voice|card` (2026-12-12), its ignored turns the same
+    `asleep ignored` line, and a mute the moon turns into a sleep `sleep`.
+    The log has `sleep: muted`, `sleep: unmuted by voice|from the card`,
+    `sleep: a mute became a sleep` and `sleep: muted, a session update is
+    held`. The replay reads none of these;
   - `level turn median= peak= windows=` at a turn's end: how loud the
     microphone's windows were while the gate was open for it, in whole
     dBFS; `level shut median= peak= windows= voice=on|off words=N` for
@@ -2161,11 +2211,14 @@ the answers the owner gave; not yet tried by the owner in a call.
 
 ### Asleep: the voice wakes itself
 
-A call asleep (`sleep`) wakes by itself on any update from its session (a
-finished turn, a question, an approval, an error) and says it
-(`VoiceCall.queueUpdate`). A finished turn only when Settings, Voice,
-"Say when Claude Code finishes" is on, as when awake. The call never
-closed, so nothing rings.
+A call asleep (the moon, or the titlebar's call button) wakes by itself on
+any update from its session (a finished turn, a question, an approval, an
+error) and says it (`VoiceCall.queueUpdate`). A finished turn only when
+Settings, Voice, "Say when Claude Code finishes" is on, as when awake. The
+call never closed, so nothing rings. A muted call doesn't: the update is
+held and told when it is unmuted (2026-12-12, "Muted" above). A break
+asked for out loud, through the `sleep` tool, is a mute since then, so
+"hold on" no longer wakes for a report; the moon does.
 
 ### Hung up: Wortel rings
 

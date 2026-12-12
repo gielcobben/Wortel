@@ -21,8 +21,10 @@ import SwiftUI
 @MainActor
 final class VoiceCallCard {
     var onClose: (() -> Void)?
-    /// The moon: asleep, or awake again (`VoiceCall.toggleSleep`).
+    /// The moon: asleep, or awake again (`VoiceCall.press`).
     var onSleep: (() -> Void)?
+    /// The mic: muted, or unmuted (`VoiceCall.press`).
+    var onMute: (() -> Void)?
     /// A call waiting: End & Answer, and Later.
     var onSwitch: (() -> Void)?
     var onLater: (() -> Void)?
@@ -94,6 +96,7 @@ final class VoiceCallCard {
         model.title = title
         model.onClose = { [weak self] in self?.onClose?() }
         model.onSleep = { [weak self] in self?.onSleep?() }
+        model.onMute = { [weak self] in self?.onMute?() }
         model.onSwitch = { [weak self] in self?.onSwitch?() }
         model.onAccept = { [weak self] in self?.onAccept?() }
         model.onCallBack = { [weak self] in self?.onCallBack?() }
@@ -189,7 +192,7 @@ final class VoiceCallCard {
     private func place() {
         guard let panel, model.shown else { return }
         let button = Self.buttonFrame?()
-        switch VoiceText.cardPlace(asleep: model.state == .sleeping, buttonInView: button != nil) {
+        switch VoiceText.cardPlace(quiet: model.quietLook, buttonInView: button != nil) {
         case .inButton:
             if !inButton, let button { shrink(panel, into: button) }
         case .out:
@@ -911,14 +914,20 @@ final class VoiceCallCard {
         CGFloat(min(1, max(0, (db + 55) / 40)))
     }
 
-    func show(state: VoiceCall.State) {
-        if state != model.state {
+    /// The call's state, and whether its sleep is a mute: the same state
+    /// with its own look (`VoiceText.Quiet`).
+    func show(state: VoiceCall.State, muted: Bool = false) {
+        let muted = state == .sleeping && muted
+        let was = model.quietLook
+        if state != model.state || muted != model.muted {
             model.lastActivity = Date()
             if state == .sleeping {
-                announce("Asleep", priority: .low)
-            } else if model.state == .sleeping, state != .ended {
-                announce("Awake", priority: .low)
+                announce(VoiceText.quietAnnouncement(muted ? .muted : .asleep), priority: .low)
+            } else if let was, state != .ended {
+                announce(VoiceText.backAnnouncement(from: was), priority: .low)
             }
+        }
+        if state != model.state {
             // A status that lasts until the state changes goes with it; one
             // timed stays its time, unless the voice is under way.
             if model.status?.timed == false || state == .thinking || state == .speaking {
@@ -926,6 +935,7 @@ final class VoiceCallCard {
             }
         }
         model.state = state
+        model.muted = muted
         // An ended call has no history to read; asleep, it has.
         if state == .ended { model.closeHistory() }
         place()
@@ -1337,6 +1347,14 @@ final class VoiceCallModel {
     var pulse = 0
     /// Shrinking into the call button, or out of it.
     var docked = false
+    /// Asleep, and the sleep is a mute: the mic lit, the card in place
+    /// (`VoiceCallCard.show(state:muted:)`).
+    var muted = false
+    /// Muted, asleep, or neither (not `quiet`, which is the label coming
+    /// forward after a while of nothing said).
+    var quietLook: VoiceText.Quiet? {
+        state == .sleeping ? (muted ? .muted : .asleep) : nil
+    }
     /// Shown in the label in place of the state while it lasts.
     var activity: Activity?
     /// The call is being recorded (`VoiceCallCard.recording`).
@@ -1570,6 +1588,7 @@ final class VoiceCallModel {
     @ObservationIgnored private var overSince: (id: Int, at: Date)?
     var onClose: (() -> Void)?
     var onSleep: (() -> Void)?
+    var onMute: (() -> Void)?
     var onSwitch: (() -> Void)?
     var onLater: (() -> Void)?
     var onAccept: (() -> Void)?
@@ -2117,7 +2136,7 @@ struct VoiceCallCardView: View {
             if model.recording, model.state == .listening {
                 return ("Recording this call", "Kept on this Mac for 30 days, and never sent anywhere.")
             }
-            return (model.state.rawValue, nil)
+            return (model.quietLook?.rawValue ?? model.state.rawValue, nil)
         }
     }
 
@@ -2142,23 +2161,33 @@ struct VoiceCallCardView: View {
                     .transition(.opacity)
                     .accessibilityHidden(true)
             }
-            Text(label.text)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(model.quiet ? .primary : .secondary)
-                .lineLimit(1)
-                .contentTransition(.opacity)
-                .help(label.detail ?? "")
-                .layoutPriority(1)
-                // The label and which session it is with, as one thing.
-                .accessibilityLabel(spokenLabel(showsTitle && !title.isEmpty ? "\(label.text), \(title)" : label.text))
-            if showsTitle {
-                Text(title)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.tertiary)
+            // The label and the session's name, with no gap of the row's
+            // own when the name is left out.
+            HStack(spacing: 0) {
+                Text(label.text)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(model.quiet ? .primary : .secondary)
                     .lineLimit(1)
-                    .accessibilityHidden(true)
+                    .contentTransition(.opacity)
+                    .help(label.detail ?? "")
+                    .layoutPriority(1)
+                    // The label and which session it is with, as one thing.
+                    .accessibilityLabel(spokenLabel(showsTitle && !title.isEmpty ? "\(label.text), \(title)" : label.text))
+                if showsTitle {
+                    // Whole, or cut short with room for a few letters and the
+                    // ellipsis, or left out with its gap: squeezed by a long
+                    // label and the three buttons at 420, it was drawn as a
+                    // stray letter or two (rendered 2026-12-12). VoiceOver
+                    // reads it with the label.
+                    CardSessionName(title: title)
+                        .accessibilityHidden(true)
+                }
             }
-            Spacer(minLength: 8)
+            .layoutPriority(1)
+            // At least the row's own gap either side: 16pt to the buttons.
+            // It was 24 with two buttons; with the mic as well, the muted
+            // label and the recording dot need the 8 (rendered 2026-12-12).
+            Spacer(minLength: 0)
             buttons
         }
         .frame(height: Self.rowHeight)
@@ -2181,6 +2210,8 @@ struct VoiceCallCardView: View {
                 ("phone.arrow.down.left", Color(nsColor: .systemGreen))
             } else if let activity = model.activity {
                 (activity.symbol, Color.secondary)
+            } else if model.quietLook == .muted {
+                ("microphone.slash.fill", Color.secondary)
             } else if model.state == .sleeping {
                 ("moon.fill", Color.secondary)
             } else {
@@ -2236,8 +2267,13 @@ struct VoiceCallCardView: View {
                 }
                 .transition(.opacity)
             } else if model.failure == nil, model.state != .ended {
-                // Nothing to put to sleep once the call has failed or ended.
-                SleepButton(asleep: model.state == .sleeping, action: { model.onSleep?() })
+                // Nothing to mute or put to sleep once the call has failed
+                // or ended. The mic first, so the red pill is the moon's
+                // neighbour, not the mute's: a call was ended by a click
+                // meant for the button beside it (2026-12-12).
+                QuietButtonView(button: .mic, quiet: model.quietLook, action: { model.onMute?() })
+                    .transition(.opacity)
+                QuietButtonView(button: .moon, quiet: model.quietLook, action: { model.onSleep?() })
                     .transition(.opacity)
             }
             EndButton(help: "End Call (\u{2303}\u{2318}T)", action: { model.onClose?() })
@@ -2912,30 +2948,81 @@ private struct CardMaterial: NSViewRepresentable {
     }
 }
 
-/// Beside the red pill: the moon that puts the voice to sleep, filled
-/// while it is asleep, and a click wakes it.
+/// The session's name after the row's label (`TitleFit`), faded out while
+/// it is left out. One view throughout, so a name coming back slides along
+/// the row from where it was: chosen among views (`ViewThatFits`), the new
+/// one flew in from the card's corner (rendered 2026-12-12).
 @available(macOS 26.0, *)
-private struct SleepButton: View {
-    let asleep: Bool
+private struct CardSessionName: View {
+    let title: String
+    @State private var shown = true
+
+    var body: some View {
+        TitleFit(gap: 8, shortest: 44) {
+            Text(title)
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .opacity(shown ? 1 : 0)
+                .animation(.easeInOut(duration: 0.2), value: shown)
+        }
+        .clipped()
+        .onGeometryChange(for: Bool.self) { $0.size.width > 0 } action: { shown = $0 }
+    }
+}
+
+/// Lays out the session's name after a gap: whole when there is room,
+/// cut short to no fewer than `shortest` points, or nothing, gap and all,
+/// so the label beside it keeps the room.
+private struct TitleFit: Layout {
+    let gap: CGFloat
+    let shortest: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let name = subviews.first else { return .zero }
+        let whole = name.sizeThatFits(.unspecified)
+        let room = (proposal.width ?? whole.width + gap) - gap
+        guard room >= min(whole.width, shortest) else { return CGSize(width: 0, height: whole.height) }
+        return CGSize(width: gap + min(room, whole.width), height: whole.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let name = subviews.first else { return }
+        let width = max(0, bounds.width - gap)
+        name.place(at: CGPoint(x: bounds.minX + gap, y: bounds.midY), anchor: .leading,
+                   proposal: ProposedViewSize(width: width, height: bounds.height))
+    }
+}
+
+/// Beside the red pill: the mic that mutes the call, and the moon that
+/// puts it to sleep. Each is lit, on a stronger fill, while it is the one
+/// in effect (`VoiceText.isLit`); a click undoes it, and either wakes a
+/// call asleep (`VoiceText.quietStep`). The mic is struck through while
+/// muted, swapping as the system swaps a symbol.
+@available(macOS 26.0, *)
+private struct QuietButtonView: View {
+    let button: VoiceText.QuietButton
+    let quiet: VoiceText.Quiet?
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
+        let lit = VoiceText.isLit(button, quiet: quiet)
+        let label = VoiceText.quietButtonLabel(button, quiet: quiet)
         Button(action: action) {
-            // Filled either way (2026-12-11: the outline read as thin); lit
-            // and on a stronger fill while asleep.
-            Image(systemName: "moon.fill")
+            // Filled either way (2026-12-11: the outline read as thin).
+            Image(systemName: VoiceText.quietButtonSymbol(button, quiet: quiet))
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(asleep ? Color.primary : Color.secondary)
+                .foregroundStyle(lit ? Color.primary : Color.secondary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 28, height: 26)
-                .background(Capsule().fill(Color.primary.opacity(asleep ? 0.14 : (hovering ? 0.08 : 0.06))))
+                .background(Capsule().fill(Color.primary.opacity(lit ? 0.14 : (hovering ? 0.08 : 0.06))))
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScale())
         .onHover { hovering = $0 }
-        .help(asleep ? "Wake" : "Sleep")
-        .accessibilityLabel(asleep ? "Wake" : "Sleep")
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 

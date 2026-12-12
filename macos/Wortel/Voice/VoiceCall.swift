@@ -60,13 +60,36 @@ final class VoiceCall {
 
     private(set) var state: State = .starting {
         didSet {
-            panel.show(state: state)
+            panel.show(state: state, muted: muted)
             // A new state takes its status away; switching, the label
             // still says so.
             if audio.isSwitching, state != .ended, oldValue != state { panel.status(Self.switchingLabel) }
             NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+            // A mute is a sleep's look: it goes with the sleep.
+            if state != .sleeping { muted = false }
         }
     }
+
+    /// Asleep, and this sleep is a mute (the card's mic, or the person
+    /// asking for a break: 2026-12-12): the same state and the same
+    /// listening, with its own look, the card staying in place, and session
+    /// updates held until unmuted (`VoiceText.Quiet`). Set before the state
+    /// on the way in; false whenever the call isn't asleep.
+    private(set) var muted = false {
+        didSet {
+            guard muted != oldValue, state == .sleeping else { return }
+            panel.show(state: state, muted: muted)
+            NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+        }
+    }
+
+    /// Muted, asleep, or neither.
+    var quiet: VoiceText.Quiet? {
+        state == .sleeping ? (muted ? .muted : .asleep) : nil
+    }
+
+    /// The state in a word, for the menu bar: "Muted" for a mute.
+    var stateWord: String { quiet?.rawValue ?? state.rawValue }
 
     private(set) weak var session: Session?
     /// The report this call calls back about (`VoiceCallback`): rung for,
@@ -123,6 +146,8 @@ final class VoiceCall {
     /// Woken in the middle of a turn, by a wake phrase heard as it was said:
     /// the turn, when it ends, is what came after the phrase.
     private var wokeThisTurn = false
+    /// And it was a mute the phrase ended, for the mind's note.
+    private var wokeFromMute = false
     /// When the card last reminded the user how to wake the voice: at most
     /// once every `sleepHintEvery`, after a whole turn without the phrase.
     private var lastSleepHint: Date?
@@ -192,7 +217,8 @@ final class VoiceCall {
         self.incoming = incoming
         self.panel = card ?? VoiceCallCard()
         panel.onClose = { [weak self] in self?.end(by: "the card's button") }
-        panel.onSleep = { [weak self] in self?.toggleSleep() }
+        panel.onSleep = { [weak self] in self?.press(.moon) }
+        panel.onMute = { [weak self] in self?.press(.mic) }
         panel.onAccept = { [weak self] in self?.answer() }
         panel.onSwitch = { [weak self] in
             guard let self, let waiting = self.waiting else { return }
@@ -986,7 +1012,9 @@ final class VoiceCall {
                 let greeting = shape.greeting ? "yes" : "no", name = shape.nameSecond ? "yes" : "no"
                 VoiceAudio.log.notice("sleep: a turn without a wake phrase, ignored (\(shape.words, privacy: .public) words, opens with a greeting: \(greeting, privacy: .public), a name-like word second: \(name, privacy: .public))")
                 listener.mark("asleep ignored words=\(shape.words) greeting=\(greeting) name=\(name)")
-                if lastSleepHint.map({ Date().timeIntervalSince($0) > Self.sleepHintEvery }) ?? true {
+                // Muted, talking to the room is the point: no nudge.
+                if let quiet, VoiceText.hintsWhenTalkedTo(quiet),
+                   lastSleepHint.map({ Date().timeIntervalSince($0) > Self.sleepHintEvery }) ?? true {
                     lastSleepHint = Date()
                     panel.hintAsleep()
                 }
@@ -1017,7 +1045,8 @@ final class VoiceCall {
             }
             asked = .turn(turn)
             beginReply("wake", end: end)
-            brain.userSaid("(You were asleep; the user just woke you.) " + rest, state: sessionState())
+            let note = wokeFromMute ? "(You were muted; the user just unmuted you.) " : "(You were asleep; the user just woke you.) "
+            brain.userSaid(note + rest, state: sessionState())
             listener.turnWasTheUsers()
             return
         }
@@ -1529,10 +1558,18 @@ final class VoiceCall {
     }
 
     /// Asleep, an update wakes the voice to say it (asked for 2026-12-11):
-    /// a finished turn, a question, an approval or an error.
+    /// a finished turn, a question, an approval or an error. Muted, it is
+    /// held and told on unmuting (`VoiceText.updateWakes`): the person is
+    /// talking to someone in the room, and waking would listen to them.
     private func queueUpdate(_ text: String) {
         pendingUpdates.append(text)
-        if state == .sleeping {
+        if let quiet {
+            guard VoiceText.updateWakes(quiet) else {
+                VoiceAudio.log.notice("sleep: muted, a session update is held (\(self.pendingUpdates.count, privacy: .public) held)")
+                // The label's tooltip says there is news.
+                showQuiet()
+                return
+            }
             VoiceAudio.log.notice("sleep: woken by a session update")
             wake(byVoice: false)
             return
@@ -1625,9 +1662,9 @@ final class VoiceCall {
                 If the user talks over the goodbye, the call stays open.
                 """
         case VoiceBrain.sleepTool:
-            setAfterSpeaking(.sleep, noted: "(went to sleep)")
+            setAfterSpeaking(.sleep, noted: "(muted, for a break)")
             VoiceAudio.log.notice("tools: \(VoiceBrain.sleepTool, privacy: .public), once this reply is spoken")
-            return "You go to sleep once this reply has been spoken. The user wakes you by saying hey Claude, or wake up, and you wake by yourself when Claude Code finishes, asks something or hits an error."
+            return "You go quiet once this reply has been spoken: the call is muted and you hear nothing until the user says hey Claude or wake up, or presses the mute button on the card. What Claude Code reports meanwhile is told to you when they are back."
         case VoiceBrain.readSessionTool:
             let query = input["query"] as? String ?? ""
             let last = (input["last"] as? Int) ?? (input["last"] as? Double).map { Int($0) } ?? (query.isEmpty ? 6 : 8)
@@ -1799,16 +1836,57 @@ final class VoiceCall {
         afterSpeakingEntry = entry
     }
 
-    /// The card's moon or the titlebar's call button: asleep at once,
-    /// whatever the voice was doing, or awake again.
+    /// The titlebar's call button and the menu bar's item: asleep at once,
+    /// whatever the voice was doing, or back again, from a sleep or a mute.
     func toggleSleep() {
         guard state != .ended, state != .starting, state != .ringing else { return }
-        if state == .sleeping {
-            wake(byVoice: false)
+        carryOut(VoiceText.toggleStep(quiet: quiet))
+    }
+
+    /// The card's mic or moon (`VoiceText.quietStep`): muted or asleep at
+    /// once, a mute turned into a sleep, or back again. Nothing while
+    /// ringing, starting or over, as the moon always was.
+    func press(_ button: VoiceText.QuietButton) {
+        guard state != .ended, state != .starting, state != .ringing else { return }
+        carryOut(VoiceText.quietStep(button, quiet: quiet))
+    }
+
+    private func carryOut(_ step: VoiceText.QuietStep) {
+        switch step {
+        case .mute: quietNow(muted: true)
+        case .sleep where state == .sleeping: muteBecomesSleep()
+        case .sleep: quietNow(muted: false)
+        case .unmute, .wake: backFromTheCard()
+        }
+    }
+
+    /// Back by a click. From a sleep the voice says "I'm here."; from a
+    /// mute it says nothing (`VoiceText.saysImHere`): the card is in view,
+    /// and its label and mic say it.
+    private func backFromTheCard() {
+        guard let quiet else { return }
+        wake(byVoice: false)
+        if VoiceText.saysImHere(comingBackFrom: quiet) {
             speaker?.announce("I'm here.")
             record.append(.init(at: Date(), who: .voice, text: "I'm here."))
-            return
+        } else {
+            record.append(.init(at: Date(), who: .user, text: "(the user unmuted the call)"))
         }
+    }
+
+    /// The moon while muted: the same quiet, now with the sleeping look, so
+    /// the card may tuck into the call button. Updates held while muted
+    /// stay held until the call is back; a new one wakes it, as asleep.
+    private func muteBecomesSleep() {
+        VoiceAudio.log.notice("sleep: a mute became a sleep")
+        listener.mark("sleep")
+        record.append(.init(at: Date(), who: .user, text: "(the voice was put to sleep)"))
+        muted = false
+        showQuiet()
+    }
+
+    /// Muted or asleep at once, whatever the voice was doing.
+    private func quietNow(muted: Bool) {
         dropAfterSpeaking()
         // Nothing of a speculation was heard: thrown away, not interrupted.
         abandonSpeculation(.sleep)
@@ -1822,12 +1900,14 @@ final class VoiceCall {
         replyText = ""
         unspoken = ""
         asked = nil
-        record.append(.init(at: Date(), who: .user, text: "(the voice was put to sleep)"))
-        goToSleep()
+        record.append(.init(at: Date(), who: .user, text: muted ? "(the user muted the call)" : "(the voice was put to sleep)"))
+        goToSleep(muted: muted)
     }
 
-    private func goToSleep() {
-        VoiceAudio.log.notice("sleep: asleep")
+    /// Asleep, or muted: the same state and the same listening, with the
+    /// look the mute asks for (`muted`).
+    private func goToSleep(muted: Bool) {
+        VoiceAudio.log.notice("sleep: \(muted ? "muted" : "asleep", privacy: .public)")
         sleepLine = speaker?.recentlySaid ?? ""
         sleptAt = Date()
         // A turn under way goes with the sleep: the mind isn't told it goes on.
@@ -1837,17 +1917,20 @@ final class VoiceCall {
         // wake was missed, is what a recording of a sleeping call is for.
         // It used to end here, and the failed wakes of 2026-12-12 weren't
         // in it.
-        listener.mark("sleep")
+        listener.mark(muted ? "mute" : "sleep")
+        // Set before the state, so the card is never asleep-looking first.
+        self.muted = muted
         state = .sleeping
-        showAsleep()
+        showQuiet()
     }
 
-    /// The sleeping card's label, and its tooltip, which says the call is
-    /// being recorded while it is (the red dot shows it too).
-    private func showAsleep() {
-        let wakes = "Wakes by itself when Claude Code is done or needs you."
-        panel.status("Sleeping. Say \u{201C}Hey Claude\u{201D} to wake",
-                     detail: listener.isRecording ? "Recording this call. " + wakes : wakes)
+    /// The quiet card's label, and its tooltip, which says the call is
+    /// being recorded while it is (the red dot shows it too), and, muted,
+    /// whether Claude Code has news waiting.
+    private func showQuiet() {
+        guard let quiet else { return }
+        panel.status(VoiceText.quietStatus(quiet),
+                     detail: VoiceText.quietDetail(quiet, recording: listener.isRecording, updateHeld: !pendingUpdates.isEmpty))
     }
 
     /// What the voice said as it went to sleep, and when: its echo doesn't
@@ -1872,13 +1955,23 @@ final class VoiceCall {
 
     /// Awake: listening for turns again. By voice, the turn the phrase was
     /// in goes on, and is answered when it ends (`wokeThisTurn`).
+    /// A mute is unmuted the same way, by the wake phrase or a click, and
+    /// logged and marked as an unmute.
     private func wake(byVoice: Bool) {
-        guard state == .sleeping else { return }
-        VoiceAudio.log.notice("sleep: woken \(byVoice ? "by voice" : "from the card", privacy: .public)")
-        listener.mark("wake by=\(byVoice ? "voice" : "card")")
+        guard let quiet else { return }
+        let how = byVoice ? "by voice" : "from the card"
+        let by = byVoice ? "voice" : "card"
+        if quiet == .muted {
+            VoiceAudio.log.notice("sleep: unmuted \(how, privacy: .public)")
+            listener.mark("unmute by=\(by)")
+        } else {
+            VoiceAudio.log.notice("sleep: woken \(how, privacy: .public)")
+            listener.mark("wake by=\(by)")
+        }
         wokeThisTurn = byVoice
+        wokeFromMute = quiet == .muted
         state = .listening
-        panel.status("Awake", for: 2)
+        panel.status(VoiceText.backStatus(from: quiet), for: 2)
         if !byVoice { deliverUpdates() }
     }
 
@@ -1897,7 +1990,10 @@ final class VoiceCall {
             VoiceAudio.log.notice("tools: hung up")
             end(by: "a tool")
         case .sleep:
-            goToSleep()
+            // A break asked for out loud ("hold on", "mute", "give me a
+            // minute") looks muted: the card stays, the mic lit
+            // (2026-12-12). Tucking away is the moon's and the titlebar's.
+            goToSleep(muted: true)
         }
         return true
     }
@@ -2079,7 +2175,7 @@ final class VoiceCall {
     private func recordingChanged(_ on: Bool) {
         panel.recording(on)
         // Unticked asleep: the sleeping label's tooltip stops saying so.
-        if state == .sleeping { showAsleep() }
+        if state == .sleeping { showQuiet() }
         NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
     }
 
@@ -2138,9 +2234,10 @@ final class VoiceCall {
         read back through its conversation with \(VoiceBrain.readSessionTool).
 
         When the user says they are done (goodbye, that's it for now, hang up), say a short goodbye and call \(VoiceBrain.endTool). \
-        When they want a break but to keep the call (give me a minute, hold on, mute), tell them briefly how to wake you and call \(VoiceBrain.sleepTool). \
-        If it isn't clear which, ask. While asleep you wake by yourself when Claude Code finishes, asks something or hits an error, \
-        and tell them. When they want to go away and hear when Claude Code is done (call me back, ring me when it's done, \
+        When they want a break but to keep the call (give me a minute, hold on, mute), tell them briefly that they can say hey Claude \
+        or press the mute button to carry on, and call \(VoiceBrain.sleepTool): the call is muted until then. \
+        If it isn't clear which, ask. What Claude Code reports while they are muted is told to you once they are back. \
+        When they want to go away and hear when Claude Code is done (call me back, ring me when it's done, \
         let me know later), say in a few words that you'll call, and call \(VoiceBrain.callBackTool): the call ends, \
         and Wortel rings them when the session finishes or needs them. \
         When they want a message written but not sent, use \(VoiceBrain.draftTool).

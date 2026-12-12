@@ -149,9 +149,15 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
                 return
             }
             let name = call.session?.leafName ?? "a session"
-            menu.addItem(Self.header("\(call.state.rawValue) \u{00b7} \(name)"))
+            // "Muted" for a mute, "Sleeping" for a sleep (`VoiceText.Quiet`).
+            menu.addItem(Self.header("\(call.stateWord) \u{00b7} \(name)"))
             menu.addItem(ClosureMenuItem(title: "Show Voice Call") { [weak self] in self?.actions.showCall() })
-            let sleep = ClosureMenuItem(title: call.state == .sleeping ? "Wake Voice Call" : "Put Voice Call to Sleep") {
+            let sleepTitle = switch VoiceText.toggleStep(quiet: call.quiet) {
+            case .unmute: "Unmute Voice Call"
+            case .wake: "Wake Voice Call"
+            case .mute, .sleep: "Put Voice Call to Sleep"
+            }
+            let sleep = ClosureMenuItem(title: sleepTitle) {
                 call.toggleSleep()
             }
             sleep.isEnabled = call.state != .starting
@@ -191,7 +197,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         guard #available(macOS 26.0, *) else { return nil }
         if let call = VoiceCall.current, call.state != .ended {
             return switch call.state {
-            case .sleeping: (.systemOrange, "A voice call is asleep")
+            case .sleeping: (.systemOrange, call.quiet == .muted ? "A voice call is muted" : "A voice call is asleep")
             case .ringing: (.systemGreen, "Incoming voice call")
             default: (.systemGreen, "In a voice call")
             }

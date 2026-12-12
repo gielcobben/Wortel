@@ -642,11 +642,12 @@ final class RunningButton: BadgedGlyphButton {
 /// The dot is the running list's (`BadgedGlyphButton`), still, as every dot
 /// in the titlebar is: it breathed for a build, and looked unlike the rest
 /// (2026-12-11). The card shrinks into it then (`VoiceCallCard`), and a
-/// click wakes it. During a call a click puts it to sleep; the card's red
-/// pill and ⌃⌘T end it.
+/// click wakes it. Muted (the card's mic), a struck-through mic with the
+/// same orange dot, the card staying out, and a click unmutes. During a
+/// call a click puts it to sleep; the card's red pill and ⌃⌘T end it.
 @MainActor
 final class VoiceCallButton: BadgedGlyphButton {
-    private enum Look: Equatable { case idle, inCall, asleep, ringing(String), missed(String) }
+    private enum Look: Equatable { case idle, inCall, muted, asleep, ringing(String), missed(String) }
     private var look: Look?
     private var observer: NSObjectProtocol?
 
@@ -671,7 +672,7 @@ final class VoiceCallButton: BadgedGlyphButton {
         if #available(macOS 26.0, *) {
             if let call = VoiceCall.current, call.state != .ended {
                 now = switch call.state {
-                case .sleeping: .asleep
+                case .sleeping: call.quiet == .muted ? .muted : .asleep
                 case .ringing: .ringing(call.incoming?.sessionName ?? "a session")
                 default: .inCall
                 }
@@ -684,6 +685,10 @@ final class VoiceCallButton: BadgedGlyphButton {
         let (symbol, dot, tip): (String, NSColor?, String) = switch now {
         case .idle: ("phone", nil, "Start Voice Call (\u{2303}\u{2318}T)")
         case .inCall: ("phone.fill", .systemGreen, "In a voice call. Click to put it to sleep")
+        // Muted, as asleep: the mic is on for the wake phrase alone, and a
+        // click brings the call back (unmuted, without a word).
+        case .muted: ("microphone.slash.fill", .systemOrange,
+                      "Muted, the mic is on and listening only for \u{201C}Hey Claude\u{201D}. Click to unmute")
         case .asleep: ("moon.fill", .systemOrange,
                        "Asleep, the mic is on and listening for \u{201C}Hey Claude\u{201D}. Click to wake it")
         case .ringing(let name): ("phone.arrow.down.left", .systemGreen, "Incoming call about \(name). Click to answer")

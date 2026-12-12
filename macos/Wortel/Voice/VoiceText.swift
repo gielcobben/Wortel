@@ -864,6 +864,129 @@ enum VoiceText {
         return token(head) == first || before.count == 1 ? .unsure : .new
     }
 
+    // MARK: - Muted and asleep
+
+    /// A call gone quiet (`VoiceCall.State.sleeping`): the voice stopped,
+    /// nothing sent to the mind, the room ignored but for a wake phrase.
+    /// Two looks of that one state (2026-12-12): muted, the card's mic lit
+    /// and the card staying where it is, for talking to someone in the room;
+    /// and asleep, the moon, the card shrinking into the titlebar's call
+    /// button when that can be seen. The raw value is the state's word on
+    /// the card and in the menu bar.
+    enum Quiet: String, Equatable { case muted = "Muted", asleep = "Sleeping" }
+
+    /// The card's two buttons for going quiet, beside the red pill.
+    enum QuietButton: Equatable { case mic, moon }
+
+    /// What going quiet or coming back does.
+    enum QuietStep: Equatable { case mute, sleep, unmute, wake }
+
+    /// What a press of the card's mic or moon does: the mic mutes, and
+    /// unmutes; the moon puts the call to sleep, a muted one too (the same
+    /// state, given the sleeping look); either wakes a call asleep.
+    static func quietStep(_ button: QuietButton, quiet: Quiet?) -> QuietStep {
+        switch (button, quiet) {
+        case (.mic, nil): .mute
+        case (.mic, .muted?): .unmute
+        case (.moon, nil), (.moon, .muted?): .sleep
+        case (_, .asleep?): .wake
+        }
+    }
+
+    /// The titlebar's call button and the menu bar's item, one toggle each:
+    /// awake, to sleep; muted, unmuted; asleep, awake.
+    static func toggleStep(quiet: Quiet?) -> QuietStep {
+        switch quiet {
+        case nil: .sleep
+        case .muted?: .unmute
+        case .asleep?: .wake
+        }
+    }
+
+    /// Lit, on a stronger fill: the mic while muted, the moon while asleep,
+    /// never the other.
+    static func isLit(_ button: QuietButton, quiet: Quiet?) -> Bool {
+        switch button {
+        case .mic: quiet == .muted
+        case .moon: quiet == .asleep
+        }
+    }
+
+    /// The button's tooltip and VoiceOver label: what a press does.
+    static func quietButtonLabel(_ button: QuietButton, quiet: Quiet?) -> String {
+        switch quietStep(button, quiet: quiet) {
+        case .mute: "Mute"
+        case .unmute: "Unmute"
+        case .sleep: "Sleep"
+        case .wake: "Wake"
+        }
+    }
+
+    /// The button's symbol. The mic is struck through only while muted:
+    /// asleep it is the moon that is lit, and the mic wakes it as the moon
+    /// does. `microphone` is the newer name of `mic` (SF Symbols, 2024).
+    static func quietButtonSymbol(_ button: QuietButton, quiet: Quiet?) -> String {
+        switch button {
+        case .mic: quiet == .muted ? "microphone.slash.fill" : "microphone.fill"
+        case .moon: "moon.fill"
+        }
+    }
+
+    /// The row's label while quiet: which, and how to come back.
+    static func quietStatus(_ quiet: Quiet) -> String {
+        switch quiet {
+        case .muted: "Muted. Say \u{201C}Hey Claude\u{201D} to unmute"
+        case .asleep: "Sleeping. Say \u{201C}Hey Claude\u{201D} to wake"
+        }
+    }
+
+    /// The label's tooltip while quiet: what else brings it back.
+    static func quietDetail(_ quiet: Quiet, recording: Bool, updateHeld: Bool) -> String {
+        let rest = switch quiet {
+        case .muted: updateHeld
+            ? "Claude Code has news, told when you unmute."
+            : "Ignores the room until you unmute. What Claude Code reports meanwhile is told when you do."
+        case .asleep: "Wakes by itself when Claude Code is done or needs you."
+        }
+        return recording ? "Recording this call. " + rest : rest
+    }
+
+    /// The label for two seconds once the call is back.
+    static func backStatus(from quiet: Quiet) -> String {
+        switch quiet {
+        case .muted: "Unmuted"
+        case .asleep: "Awake"
+        }
+    }
+
+    /// What VoiceOver announces as the call goes quiet, and as it comes back.
+    static func quietAnnouncement(_ quiet: Quiet) -> String {
+        switch quiet {
+        case .muted: "Muted"
+        case .asleep: "Asleep"
+        }
+    }
+    static func backAnnouncement(from quiet: Quiet) -> String { backStatus(from: quiet) }
+
+    /// Whether the voice says "I'm here." when a call comes back by a click
+    /// (the card, the titlebar's button, the menu bar). Asleep it does, as
+    /// the card may have been tucked away; unmuted it doesn't, as the card
+    /// and its mic, in view all along, say it, and the person may still be
+    /// finishing with whoever is in the room.
+    static func saysImHere(comingBackFrom quiet: Quiet) -> Bool { quiet == .asleep }
+
+    /// Whether a session update wakes the call to say it (`VoiceCall.queueUpdate`).
+    /// Asleep, it does (asked for 2026-12-11). Muted, it is held and told on
+    /// unmuting: a mute is to talk to someone in the room, and the voice
+    /// waking would start listening to them.
+    static func updateWakes(_ quiet: Quiet) -> Bool { quiet == .asleep }
+
+    /// Whether the card reminds the person how to wake it, with a soft
+    /// pulse, when a whole turn is heard without the wake phrase. Not while
+    /// muted: talking to the room is what a mute is for, and the label
+    /// already says how to come back.
+    static func hintsWhenTalkedTo(_ quiet: Quiet) -> Bool { quiet == .asleep }
+
     /// Where a call's card is: out, as it is, or shrunk into the titlebar's
     /// call button.
     enum CardPlace: Equatable { case out, inButton }
@@ -873,8 +996,10 @@ enum VoiceText {
     /// it was: a window closed or hidden, or Wortel behind another app,
     /// never makes it smaller. A small pill stood in for it for an hour
     /// (2026-12-11) and was taken out: the owner wants the card as it is.
-    static func cardPlace(asleep: Bool, buttonInView: Bool) -> CardPlace {
-        asleep && buttonInView ? .inButton : .out
+    /// Muted, it stays out wherever Wortel is: the mute is read at a glance
+    /// from the card (2026-12-12).
+    static func cardPlace(quiet: Quiet?, buttonInView: Bool) -> CardPlace {
+        quiet == .asleep && buttonInView ? .inButton : .out
     }
 
     /// Whether `heard` is the voice's echo once the voice is quiet

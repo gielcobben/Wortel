@@ -1253,6 +1253,27 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   most of the call so the card wouldn't change height, it was the space that
   looked reserved. Ringing and missed are the same two parts: what happened in
   the large text, Decline and Accept (or Close and Call Back) in the row.
+- **2026-12-12. A voice call's mute is its sleep with a look of its own,
+  and a button of its own.** The owner asked for a mute button beside the
+  moon, to talk to someone in the room mid-call without the voice picking
+  it up. Saying "hold on" or "mute" already did that, through the `sleep`
+  tool, so there is no second mechanism: muted is the sleeping state with
+  a flag (`VoiceCall.muted`, `VoiceText.Quiet`), the same listening for
+  the wake phrase alone, the same dropped turn, the same recording. What
+  makes it a mute is what the owner can read at a glance: the card stays
+  where it is (never into the titlebar's call button, Wortel in front or
+  not), the mic is lit and struck through, and the label says "Muted.
+  Say “Hey Claude” to unmute". Unmuted by the button it says nothing
+  aloud (the card says it); by the wake phrase it is a wake by voice. It
+  is a second button though the mechanism is one because the two are for
+  different moments: the moon tucks the call away while the owner works
+  elsewhere, and wakes by itself when Claude Code reports; a mute is for
+  a conversation in the room, so a report is held and told on unmuting
+  rather than waking the voice to listen to that conversation. A break
+  asked for out loud is a mute too, so the card stays in view; only the
+  moon and the titlebar's button tuck it away. The mic is the button
+  furthest from the red pill, as a call had been ended that morning by a
+  click meant for its neighbour.
 - **2026-12-12. The voice card snaps to places, and its edges only at
   sizes that mean something.** The owner's idea after resizing it by hand:
   corners, the middles of the top and bottom, the centre, 16pt in; a

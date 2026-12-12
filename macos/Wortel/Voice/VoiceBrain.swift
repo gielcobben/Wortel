@@ -776,11 +776,12 @@ extension VoiceBrain {
             "name": sleepTool,
             "description": """
                 Go quiet and stop listening for turns until the user says a wake phrase, such as hey \
-                Claude or wake up, without ending the call. Use it when the user wants a break but to keep \
-                the call, such as give me a minute, hold on, or mute. Tell them in a few words how to wake \
-                you; you go to sleep once that has been spoken. While asleep nothing the user says reaches \
-                you; an update from Claude Code (finished, a question, an approval, an error) wakes you, \
-                and you tell the user.
+                Claude or wake up, or presses the mute button on the call card, without ending the call. \
+                Use it when the user wants a break but to keep the call, such as give me a minute, hold on, \
+                or mute. Tell them in a few words that they can say hey Claude or press the mute button to \
+                carry on; the call is muted once that has been spoken. While muted nothing the user says \
+                reaches you, and an update from Claude Code (finished, a question, an approval, an error) \
+                is told to you once they are back.
                 """,
             "input_schema": [
                 "type": "object",

@@ -1307,12 +1307,86 @@ final class VoiceTextTests: XCTestCase {
     }
 
     func testTheCardOnlyShrinksIntoAButtonInView() {
-        XCTAssertEqual(VoiceText.cardPlace(asleep: true, buttonInView: true), .inButton)
+        XCTAssertEqual(VoiceText.cardPlace(quiet: .asleep, buttonInView: true), .inButton)
         // The last window closed or hidden, or Wortel behind another app:
         // the whole card, never smaller.
-        XCTAssertEqual(VoiceText.cardPlace(asleep: true, buttonInView: false), .out)
-        XCTAssertEqual(VoiceText.cardPlace(asleep: false, buttonInView: true), .out)
-        XCTAssertEqual(VoiceText.cardPlace(asleep: false, buttonInView: false), .out)
+        XCTAssertEqual(VoiceText.cardPlace(quiet: .asleep, buttonInView: false), .out)
+        XCTAssertEqual(VoiceText.cardPlace(quiet: nil, buttonInView: true), .out)
+        XCTAssertEqual(VoiceText.cardPlace(quiet: nil, buttonInView: false), .out)
+        // Muted, the card stays where it is, Wortel in front or not.
+        XCTAssertEqual(VoiceText.cardPlace(quiet: .muted, buttonInView: true), .out)
+        XCTAssertEqual(VoiceText.cardPlace(quiet: .muted, buttonInView: false), .out)
+    }
+
+    /// The mic mutes and unmutes; the moon sleeps, a muted call too; either
+    /// wakes a call asleep.
+    func testWhatTheMicAndTheMoonDo() {
+        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: nil), .mute)
+        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: .muted), .unmute)
+        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: .asleep), .wake)
+        XCTAssertEqual(VoiceText.quietStep(.moon, quiet: nil), .sleep)
+        XCTAssertEqual(VoiceText.quietStep(.moon, quiet: .muted), .sleep)
+        XCTAssertEqual(VoiceText.quietStep(.moon, quiet: .asleep), .wake)
+        // The titlebar's button and the menu bar: one toggle, as for sleep.
+        XCTAssertEqual(VoiceText.toggleStep(quiet: nil), .sleep)
+        XCTAssertEqual(VoiceText.toggleStep(quiet: .muted), .unmute)
+        XCTAssertEqual(VoiceText.toggleStep(quiet: .asleep), .wake)
+    }
+
+    /// Only one is lit at a time, and each says what a press does.
+    func testTheMicIsLitOnlyMutedAndTheMoonOnlyAsleep() {
+        XCTAssertFalse(VoiceText.isLit(.mic, quiet: nil))
+        XCTAssertTrue(VoiceText.isLit(.mic, quiet: .muted))
+        XCTAssertFalse(VoiceText.isLit(.mic, quiet: .asleep))
+        XCTAssertFalse(VoiceText.isLit(.moon, quiet: nil))
+        XCTAssertFalse(VoiceText.isLit(.moon, quiet: .muted))
+        XCTAssertTrue(VoiceText.isLit(.moon, quiet: .asleep))
+        XCTAssertEqual(VoiceText.quietButtonLabel(.mic, quiet: nil), "Mute")
+        XCTAssertEqual(VoiceText.quietButtonLabel(.mic, quiet: .muted), "Unmute")
+        XCTAssertEqual(VoiceText.quietButtonLabel(.mic, quiet: .asleep), "Wake")
+        XCTAssertEqual(VoiceText.quietButtonLabel(.moon, quiet: nil), "Sleep")
+        XCTAssertEqual(VoiceText.quietButtonLabel(.moon, quiet: .muted), "Sleep")
+        XCTAssertEqual(VoiceText.quietButtonLabel(.moon, quiet: .asleep), "Wake")
+        XCTAssertEqual(VoiceText.quietButtonSymbol(.mic, quiet: nil), "microphone.fill")
+        XCTAssertEqual(VoiceText.quietButtonSymbol(.mic, quiet: .muted), "microphone.slash.fill")
+        XCTAssertEqual(VoiceText.quietButtonSymbol(.mic, quiet: .asleep), "microphone.fill")
+        XCTAssertEqual(VoiceText.quietButtonSymbol(.moon, quiet: .muted), "moon.fill")
+    }
+
+    /// Muted reads as muted wherever sleeping would, in the same shape, and
+    /// no string a person reads has a dash in it.
+    func testMutedIsSaidAsMuted() {
+        XCTAssertEqual(VoiceText.quietStatus(.muted), "Muted. Say \u{201C}Hey Claude\u{201D} to unmute")
+        XCTAssertEqual(VoiceText.quietStatus(.asleep), "Sleeping. Say \u{201C}Hey Claude\u{201D} to wake")
+        XCTAssertEqual(VoiceText.Quiet.muted.rawValue, "Muted")
+        XCTAssertEqual(VoiceText.Quiet.asleep.rawValue, "Sleeping")
+        XCTAssertEqual(VoiceText.backStatus(from: .muted), "Unmuted")
+        XCTAssertEqual(VoiceText.backStatus(from: .asleep), "Awake")
+        XCTAssertEqual(VoiceText.quietAnnouncement(.muted), "Muted")
+        XCTAssertEqual(VoiceText.quietAnnouncement(.asleep), "Asleep")
+        XCTAssertEqual(VoiceText.backAnnouncement(from: .muted), "Unmuted")
+        XCTAssertTrue(VoiceText.quietDetail(.muted, recording: true, updateHeld: false).hasPrefix("Recording this call. "))
+        XCTAssertNotEqual(VoiceText.quietDetail(.muted, recording: false, updateHeld: true),
+                          VoiceText.quietDetail(.muted, recording: false, updateHeld: false))
+        var said: [String] = []
+        for quiet in [VoiceText.Quiet.muted, .asleep] {
+            said += [VoiceText.quietStatus(quiet), VoiceText.backStatus(from: quiet), VoiceText.quietAnnouncement(quiet)]
+            for recording in [false, true] {
+                for held in [false, true] { said.append(VoiceText.quietDetail(quiet, recording: recording, updateHeld: held)) }
+            }
+        }
+        for text in said { XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text) }
+    }
+
+    /// Unmuted by a click it says nothing aloud, and while muted it neither
+    /// wakes for a session update nor nudges the person talking to the room.
+    func testAMuteStaysQuietUntilTheyUnmute() {
+        XCTAssertFalse(VoiceText.saysImHere(comingBackFrom: .muted))
+        XCTAssertTrue(VoiceText.saysImHere(comingBackFrom: .asleep))
+        XCTAssertFalse(VoiceText.updateWakes(.muted))
+        XCTAssertTrue(VoiceText.updateWakes(.asleep))
+        XCTAssertFalse(VoiceText.hintsWhenTalkedTo(.muted))
+        XCTAssertTrue(VoiceText.hintsWhenTalkedTo(.asleep))
     }
 
     func testOnceQuietOnlyTheVoicesLastWordsAreEcho() {

@@ -215,6 +215,10 @@ final class VoiceListener {
     /// Whether the loudness gate says someone is talking now.
     var isTalking: Bool { talking }
 
+    /// When the gate last closed, for the log: nil while it is open, and
+    /// before its first close.
+    var lastGateClose: Date? { gateClosedAt }
+
     /// Whether words for the sound just heard may still be on their way:
     /// the gate is open, or closed less than `VoiceText.recognitionLag` ago.
     var wordsMayStillCome: Bool {

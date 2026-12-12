@@ -161,6 +161,70 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.isEcho("", of: said))
     }
 
+    /// Words over the voice with the gate shut stop it only when they can't
+    /// be its echo misheard: a short turn needs a word that stops and
+    /// nothing the voice said; a longer one shares at most a third of its
+    /// words with it, and no two in a row it said in a row.
+    func testWordsStopTheVoiceWithoutTheGateOnlyWhenTheyAreNotItsEcho() {
+        let said = "Sure. I'll ask Claude Code to run the tests now, and tell you when they pass."
+        // The user's.
+        XCTAssertEqual(VoiceText.ungatedStop("stop", said: said), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("No, wait.", said: said), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("hold on", said: said), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("nee, wacht", said: said), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("actually don't do that please", said: said), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("no wait I meant the build", said: said), .stops)
+        // A backchannel is listening, not a turn.
+        XCTAssertEqual(VoiceText.ungatedStop("yeah", said: said), .backchannel)
+        XCTAssertEqual(VoiceText.ungatedStop("okay", said: said), .backchannel)
+        XCTAssertEqual(VoiceText.ungatedStop("", said: said), .backchannel)
+        // One or two words without a word that stops: a misheard word of
+        // the echo looks just like them.
+        XCTAssertEqual(VoiceText.ungatedStop("tests", said: said), .short)
+        XCTAssertEqual(VoiceText.ungatedStop("yellow", said: said), .short)
+        XCTAssertEqual(VoiceText.ungatedStop("go ahead", said: said), .short)
+        // A word that stops, but the voice said it: its echo.
+        XCTAssertEqual(VoiceText.ungatedStop("wait", said: "Wait a moment, I'm checking."), .shared)
+        XCTAssertEqual(VoiceText.ungatedStop("no tests", said: said), .shared)
+        // The voice's words, a few changed by recognition.
+        XCTAssertEqual(VoiceText.ungatedStop("ask cloud code to run the test", said: said), .shared)
+        XCTAssertEqual(VoiceText.ungatedStop("tell you when they", said: said), .shared)
+        // Few words shared, but two in a row it said in a row: a fragment.
+        XCTAssertEqual(VoiceText.ungatedStop("hmm the tests okay then fine", said: said), .fragment)
+        XCTAssertEqual(VoiceText.ungatedStop("keeper restarts no wait stop that",
+                                             said: "The failing test checks how a session comes back after the keeper restarts."),
+                       .fragment)
+        // Nothing said lately: only the turn rules.
+        XCTAssertEqual(VoiceText.ungatedStop("stop", said: ""), .stops)
+        XCTAssertEqual(VoiceText.ungatedStop("tests", said: ""), .short)
+    }
+
+    /// A sound over the voice is looked at again when its words can no
+    /// longer come, once the gate has shut, and every 0.3 s while it is
+    /// open; never sooner than 50 ms.
+    func testWhenASoundOverTheVoiceIsLookedAtAgain() {
+        XCTAssertEqual(VoiceText.nextBargeInLook(wordsMayComeIn: nil), VoiceText.bargeInPoll)
+        XCTAssertEqual(VoiceText.nextBargeInLook(wordsMayComeIn: 0.75), 0.75)
+        XCTAssertEqual(VoiceText.nextBargeInLook(wordsMayComeIn: 0.01), 0.05)
+        XCTAssertEqual(VoiceText.nextBargeInLook(wordsMayComeIn: -0.2), 0.05)
+        // A cough: the gate open about 0.35 s, then shut; nothing said. The
+        // voice comes back up a second after the close, where it used to
+        // be on a grid of 0.8 s then every 0.3 s from the opening.
+        let open = 0.35
+        var at = 0.0
+        while at < open { at += VoiceText.nextBargeInLook(wordsMayComeIn: nil) }
+        at += VoiceText.nextBargeInLook(wordsMayComeIn: open + VoiceText.recognitionLag - at)
+        XCTAssertEqual(at, open + VoiceText.recognitionLag, accuracy: 1e-9)
+        var before = 0.8
+        while before < open + VoiceText.recognitionLag { before += 0.3 }
+        XCTAssertEqual(before, 1.4, accuracy: 1e-9)
+        // The duck: a fifth, and paused once a sound has gone on half a
+        // second; the fade to a pause is about the mixer's own.
+        XCTAssertEqual(VoiceText.duckedVolume, 0.2)
+        XCTAssertEqual(VoiceText.duckBeforePause, 0.5)
+        XCTAssertEqual(VoiceText.fadeToPause, 0.03)
+    }
+
     /// A turn that stops mid-sentence waits longer for the rest.
     func testATurnThatStopsMidSentenceWaitsLonger() {
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "Can you run the tests?"), 0.7)

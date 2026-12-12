@@ -125,6 +125,12 @@ final class VoiceCall {
     private var lastSleepHint: Date?
     private static let sleepHintEvery: TimeInterval = 20
     private var confirmInterruption: DispatchWorkItem?
+    /// Pauses the ducked voice if the sound over it goes on
+    /// (`pauseIfTheSoundGoesOn`).
+    private var duckCheck: DispatchWorkItem?
+    /// Why the last words with the gate shut didn't stop the voice, logged
+    /// once a reply rather than at every guess (`wordsArrived`).
+    private var ungatedKeptOut: VoiceText.UngatedStop?
     /// Acting tools waiting for a held or paused reply to be played or
     /// dropped (`mayAct`). Every end of a hold or a pause resumes them
     /// (`settled`), as does the end of the call.
@@ -327,7 +333,8 @@ final class VoiceCall {
         self.brain = brain
         wire(speaker, brain)
         let audio = self.audio
-        panel.levels = { (audio.micLevel.withLock { $0 }, audio.voiceLevel.withLock { $0 }) }
+        // The voice as it comes out: ducked, it is a fifth as loud.
+        panel.levels = { (audio.micLevel.withLock { $0 }, audio.voiceLevelHeard) }
         panel.spoken = { [weak speaker] in speaker?.spokenSoFar() ?? "" }
         let mind = "\(VoiceBrain.modelName) on your Claude subscription"
         readyVoice = speaker.voice?.name ?? "the default voice"
@@ -583,14 +590,20 @@ final class VoiceCall {
         }
         switch state {
         case .speaking:
-            // Silent at once; whether it was a turn or only a sound decides
-            // the rest (`confirmBargeIn`).
+            // A fifth as loud at once, playing on; whether it was a turn or
+            // only a sound decides the rest (`confirmBargeIn`): words that
+            // take the turn stop it (`wordsArrived`), a sound that goes on
+            // pauses it, quiet with nothing said brings it back up. It used
+            // to pause at once, so a cough cost a second of silence.
             guard !speaker.isPaused else { return }
-            // Nothing plays while paused, so the user needs no raised voice
-            // to be heard (`onAudible`).
-            speaker.pause()
-            VoiceAudio.log.notice("barge-in: paused the voice")
-            confirmBargeIn(after: 0.8, giveUpAt: Date().addingTimeInterval(4))
+            if !speaker.isDucked {
+                speaker.duck()
+                VoiceAudio.log.notice("barge-in: ducked the voice")
+                confirmBargeIn(giveUpAt: Date().addingTimeInterval(4))
+            }
+            // From this opening: a cough, then talking, pauses it once the
+            // talking has gone on long enough.
+            pauseIfTheSoundGoesOn()
         case .thinking:
             // Nothing of the reply has been heard yet. A sound holds it, made
             // but not played, until it is clear whether the user is taking
@@ -602,21 +615,24 @@ final class VoiceCall {
             speaker.hold()
             clock?.holds += 1
             VoiceAudio.log.notice("hold: a sound while thinking, the reply is held")
-            confirmBargeIn(after: 0.8, giveUpAt: Date().addingTimeInterval(4))
+            confirmBargeIn(giveUpAt: Date().addingTimeInterval(4))
         default:
             break
         }
     }
 
-    /// The voice is paused because someone made a sound over it, or the
-    /// reply is held because of one before any of it was heard: stopped (or
-    /// taken back) if words that take a turn have been heard, kept paused
-    /// (or held) while the sound goes on and for `VoiceText.recognitionLag`
-    /// after it (words can take a second to come), and resumed (or played)
-    /// once it is quiet with nothing said. It never
-    /// resumes over someone still talking, short of `giveUpAt`, so a sound
-    /// that never stops still can't hold the reply for longer.
-    private func confirmBargeIn(after delay: TimeInterval, giveUpAt: Date) {
+    /// The voice gave way (ducked or paused) because someone made a sound
+    /// over it, or the reply is held because of one before any of it was
+    /// heard: stopped (or taken back) if words that take a turn have been
+    /// heard, kept down (or held) while the sound goes on and for
+    /// `VoiceText.recognitionLag` after it (words can take a second to
+    /// come), and resumed (or played) once it is quiet with nothing said.
+    /// Looked at when that time is up, or every `VoiceText.bargeInPoll`
+    /// while the gate is open (`VoiceText.nextBargeInLook`); words that come
+    /// meanwhile stop it at once (`wordsArrived`). It never resumes over
+    /// someone still talking, short of `giveUpAt`, so a sound that never
+    /// stops still can't hold the reply for longer.
+    private func confirmBargeIn(giveUpAt: Date) {
         confirmInterruption?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
@@ -644,7 +660,7 @@ final class VoiceCall {
                     // closes in a quarter second, and without this a short
                     // "stop" over the voice would let it carry on before its
                     // word had come.
-                    self.confirmBargeIn(after: 0.3, giveUpAt: giveUpAt)
+                    self.confirmBargeIn(giveUpAt: giveUpAt)
                 } else {
                     let why = self.listener.isTalking ? "still a sound when it gave up"
                         : echo ? "the words were echo" : heard.isEmpty ? "quiet, no words" : "no words that take the turn"
@@ -654,18 +670,39 @@ final class VoiceCall {
                         VoiceAudio.log.notice("hold: the reply plays (\(why, privacy: .public))")
                         speaker.release()
                     } else {
-                        VoiceAudio.log.notice("barge-in: voice resumed (\(why, privacy: .public))")
+                        VoiceAudio.log.notice("barge-in: voice resumed from \(speaker.isPaused ? "a pause" : "a duck", privacy: .public) (\(why, privacy: .public))")
                         self.resumeVoice()
                     }
                 }
             }
         }
         confirmInterruption = work
+        let delay = VoiceText.nextBargeInLook(wordsMayComeIn: listener.wordsMayComeUntil?.timeIntervalSinceNow)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    /// The voice ducked for a sound: paused as well if the gate is still
+    /// open `VoiceText.duckBeforePause` after this opening. Someone talking,
+    /// not a cough: nothing plays while paused, so they need no raised voice
+    /// to be heard (`onAudible`), and the rest of the reply isn't played
+    /// under them.
+    private func pauseIfTheSoundGoesOn() {
+        duckCheck?.cancel()
+        let ducked = Date()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let speaker = self.speaker, speaker.isDucked, !speaker.isPaused,
+                      self.listener.isTalking else { return }
+                speaker.pause()
+                VoiceAudio.log.notice("barge-in: the sound went on, paused the voice \(VoiceListener.ms(Date().timeIntervalSince(ducked)), privacy: .public) after the gate opened")
+            }
+        }
+        duckCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + VoiceText.duckBeforePause, execute: work)
+    }
+
     private func resumeVoice() {
-        guard let speaker, speaker.isPaused else { return }
+        guard let speaker, speaker.isGivingWay else { return }
         // Audible again only if there is sound to play (`onAudible`): a
         // reply paused in a gap stays quiet.
         speaker.resume()
@@ -716,16 +753,42 @@ final class VoiceCall {
             }
             return
         }
-        // Words over the voice stop it, paused or not: the gate's start can
-        // come and go before the first word is recognized, and someone who
-        // keeps talking must still be able to cut in. The gate, or a pause
-        // already in effect, says the sound is the user's and not leftover
-        // echo misheard. A reply in a gap counts (`isInReply`): the words
-        // before a tool have played and the tool waits to be heard.
-        if speaker.isInReply, speaker.isPaused || listener.isTalking, VoiceText.takesTurn(words) {
-            VoiceAudio.log.notice("barge-in: words over the voice, stopped it (\(speaker.isPaused ? "paused" : "gate open", privacy: .public))")
-            interrupt()
+        // Words over the voice stop it, given way or not: the gate's start
+        // can come and go before the first word is recognized, and someone
+        // who keeps talking must still be able to cut in. The gate, or a
+        // duck or pause already in effect, says the sound is the user's and
+        // not leftover echo misheard. A reply in a gap counts (`isInReply`):
+        // the words before a tool have played and the tool waits to be
+        // heard; so does one whose end waits on the judgement (`isGivingWay`).
+        guard speaker.isInReply || speaker.isGivingWay, VoiceText.takesTurn(words) else { return }
+        if speaker.isGivingWay || listener.isTalking {
+            let how = speaker.isPaused ? "paused" : speaker.isDucked ? "ducked" : "gate open"
+            VoiceAudio.log.notice("barge-in: words over the voice, stopped it (\(how, privacy: .public))")
+            return interrupt()
         }
+        // The gate shut: a user under its raised threshold (-32 dBFS over
+        // the voice), or a quiet "no" in the cancel window before a send.
+        // Only with the voice speaking (not over "I'm listening"), and only
+        // words that pass a stricter test than the echo test above
+        // (`VoiceText.ungatedStop`), as the gate isn't there to say they
+        // were the user's. Every stop is logged with its numbers; words that
+        // weren't enough are logged with why when the reason changes, not
+        // at every guess, afresh for each reply.
+        guard state == .speaking else { return }
+        let verdict = VoiceText.ungatedStop(words, said: said)
+        let count = VoiceText.words(words).count
+        let shared = Set(VoiceText.words(said)).intersection(VoiceText.words(words)).count
+        let closed = listener.lastGateClose.map { VoiceListener.ms(Date().timeIntervalSince($0)) } ?? "-"
+        let numbers = "words=\(count) shared=\(shared) voice=\(speaker.isAudible ? "on" : "off") gateClosed=\(closed)"
+        guard verdict == .stops else {
+            if ungatedKeptOut != verdict {
+                ungatedKeptOut = verdict
+                VoiceAudio.log.notice("barge-in: words with the gate shut, voice carries on (\(verdict.rawValue, privacy: .public)) \(numbers, privacy: .public)")
+            }
+            return
+        }
+        VoiceAudio.log.notice("barge-in: words with the gate shut, stopped it \(numbers, privacy: .public)")
+        interrupt()
     }
 
     /// Words dropped as the voice's own: which test (anywhere in what it
@@ -808,9 +871,10 @@ final class VoiceCall {
             // the sentence and not its last word alone.
             takeBack(lateWords: end.late)
         }
-        if speaker.isInReply {
+        if speaker.isInReply || speaker.isGivingWay {
             // Said over the voice, or in a gap of its reply (a tool waiting
-            // to be heard). A sound, not a turn: let it carry on.
+            // to be heard), or over its end, held for this judgement. A
+            // sound, not a turn: let it carry on.
             guard VoiceText.takesTurn(turn) else {
                 VoiceAudio.log.notice("barge-in: the turn was no more than a backchannel, voice carries on")
                 resumeVoice()
@@ -1024,6 +1088,7 @@ final class VoiceCall {
                                       turnEndedAt: end?.endedAt, sentAt: Date())
         // A turn's reply says what became of its speculations.
         if end != nil { takeTally() }
+        ungatedKeptOut = nil
         replyText = ""
         replyEntry = nil
         unspoken = ""
@@ -1353,7 +1418,7 @@ final class VoiceCall {
                 return false
             case .wait:
                 let why = speculation?.turn == turn ? "its reply is a speculation, not yet committed"
-                    : speaker.isUndecided ? "the reply is \(speaker.isHeld ? "held" : "paused") by a sound"
+                    : speaker.isUndecided ? "the reply is \(speaker.isHeld ? "held" : speaker.isPaused ? "paused" : "ducked") by a sound"
                     : !marked ? "its start in the stream"
                     : overAt == nil ? "its words are still to be heard" : "the cancel window"
                 if why != logged {

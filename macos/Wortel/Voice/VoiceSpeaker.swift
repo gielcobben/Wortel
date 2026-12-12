@@ -58,8 +58,20 @@ final class VoiceSpeaker {
     private(set) var isHeld = false {
         didSet { if oldValue || isPaused, !isUndecided { onSettled?() } }
     }
-    /// Paused or held: whether the reply will be heard isn't settled yet.
-    var isUndecided: Bool { isPaused || isHeld }
+    /// Ducked by a sound over the voice (`duck`): playing on, a fifth as
+    /// loud, until `resume`, `pause` or `stop`.
+    private(set) var isDucked = false {
+        didSet { if oldValue, !isUndecided { onSettled?() } }
+    }
+    /// Where the player was when it ducked: what was heard of the reply,
+    /// if it is stopped (`stop`). Nil when not ducked.
+    private var duckedAt: AVAudioFramePosition?
+    /// Paused, held or ducked: whether the reply will be heard isn't
+    /// settled yet. Acting tools wait (`VoiceText.toolDecision`), and so
+    /// does a hang-up the reply asked for (`VoiceCall.carryOutAfterSpeaking`).
+    var isUndecided: Bool { isPaused || isHeld || isDucked }
+    /// Ducked or paused by a sound over the voice: the call is judging it.
+    var isGivingWay: Bool { isPaused || isDucked }
 
     /// The first chunk of a reply's audio has been made (`chunkFrames`, or a
     /// short piece whole): for the reply's timing line.
@@ -78,8 +90,10 @@ final class VoiceSpeaker {
     var onAudible: ((Bool) -> Void)?
 
     /// Sound is really coming out: the player runs, not paused, with audio
-    /// queued. False in a gap of a reply (the words before a tool played,
-    /// the rest not come), while paused or held, and once it is over; true
+    /// queued. Ducked counts: the voice still plays, a fifth as loud, and
+    /// its echo is still to be kept out. False in a gap of a reply (the
+    /// words before a tool played, the rest not come), while paused (from
+    /// the start of the fade to silence) or held, and once it is over; true
     /// again when audio plays again. It used to be the call's own flag, set
     /// at a reply's first sound and cleared only at its end or a pause, so
     /// the gap after the words before a send kept the gate at its raised
@@ -198,14 +212,39 @@ final class VoiceSpeaker {
         finishReply()
     }
 
-    // MARK: Pause, resume, stop
+    // MARK: Duck, pause, resume, stop
 
-    /// Silence at once, keeping everything, for the moment it takes to tell
-    /// whether someone is talking over the voice or only made a sound.
-    /// A reply in a gap counts (`isInReply`): an acting tool waits there
-    /// for its cancel window, and a sound must hold it as over the voice.
+    /// A fifth as loud at once (the mixer fades it in about 20 ms), playing
+    /// on, for the moment it takes to tell whether someone is talking over
+    /// the voice or only made a sound: it gives way at once, and a cough
+    /// costs a dip rather than a gap. Undecided until `resume`, `pause` or
+    /// `stop`, as a pause is. A reply in a gap counts (`isInReply`): an
+    /// acting tool waits there for its cancel window, and a sound must make
+    /// it wait as over the voice.
+    ///
+    /// What it means for what reads the voice: `playedFrames` and
+    /// `recentlySaid` go on with the sound, which still reaches the
+    /// microphone; `spokenSoFar` too, so the card shows the words as they
+    /// play; `isAudible` stays true; but `stop` counts only what played
+    /// before the duck as heard, as the user was talking over the rest.
+    /// The reply doesn't finish while ducked (`finishIfDone`), so a hang-up
+    /// it asked for waits for the sound to be judged.
+    func duck() {
+        guard isInReply, !isUndecided else { return }
+        duckedAt = audio.playedFrames
+        audio.duck(true)
+        lastProgress = Date()
+        isDucked = true
+    }
+
+    /// Silent within 30 ms (`VoiceAudio.pausePlayer` fades it out),
+    /// keeping everything: a sound over the voice went on, so it is
+    /// someone talking. Not audible from the start of the fade. Ducked
+    /// first or not, what played before the duck, or this, is what `stop`
+    /// counts as heard.
     func pause() {
         guard isInReply, !isPaused else { return }
+        if duckedAt == nil { duckedAt = audio.playedFrames }
         audio.pausePlayer()
         lastProgress = Date()
         isPaused = true
@@ -239,12 +278,20 @@ final class VoiceSpeaker {
         noteAudible()
     }
 
+    /// Back to full: from a duck the mixer fades it up, from a pause it
+    /// plays again, faded in from silence.
     func resume() {
-        guard isPaused else { return }
+        guard isGivingWay else { return }
         lastProgress = Date()
-        isPaused = false
-        if buffersInFlight > 0 { audio.playPlayer() } else { startPlayingIfReady() }
-        // Paused in a gap, the reply may have finished meanwhile.
+        duckedAt = nil
+        audio.duck(false)
+        isDucked = false
+        if isPaused {
+            isPaused = false
+            if buffersInFlight > 0 { audio.playPlayer() } else { startPlayingIfReady() }
+        }
+        // Paused in a gap, or ducked to its end, the reply may have finished
+        // meanwhile.
         finishIfDone()
         noteAudible()
     }
@@ -262,11 +309,16 @@ final class VoiceSpeaker {
     /// Stop for good: what was heard, and what was not said.
     @discardableResult
     func stop() -> (heard: String, unsaid: String) {
-        let (heard, unsaid) = heard(upTo: audio.playedFrames, margin: frames(0.15))
+        // Heard: only what played before it gave way, as the user was
+        // talking over what played after. Said, for the echo test: all
+        // that played, ducked too, as all of it reached the microphone.
+        let played = audio.playedFrames
+        let (heard, unsaid) = heard(upTo: min(played, duckedAt ?? played), margin: frames(0.15))
+        let reached = duckedAt == nil ? heard : self.heard(upTo: played, margin: 0).heard
         let rest = (unsaid + waiting.map(\.text)).joined(separator: " ")
         VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
         reset()
-        remember(heard)
+        remember(reached)
         return (heard, rest)
     }
 
@@ -331,6 +383,9 @@ final class VoiceSpeaker {
         isPaused = false
         replyFinished = true
         isHeld = false
+        duckedAt = nil
+        audio.duck(false)
+        isDucked = false
         noteAudible()
         // Dropped pieces are over: a tool waiting on them asks again, and
         // finds its turn withdrawn.
@@ -493,9 +548,9 @@ final class VoiceSpeaker {
     }
 
     private func finishIfDone() {
-        // Held or paused with nothing to play: finished once it is
+        // Held, paused or ducked with nothing to play: finished once it is
         // released or resumed.
-        guard replyFinished, waiting.isEmpty, !making, buffersInFlight == 0, !isHeld, !isPaused else { return }
+        guard replyFinished, waiting.isEmpty, !making, buffersInFlight == 0, !isUndecided else { return }
         markOver()
         // Stopped between replies, so the player's clock starts again at the
         // next reply's first sound and the frame sums stay small.

@@ -31,14 +31,14 @@ side by side.
 
 ## Order
 
-Four phases; phase 1 is built (2026-12-11) and waits for the owner's call.
+Four phases; phases 1 and 2 are built (2026-12-11) and wait for the owner's
+call.
 Numbered steps are the first plan's; lettered steps were added
 on 2026-12-11 from the review's findings. The owner tries a build at the end
 of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 2. Fast | 5 | Barge-in and the stop gate | small to medium | Needed A and B, done: stopping on words leans on the echo test |
 | 3. Smart | D | Recorded turns, replayed | medium | Smart Turn can only be judged on real turns |
 | | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
 | | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
@@ -75,7 +75,10 @@ commit says which.
 **After phase 2**: a call feels quicker throughout (the timing lines say by
 how much); a request for Claude Code is acknowledged in words before it is
 sent; the first reply of a new call is as quick as the fifth; talking over
-the voice makes it give way at once, and a cough only dips it.
+the voice makes it give way at once, and a cough only dips it; on the
+Mac's speakers, a quiet "no, stop" while it says what it will send stops
+it, and it never stops for its own words (the `barge-in: words with the
+gate shut` lines say why each time).
 
 **After phase 3**: pausing mid-thought ("so I want to... hmm... change the
 header") isn't cut off; a finished sentence is answered sooner than before;
@@ -97,41 +100,18 @@ turn, but "Sent" would then mean "being sent", and the words before the
 tool now cover the wait. Decide only once the timing lines (`text`, `tool`,
 `waited`, `sound`) show a tool turn still slow.
 
-## 5. Barge-in and the stop gate
+## 5. Barge-in: what was left (unbuilt on purpose)
 
-**What cutting in does now** (`talkingChanged`, `confirmBargeIn`,
-`wordsArrived`): over the voice the gate needs -32 dBFS (not -42), 0.1 s of
-it within 0.24 s, 0.08 s unbroken, each window as loud as its quieter half
-(an unbroken 0.2 s in step I, 0.4 s before), then the voice pauses and waits 0.8 s for words, then
-every 0.3 s while the gate is open or closed less than a second, up to 4 s.
-Words stop it only while it is paused or the gate is open. A user speaking
-under -32 dBFS never opens the gate over the voice, and is only acted on
-when their turn ends, 0.7 s after they stop: that, not
-the pause itself, is the likely "not instant". Confirm with the timing and
-decision lines (`voice-call.md`) before changing anything: onset to pause,
-and how often words came with the gate shut (`wordsBeforeGate`).
+Ducking, the fade to a pause, words stopping the voice without the gate and
+the check timed from recognition's lag landed on 2026-12-11
+(`voice-call.md`). Left out:
 
-- **Duck at once, stop on words.** At the first loud buffers over the voice
-  fade it to about a fifth in 30 ms (the player's volume), rather than a
-  hard pause at four. It sounds like the voice giving way, and a cough
-  costs a dip instead of a gap. Stop on words as now.
-- **Words stop it without the gate.** Words that take a turn and aren't echo
-  (`listener.isEcho` against `recentlySaid`) stop the voice even when the
-  gate is shut. The gate condition was there to keep echo out; try it on the
-  Mac's speakers, not headphones, since that is where echo lives.
-- **A shorter confirm.** 0.8 s was set before the recogniser's lag was
-  measured; use the "gate to first words" of the "timing: turn" line to set it.
-- **The stop gate** was step I (built). Step 6's speech detector then
-  replaces the loudness gate's stop altogether.
-- **A quiet user in the gap before a send.** A send waits for its
-  announcement and half a second more (`voice-call.md`), but over the voice
-  the gate needs -32 dBFS, so a quiet "no, stop" pauses nothing and is heard
-  only when the turn ends, after the send has gone. "Words stop it without
-  the gate" above closes this: check it does.
-
-Touches: `VoiceText.swift` (the gate's thresholds and times),
-`VoiceCall.swift` (`talkingChanged`, `confirmBargeIn`, `wordsArrived`),
-`VoiceSpeaker.swift` and `VoiceAudio.swift` (ducking).
+- **A fade on a stop.** A stop drops what is scheduled at once, so it still
+  ends mid-swing; after a duck that is at most a fifth as loud, and a stop
+  that waited 30 ms for a fade would let a send's refusal or the next reply
+  race it. Revisit only if a stop is heard as a click.
+- **The stop gate.** Step 6's speech detector replaces the loudness gate's
+  stop; nothing more is done to the gate here.
 
 ## H. Scroll back through the call
 
@@ -297,8 +277,6 @@ Each measured with a probe against the real `VoiceText.swift` (2026-12-11).
   exclamation marks, no praise, no filler. Add it, and from OpenAI's voice
   prompting guide: don't guess at unclear audio, ask once and never the same
   way twice, and say nothing to speech that isn't meant for it.
-- **A pause that doesn't cut.** `pause()` stops the player mid-sample. Fade
-  out over 30 ms first (step 5's duck already does most of this).
 - **Words over the voice on the card.** `wordsArrived` shows the user's
   words before it knows they take the turn, so "yeah" over the voice replaces
   the reply's line and the whole reply animates in again. Show them only once

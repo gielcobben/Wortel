@@ -185,20 +185,81 @@ talking. For Claude Code, the whole last message is read from its transcript
   stopped by it as by any turn over the voice. The card shows the turn
   again as a line of its own. Not tried in a call: the timing lines
   (below) count it.
-- Talking over the voice silences it once the gate opens (0.1 s of sound
+- Talking over the voice ducks it once the gate opens (0.1 s of sound
   within 0.24 s over -32 dBFS, 0.08 s of it unbroken; until 2026-12-11
-  0.2 s unbroken, and 0.4 s before that). Words that take a turn stop it;
-  while the sound goes on, and for a second after it
-  (`VoiceText.recognitionLag`, `VoiceListener.wordsMayStillCome`), it stays
-  paused (up to 4 s) waiting for them, and only quiet with nothing said, or
-  a backchannel ("mm-hm", "yeah"), lets it carry on. The slow gate used to
-  stay open 1.2 s after the sound, which gave the words that second by
-  accident. Words over the voice stop it even when the pause has come and
-  gone. A session update waits out the same second, and is tried again
+  0.2 s unbroken, and 0.4 s before that): a fifth as loud
+  (`VoiceText.duckedVolume`, -14 dB), playing on (`VoiceSpeaker.duck`,
+  2026-12-11; it used to pause at once). If the gate is still open half a
+  second later (`VoiceText.duckBeforePause`) it is someone talking, not a
+  cough, and the voice pauses too, faded to silence first. Words that take
+  a turn stop it, ducked or paused; while the sound goes on, and for a
+  second after it (`VoiceText.recognitionLag`,
+  `VoiceListener.wordsMayStillCome`), it stays down (up to 4 s) waiting for
+  them, and only quiet with nothing said, or a backchannel ("mm-hm",
+  "yeah"), brings it back up. A cough costs a dip, about 1.35 s from the
+  gate opening for a cough that holds it open 0.35 s. The check looks again
+  when words can no longer come (the second after the gate's close), or
+  every 0.3 s while it is open (`VoiceText.nextBargeInLook`); it used to
+  look first at a fixed 0.8 s and then every 0.3 s, set before
+  recognition's lag was measured, which kept the voice down up to 0.3 s
+  longer than needed. The slow gate used to stay open 1.2 s after the
+  sound, which gave the words that second by accident. Words over the
+  voice stop it even when the pause has come and gone. A session update
+  waits out the same second, and is tried again
   when it is over (`VoiceCall.deliverUpdates`; until 2026-12-11 nothing
   tried again, so an update held back by a cough waited for the next
   turn). What was heard is estimated by how much of the sentence had played,
-  cut back to a whole word.
+  cut back to a whole word: played before it ducked, as the user was
+  talking over what played after.
+- **Ducked, what each reader sees** (2026-12-11). `playedFrames` goes on
+  with the sound, and so does `recentlySaid`: the ducked voice still
+  reaches the microphone, and its echo must still be dropped. `spokenSoFar`
+  goes on too, so the card's words keep up with what plays; its meter
+  shows the voice as it comes out (`VoiceAudio.voiceLevelHeard`), a fifth.
+  `isAudible` stays true (the gate keeps its raised threshold and the echo
+  rule its any-word test). `isUndecided` is true, as for a pause: acting
+  tools and a hang-up wait for the judgement, and the reply doesn't finish
+  while ducked even when its audio has all played, so a goodbye's hang-up
+  isn't carried out over a "wait". `stop` counts as heard only what played
+  before the duck; `recentlySaid` after it keeps all that played. Paused,
+  it is silent from the start of the fade and not audible; `playedFrames`
+  is held at the pause. The card's state stays Speaking throughout, as it
+  did while paused.
+- **No clicks** (2026-12-11). The mixer fades every change of the player's
+  volume itself, at a fixed pace, with nothing more on the audio thread:
+  1 to 0.2 in about 20 ms, 0 to 1 in about 25 ms, with no step between two
+  samples larger than the voice's own (measured on an engine with a player
+  only, rendering 5 to 100 ms at a time). A pause sets the volume to 0 and
+  pauses the player 30 ms later (`VoiceAudio.pausePlayer`,
+  `VoiceText.fadeToPause`); a resume sets it back just before playing, so
+  it fades in from silence. Paused at full volume, as before, the sound
+  stopped mid-swing: the last sample before the silence was 0.3 to 0.6 of
+  full scale, a click. With the fade it was under 0.01 in every pause, and
+  under 0.01 in the first millisecond after every resume, checked with the
+  real `VoiceSpeaker` and `VoiceAudio` on that engine with speech from the
+  synthesizer. A volume change while paused waits for the resume: run in
+  silence, the fade would be over before the sound came back. A stop is
+  still immediate, at most a fifth as loud when it follows a duck.
+- **Words stop the voice without the gate** (2026-12-11). Over the voice
+  the gate needs -32 dBFS, so a user under that, or a quiet "no, stop" in
+  the cancel window before a send, used to be acted on only when the turn
+  ended, after the send. Now words heard while the voice is speaking (or in
+  a gap of its reply) with the gate shut stop it if they pass the echo test
+  and a stricter one (`VoiceText.ungatedStop`): they take a turn; one or
+  two words need a word that stops ("stop", "wait", "no", "hold on",
+  "cancel", "nee", "wacht") and nothing the voice said in the last three
+  seconds; longer ones share at most a third of their words with it, and no
+  two words in a row that it said in a row. A stopped send is refused as
+  any withdrawn turn's (the tool's cancel window is 0.7 s after its words
+  played, so the words must come in that time). Not over "I'm listening"
+  or any announcement: only in the Speaking state. Each stop logs
+  `barge-in: words with the gate shut, stopped it words=N shared=S
+  voice=on|off gateClosed=T` (T how long ago the gate last closed, `-`
+  for open or never), and a reply's first words that weren't enough log
+  `voice carries on (backchannel|short|shared|fragment)` with the same
+  numbers. Not tried on the Mac's speakers, where echo lives: read those
+  lines after a call, and a stop on the voice's own words would show as a
+  `stopped it` line with `shared` above 0 or a reply cut off for nothing.
 - While the voice is paused, what it had played is the player's sample
   time at the pause, held by `VoiceAudio.pausePlayer` (only `VoiceAudio`
   pauses, plays and stops the player). The player itself gives no time
@@ -222,7 +283,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   echo go to the `voice-call` log category, at `.notice` (below).
 - A sound before any of the reply has been heard (Thinking) holds it: its
   audio is made but not played (`VoiceSpeaker.hold`), as a sound over the
-  voice pauses it, and the same check decides (`confirmBargeIn`). Any
+  voice ducks it, and the same check decides (`confirmBargeIn`). Any
   words that aren't echo take the reply back, and the user's words go to
   the mind with a note that they cut in. Not only words that take a turn:
   none of the reply has been heard, so "yes" is an answer to what was said
@@ -329,7 +390,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   up)` on nearly every turn, `(limit)` or `queued` rare; and `late results
   dropped 0` on the turn after each (a result for a turn already handed
   on, adding nothing, is counted there). How fast the gate opens over the
-  voice: the `barge-in: paused the voice` line against the `echo-result`
+  voice: the `barge-in: ducked the voice` line against the `echo-result`
   lines' `run`. At the start, how long speech recognition took to be
   ready.
 - **One timing line a reply** ("timing: reply", `VoiceText.timingLine`),
@@ -432,8 +493,9 @@ talking. For Claude Code, the whole last message is read from its transcript
   "2" after a guess said "two" is a revision, and thrown away.
 - **Decisions are logged at `.notice`**, since macOS keeps `.notice` and
   above and drops `.info`: a day's log had none of the barge-in, interrupted
-  or echo lines (2026-12-11). Logged: the voice paused by a sound, resumed
-  or stopped and why, what was heard when it stopped (in characters), words
+  or echo lines (2026-12-11). Logged: the voice ducked by a sound, paused
+  when it went on (`the sound went on, paused the voice N ms after the
+  gate opened`), resumed (from a duck or a pause) or stopped and why, what was heard when it stopped (in characters), words
   dropped as echo (which test, whether the gate was open, how many words), a
   reply taken back, a sleeping call's turn without the wake phrase, and the
   wake. Counts, lengths, times and fixed words only, never what was said,
@@ -652,7 +714,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   comes before that waits for it, at most `VoiceText.streamLeadLimit`
   (0.5 s), then goes on with the words come by then, so it can't go ahead
   of its own sentence (the stream led by 37 to 430 ms where measured). While it waits, phase 1's rules
-  hold: a sound pauses or holds the reply and the tool waits for the
+  hold: a sound ducks (then pauses) or holds the reply and the tool waits for the
   verdict, words that take the turn stop it and the tool is refused ("Not
   sent: the user was still talking."), a backchannel or a cough lets it go
   on and the tool runs. `end_call`, `sleep` and `call_back_when_done` don't
@@ -693,8 +755,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   yet the reply isn't over (`VoiceSpeaker.isInReply`). Those words count
   for the echo test (`recentlySaid` takes a reply in progress, not only
   while it plays), or their echo, recognised late, could be taken for a
-  turn of the user's. A sound pauses the reply there as over the voice
-  (`pause` takes a reply in a gap), so the waiting tool waits for the
+  turn of the user's. A sound ducks the reply there as over the voice
+  (`duck` and `pause` take a reply in a gap), so the waiting tool waits for the
   verdict; words that take the turn stop it, and a backchannel at the turn's
   end no longer goes to the mind as a turn of its own. A reply that
   finishes while paused there is over once resumed, as a held one is once
@@ -720,8 +782,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   piece. The cost: the room's ring in the first moments of a gap can open
   the gate at the lower threshold, which pauses the reply and holds a
   waiting send until the sound is judged: about 1.4 s after it (the
-  gate's close, 0.25 s of quiet, plus `recognitionLag`, checked every
-  0.3 s from 0.8 s); not measured in a call. Checked offline against the real `VoiceSpeaker`:
+  gate's close, 0.25 s of quiet, plus `recognitionLag`, looked at once
+  that is over); not measured in a call. Checked offline against the real `VoiceSpeaker`:
   audible off at the moment a piece's last audio played, before the waiting
   tool is told, on again when the next piece played, and still off after
   a pause and a resume in the gap.

@@ -191,6 +191,99 @@ enum VoiceText {
         "de", "het", "een", "van", "met", "dat", "die", "eh", "ehm",
     ]
 
+    // MARK: - Giving way
+
+    /// How loud the voice plays while a sound over it is judged: a fifth
+    /// (-14 dB). It gives way at once, and a cough costs a dip rather than
+    /// a gap (`VoiceSpeaker.duck`).
+    static let duckedVolume: Float = 0.2
+
+    /// How long the gate must stay open after the voice ducked for it to
+    /// pause as well: someone talking, not a cough. The gate opens about
+    /// 0.1 s into a sound and shuts 0.25 s after it, so a cough or a knock
+    /// of up to about a third of a second only dips the voice; a sentence
+    /// pauses it about 0.6 s after it began, if its words haven't stopped
+    /// the voice by then.
+    static let duckBeforePause: TimeInterval = 0.5
+
+    /// How long a fade to silence takes before the player is paused. The
+    /// mixer fades every volume change itself, at a fixed pace: 1 to 0.2 in
+    /// about 20 ms and 0 to 1 in about 25 ms, measured 2026-12-11 on an
+    /// engine with a player only, rendering 5 to 100 ms at a time, with no
+    /// step between two samples larger than the voice's own. Paused at full
+    /// volume, the sound stopped mid-swing: a jump of 0.3 to 0.6 of full
+    /// scale between two samples, a click.
+    static let fadeToPause: TimeInterval = 0.03
+
+    /// How often a sound over the voice (or over a held reply) is looked at
+    /// again while the gate is open, since nothing says when it shuts.
+    static let bargeInPoll: TimeInterval = 0.3
+
+    /// When to look again at a sound over the voice or a held reply
+    /// (`VoiceCall.confirmBargeIn`): with the gate shut, when words for it
+    /// can no longer come (`wordsMayComeIn`, the rest of `recognitionLag`
+    /// after its close), as words that do come stop the voice by
+    /// themselves; with it open, in `bargeInPoll`. The first look used to be
+    /// a fixed 0.8 s, set before recognition's lag was measured, and then
+    /// every 0.3 s, so a cough held the voice down up to 0.3 s past the
+    /// moment its words could have come.
+    static func nextBargeInLook(wordsMayComeIn: TimeInterval?) -> TimeInterval {
+        guard let wordsMayComeIn else { return bargeInPoll }
+        return max(0.05, wordsMayComeIn)
+    }
+
+    /// Words a short turn needs one of to stop the voice without the gate
+    /// (`ungatedStop`), in English and Dutch.
+    private static let stopWords: Set<String> = [
+        "stop", "wait", "no", "nope", "hold", "hang", "pause", "cancel", "enough", "quiet", "sorry",
+        "nee", "wacht", "stil", "ho",
+    ]
+
+    /// Why words heard over the voice with the gate shut do or don't stop
+    /// it (`ungatedStop`): fixed words for the log.
+    enum UngatedStop: String {
+        case stops
+        /// No words, or a backchannel ("yeah", "okay"): not a turn.
+        case backchannel
+        /// One or two words, none of them a word that stops ("stop", "no",
+        /// "wait"): one misheard word of the voice's echo would do the same.
+        case short
+        /// Too many of the words are in what the voice said lately.
+        case shared
+        /// Two words in a row that the voice said in a row: a fragment of
+        /// its echo.
+        case fragment
+    }
+
+    /// Whether words heard over the voice while the gate is shut stop it.
+    /// The gate needs -32 dBFS over the voice, to keep its echo out, so a
+    /// user speaking under that was acted on only when their turn ended,
+    /// and a quiet "no, stop" in the cancel window before a send came after
+    /// the send. Words that passed the echo test (`isEcho`) already, so this
+    /// asks more, as the gate isn't there to say the sound was the user's:
+    /// they take a turn; one or two words have a word that stops in them
+    /// and nothing the voice said lately; longer ones share at most a third
+    /// of their words with it, and no two in a row with two it said in a
+    /// row. Echo misheard is mostly the voice's own words, a few changed,
+    /// and those fail; the cost is a real "no, don't run the tests" that
+    /// shares "run the tests" with what it said, which waits for the gate
+    /// or the turn's end, as before.
+    static func ungatedStop(_ heard: String, said: String) -> UngatedStop {
+        let heardWords = words(heard)
+        guard takesTurn(heard) else { return .backchannel }
+        let saidWords = words(said)
+        let saidSet = Set(saidWords)
+        let shared = heardWords.filter { saidSet.contains($0) }.count
+        if heardWords.count <= 2 {
+            guard heardWords.contains(where: stopWords.contains) else { return .short }
+            return shared == 0 ? .stops : .shared
+        }
+        guard shared * 3 <= heardWords.count else { return .shared }
+        let pairs = Set(zip(saidWords, saidWords.dropFirst()).map { "\($0) \($1)" })
+        if zip(heardWords, heardWords.dropFirst()).contains(where: { pairs.contains("\($0) \($1)") }) { return .fragment }
+        return .stops
+    }
+
     // MARK: - Sleep
 
     /// What wakes a sleeping call (the `sleep` tool), as the user would say

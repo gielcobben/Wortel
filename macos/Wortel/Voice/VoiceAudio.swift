@@ -19,10 +19,15 @@ import os
 final class VoiceAudio {
     nonisolated static let log = Logger(subsystem: "com.gielcobben.Wortel", category: "voice-call")
     let engine = AVAudioEngine()
-    /// The voice's player. Paused, played and stopped only here
-    /// (`pausePlayer`, `playPlayer`, `stopPlayer`), so `playedFrames` stays
-    /// right whoever does it.
+    /// The voice's player. Paused, played, stopped and made quieter only
+    /// here (`pausePlayer`, `playPlayer`, `stopPlayer`, `duck`), so
+    /// `playedFrames` and its volume stay right whoever does it.
     private let player = AVAudioPlayerNode()
+    /// Ducked: the voice plays at `VoiceText.duckedVolume` while a sound
+    /// over it is judged (`VoiceSpeaker.duck`).
+    private(set) var isDucked = false
+    /// The pause waiting for the fade to silence (`pausePlayer`).
+    private var pausing: DispatchWorkItem?
     /// The player's sample time when it was paused, answered by
     /// `playedFrames` while it is paused: the player itself gives no time
     /// then. Nil while it plays or is stopped.
@@ -109,15 +114,34 @@ final class VoiceAudio {
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack, completionHandler: whenPlayed)
     }
 
+    /// Plays, at its volume: full, or ducked. From a pause the mixer fades
+    /// it in from silence (about 25 ms), so it doesn't click; a fade to a
+    /// pause not yet done turns back from where it got to.
     func playPlayer() {
+        pausing?.cancel()
+        pausing = nil
+        player.volume = volume
         player.play()
         heldAtPause = nil
     }
 
-    /// Silent at once, keeping what is scheduled. Where it was is read just
-    /// before, and held: frames already handed to the output still play
-    /// out, so the time is taken without the output's latency off.
+    /// Silent within `VoiceText.fadeToPause`, keeping what is scheduled:
+    /// faded to nothing by the mixer, then paused. Paused at once, the
+    /// sound stopped mid-swing, a click (`VoiceText.fadeToPause`). Where it
+    /// was is read at the pause, and held: frames already handed to the
+    /// output still play out, so the time is taken without the output's
+    /// latency off. The fade's 30 ms are still played, at most a short
+    /// word's start, and count as played.
     func pausePlayer() {
+        guard pausing == nil, heldAtPause == nil else { return }
+        player.volume = 0
+        let work = DispatchWorkItem { [weak self] in self?.pauseNow() }
+        pausing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + VoiceText.fadeToPause, execute: work)
+    }
+
+    private func pauseNow() {
+        pausing = nil
         let at = max(playedFloor, sampleTime() ?? playedFloor)
         player.pause()
         heldAtPause = at
@@ -126,9 +150,33 @@ final class VoiceAudio {
 
     /// Everything scheduled dropped, and the clock back to 0.
     func stopPlayer() {
+        pausing?.cancel()
+        pausing = nil
         player.stop()
         heldAtPause = nil
         playedFloor = 0
+    }
+
+    /// A fifth as loud, or back to full (`VoiceText.duckedVolume`): the
+    /// mixer fades it there, about 20 ms down and 20 ms up, with nothing
+    /// more on the audio thread. Paused or fading to a pause, the volume
+    /// waits for `playPlayer`, as a fade run in silence would leave the
+    /// resume to start at full volume mid-swing.
+    func duck(_ on: Bool) {
+        isDucked = on
+        guard pausing == nil, heldAtPause == nil else { return }
+        player.volume = volume
+    }
+
+    private var volume: Float { isDucked ? VoiceText.duckedVolume : 1 }
+
+    /// The voice's level as it comes out, for the call's meter: the
+    /// player's own (measured before the mixer), less the duck, or nothing
+    /// once it fades to a pause. Main thread.
+    var voiceLevelHeard: Float {
+        let level = voiceLevel.withLock { $0 }
+        let gain = player.volume
+        return gain > 0 ? level + 20 * log10(gain) : -160
     }
 
     /// How many frames the player has played since it last started, less what

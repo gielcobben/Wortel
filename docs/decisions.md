@@ -1488,6 +1488,30 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   pause, not the model; a reply started before the pause ends (the entry
   above) makes the mind's speed matter less still. Settings still offers
   Haiku and Opus.
+- **2026-12-11. A sound over the voice ducks it, and words stop it without
+  the gate.** The voice paused hard at the gate's opening, so a cough cost
+  a second or more of silence and every pause and resume clicked (the last
+  sample before the silence 0.3 to 0.6 of full scale, measured offline).
+  It now drops to a fifth at once and plays on; if the gate is still open
+  half a second later it pauses as well, faded out over 30 ms; quiet with
+  nothing said brings it back up, words that take the turn stop it. A duck
+  alone was turned down: someone talking would have the rest of the reply
+  played under them and counted as heard. The fade is the mixer's own
+  (every volume change is ramped at a fixed pace, about 20 ms for the
+  duck), so nothing more runs on the audio thread. What played after the
+  duck is not counted as heard when the voice is stopped, but counts for
+  the echo test; the reply doesn't finish while ducked, so a hang-up waits
+  for the judgement as it did for a pause. Over the voice the gate needs
+  -32 dBFS to keep its echo out, so a quiet "no, stop" before a send was
+  heard only after it: words with the gate shut now stop the voice too,
+  but only past a stricter test than the echo test (a word that stops and
+  nothing the voice said, for one or two words; at most a third shared and
+  no fragment of two, for more), as the gate isn't there to say they were
+  the user's. The check of a sound looks again when its words can no
+  longer come (a second after the gate's close) rather than at 0.8 s and
+  every 0.3 s after. Proved offline with the real speaker and player code
+  and speech from the synthesizer; not tried on the Mac's speakers, where
+  echo lives: every stop with the gate shut is logged with its numbers.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

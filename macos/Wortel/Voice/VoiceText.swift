@@ -1277,7 +1277,7 @@ enum VoiceText {
 
     /// Whether two versions of a turn are the same words: without case or
     /// punctuation (`words`), as the card compares them
-    /// (`VoiceCallModel.same`), with a curly apostrophe as a straight one.
+    /// (`sameWord`), with a curly apostrophe as a straight one.
     /// A speculation is kept only for the same words: "2 + 2" for "two
     /// plus two" is not, and throws it away.
     static func sameWords(_ a: String, _ b: String) -> Bool {
@@ -1782,5 +1782,75 @@ enum VoiceText {
 
     private static func cut(_ text: String) -> String {
         text.count > updateLimit ? String(text.prefix(updateLimit)) + "\n(cut here: the rest is in the terminal)" : text
+    }
+}
+
+// MARK: - The card's words (`VoiceCallModel`)
+
+extension VoiceText {
+    /// Words come in one at a time, at least this far apart, as a voice
+    /// reads them out.
+    static let wordGap: TimeInterval = 0.12
+    /// The furthest the words shown may fall behind those heard: past it,
+    /// they come in faster, down to `quickestWordGap`, so the card never lags.
+    static let wordsMostBehind: TimeInterval = 0.6
+    static let quickestWordGap: TimeInterval = 0.04
+
+    /// When each of `count` new words starts coming in: after the word
+    /// before them (`previous`, which may itself still be to come), one at
+    /// a time, `wordGap` apart, and all within `wordsMostBehind` of now.
+    ///
+    /// Speech recognition hands over the user's words three to six at a
+    /// time; 45 ms apart and all within 0.4 s, as at first (2026-12-11),
+    /// each word's 0.4 s fade overlapped the next and a batch came in as a
+    /// clump, while Claude's, arriving as the voice says them, came in one
+    /// by one. Claude's still do: spoken a quarter second apart, they are
+    /// never held back.
+    static func pacedWords(_ count: Int, after previous: Date?, now: Date, from earliest: Date? = nil) -> [Date] {
+        guard count > 0 else { return [] }
+        let limit = now.addingTimeInterval(wordsMostBehind)
+        var start = max(earliest ?? now, now)
+        if let previous { start = max(start, previous.addingTimeInterval(wordGap)) }
+        start = min(start, limit)
+        guard count > 1 else { return [start] }
+        let gap = max(quickestWordGap, min(wordGap, limit.timeIntervalSince(start) / Double(count - 1)))
+        return (0..<count).map { start.addingTimeInterval(Double($0) * gap) }
+    }
+
+    /// The same word, but for its case and the punctuation round it.
+    static func sameWord(_ a: String, _ b: String) -> Bool {
+        func bare(_ word: String) -> String {
+            word.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.symbols))
+        }
+        return bare(a) == bare(b)
+    }
+
+    /// A new guess at a turn's words against the words shown: how many the
+    /// two share at their start (`kept`) and at their end (`keptAtEnd`),
+    /// compared by `sameWord`, and for each word between them in the new
+    /// guess whether it is a revision (in a place already shown, or put in
+    /// before words that stay: swapped quietly, now) or new (past the end
+    /// of what was shown: it comes in, paced after the words before it).
+    struct WordsMerge: Equatable {
+        let kept: Int
+        let keptAtEnd: Int
+        let revised: [Bool]
+    }
+
+    /// Speech recognition revises its guess as it hears more: a word's
+    /// capital or full stop changes, a word is put in or taken out early in
+    /// the sentence. Matched by place alone (until 2026-12-11), one word put
+    /// in early made every word after it new, and the whole sentence came in
+    /// again. Now the words the old and new guesses share at their start
+    /// and at their end are kept, and only the words between them change.
+    static func mergeWords(_ old: [String], _ new: [String]) -> WordsMerge {
+        var prefix = 0
+        while prefix < old.count, prefix < new.count, sameWord(old[prefix], new[prefix]) { prefix += 1 }
+        var suffix = 0
+        while suffix < old.count - prefix, suffix < new.count - prefix,
+              sameWord(old[old.count - 1 - suffix], new[new.count - 1 - suffix]) { suffix += 1 }
+        let oldMiddle = old.count - prefix - suffix
+        let changed = new.count - prefix - suffix
+        return WordsMerge(kept: prefix, keptAtEnd: suffix, revised: (0..<changed).map { $0 < oldMiddle || suffix > 0 })
     }
 }

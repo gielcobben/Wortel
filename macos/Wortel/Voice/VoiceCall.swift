@@ -365,6 +365,8 @@ final class VoiceCall {
     private func connect() throws {
         let listener = self.listener
         audio.onMicBuffer = { buffer, levels in listener.hear(buffer, levels: levels) }
+        // A call's start is when recordings past their time go (`VoiceRecorder`).
+        VoiceRecorder.queue.async { VoiceRecorder.sweep() }
         try audio.start()
         guard state != .ended else { return audio.stop() }
         panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
@@ -506,6 +508,7 @@ final class VoiceCall {
         listener.onWords = { [weak self] words in self?.wordsArrived(words) }
         listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }
         listener.onProbablyFinished = { [weak self] finished in self?.speculate(finished) }
+        listener.onRecordingChanged = { [weak self] on in self?.recordingChanged(on) }
 
         speaker.onFirstChunk = { [weak self] in
             if self?.clock?.firstChunkAt == nil { self?.clock?.firstChunkAt = Date() }
@@ -598,6 +601,7 @@ final class VoiceCall {
             guard !speaker.isPaused else { return }
             if !speaker.isDucked {
                 speaker.duck()
+                listener.mark("duck")
                 VoiceAudio.log.notice("barge-in: ducked the voice")
                 confirmBargeIn(giveUpAt: Date().addingTimeInterval(4))
             }
@@ -694,6 +698,7 @@ final class VoiceCall {
                 guard let self, let speaker = self.speaker, speaker.isDucked, !speaker.isPaused,
                       self.listener.isTalking else { return }
                 speaker.pause()
+                self.listener.mark("pause")
                 VoiceAudio.log.notice("barge-in: the sound went on, paused the voice \(VoiceListener.ms(Date().timeIntervalSince(ducked)), privacy: .public) after the gate opened")
             }
         }
@@ -706,6 +711,7 @@ final class VoiceCall {
         // Audible again only if there is sound to play (`onAudible`): a
         // reply paused in a gap stays quiet.
         speaker.resume()
+        listener.mark("resume")
     }
 
     private func wordsArrived(_ words: String) {
@@ -895,6 +901,7 @@ final class VoiceCall {
     private func interrupt() {
         confirmInterruption?.cancel()
         guard let speaker, let brain else { return }
+        listener.mark("stop")
         logReply("interrupted")
         callOffAfterSpeaking()
         let (heard, unsaid) = speaker.stop()
@@ -998,6 +1005,7 @@ final class VoiceCall {
         speaker.hold()
         let started = Date()
         speculation = Speculation(words: finished.words, startedAt: started, closedAt: finished.closedAt)
+        listener.mark("speculation started by=\(finished.by.rawValue)")
         VoiceAudio.log.notice("speculation: started \(VoiceListener.ms(started.timeIntervalSince(finished.closedAt)), privacy: .public) after the gate closed (\(finished.by.rawValue, privacy: .public)), try \(self.tally.tried, privacy: .public)")
         brain.userSaid(finished.words, state: sessionState())
         // Unless sending it failed (`onError`).
@@ -1022,6 +1030,7 @@ final class VoiceCall {
         guard let spec = speculation, let speaker else { return }
         speculation = nil
         speculationTimeout?.cancel()
+        listener.mark("speculation kept")
         panel.heard(turn)
         panel.you(turn)
         record.append(.init(at: Date(), who: .user, text: turn))
@@ -1054,6 +1063,7 @@ final class VoiceCall {
         speculationTimeout?.cancel()
         tally.thrown += 1
         tally.why = why
+        listener.mark("speculation thrown why=\(why.rawValue)")
         let now = Date()
         let text = clock?.firstTextAt != nil ? "yes" : "no"
         let made = clock?.firstChunkAt != nil ? "yes" : "no"
@@ -1510,6 +1520,8 @@ final class VoiceCall {
 
     private func goToSleep() {
         VoiceAudio.log.notice("sleep: asleep")
+        // Asleep, nothing is a turn: a recording ends here, whole.
+        listener.stopRecording()
         state = .sleeping
         panel.status("Sleeping. Say \u{201C}Hey Claude\u{201D} to wake", detail: "Wakes by itself when Claude Code is done or needs you.")
     }
@@ -1689,6 +1701,39 @@ final class VoiceCall {
         return await Task.detached(priority: .userInitiated) {
             AgentResumeStore.claudeTranscript(id: id, cwd: cwd).flatMap(ClaudeTranscriptTail.readTail(of:))
         }.value
+    }
+
+    // MARK: Recording (Debug's Record This Call)
+
+    /// Whether this call is being recorded (`VoiceRecorder`), for the menu's
+    /// checkmark.
+    var isRecording: Bool { listener.isRecording }
+
+    /// A recording may start only while the call is on and awake: the
+    /// microphone and recognition running, turns being taken.
+    var mayRecord: Bool { state == .listening || state == .thinking || state == .speaking }
+
+    /// Record This Call, from the menu: on starts a file there, off closes
+    /// it. Every call starts unrecorded.
+    func setRecording(_ on: Bool) {
+        guard on != listener.isRecording else { return }
+        guard on else { return listener.stopRecording() }
+        guard mayRecord else { return }
+        do {
+            try listener.startRecording()
+        } catch {
+            // The error's domain and code, not its text: a file error's
+            // text names the folder.
+            let failure = error as NSError
+            VoiceAudio.log.error("recording: couldn't start (\(failure.domain, privacy: .public) \(failure.code, privacy: .public))")
+            panel.status("Couldn't record this call", for: 3)
+        }
+    }
+
+    /// The card shows a recording while it lasts, however it ended.
+    private func recordingChanged(_ on: Bool) {
+        panel.recording(on)
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
     }
 
     // MARK: Setup

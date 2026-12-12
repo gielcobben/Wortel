@@ -1517,4 +1517,60 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(read.contains("m1 "))
         XCTAssertTrue(read.contains("left out for length"))
     }
+
+    // MARK: - The card's words
+
+    /// The same word whatever its case or the punctuation round it.
+    func testTheSameWordOnTheCard() {
+        XCTAssertTrue(VoiceText.sameWord("Tests.", "tests"))
+        XCTAssertTrue(VoiceText.sameWord("\"run\"", "Run,"))
+        XCTAssertFalse(VoiceText.sameWord("test", "tests"))
+        XCTAssertFalse(VoiceText.sameWord("it's", "its"))
+    }
+
+    private func merge(_ old: String, _ new: String) -> VoiceText.WordsMerge {
+        VoiceText.mergeWords(old.split(separator: " ").map(String.init), new.split(separator: " ").map(String.init))
+    }
+
+    /// A guess that grows keeps every word shown, and only the words past
+    /// its end come in as new.
+    func testAGrowingGuessOnlyAddsWords() {
+        XCTAssertEqual(merge("can you run", "Can you run the tests"), .init(kept: 3, keptAtEnd: 0, revised: [false, false]))
+        XCTAssertEqual(merge("", "yes"), .init(kept: 0, keptAtEnd: 0, revised: [false]))
+        XCTAssertEqual(merge("run the tests", "Run the tests."), .init(kept: 3, keptAtEnd: 0, revised: []))
+    }
+
+    /// A word put in early keeps the words after it: only it is a revision,
+    /// swapped in place, not the whole sentence come in again.
+    func testAWordPutInEarlyKeepsTheRest() {
+        XCTAssertEqual(merge("run tests now", "run the tests now"), .init(kept: 1, keptAtEnd: 2, revised: [true]))
+        XCTAssertEqual(merge("can you run the build", "can you run the tests"), .init(kept: 4, keptAtEnd: 0, revised: [true]))
+        // Changed in its place and grown past the end: the first a
+        // revision, the rest new.
+        XCTAssertEqual(merge("run the test", "run the tests and the build"),
+                       .init(kept: 2, keptAtEnd: 0, revised: [true, false, false, false]))
+        // Words taken out: nothing comes in.
+        XCTAssertEqual(merge("run all of the tests", "run the tests"), .init(kept: 1, keptAtEnd: 2, revised: []))
+    }
+
+    /// Words come in a word gap apart, after the word before them, and
+    /// never more than `wordsMostBehind` behind what was heard.
+    func testWordsArePacedAndNeverFarBehind() {
+        let now = Date(timeIntervalSinceReferenceDate: 1000)
+        func offsets(_ times: [Date]) -> [Double] { times.map { ($0.timeIntervalSince(now) * 1000).rounded() / 1000 } }
+        XCTAssertEqual(VoiceText.pacedWords(0, after: nil, now: now), [])
+        XCTAssertEqual(offsets(VoiceText.pacedWords(3, after: nil, now: now)), [0, 0.12, 0.24])
+        // After a word still to come, a gap after it.
+        XCTAssertEqual(offsets(VoiceText.pacedWords(2, after: now.addingTimeInterval(0.1), now: now)), [0.22, 0.34])
+        // A batch of six: 0.12 apart would end at 0.6, the most behind.
+        XCTAssertEqual(offsets(VoiceText.pacedWords(6, after: nil, now: now)), [0, 0.12, 0.24, 0.36, 0.48, 0.6])
+        // Eleven: closer together, all within 0.6 s.
+        let eleven = offsets(VoiceText.pacedWords(11, after: nil, now: now))
+        XCTAssertEqual(eleven.last ?? 0, 0.6, accuracy: 0.001)
+        XCTAssertEqual(eleven[1], 0.06, accuracy: 0.001)
+        // Far behind already: they come in at the quickest, from the limit.
+        XCTAssertEqual(offsets(VoiceText.pacedWords(3, after: now.addingTimeInterval(2), now: now)), [0.6, 0.64, 0.68])
+        // A new turn waits for the last to slide away (`earliest`).
+        XCTAssertEqual(offsets(VoiceText.pacedWords(2, after: nil, now: now, from: now.addingTimeInterval(0.12))), [0.12, 0.24])
+    }
 }

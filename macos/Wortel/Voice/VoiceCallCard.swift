@@ -398,6 +398,15 @@ final class VoiceCallCard {
         model.activity = activity
     }
 
+    /// This call is being recorded (Debug's Record This Call), or no longer:
+    /// a red dot in the row for as long as it lasts, and the label says so
+    /// where it would say Listening. Announced once each way.
+    func recording(_ on: Bool) {
+        guard on != model.recording else { return }
+        model.recording = on
+        announce(on ? "Recording this call" : "Recording stopped", priority: .medium)
+    }
+
     /// Back to the state, once it has been up long enough to read.
     func activityDone() {
         let token = activityToken
@@ -499,6 +508,8 @@ final class VoiceCallModel {
     var docked = false
     /// Shown in the label in place of the state while it lasts.
     var activity: Activity?
+    /// The call is being recorded (`VoiceCallCard.recording`).
+    var recording = false
 
     /// Each of the voice's tools that takes a moment, while it runs. Hanging
     /// up, sleep and a callback have their own status.
@@ -668,8 +679,8 @@ final class VoiceCallModel {
         if let last = lines.last, !last.final { lines[lines.count - 1].final = true }
         let now = Date()
         // After another turn, a moment for it to slide away first.
-        let times = Self.paced(words.count, after: nil, now: now,
-                               from: lines.isEmpty ? now : now.addingTimeInterval(Self.turnLead))
+        let times = VoiceText.pacedWords(words.count, after: nil, now: now,
+                                         from: lines.isEmpty ? now : now.addingTimeInterval(Self.turnLead))
         nextID += 1
         let line = Line(id: nextID, who: who, words: words.enumerated().map { index, word in
             nextID += 1
@@ -687,30 +698,26 @@ final class VoiceCallModel {
     /// the sentence. Matched by place alone (until 2026-12-11), one word put
     /// in early made every word after it new, and the whole sentence came in
     /// again. Now the words the old and new guesses share at their start
-    /// and at their end are kept, compared without case or punctuation
-    /// (`VoiceCallModel.same`), and only the words between them change:
-    /// those in a place already shown swap quietly, and only words past the
-    /// end of what was shown come in.
+    /// and at their end are kept, compared without case or punctuation,
+    /// and only the words between them change: those in a place already
+    /// shown swap quietly, and only words past the end of what was shown
+    /// come in (`VoiceText.mergeWords`, the rule, tested).
     private func merged(_ old: [Word], _ new: [String]) -> [Word] {
         let now = Date()
-        var prefix = 0
-        while prefix < old.count, prefix < new.count, Self.same(old[prefix].text, new[prefix]) { prefix += 1 }
-        var suffix = 0
-        while suffix < old.count - prefix, suffix < new.count - prefix,
-              Self.same(old[old.count - 1 - suffix].text, new[new.count - 1 - suffix]) { suffix += 1 }
+        let merge = VoiceText.mergeWords(old.map(\.text), new)
+        let prefix = merge.kept, suffix = merge.keptAtEnd
         var result: [Word] = []
         for index in 0..<prefix {
             var word = old[index]
             word.text = new[index]
             result.append(word)
         }
-        let oldMiddle = old.count - prefix - suffix
         let changed = Array(new[prefix..<(new.count - suffix)])
         // In a place already shown, or put in before words that stay: a
         // revision, swapped now. Past the end of what was shown: new, and
         // paced after the words before them.
-        let revised = changed.indices.map { $0 < oldMiddle || suffix > 0 }
-        let times = Self.paced(revised.filter { !$0 }.count, after: old.map(\.appeared).max(), now: now)
+        let revised = merge.revised
+        let times = VoiceText.pacedWords(revised.filter { !$0 }.count, after: old.map(\.appeared).max(), now: now)
         var next = 0
         for (offset, text) in changed.enumerated() {
             nextID += 1
@@ -729,44 +736,10 @@ final class VoiceCallModel {
         return result
     }
 
-    /// Words come in one at a time, at least this far apart, as a voice
-    /// reads them out.
-    static let wordGap: TimeInterval = 0.12
-    /// The furthest the words shown may fall behind those heard: past it,
-    /// they come in faster, down to `quickestGap`, so the card never lags.
-    static let mostBehind: TimeInterval = 0.6
-    static let quickestGap: TimeInterval = 0.04
-    /// How long a new turn waits for the last to slide away.
+    /// How long a new turn waits for the last to slide away. How the words
+    /// are paced (`VoiceText.pacedWords`) and matched (`sameWord`,
+    /// `mergeWords`) is in `VoiceText`, tested.
     static let turnLead: TimeInterval = 0.12
-
-    /// When each of `count` new words starts coming in: after the word
-    /// before them (`previous`, which may itself still be to come), one at
-    /// a time, `wordGap` apart, and all within `mostBehind` of now.
-    ///
-    /// Speech recognition hands over the user's words three to six at a
-    /// time; 45 ms apart and all within 0.4 s, as at first (2026-12-11),
-    /// each word's 0.4 s fade overlapped the next and a batch came in as a
-    /// clump, while Claude's, arriving as the voice says them, came in one
-    /// by one. Claude's still do: spoken a quarter second apart, they are
-    /// never held back.
-    static func paced(_ count: Int, after previous: Date?, now: Date, from earliest: Date? = nil) -> [Date] {
-        guard count > 0 else { return [] }
-        let limit = now.addingTimeInterval(mostBehind)
-        var start = max(earliest ?? now, now)
-        if let previous { start = max(start, previous.addingTimeInterval(wordGap)) }
-        start = min(start, limit)
-        guard count > 1 else { return [start] }
-        let gap = max(quickestGap, min(wordGap, limit.timeIntervalSince(start) / Double(count - 1)))
-        return (0..<count).map { start.addingTimeInterval(Double($0) * gap) }
-    }
-
-    /// The same word, but for its case and the punctuation round it.
-    static func same(_ a: String, _ b: String) -> Bool {
-        func bare(_ word: String) -> String {
-            word.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.symbols))
-        }
-        return bare(a) == bare(b)
-    }
 }
 
 // MARK: - The view
@@ -837,6 +810,7 @@ struct VoiceCallCardView: View {
             .animation(moving(Self.settle), value: model.failure)
             .animation(moving(Self.settle), value: model.state)
             .animation(moving(Self.settle), value: model.activity)
+            .animation(moving(Self.settle), value: model.recording)
             .animation(moving(Self.settle), value: model.waiting)
             .animation(moving(Self.morph), value: model.phase)
             .animation(moving(Self.settle), value: model.caller)
@@ -1026,6 +1000,9 @@ struct VoiceCallCardView: View {
             if let waiting = model.waiting { return ("\(waiting.session) is calling", waiting.headline) }
             if let activity = model.activity { return (activity.label, nil) }
             if let status = model.status { return (status.text, status.detail) }
+            if model.recording, model.state == .listening {
+                return ("Recording this call", "Kept on this Mac for 30 days, and never sent anywhere.")
+            }
             return (model.state.rawValue, nil)
         }
     }
@@ -1039,6 +1016,18 @@ struct VoiceCallCardView: View {
                 // The label says it all: the meter and the symbols are only
                 // for the eyes.
                 .accessibilityHidden(true)
+            if model.recording, model.phase == .call {
+                // Always there while it records, whatever the label says
+                // (Speaking, a tool, a status): the person can always see
+                // they are being recorded. Steady, as the Mac's own
+                // recording dot is.
+                Circle()
+                    .fill(Color(nsColor: .systemRed))
+                    .frame(width: 7, height: 7)
+                    .help("Recording this call")
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
             Text(label.text)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(model.quiet ? .primary : .secondary)
@@ -1047,7 +1036,7 @@ struct VoiceCallCardView: View {
                 .help(label.detail ?? "")
                 .layoutPriority(1)
                 // The label and which session it is with, as one thing.
-                .accessibilityLabel(showsTitle && !title.isEmpty ? "\(label.text), \(title)" : label.text)
+                .accessibilityLabel(spokenLabel(showsTitle && !title.isEmpty ? "\(label.text), \(title)" : label.text))
             if showsTitle {
                 Text(title)
                     .font(.system(size: 12))
@@ -1059,6 +1048,13 @@ struct VoiceCallCardView: View {
             buttons
         }
         .frame(height: Self.rowHeight)
+    }
+
+    /// The row's label as VoiceOver reads it: with the recording, when the
+    /// dot shows it and the words don't.
+    private func spokenLabel(_ text: String) -> String {
+        guard model.recording, model.phase == .call, !text.hasPrefix("Recording") else { return text }
+        return text + ", recording this call"
     }
 
     @ViewBuilder
@@ -1268,7 +1264,7 @@ private struct WordTime: TextAttribute {
 /// Draws a caption with each word coming in on its own: from blurred,
 /// clear and a point and a half low, to sharp and in place, in 0.4 s on a
 /// spring with no bounce, words that come together one after another
-/// (`VoiceCallModel.paced`), and a word changed in place more quietly
+/// (`VoiceText.pacedWords`), and a word changed in place more quietly
 /// still. The text holds the words that have come in, each added at its
 /// own time (`CaptionLine`), and is drawn word by word, so a word coming in
 /// never moves the ones before it. With Reduce Motion a word only fades in.

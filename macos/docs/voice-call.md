@@ -535,7 +535,9 @@ talking. For Claude Code, the whole last message is read from its transcript
 - Every status is the row's one label, in place of the state (`VoiceCallCard.status`):
   "Preparing speech recognition", "Starting Claude", "Voice: Ava" (for
   3 s), "Ending the call", "Sleeping. Say Hey Claude to wake", a call
-  waiting ("docs is calling", with Later and End & Answer beside it). What
+  waiting ("docs is calling", with Later and End & Answer beside it), and
+  "Recording this call" in place of Listening while a call is recorded
+  ("Recording a call", below). What
   more it could say (the first time downloads the model, everything the
   call was set up with) is the label's tooltip. A status lasts until the
   state changes, or for its few seconds. A call that couldn't go on says
@@ -617,7 +619,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   2.5pt of blur, clear and 1.5pt low to sharp and in place over 0.4 s on a
   critically damped spring, without the line around them cross-fading.
   Words come in at least 0.12 s apart, after the word before them, as a
-  voice reads them out (`VoiceCallModel.paced`), and never more than 0.6 s
+  voice reads them out (`VoiceText.pacedWords`), and never more than 0.6 s
   behind what was heard: speech recognition hands over the user's words
   three to six at a time, and 45 ms apart within 0.4 s, as at first, each
   word's fade overlapped the next and a batch came in as a clump. Claude's
@@ -625,7 +627,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   curve, which jumps most of the way in the first frames) were too much. A
   guess revised by speech recognition keeps the words it shares with the
   last guess at its start and its end, compared without case or punctuation
-  (`VoiceCallModel.merged`, `same`); only the words between change, those
+  (`VoiceText.mergeWords`, `sameWord`, tested; `VoiceCallModel.merged` builds the
+  card's words from it); only the words between change, those
   in a place already shown with a quicker, fainter fade and blur and no
   rise. Matched by place, as at first, one word put in early made the whole
   sentence come in again. The window grows at once and shrinks once the
@@ -798,7 +801,8 @@ talking. For Claude Code, the whole last message is read from its transcript
 - Wortel's menu bar item (`MenuBarItem`) has the call too: Start Voice
   Call with any session, from any app, without bringing Wortel forward;
   during a call its state and the session, Show Voice Call (Wortel in front
-  with that session, and the card), Put to Sleep or Wake, and End; ringing,
+  with that session, and the card), Put to Sleep or Wake, Record This Call
+  ("Recording a call", below), and End; ringing,
   Answer and Decline; with a missed call, Call Back. Beside the mark, the
   titlebar button's dot: green in a call or ringing, orange asleep, red
   missed.
@@ -946,6 +950,158 @@ talking. For Claude Code, the whole last message is read from its transcript
   request, so nothing guesses at it. With a stand-in that queues as
   `claude` did, a turn sent 0.1, 0.5 and 2 s after the warm-up got its own
   reply each time, with no interrupt written.
+
+## Recording a call, and replaying its turns (2026-12-11)
+
+To judge the turn rules on real turns, and Smart Turn after them (the
+plan's step 6), the owner can record a call and replay it through the
+real gate and turn end. Debug builds only, as the call is.
+
+- **Turned on by hand, for one call.** Record This Call, with a
+  checkmark, in the menu bar item's call section
+  (`VoiceCall.setRecording`), while the call is on and awake (listening,
+  thinking or speaking). Every call starts unrecorded and nothing about it
+  is stored. On starts a file there; off closes it, and on again starts
+  another. Going to sleep ends it (asleep, nothing is a turn), and so do
+  the call ending, failing, a hang-up and End & Answer
+  (`VoiceListener.stop`), and a quit: the call isn't ended at a quit, so
+  the recording waits for its writer at `willTerminate`, 2 s at most.
+- **The person sees it** for as long as it lasts: a small steady red dot in
+  the card's row, beside the meter, whatever the label says (Speaking, a
+  tool, a status), and the label says "Recording this call" where it would
+  say Listening. The label's tooltip says it is kept on this Mac for 30
+  days and never sent anywhere. VoiceOver reads ", recording this call"
+  after the row's label, and the start and the stop are announced.
+- **What is recorded** is what speech recognition is fed, as it is fed it:
+  the microphone after voice processing (echo cancellation), its first
+  channel, converted by the listener's feeder to the analyzer's format
+  (`SpeechAnalyzer.bestAvailableAudioFormat`), handed to the recorder in
+  `Feeder.yield` right after the analyzer has it. Mono, at the analyzer's
+  rate, 16-bit integers or 32-bit floats as the analyzer takes them, in a
+  CAF file. Not the voice itself: what echo cancellation left of it is
+  there, as recognition heard it. The gate in a call measures the
+  microphone's own buffers before that conversion; a recording at 16 kHz
+  has nothing above 8 kHz, so its windows' loudness can differ a little
+  from the call's (a click's most). The replay says how near its gate
+  came to the call's.
+- **Where**: the data folder (`DataDirectory`: `~/Library/Application
+  Support/Wortel Dev` for a Debug build on its own folder, `.../Wortel` on a
+  Mac whose Debug builds share the usual one), in `voice-recordings/`, as
+  `<date>-<time>.caf` (`2026-12-11-143012.caf`, `-2` after it for a second
+  in the same second) and `<date>-<time>-events.txt` beside it. Never in
+  the repository, never in a temp folder, never sent anywhere, and no
+  telemetry. Removed once 30 days have passed since it was last written, at
+  the start of every call (`VoiceRecorder.sweep`, `../../docs/decisions.md`):
+  only files named as a recording's, so a marks file beside one stays.
+- **The events file** has one line an event: seconds into the recording,
+  the event, and its numbers. No words of the call: counts, times and
+  fixed words, as the log. The lines:
+  - `setup rate= pause= scale= language= bits=` (at 0), and
+    `buffers seconds=` (the first buffer's length);
+  - `gate open run= voice=on|off` (the sound began `run` before) and
+    `gate close quiet=` (the quiet began `quiet` before), at the gate's own
+    place in the audio;
+  - `turn end kind=normal|late|empty words=N` (`empty`: the pause ran out
+    with no words, nothing handed on);
+  - `voice audible`, `voice quiet` (`VoiceSpeaker.isAudible`);
+  - `duck`, `pause`, `resume`, `stop` (the voice stopped by the user);
+  - `speculation started by=final|quiet`, `speculation kept`,
+    `speculation thrown why=`;
+  - `echo dropped words=N`;
+  - `end seconds= dropped=` when it closes.
+  The gate's lines are at the place the gate found; the rest at the moment
+  the main thread acted, placed in the audio by `VoiceListener.audioNow`
+  (what was fed, and the time since, so up to a buffer late). The lines
+  are in the order they were written, not always in time order.
+- **Threads.** The feeder hands each buffer to `VoiceRecorder.take` on the
+  audio thread, which copies it into a ring made once (10 s), under a lock,
+  and wakes a serial queue of its own (`VoiceRecorder.queue`) that owns the
+  files: no allocation and no wait on the disk on the audio thread. A full
+  ring drops the buffer, counted and logged once, and it is written later
+  as silence of the same length, so the file's time stays the fed audio's
+  and memory never grows (`macos/AGENTS.md`, main-thread only).
+- **The log**: `recording: started, 16000 Hz, 16-bit` and `recording:
+  stopped, 61.3 s, 1962000 bytes, 0 buffers dropped`, at `.notice`, no
+  path; `recording: the disk fell behind, audio is dropped and written as
+  silence` once if it does.
+- **Checked** (2026-12-11) with a program driving the real `VoiceRecorder`
+  from a background thread with synthetic 0.1 s buffers: in real time and
+  ten times faster, in 16-bit and float, the file opens in `afinfo` as
+  CAF, mono, 16 kHz, as long as what was fed to the sample, 16-bit samples
+  back exactly, and a click put in at 3.25 s lands on the sample where an
+  event noted at the same moment says; start, stop and start again make
+  two whole files; with the writer stalled 14 s while 30 s were fed at
+  twice real time, 162 buffers were dropped and counted, the file was
+  still 30 s long with 16.2 s of silence for them, and the process grew by
+  nothing; stopped while buffers kept coming, the file ended whole at the
+  stop; a terminate notification closed it before the post returned; even
+  a process killed mid-write left a CAF `afinfo` reads. The sweep took
+  files 31 and 30 days old and kept those of 29 days, a marks file and a
+  file of another name. Not yet recorded in a real call.
+
+### Replaying it
+
+`scripts/replay-voice-turns.sh <recording.caf> [--gate-only] [--marks
+<file>] [--pause short|normal|long] [--words]` compiles
+`scripts/replay-voice-turns.swift` with the app's own `VoiceText`,
+`VoiceAudio` and `VoiceListener` (no copy of a rule) and prints, a turn a
+line, when the gate opened and closed and where the turn ended, in the
+recording's seconds, and how long after the last sound. It reads the
+events file beside the recording for the voice's sound (over it the gate
+takes -32 dBFS), the pause setting, the language and the buffer length,
+and says how many of the call's own gate changes its gate found within
+0.06 s, with the call's own turn ends. `--pause` replays another setting.
+
+- **`--gate-only`**: the gate, fed the audio window by window as the
+  microphone's tap measures it (`VoiceAudio.windowLoudness`), its change
+  heard at the end of the buffer it was in, and the pause that ends a turn
+  timed from then (`VoiceText.pauseToEndTurn` of a turn that sounds
+  finished, times the setting). No recognition: every sound is a turn, no
+  turn waits for recognition, and the longer pause after "and" or a comma
+  is never taken. A few seconds for a long call, and no permission.
+- **Full** (the default): the real `VoiceListener`, fed the recording a
+  buffer at a time in real time from a thread of its own, as the tap feeds
+  it, with the voice's sound set when the events file says; the gate's
+  lines and the turn ends come from the listener itself (`onMark`, the
+  same lines a recording's events are). Real time because the listener's
+  waits are timers on the clock: a ten-minute call takes ten minutes. It
+  needs Speech Recognition allowed for the app it runs in (a Wortel
+  terminal, once Wortel has made a call), and asks for nothing: without it
+  it says so and stops. It gives recognition the fixed hints (Claude Code,
+  Claude, Wortel); a call adds the session's name and folder, which are
+  not recorded. `--words` prints each turn's words, to the terminal only.
+  Never run yet: a program started from a shell here has no permission.
+  The seam is the one a call already has: `VoiceListener.hear`, which the
+  microphone's tap calls with each buffer and its windows' loudness, and
+  which takes a file's buffers the same way. All it needed was
+  `VoiceAudio.windowLoudness` no longer private, and `onMark` to read the
+  gate's changes and the turn ends; neither changes what a call does.
+- **The marks file** is written by hand after listening: a time a line in
+  seconds (or minutes:seconds) where you paused mid-thought, `end` after
+  the time where a turn really ended, `#` for a comment:
+
+  ```
+  12.4          so I want to... (paused)
+  31.0 end
+  1:02.5 pause
+  ```
+
+  A mark belongs to the pause the gate heard around it, from half a second
+  before its quiet began until the sound came back. A pause mark is cut
+  off when a turn ended in its pause; an end mark gets the time from the
+  last sound to the turn's end there, or "not ended there". The summary:
+  how many pauses were cut off, and the median, mean and longest time from
+  the last sound to the turn's end.
+- **Checked** (2026-12-11) in `--gate-only` on a synthetic recording:
+  four phrases of the word shapes in `VoiceTextTests` at -22 dBFS, with
+  pauses of 0.3, 0.8 and 1.5 s, then a sound at -35 dBFS over the voice and
+  the same sound in quiet. Every gate time and turn end it printed was the
+  one worked out by hand from the rules (the 0.3 and 0.8 s pauses kept,
+  the 1.5 s one cut off 1.02 s after the last sound, the end 1.04 s after
+  it; with the short pause the 0.8 s one cut off too, 0.79 s in), the
+  sound over the voice opened nothing and in quiet it did, and a marks
+  file with four pauses (one inside a phrase, which it said had no pause)
+  and an end counted as it should.
 
 ## What was measured
 

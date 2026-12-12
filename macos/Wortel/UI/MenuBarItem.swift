@@ -156,6 +156,16 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             }
             sleep.isEnabled = call.state != .starting
             menu.addItem(sleep)
+            // Debug's recording of this call, for replaying its turns
+            // (`VoiceRecorder`): off at every call's start, never stored.
+            // Starting or asleep it can't start: an item with no action,
+            // which the menu greys (it enables items itself, so `isEnabled`
+            // alone would be set back).
+            let record = call.isRecording || call.mayRecord
+                ? ClosureMenuItem(title: "Record This Call") { call.setRecording(!call.isRecording) }
+                : NSMenuItem(title: "Record This Call", action: nil, keyEquivalent: "")
+            record.state = call.isRecording ? .on : .off
+            menu.addItem(record)
             menu.addItem(ClosureMenuItem(title: "End Voice Call") { call.end() })
             return
         }

@@ -39,7 +39,7 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 3. Smart | D | Recorded turns, replayed | medium | Smart Turn can only be judged on real turns |
+| 3. Smart | D | The echo rule on final results | small | Recording and replay are built (2026-12-11); this waits for recorded calls with the voice's echo in them |
 | | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
 | | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
 | 4. Polish | F | What the voice says and what stops it | small | Dashes spoken, "got it" stops the voice, a false wake |
@@ -79,6 +79,11 @@ the voice makes it give way at once, and a cough only dips it; on the
 Mac's speakers, a quiet "no, stop" while it says what it will send stops
 it, and it never stops for its own words (the `barge-in: words with the
 gate shut` lines say why each time).
+
+**Before phase 3's other steps**: record a call (Record This Call in the
+menu bar's call section): the red dot and "Recording this call" show at
+once, and the file plays in QuickTime. Then replay it in both modes
+(`voice-call.md`, "Replaying it") with a marks file.
 
 **After phase 3**: pausing mid-thought ("so I want to... hmm... change the
 header") isn't cut off; a finished sentence is answered sooner than before;
@@ -138,43 +143,35 @@ up in the card to reread what the voice had said, and couldn't.
 Touches: `VoiceCallCard.swift`, `VoiceCall.swift` (the record to the card's
 model), `voice-call.md`, `../../DESIGN.md`.
 
-## D. Recorded turns, replayed
+## D. The echo rule, on final results
 
-Nothing but the text rules is tested, and step 6 can't be judged without
-real turns. Two parts:
+Recording a call and replaying its turns landed on 2026-12-11
+(`voice-call.md`, "Recording a call, and replaying its turns"), and the
+card's pure parts (`pacedWords`, `sameWord`, `mergeWords`) moved into
+`VoiceText` with tests the same day. Left:
 
-- **Record**, in Debug, only when the owner turns it on for a call (a
-  checkmark in the call's menu, off at every launch): the echo-cancelled
-  microphone audio the recogniser is fed, as one file a call, and beside it
-  the times of the gate opening and closing, each turn's end and the voice's
-  start and stop. Written under the app's data folder in `voice-recordings/`,
-  never in the repo, never sent anywhere, and removed after 30 days as
-  `docs/decisions.md` says a cache file may be (add the line). The card's
-  label says "Recording this call" while it is on.
-- **Replay**, a command-line program in `macos/scripts/` that feeds a
-  recording through the real `VoiceListener` (the gate, the recogniser, the
-  turn end) and prints where each turn ended. The owner marks, by hand, in a
-  text file beside the recording, the pauses that were mid-thought. The
-  program then counts cut-offs and the time from the last word to the turn
-  end, for the fixed pause and (step 6) for Smart Turn.
+- **The echo rule's next form.** The first call measured what the
+  recogniser's results carry (the `echo-result:` lines): a volatile result's
+  range starts where the last final one ended, often many seconds earlier,
+  and runs to the audio fed so far; only a final result's range is the
+  words' own (start within 50 ms of the loud run in each case seen). So
+  the cautious rule of 2026-12-11 always falls back to the tail test, and
+  can only do better by judging a turn's words again when their final
+  result arrives. Build that against recordings with the voice's echo in
+  them (a call on the Mac's speakers, recorded), not by guesswork; no word
+  was dropped as echo in that call, so nothing is lost by waiting.
+- **The first recorded call.** Record one, replay it in both modes, and
+  write down: whether the `buffers` line says 0.1 s (the analyzer's
+  buffers were taken to be the microphone's length), how many of the
+  call's gate changes the replay's gate finds within 0.06 s (the recording
+  is band-limited to the analyzer's rate, the call's gate isn't), and
+  whether the full replay's turn ends match the call's own `turn end`
+  lines. The full mode has never run.
+- **Smart Turn in the replay** comes with step 6: the same counts for its
+  turn ends beside the fixed pause's.
 
-**The echo rule waits for this.** The first call measured what the
-recogniser's results carry (the `echo-result:` lines): a volatile result's
-range starts where the last final one ended, often many seconds earlier, and
-runs to the audio fed so far; only a final result's range is the words' own
-(start within 50 ms of the loud run in each case seen). So the cautious rule
-of 2026-12-11 always falls back to the tail test, and can only do better by
-judging a turn's words again when their final result arrives. Build that
-here, against recordings with the voice's echo in them, not by guesswork;
-no word was dropped as echo in that call, so nothing is lost by waiting.
-
-Also move the pure parts of the card's model (`merged`, `paced`, the
-heard-so-far split) into `VoiceText` with tests.
-
-Touches: `VoiceAudio.swift` or `VoiceListener.swift` (the tap that writes),
-`VoiceCall.swift`, `MenuBarItem.swift` (the checkmark), a new
-`scripts/replay-voice-turns.swift`, `VoiceText.swift`, `VoiceTextTests.swift`,
-`../../docs/decisions.md`, `voice-call.md`.
+Touches: `VoiceListener.swift`, `VoiceText.swift`, `VoiceTextTests.swift`,
+`voice-call.md`.
 
 ## E. A device change mid-call
 

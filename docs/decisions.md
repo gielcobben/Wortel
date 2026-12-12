@@ -1512,6 +1512,26 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   every 0.3 s after. Proved offline with the real speaker and player code
   and speech from the synthesizer; not tried on the Mac's speakers, where
   echo lives: every stop with the gate shut is logged with its numbers.
+- **2026-12-11. A voice call can be recorded, by hand, for one call, and
+  the recording is removed after 30 days.** The turn rules and Smart Turn
+  can only be judged on real turns, so Debug builds have Record This Call
+  in the call's menu: off at every call's start and never stored, a red dot
+  on the card and "Recording this call" in its label for as long as it
+  lasts. It records the audio speech recognition is fed (the microphone
+  after echo cancellation, at the analyzer's rate) and a file of events
+  beside it with no words in it, under the data folder in
+  `voice-recordings/`, and sends nothing anywhere. A recording is removed
+  once 30 days have passed since it was last written, swept at the start of
+  every call; only the files a recording is made of, so a marks file the
+  owner wrote beside one stays. Removed, not moved to the Trash, as a note's
+  pictures are (the 2026-11-25 entry): Wortel made them for itself, they
+  hold the user's voice and whatever the room held, and a Trash keeping
+  that after Wortel let it go helps nobody. This is the one removal outside
+  the cache that the rule "Trash rather than `rm`" leaves out (`AGENTS.md`).
+  30 days is long enough to record a set of turns and judge a rule against
+  them, and short enough that nothing of a call lies about for long; one to
+  keep is copied out. A launch-wide switch was not chosen: each call is
+  recorded only when asked for, and the next starts unrecorded.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

@@ -69,6 +69,21 @@ final class VoiceListener {
     nonisolated(unsafe) private var feeder: Feeder?
     /// The analyzer's sample rate, for the times `finalize` is given.
     private var analyzerRate: Double = 16_000
+    /// The analyzer's format and language, for a recording (`startRecording`).
+    private var analyzerFormat: AVAudioFormat?
+    private var language = ""
+
+    /// This call's recording while the owner has Record This Call on
+    /// (`VoiceRecorder`): on main, and in a lock the feeder reads on the
+    /// audio thread.
+    private var recorder: VoiceRecorder?
+    nonisolated let recording = OSAllocatedUnfairLock<VoiceRecorder?>(initialState: nil)
+    /// The recording started or stopped, by the owner or by the call's end.
+    var onRecordingChanged: ((Bool) -> Void)?
+    /// Each event `mark` notes, with where it was in the fed audio: what the
+    /// replay of a recording reads instead of a file
+    /// (`scripts/replay-voice-turns.swift`).
+    var onMark: ((String, Double) -> Void)?
 
     /// The words of the turn so far, and which results are of a turn
     /// already handed on (`VoiceText.Heard`).
@@ -158,6 +173,7 @@ final class VoiceListener {
     /// it, resumed, finished): raises the gate while it plays.
     func setVoiceAudible(_ audible: Bool) {
         voiceIsSpeaking.value = audible
+        if audible != voiceAudible { mark(audible ? "voice audible" : "voice quiet") }
         if audible {
             voiceQuietSince = nil
             voiceQuietAudio = nil
@@ -267,8 +283,10 @@ final class VoiceListener {
         self.transcriber = transcriber
         self.analyzer = analyzer
         self.inputs = continuation
-        self.feeder = Feeder(target: format, inputs: continuation, fed: fedAudio)
+        self.feeder = Feeder(target: format, inputs: continuation, fed: fedAudio, recording: recording)
         self.analyzerRate = format.sampleRate
+        self.analyzerFormat = format
+        self.language = supported.identifier
         resultsTask = Task { [weak self] in
             do {
                 for try await result in transcriber.results {
@@ -304,6 +322,7 @@ final class VoiceListener {
     }
 
     func stop() {
+        stopRecording()
         endTimer?.cancel()
         wholeCheck?.cancel()
         stopCatchingUp()
@@ -312,6 +331,44 @@ final class VoiceListener {
         let analyzer = self.analyzer
         Task { await analyzer?.cancelAndFinishNow() }
         self.analyzer = nil
+    }
+
+    // MARK: Recording (Debug's Record This Call)
+
+    var isRecording: Bool { recorder != nil }
+
+    /// Starts recording what the analyzer is fed, from the next buffer on
+    /// (`VoiceRecorder`). Only once recognition is running.
+    func startRecording() throws {
+        guard recorder == nil else { return }
+        guard let format = analyzerFormat, feeder != nil, analyzer != nil else {
+            throw VoiceCallError("Speech recognition isn't running.")
+        }
+        let setup = String(format: "rate=%d pause=%@ scale=%.2f language=%@", Int(format.sampleRate),
+                           VoiceSettings.pause.rawValue, VoiceSettings.pause.scale, language)
+        let recorder = try VoiceRecorder(folder: VoiceRecorder.folder, format: format, startFed: fedSeconds, setup: setup)
+        self.recorder = recorder
+        recording.withLock { $0 = recorder }
+        onRecordingChanged?(true)
+    }
+
+    /// Stops it: the files are closed on the recorder's queue, whole.
+    func stopRecording() {
+        guard let recorder else { return }
+        recording.withLock { $0 = nil }
+        self.recorder = nil
+        recorder.stop()
+        onRecordingChanged?(false)
+    }
+
+    /// One line for the recording's events, if this call is recorded, and
+    /// for `onMark`: `event` at `at` in the fed audio, or now (`audioNow`).
+    /// Fixed words and numbers only, never words of the call.
+    func mark(_ event: String, at: Double? = nil) {
+        guard recorder != nil || onMark != nil else { return }
+        let at = at ?? audioNow()
+        recorder?.note(event, at: at)
+        onMark?(event, at)
     }
 
     /// The card showed the turn's first words: the last step of the wait.
@@ -420,6 +477,7 @@ final class VoiceListener {
     /// were the voice's own, heard back (`VoiceText.isEcho`).
     func discardHeard() {
         timing.echoDrops += 1
+        mark("echo dropped words=\(VoiceText.words(currentTurn).count)")
         VoiceAudio.log.notice("timing: \(VoiceText.words(self.currentTurn).count, privacy: .public) words dropped as echo \(self.timing.sinceGate(), privacy: .public) after the gate opened")
         // The user's own words, if any, are timed from here.
         timing.restart(talking: talking)
@@ -481,6 +539,8 @@ final class VoiceListener {
     /// whether the voice was speaking then.
     private func talkingChanged(_ nowTalking: Bool, run: TimeInterval, heardAfter: TimeInterval, at: Double,
                                 loudest: Float, overVoice: Bool) {
+        mark(nowTalking ? String(format: "gate open run=%.3f voice=%@", run, overVoice ? "on" : "off")
+                        : String(format: "gate close quiet=%.3f", run), at: at)
         talking = nowTalking
         gateClosedAt = nowTalking ? nil : Date()
         let runStart = at - run
@@ -868,8 +928,10 @@ final class VoiceListener {
             pauseFrom = nil
             timing.catchUp = nil
             timing.lastWordsAfterClose = nil
+            mark("turn end kind=empty words=0")
             return
         }
+        mark("turn end kind=\(timing.lateWords != nil ? "late" : "normal") words=\(VoiceText.words(turn).count)")
         VoiceAudio.log.notice("timing: turn \(self.timing.summary(), privacy: .public)")
         // A turn handed on again for its late words (`received`) has no
         // close of its own: it ended where it did the first time.
@@ -935,27 +997,36 @@ final class VoiceListener {
     }
 
     /// Converts the microphone's buffers to what the analyzer wants and hands
-    /// them on. Only ever used on the audio thread.
+    /// them on, and to the recording when there is one, exactly as the
+    /// analyzer has them. Only ever used on the audio thread.
     private final class Feeder: @unchecked Sendable {
         private let target: AVAudioFormat
         private let inputs: AsyncStream<AnalyzerInput>.Continuation
         private let fed: OSAllocatedUnfairLock<Fed>
+        private let recording: OSAllocatedUnfairLock<VoiceRecorder?>
         private var converter: AVAudioConverter?
 
-        init(target: AVAudioFormat, inputs: AsyncStream<AnalyzerInput>.Continuation, fed: OSAllocatedUnfairLock<Fed>) {
+        init(target: AVAudioFormat, inputs: AsyncStream<AnalyzerInput>.Continuation, fed: OSAllocatedUnfairLock<Fed>,
+             recording: OSAllocatedUnfairLock<VoiceRecorder?>) {
             self.target = target
             self.inputs = inputs
             self.fed = fed
+            self.recording = recording
         }
 
         private func yield(_ buffer: AVAudioPCMBuffer) {
             inputs.yield(AnalyzerInput(buffer: buffer))
             let seconds = Double(buffer.frameLength) / target.sampleRate
             let now = DispatchTime.now().uptimeNanoseconds
-            fed.withLock {
-                $0.seconds += seconds
-                $0.at = now
+            let start = fed.withLock { fed -> Double in
+                let start = fed.seconds
+                fed.seconds += seconds
+                fed.at = now
+                return start
             }
+            // Where this buffer begins in the fed audio: the recording's
+            // events are timed against it.
+            recording.withLock { $0 }?.take(buffer, fedStart: start)
         }
 
         func feed(_ buffer: AVAudioPCMBuffer) {

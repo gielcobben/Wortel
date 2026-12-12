@@ -1,4 +1,5 @@
 #if DEBUG
+import AppKit
 import AVFAudio
 import Foundation
 import os
@@ -14,7 +15,8 @@ import os
 /// processing hands over several, the first being the processed voice),
 /// measured for loudness (the whole, for the meter, and window by window, for
 /// the gate) and handed on through `onMicBuffer`, which must not touch
-/// main-thread state. Everything else is main-thread only.
+/// main-thread state. Everything else is main-thread only, but for a
+/// recording's writer (`VoiceRecorder`, Debug's Record This Call).
 @available(macOS 26.0, *)
 final class VoiceAudio {
     nonisolated static let log = Logger(subsystem: "com.gielcobben.Wortel", category: "voice-call")
@@ -237,8 +239,9 @@ final class VoiceAudio {
     /// `levels`; how many windows. The buffer is cut into
     /// `VoiceText.Gate.windows` nearly equal windows: the microphone hands
     /// over 100 ms at a time (measured 2026-12-11), too coarse for the gate
-    /// to count a quarter second in.
-    private static func windowLoudness(of buffer: AVAudioPCMBuffer, into levels: UnsafeMutableBufferPointer<Float>) -> Int {
+    /// to count a quarter second in. Not private: the replay of a recorded
+    /// call (`scripts/replay-voice-turns.swift`) measures its audio with it.
+    static func windowLoudness(of buffer: AVAudioPCMBuffer, into levels: UnsafeMutableBufferPointer<Float>) -> Int {
         guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
         let frames = Int(buffer.frameLength)
         let count = min(frames, levels.count, VoiceText.Gate.windows(in: Double(frames) / buffer.format.sampleRate))
@@ -248,6 +251,324 @@ final class VoiceAudio {
             levels[window] = VoiceText.Gate.level(of: UnsafeBufferPointer(start: data + start, count: end - start))
         }
         return count
+    }
+}
+
+/// One stretch of a call recorded, for judging the turn rules on real turns
+/// (`scripts/replay-voice-turns.swift`, `docs/voice-call.md`, "Recording a
+/// call"). Debug builds only, and only while the owner has Record This Call
+/// on in the call's menu: off at every call's start, never stored.
+///
+/// What is recorded is what speech recognition is fed, at the moment it is
+/// fed it (`VoiceListener`'s feeder): the microphone after voice processing
+/// (echo cancellation), its first channel, converted to the analyzer's own
+/// format. Mono, at the analyzer's rate, 16-bit integers or 32-bit floats as
+/// the analyzer takes them, in a CAF file. Beside it, a text file of what
+/// happened when, in seconds of the recording's own audio (`note`): fixed
+/// words and numbers only, never words of the call, as the log. Both under
+/// the data folder in `voice-recordings/`, never sent anywhere, and removed
+/// once 30 days old (`sweep`, at the start of each call).
+///
+/// Threads. `take` runs on the audio thread: it copies the buffer into a
+/// ring made once, under a lock, and wakes the writer, and allocates nothing
+/// and never waits on the disk. A full ring (the disk `ringSeconds` behind)
+/// drops the buffer, counted and logged once, and it is written later as
+/// silence of the same length, so the file's time stays the fed audio's and
+/// memory never grows. `queue` owns the files: it drains the ring into the
+/// audio file and writes the events. Everything else is main-thread.
+@available(macOS 26.0, *)
+final class VoiceRecorder: @unchecked Sendable {
+    /// Where recordings go: never the repository, never a temp folder.
+    static var folder: URL { DataDirectory.file("voice-recordings") }
+    /// How long a recording is kept (`sweep`).
+    static let keptFor: TimeInterval = 30 * 24 * 60 * 60
+    /// How far the writer may fall behind before audio is dropped.
+    static let ringSeconds: Double = 10
+    /// Owns every recording's files, and the sweep. Not private: a test
+    /// program stalls it to see audio dropped and counted.
+    static let queue = DispatchQueue(label: "sh.wortel.voice-recording", qos: .utility)
+
+    let audioURL: URL
+    let eventsURL: URL
+    let rate: Double
+    /// Where in the fed audio the recording began, as the main thread saw it
+    /// when it was turned on: the events' zero until the first buffer comes
+    /// with its own place (`State.origin`), at most a buffer later.
+    private let startFed: Double
+
+    /// The audio thread's side: the ring's place and fill, the silence owed
+    /// for dropped buffers, what was dropped, and where the first buffer
+    /// taken began in the fed audio. Under `state`'s lock.
+    private struct State {
+        var read = 0
+        var count = 0
+        var gap = 0
+        var droppedBuffers = 0
+        var droppedFrames = 0
+        var origin: Double?
+        var bufferFrames = 0
+        var stopped = false
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    private let ring: UnsafeMutablePointer<Float>
+    private let capacity: Int
+
+    // The writer's side, only ever touched on `queue`.
+    private var file: AVAudioFile?
+    private var events: FileHandle?
+    private let chunk: AVAudioPCMBuffer
+    private let wake: DispatchSourceUserDataAdd
+    private var written = 0
+    private var toldDropped = false
+    private var toldBuffers = false
+    private var quitObserver: NSObjectProtocol?
+
+    /// A new recording in `folder`, of buffers in `format` (the analyzer's:
+    /// mono, 16-bit integers or 32-bit floats). `startFed` is where in the
+    /// fed audio it starts, `setup` the first events line's numbers (rate,
+    /// pause, language: no words). Main thread.
+    init(folder: URL, format: AVAudioFormat, startFed: Double, setup: String, now: Date = Date()) throws {
+        let bits: Int
+        switch format.commonFormat {
+        case .pcmFormatInt16: bits = 16
+        case .pcmFormatFloat32: bits = 32
+        default: throw VoiceCallError("Can't record speech recognition's audio format.")
+        }
+        guard format.channelCount == 1 else { throw VoiceCallError("Can't record audio of more than one channel.") }
+        rate = format.sampleRate
+        self.startFed = startFed
+        let files = FileManager.default
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stamp = Self.stamp(now)
+        var name = stamp
+        var tries = 1
+        while files.fileExists(atPath: folder.appendingPathComponent(name + ".caf").path) {
+            tries += 1
+            name = "\(stamp)-\(tries)"
+        }
+        audioURL = folder.appendingPathComponent(name + ".caf")
+        eventsURL = folder.appendingPathComponent(name + "-events.txt")
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: rate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: bits,
+            AVLinearPCMIsFloatKey: bits == 32,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+        ]
+        let file = try AVAudioFile(forWriting: audioURL, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        guard files.createFile(atPath: eventsURL.path, contents: nil),
+              let events = FileHandle(forWritingAtPath: eventsURL.path) else {
+            file.close()
+            try? files.removeItem(at: audioURL)
+            throw VoiceCallError("Couldn't make the recording's events file.")
+        }
+        guard let chunkFormat = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
+              let chunk = AVAudioPCMBuffer(pcmFormat: chunkFormat, frameCapacity: AVAudioFrameCount(rate)) else {
+            file.close()
+            try? events.close()
+            throw VoiceCallError("Couldn't make the recording's buffer.")
+        }
+        self.file = file
+        self.events = events
+        self.chunk = chunk
+        capacity = Int(rate * Self.ringSeconds)
+        ring = .allocate(capacity: capacity)
+        ring.initialize(repeating: 0, count: capacity)
+        wake = DispatchSource.makeUserDataAddSource(queue: Self.queue)
+        let header = """
+            # A voice call, recorded: what speech recognition was fed, and what happened when.
+            # Each line: seconds into \(audioURL.lastPathComponent), then the event. No words of the call.
+            0.000 setup \(setup) bits=\(bits)\(bits == 32 ? " float" : "")
+
+            """
+        events.write(Data(header.utf8))
+        wake.setEventHandler { [weak self] in self?.drain() }
+        wake.activate()
+        // A quit leaves a closed file too: the call isn't ended at a quit,
+        // so the recording waits for its writer here, a moment at most.
+        quitObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.stop(waitUpTo: 2) }
+        VoiceAudio.log.notice("recording: started, \(Int(self.rate), privacy: .public) Hz, \(bits, privacy: .public)-bit")
+    }
+
+    deinit {
+        ring.deallocate()
+    }
+
+    /// "2026-12-11-143012": a recording's name, and where it sorts.
+    static func stamp(_ date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        return String(format: "%04d-%02d-%02d-%02d%02d%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0,
+                      parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0)
+    }
+
+    /// A buffer the analyzer was just fed, and where in the fed audio it
+    /// began. Audio thread: a copy into the ring and a wake, no allocation,
+    /// no wait on the disk. Taken after `stop`: ignored.
+    func take(_ buffer: AVAudioPCMBuffer, fedStart: Double) {
+        let frames = Int(buffer.frameLength)
+        guard frames > 0 else { return }
+        let floats = buffer.floatChannelData?[0]
+        let ints = buffer.int16ChannelData?[0]
+        guard floats != nil || ints != nil else { return }
+        let taken = state.withLockUnchecked { s -> Bool in
+            guard !s.stopped else { return false }
+            if s.origin == nil {
+                s.origin = fedStart
+                s.bufferFrames = frames
+            }
+            // Silence owed for buffers dropped before this one comes first.
+            var free = capacity - s.count
+            if s.gap > 0 {
+                let zeros = min(s.gap, free)
+                fill(at: (s.read + s.count) % capacity, count: zeros) { target, _, n in target.update(repeating: 0, count: n) }
+                s.count += zeros
+                s.gap -= zeros
+                free -= zeros
+            }
+            guard s.gap == 0, frames <= free else {
+                s.gap += frames
+                s.droppedBuffers += 1
+                s.droppedFrames += frames
+                return true
+            }
+            fill(at: (s.read + s.count) % capacity, count: frames) { target, offset, n in
+                if let floats {
+                    target.update(from: floats + offset, count: n)
+                } else if let ints {
+                    for index in 0..<n { target[index] = Float(ints[offset + index]) / 32_768 }
+                }
+            }
+            s.count += frames
+            return true
+        }
+        if taken { wake.add(data: 1) }
+    }
+
+    /// `count` frames of the ring from `start`, in at most two runs as it
+    /// wraps: `body(target, offset into the source, frames)`.
+    private func fill(at start: Int, count: Int, _ body: (UnsafeMutablePointer<Float>, Int, Int) -> Void) {
+        let first = min(count, capacity - start)
+        if first > 0 { body(ring + start, 0, first) }
+        if count > first { body(ring, first, count - first) }
+    }
+
+    /// A line in the events file: `event` at `at` in the fed audio. Fixed
+    /// words and numbers only. Main thread; written on `queue`.
+    func note(_ event: String, at: Double) {
+        Self.queue.async { [self] in
+            let origin = state.withLock { $0.origin } ?? startFed
+            write(String(format: "%.3f ", at - origin) + event + "\n")
+        }
+    }
+
+    private func write(_ line: String) {
+        events?.write(Data(line.utf8))
+    }
+
+    /// Everything in the ring to the file. On `queue`.
+    private func drain() {
+        guard let file else { return }
+        let (frames, dropped) = state.withLock { ($0.bufferFrames, $0.droppedBuffers) }
+        if !toldBuffers, frames > 0 {
+            toldBuffers = true
+            write(String(format: "0.000 buffers seconds=%.3f\n", Double(frames) / rate))
+        }
+        if !toldDropped, dropped > 0 {
+            toldDropped = true
+            VoiceAudio.log.notice("recording: the disk fell behind, audio is dropped and written as silence")
+        }
+        while true {
+            let (start, count) = state.withLock { ($0.read, $0.count) }
+            guard count > 0 else { return }
+            let n = min(count, Int(chunk.frameCapacity))
+            // The writer's own copy, outside the lock: the audio thread only
+            // writes past what is filled.
+            let target = chunk.floatChannelData![0]
+            let first = min(n, capacity - start)
+            target.update(from: ring + start, count: first)
+            if n > first { (target + first).update(from: ring, count: n - first) }
+            chunk.frameLength = AVAudioFrameCount(n)
+            do {
+                try file.write(from: chunk)
+            } catch {
+                // The disk refused: nothing more is written, and the file
+                // is closed at the stop as it is.
+                VoiceAudio.log.error("recording: writing failed, the rest is not recorded")
+                self.file = nil
+                return
+            }
+            written += n
+            state.withLock {
+                $0.read = ($0.read + n) % capacity
+                $0.count -= n
+            }
+        }
+    }
+
+    /// Ends the recording: no more is taken, what is in the ring and the
+    /// silence owed are written, and both files closed, on `queue`. With
+    /// `waitUpTo`, this waits that long for it (a quit). Main thread.
+    func stop(waitUpTo wait: TimeInterval? = nil) {
+        let first = state.withLock { s -> Bool in
+            defer { s.stopped = true }
+            return !s.stopped
+        }
+        guard first else { return }
+        if let quitObserver { NotificationCenter.default.removeObserver(quitObserver) }
+        quitObserver = nil
+        let done = DispatchSemaphore(value: 0)
+        Self.queue.async { [self] in
+            drain()
+            let (gap, dropped) = state.withLock { ($0.gap, $0.droppedBuffers) }
+            if gap > 0, let file {
+                // The silence owed, so the file is as long as what was fed.
+                var left = gap
+                chunk.floatChannelData![0].update(repeating: 0, count: Int(chunk.frameCapacity))
+                while left > 0 {
+                    let n = min(left, Int(chunk.frameCapacity))
+                    chunk.frameLength = AVAudioFrameCount(n)
+                    guard (try? file.write(from: chunk)) != nil else { break }
+                    written += n
+                    left -= n
+                }
+            }
+            wake.cancel()
+            file?.close()
+            file = nil
+            let seconds = Double(written) / rate
+            write(String(format: "%.3f end seconds=%.3f dropped=%d\n", seconds, seconds, dropped))
+            try? events?.close()
+            events = nil
+            let bytes = (try? FileManager.default.attributesOfItem(atPath: audioURL.path)[.size] as? Int) ?? 0
+            VoiceAudio.log.notice("recording: stopped, \(String(format: "%.1f", seconds), privacy: .public) s, \(bytes, privacy: .public) bytes, \(dropped, privacy: .public) buffers dropped")
+            done.signal()
+        }
+        if let wait { _ = done.wait(timeout: .now() + wait) }
+    }
+
+    /// Removes every recording in `folder` last written `age` ago or more:
+    /// only the files a recording is made of (`stamp`'s names, `.caf` and
+    /// `-events.txt`), so a marks file the owner wrote beside one stays.
+    /// Removed, not moved to the Trash: Wortel made them for itself, and
+    /// `../../docs/decisions.md` says how old they may get. On `queue`.
+    static func sweep(folder: URL = folder, olderThan age: TimeInterval = keptFor, now: Date = Date()) {
+        let files = FileManager.default
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey]
+        guard let names = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys)) else { return }
+        let cutoff = now.addingTimeInterval(-age)
+        for url in names where isRecording(url.lastPathComponent) {
+            guard let date = try? url.resourceValues(forKeys: keys).contentModificationDate, date <= cutoff else { continue }
+            try? files.removeItem(at: url)
+        }
+    }
+
+    /// Whether `name` is one of a recording's files.
+    static func isRecording(_ name: String) -> Bool {
+        name.wholeMatch(of: #/\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?(\.caf|-events\.txt)/#) != nil
     }
 }
 #endif

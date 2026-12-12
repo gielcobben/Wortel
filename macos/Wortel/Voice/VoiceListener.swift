@@ -999,6 +999,38 @@ final class VoiceListener {
         case threw
     }
 
+    /// Where in the audio the call last stopped hearing, or started again
+    /// (`forgetHeard`): results that begin before it are dropped.
+    private var heardFrom: Double?
+
+    /// Muted, asleep, or back from either by the card: nothing heard up to
+    /// now is the call's. The turn under way is dropped, and every result
+    /// whose audio begins before this point, late finals and guesses of a
+    /// stretch still open, is dropped as it comes (`VoiceText.heardBefore`).
+    /// `why` is a fixed word: mute, sleep, unmute or wake.
+    func forgetHeard(_ why: String) {
+        let count = VoiceText.words(currentTurn).count
+        mark("heard dropped why=\(why) words=\(count)")
+        VoiceAudio.log.notice("turn: what was heard up to the \(why, privacy: .public) is dropped (\(count, privacy: .public) words)")
+        timing.restart(talking: talking)
+        endTimer?.cancel()
+        stopHolding()
+        heldWords = nil
+        sentByUser = false
+        stopCatchingUp()
+        pauseFrom = nil
+        let fed = fedSeconds
+        heardFrom = fed
+        _ = heard.handOn(fed: fed, through: fed, remember: false)
+        turnStart = nil
+        latestWords = nil
+        undecidedWords = nil
+        echoPrefix = nil
+        forgetWhole()
+        forgetJudging(soundStart: nil)
+        _ = loudness.withLock { $0.takeOpen() }
+    }
+
     /// Forget the words heard so far: they
     /// were the voice's own, heard back (`VoiceText.isEcho`).
     func discardHeard() {
@@ -1149,6 +1181,12 @@ final class VoiceListener {
         let full = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let start = result.start, end = result.end
         let fed = fedSeconds
+        // Said before a mute, while muted or asleep, or before an unmute
+        // from the card: never the call's (`forgetHeard`).
+        if let from = heardFrom, VoiceText.heardBefore(cutoff: from, start: start) {
+            timing.lateDropped += 1
+            return
+        }
         // Someone else's words, far under the user's level: not this turn's,
         // and no turn of their own (2026-12-12: words from across the room,
         // heard with the gate shut, went into the owner's turn).

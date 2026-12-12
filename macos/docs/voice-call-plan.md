@@ -282,6 +282,19 @@ on and the log open:
    they did before the level was learned; the log says what it would
    have kept out. Send the `level:` lines with the recording.
 
+**After the fifth call** (built 2026-12-12, the mute replayed on that
+call's recording, not yet tried in a call). With Record This Call on:
+
+1. Mute, say a sentence, wait a second, unmute with the mic: nothing of
+   it is sent or shown, and the voice says nothing (the log `turn: what
+   was heard up to the unmute is dropped`). Do it again, clicking unmute
+   while still talking: still nothing of it.
+2. Mute in the middle of your own sentence: that sentence is dropped
+   too, never sent.
+3. Mute, then say "hey Claude, what time is it": only the question is
+   answered.
+4. The same with the moon instead of the mic.
+
 **After phase 4**: listed with its steps.
 
 **After languages, step 1**, in the order to try them:

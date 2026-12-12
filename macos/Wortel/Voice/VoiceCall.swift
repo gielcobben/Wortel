@@ -1606,6 +1606,8 @@ final class VoiceCall {
                 return
             }
             VoiceAudio.log.notice("sleep: woken by a session update")
+            // What was said asleep stays unheard, as after a click.
+            listener.forgetHeard("wake")
             wake(byVoice: false)
             return
         }
@@ -1984,6 +1986,10 @@ final class VoiceCall {
     /// and its label and mic say it.
     private func backFromTheCard() {
         guard let quiet else { return }
+        // Only what is said from this moment counts: words said while muted
+        // or asleep, in a turn still open or recognised late, are dropped
+        // (2026-12-12: a sentence said muted was sent on the unmute).
+        listener.forgetHeard(quiet == .muted ? "unmute" : "wake")
         wake(byVoice: false)
         if VoiceText.saysImHere(comingBackFrom: quiet) {
             let here = VoiceText.ownLine(.here, language: language)
@@ -2032,6 +2038,10 @@ final class VoiceCall {
         sleptAt = Date()
         // A turn under way goes with the sleep: the mind isn't told it goes on.
         brain?.turnDropped()
+        // And the listener drops it, with every word still to come of what
+        // was said up to now: pressing mute mid-sentence means "not for
+        // you". Only the wake phrase is listened for from here.
+        listener.forgetHeard(muted ? "mute" : "sleep")
         // A recording goes on through sleep and waking, until the call ends
         // or the owner unticks it: what was heard asleep, and whether a
         // wake was missed, is what a recording of a sleeping call is for.

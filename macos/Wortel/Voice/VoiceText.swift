@@ -1235,6 +1235,22 @@ enum VoiceText {
     /// after it. Not measured in a call yet.
     static let voiceTailGrace: TimeInterval = 0.2
 
+    /// Whether a recognition result whose audio begins at `start` is from
+    /// before `cutoff`, where the call stopped hearing or started again: a
+    /// mute, a sleep, an unmute or a wake from the card
+    /// (`VoiceListener.forgetHeard`). Such words are dropped, whole: in the
+    /// owner's call of 2026-12-12 a sentence said while muted was sent to
+    /// the mind once the card unmuted, as the turn it was in was still open.
+    /// A guess's range is its whole stretch, so a stretch that began before
+    /// the cutoff is dropped until recognition ends it, even if the user
+    /// talks on across it: what was said muted never gets through, at the
+    /// cost of the words said straight after an unmute without a pause.
+    /// `heardSlack` for where recognition places a stretch's start.
+    static func heardBefore(cutoff: Double, start: Double) -> Bool {
+        start < cutoff - heardSlack
+    }
+    static let heardSlack: Double = 0.05
+
     /// Whether a gate opening `seconds` after the voice went quiet counts
     /// as the user starting to talk, for `echoVerdict`.
     static func gateOpeningIsUsers(afterVoiceStopped seconds: TimeInterval) -> Bool {

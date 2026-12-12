@@ -708,6 +708,22 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertGreaterThan(VoiceText.smartTurnHoldWait, VoiceText.smartTurnWait)
     }
 
+    /// Muted, asleep, or back by the card: a result whose audio begins
+    /// before that point is dropped whole (a late final, a guess of a
+    /// stretch still open); one that begins after it is heard, with a
+    /// little slack for where recognition places a stretch's start.
+    func testWordsFromBeforeAMuteOrAnUnmuteAreNeverHeard() {
+        // The owner's call: a sentence from 70.9 s, unmuted at 76.4 s, its
+        // final arriving after the click.
+        XCTAssertTrue(VoiceText.heardBefore(cutoff: 76.4, start: 70.9))
+        // A stretch begun just before the click and going on across it.
+        XCTAssertTrue(VoiceText.heardBefore(cutoff: 76.4, start: 76.3))
+        // Words begun at the click or after it.
+        XCTAssertFalse(VoiceText.heardBefore(cutoff: 76.4, start: 76.4))
+        XCTAssertFalse(VoiceText.heardBefore(cutoff: 76.4, start: 76.37))
+        XCTAssertFalse(VoiceText.heardBefore(cutoff: 76.4, start: 78))
+    }
+
     /// A held turn closed in words: "that's it" and the like, as the whole
     /// of what came after the held words, in English and Dutch, takes the
     /// phrase off and sends the rest; anywhere else it is just words.

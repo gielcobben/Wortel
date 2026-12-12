@@ -1741,6 +1741,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the loudness gate was planned with it and is not built: the gate's close
   asks the model well enough to judge it.
 
+- **2026-12-12. Nothing said while a voice call is muted or asleep is
+  ever heard.** In the owner's fifth call a sentence said muted was sent
+  to the mind when the card unmuted: recognition runs on for the wake
+  phrase, and the turn open at the unmute went on as the user's. The
+  listener now forgets what it has heard at a mute, a sleep, an unmute or
+  wake from the card and a wake by an update, and drops every later
+  result whose audio began before that moment. A mute mid-sentence drops
+  that sentence too ("not for you"), and a stretch the user talks on
+  into across an unmute is dropped until recognition ends it: losing a
+  few words after an unmute was chosen over letting any muted word
+  through.
 - **2026-12-12. After the owner's third and fourth calls, a voice call
   keeps its replies to a sentence or two and may answer with silence,
   breaks in on itself at a sentence's end for a session update, holds an

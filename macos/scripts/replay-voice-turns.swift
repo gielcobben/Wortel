@@ -150,6 +150,12 @@ struct Events {
     var turns: [TurnEnd] = []
     /// The call's own Smart Turn judgements (`smart p=` lines).
     var smart: [(at: Double, probability: Int)] = []
+    /// Muting, sleeping and coming back: `mute`, `sleep`, `unmute by=`,
+    /// `wake by=`. `forgets` is the word `VoiceListener.forgetHeard` is
+    /// called with then, nil for a wake by voice (the wake phrase's own
+    /// rule keeps only what follows it); `quiet` whether the call is muted
+    /// or asleep after it.
+    var quiet: [(at: Double, forgets: String?, quiet: Bool)] = []
 
     init(_ text: String) {
         for line in text.split(separator: "\n") where !line.hasPrefix("#") {
@@ -174,12 +180,22 @@ struct Events {
             case "gate close": gate.append(GateChange(at: at, open: false, run: Double(values["quiet"] ?? "") ?? 0))
             case "turn end": turns.append(TurnEnd(at: at, kind: values["kind"] ?? "?", words: values["words"].flatMap(Int.init)))
             case "smart": if let p = values["p"].flatMap(Int.init) { smart.append((at, p)) }
+            case "mute": quiet.append((at, "mute", true))
+            case "sleep": quiet.append((at, "sleep", true))
+            case "unmute": quiet.append((at, values["by"] == "voice" ? nil : "unmute", false))
+            case "wake": quiet.append((at, values["by"] == "voice" ? nil : "wake", false))
             default: break
             }
         }
         voice.sort { $0.at < $1.at }
         gate.sort { $0.at < $1.at }
         turns.sort { $0.at < $1.at }
+        quiet.sort { $0.at < $1.at }
+    }
+
+    /// Whether the call was muted or asleep at `t`.
+    func quietAt(_ t: Double) -> Bool {
+        quiet.last { $0.at <= t }?.quiet ?? false
     }
 
     /// Whether the voice was audible at `t`.
@@ -425,7 +441,12 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         } else if event.hasPrefix("gate close") {
             changes.append(GateChange(at: at, open: false, run: Double(value("quiet") ?? "") ?? 0))
         } else if event.hasPrefix("turn end") {
-            turns.append(TurnEnd(at: at, kind: value("kind") ?? "?", words: value("words").flatMap(Int.init)))
+            // Muted or asleep, the call ignores a turn unless it holds the
+            // wake phrase.
+            let kind = (value("kind") ?? "?") + (events.quietAt(at) ? ", heard muted or asleep, ignored unless a wake" : "")
+            turns.append(TurnEnd(at: at, kind: kind, words: value("words").flatMap(Int.init)))
+        } else if event.hasPrefix("heard dropped") {
+            notes.append((at, event))
         } else if event.hasPrefix("smart p=") {
             judgements.append(Judgement(close: at, heardAt: at, probability: value("p").flatMap(Int.init),
                                         took: value("ms").flatMap(Int.init), heard: value("heard").flatMap(Double.init)))
@@ -474,8 +495,18 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             let levels = UnsafeMutableBufferPointer<Float>.allocate(capacity: VoiceText.Gate.maxWindows)
             let began = DispatchTime.now().uptimeNanoseconds
             var audible = false
+            var nextQuiet = 0
             for range in ranges {
                 let start = Double(range.start) / rate
+                // A mute, a sleep or a click back, at its place in the
+                // audio: the listener forgets what was heard, as the call
+                // has it do (`VoiceCall.goToSleep`, `backFromTheCard`).
+                while nextQuiet < events.quiet.count, events.quiet[nextQuiet].at <= start {
+                    if let why = events.quiet[nextQuiet].forgets {
+                        DispatchQueue.main.async { MainActor.assumeIsolated { listener.forgetHeard(why) } }
+                    }
+                    nextQuiet += 1
+                }
                 let due = began + UInt64(start * 1e9)
                 let now = DispatchTime.now().uptimeNanoseconds
                 if due > now { usleep(useconds_t((due - now) / 1000)) }

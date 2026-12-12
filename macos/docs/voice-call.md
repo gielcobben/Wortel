@@ -1088,6 +1088,30 @@ talking. For Claude Code, the whole last message is read from its transcript
   (`hintsWhenTalkedTo`): talking to the room is the point. A break the
   person asks for out loud (the `sleep` tool) is a mute too. Muting while
   ringing, starting, failed or ended does nothing, as the moon.
+- **What is said muted is never heard** (2026-12-12, after the owner's
+  fifth call). Recognition runs on while muted or asleep, for the wake
+  phrase, and the turn that was open when the card unmuted went on:
+  twice in that call the owner muted, said something not meant for the
+  voice, unmuted by the card, and it was sent (18 words, then 1; the
+  events: `mute`, the user's sound, `unmute by=card`, then `turn end
+  kind=normal`). Now the listener forgets what it has heard at each of
+  these moments (`VoiceListener.forgetHeard`): a mute, a sleep (the
+  moon, or the voice's own break), an unmute or a wake from the card
+  (and the titlebar's button and the menu bar, which go the same way),
+  and a wake by a session update. The turn under way is dropped, and
+  every result whose audio begins before that point is dropped as it
+  comes, late finals and guesses of a stretch still open
+  (`VoiceText.heardBefore`, tested, with 0.05 s of slack for where
+  recognition places a stretch's start). Pressing mute mid-sentence means
+  "not for you": the turn in progress goes too, words still being
+  finalised included. After an unmute from the card only sound from that
+  moment counts; a stretch the user talks on into across the click is
+  dropped until recognition ends it, as what was said muted must never
+  get through. After a wake by the phrase, only what follows the phrase
+  counts, as before (`VoiceText.afterWake`). The log: `turn: what was
+  heard up to the mute|sleep|unmute|wake is dropped (N words)`, `heard
+  dropped why= words=` in the events. A mute that becomes a sleep
+  forgets nothing more: it was already deaf.
 - The row's label keeps its room: the session's name after it is whole,
   cut short to no fewer than 44pt, or left out with its gap
   (`TitleFit`). With the mic, a quiet label and the recording dot at 420
@@ -1479,6 +1503,8 @@ real gate and turn end. Debug builds only, as the call is.
     end, N characters left);
   - `turn hold sent by=card` and `turn hold closed by=words` (a held turn
     sent at once, by a click on the card's line or by "that's it");
+  - `heard dropped why=mute|sleep|unmute|wake words=N` (what was heard up
+    to a mute, a sleep or a click back is forgotten, "Muted" above);
   - `turn trailed off` (a hold ran out on unfinished words) and `trailed
     off sent`, `turn dropped fillers words=N` and `turn fillers trailed
     off words=N` (`VoiceCall.turnOfFillers`);
@@ -1533,6 +1559,11 @@ events file beside the recording for the voice's sound (over it the gate
 takes -32 dBFS), the pause setting, the language and the buffer length,
 and says how many of the call's own gate changes its gate found within
 0.06 s, with the call's own turn ends. `--pause` replays another setting.
+In full mode it also takes the call's `mute`, `sleep`, `unmute by=card`
+and `wake by=card` events and has the listener forget what it heard at
+each, as the call does (2026-12-12); a turn that ends while muted or
+asleep is printed as heard then, which the call ignores unless it holds
+the wake phrase.
 
 - **`--gate-only`**: the gate, fed the audio window by window as the
   microphone's tap measures it (`VoiceAudio.windowLoudness`), its change

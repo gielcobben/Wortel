@@ -86,6 +86,13 @@ final class VoiceCallback {
         VoiceAudio.log.notice("callback: armed")
     }
 
+    /// "Call me back" called off: the user talked over the goodbye, and the
+    /// call stays open. Nothing rings for `session` when it later ends.
+    func disarm(_ session: Session) {
+        guard armed.removeValue(forKey: session.id) != nil else { return }
+        VoiceAudio.log.notice("callback: disarmed, the hang-up was called off")
+    }
+
     /// A call with `session` started by the user: its missed call is answered.
     /// The missed call's card is closed (a call starting takes its place;
     /// the phone keeps the red dot for another session's).

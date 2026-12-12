@@ -51,9 +51,6 @@ final class VoiceBrain {
     private var wanted = 0
     private var replyText = ""
     private var pendingNote: String?
-    /// Notes for the next message beside the interruption note: something
-    /// the mind should know that happened after its turn was withdrawn.
-    private var laterNotes: [String] = []
 
     var isResponding: Bool { wanted != 0 && finished < wanted }
     /// The turn whose reply is still wanted, or 0 when none is.
@@ -139,7 +136,8 @@ final class VoiceBrain {
         try process.run()
         self.process = process
         self.input = stdin.fileHandleForWriting
-        VoiceAudio.log.notice("mind: local claude started in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public) (\(claude.path, privacy: .public), \(Self.model, privacy: .public))")
+        // Found, and nothing more: its path holds the user's name.
+        VoiceAudio.log.notice("mind: local claude found and started in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public) (\(Self.model, privacy: .public))")
     }
 
     func end() {
@@ -161,26 +159,21 @@ final class VoiceBrain {
     // MARK: Turns
 
     func userSaid(_ text: String, state: String) {
-        send(Self.stateNote(state) + takeNotes() + text)
+        var content = text
+        if let note = pendingNote {
+            content = note + "\n" + text
+            pendingNote = nil
+        }
+        send(Self.stateNote(state) + content)
     }
 
     func sessionUpdate(_ text: String, state: String) {
-        send(Self.stateNote(state) + takeNotes() + "<session_update>\n\(text)\n</session_update>")
-    }
-
-    /// Said with whatever the mind is sent next, after any interruption
-    /// note: a message typed into Claude Code and left unsent.
-    func noteForNextMessage(_ note: String) {
-        laterNotes.append(note)
-    }
-
-    /// The notes the next message opens with, each on a line of its own,
-    /// used up.
-    private func takeNotes() -> String {
-        let notes = ([pendingNote].compactMap { $0 } + laterNotes)
-        pendingNote = nil
-        laterNotes = []
-        return notes.map { $0 + "\n" }.joined()
+        var note = ""
+        if let pending = pendingNote {
+            note = pending + "\n"
+            pendingNote = nil
+        }
+        send(Self.stateNote(state) + note + "<session_update>\n\(text)\n</session_update>")
     }
 
     /// A new call carrying on with this mind (`VoiceCall.keepMind`): said

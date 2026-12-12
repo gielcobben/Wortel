@@ -159,11 +159,13 @@ the card stays on Listening and shows nothing of the reply):
 - Its text goes to the speaker in a held mode: pieces are made into chunks,
   but `startPlayingIfReady` waits for a release. Making audio is local and
   free to throw away. Built with step 1 for a sound while thinking:
-  `VoiceSpeaker.hold`, `release`, `isHeld` and `onHoldEnded`.
+  `VoiceSpeaker.hold`, `release`, `isHeld` and `onSettled`. A held
+  reply that finishes with nothing to play stays held until released.
 - Acting tools wait for the commit; reading tools run. Built with step 1:
   `VoiceText.toolDecision` answers `.wait` for a wanted turn that isn't
-  committed, and `VoiceCall.mayAct` waits on `holdWaiters` until the hold
-  ends. Today "committed" is "not held"; the speculation joins it.
+  committed, and `VoiceCall.mayAct` waits on `undecidedWaiters` until the
+  hold or pause ends (`settled`). Today "committed" is "neither held nor
+  paused" (`VoiceSpeaker.isUndecided`); the speculation joins it.
 - `deliverUpdates` doesn't send while one is open.
 
 **Commit**: the pause runs out with the same turn (compared as

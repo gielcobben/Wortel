@@ -67,33 +67,54 @@ talking. For Claude Code, the whole last message is read from its transcript
   echo go to the `voice-call` log category, at `.notice` (below).
 - A sound before any of the reply has been heard (Thinking) holds it: its
   audio is made but not played (`VoiceSpeaker.hold`), as a sound over the
-  voice pauses it, and the same check decides (`confirmBargeIn`). Words
-  that take a turn and aren't echo take the reply back, and the user's new
-  words go to the mind with a note that they cut in. Quiet with no such
-  words, or a turn that was only a backchannel, plays the held reply; a
-  sound that goes on is given up on after 4 s and the reply plays. Until
-  2026-12-11 any sound took the reply back at once, so a cough or a key
-  press dropped it and, with no words after it, nothing was ever said.
-  Every way out of a hold plays the reply or drops it: released by the
-  check, stopped (taken back, talked over, put to sleep, an error, the call
-  ending), or the reply finishing with nothing to play. The timing line
-  counts the holds (`holds`).
+  voice pauses it, and the same check decides (`confirmBargeIn`). Any
+  words that aren't echo take the reply back, and the user's words go to
+  the mind with a note that they cut in. Not only words that take a turn:
+  none of the reply has been heard, so "yes" is an answer to what was said
+  before, not a backchannel to it (`VoiceText.takesTurnBack`). A session
+  update told as the user answered "yes" to the voice's question held the
+  reply, was let go as a backchannel, and the "yes" was never sent
+  (review of 2026-12-11). A turn that ends while it thinks is the same:
+  the reply is taken back and the turn is sent. Quiet with no words plays
+  the held reply; a sound that goes on is given up on after 4 s and the
+  reply plays. Until 2026-12-11 any sound took the reply back at once, so
+  a cough or a key press dropped it and, with no words after it, nothing
+  was ever said. Every way out of a hold plays the reply or drops it:
+  released by the check, or stopped (taken back, talked over, put to
+  sleep, an error, the call ending). A held reply that finishes with
+  nothing to play stays held until the check is done, so a hang-up or sleep
+  it asked for waits for the check too (`carryOutAfterSpeaking`): it used
+  to hang up in the middle of the user's sound. The timing line counts the
+  holds (`holds`).
 - **A withdrawn turn can't act** (2026-12-11). A tool call belongs to the
   turn `claude` is working on when it comes in (`VoiceBrain.runningTurn`).
   Tools that only read (`check_claude_code`, `search_this_call`,
   `read_claude_code_session`) always run. Tools that act (typing into
   Claude Code, a draft, hanging up, sleep, a callback, and any name not on
   the reading list) run only while their turn's reply is still wanted, and
-  wait while it is held by a sound (`VoiceText.toolDecision`,
-  `VoiceCall.mayAct`); refused, the mind is told "Not sent: the user was
-  still talking." (or "Not done"). Typing asks again once the paste can
-  reach the program and again just before Return: withdrawn in between,
-  the text is left typed and unsent (what is in someone's input is never
-  erased), the call's record says so, and the mind's next message opens
-  with a note of it. A reply taken back also calls off the hang-up or
-  sleep it asked for, as talking over it already did. Before, a turn the
-  user had taken back could still type into Claude Code and press Return,
-  and its `end_call` could still hang up. Refusals are logged at `.notice`.
+  wait while it is held by a sound, or the voice is paused by one
+  (`VoiceText.toolDecision`, `VoiceCall.mayAct`): the mind says "I'll ask
+  Claude Code", the voice starts, the user says "no, wait", and the tool
+  call lands in the 0.8 s before the words are recognised. The end of a
+  hold or a pause, played on or dropped, wakes the waiting tools once
+  (`VoiceSpeaker.onSettled`). Refused, the mind is told "Not sent: the
+  user was still talking." (or "Not done"). Typing asks again once the
+  paste can reach the program, the point of no return: withdrawn by then,
+  nothing is typed. Once the text is in, Return follows 0.2 s later
+  without asking again. A third check there was tried the same day and
+  taken out: refused, it left the text typed and unsent, and the mind,
+  told so, sent it again, pasted after the leftover, and both went in as
+  one message. A hang-up in those 0.2 s doesn't stop the Return either.
+  A reply taken back also calls off the hang-up or sleep it asked for, as
+  talking over it already did; called off, a callback is disarmed
+  (`VoiceCallback.disarm`) and the record loses its "(ended the call)"
+  line. Before, a turn the user had taken back could still type into
+  Claude Code and press Return, and its `end_call` could still hang up.
+  Refusals are logged at `.notice`.
+  A turn is known by counting: a tool call belongs to the one after the
+  last whose result has been read. If the next turn's tool call comes in
+  before the last turn's result has been read on main, it is counted as
+  the last turn's, and refused; the refusal is the safe side.
 - What was heard when cut off comes from the synthesizer's word markers
   (`write(_:toBufferCallback:toMarkerCallback:)`). Verified (2026-12-11, Ava
   Premium): a marker's `byteSampleOffset` is in bytes of the synthesizer's
@@ -140,18 +161,20 @@ talking. For Claude Code, the whole last message is read from its transcript
   for a session update. `quiet` is how long the user had been quiet when
   the gate closed, measured from the buffers' own length (it used to be a
   fixed 0.25 s added on), so `total`, quiet plus sound, is from the user
-  stopping to the first sound. `-` for what didn't happen.
+  stopping to the first sound. `-` for what didn't happen. A gate close
+  before words whose audio begins after it (a cough, then a voice too quiet
+  for the gate) isn't theirs: the turn is timed from its end instead.
 - **Decisions are logged at `.notice`**, since macOS keeps `.notice` and
   above and drops `.info`: a day's log had none of the barge-in, interrupted
   or echo lines (2026-12-11). Logged: the voice paused by a sound, resumed
   or stopped and why, what was heard when it stopped (in characters), words
   dropped as echo (which test, whether the gate was open, how many words), a
   reply taken back, a sleeping call's turn without the wake phrase, and the
-  wake. Counts, lengths, times and fixed words only, never what was said.
-  Read them with
+  wake. Counts, lengths, times and fixed words only, never what was said,
+  and no paths: the mind's start says `claude` was found, not where (its
+  path holds the user's name), and "timing: words dropped as echo" gives
+  how many words (both carried more until 2026-12-11). Read them with
   `log show --last 1h --predicate 'category == "voice-call"'`.
-  The one older line that carries words ("timing: words dropped as echo")
-  logs them `.private`.
 - Claude Code's permission prompts are answered in the terminal, not by voice.
 - The card is words first, as Live Voicemail shows a message being left,
   with one row under them (picked from sketches 2026-12-11): the turn being

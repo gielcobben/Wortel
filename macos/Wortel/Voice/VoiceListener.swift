@@ -225,6 +225,9 @@ final class VoiceListener {
         /// stopped this long before `stoppedAt`. The buffers' own length,
         /// so it follows the device's rate and `buffersToStop`.
         var quietBeforeGate: TimeInterval?
+        /// Where in the fed audio the gate closed (`fedSeconds`): words
+        /// whose audio begins after it aren't of that close.
+        var stoppedAtAudio: Double?
         var lags: [TimeInterval] = []
         var lateDropped = 0
         /// Results that ran on from the last turn, kept from its end.
@@ -269,7 +272,7 @@ final class VoiceListener {
     /// were the voice's own, heard back (`VoiceText.isEcho`).
     func discardHeard() {
         timing.echoDrops += 1
-        VoiceAudio.log.notice("timing: words dropped as echo \(self.timing.sinceGate(), privacy: .public) after the gate opened: \(self.currentTurn, privacy: .private)")
+        VoiceAudio.log.notice("timing: \(VoiceText.words(self.currentTurn).count, privacy: .public) words dropped as echo \(self.timing.sinceGate(), privacy: .public) after the gate opened")
         // The user's own words, if any, are timed from here.
         timing.restart(talking: talking)
         endTimer?.cancel()
@@ -309,6 +312,7 @@ final class VoiceListener {
         } else {
             timing.stoppedAt = Date()
             timing.quietBeforeGate = run
+            timing.stoppedAtAudio = fedSeconds.withLock { $0 }
         }
         onTalkingChanged?(nowTalking)
         if nowTalking {
@@ -340,6 +344,16 @@ final class VoiceListener {
         // How far behind the audio this result is: what was fed by now,
         // less where in the audio its last word ends.
         let lag = fedSeconds.withLock { $0 } - result.range.end.seconds
+        if !text.isEmpty, timing.firstWordsAt == nil, !talking, let closed = timing.stoppedAtAudio,
+           result.range.start.seconds >= closed {
+            // The turn's first words began after the gate last closed, and
+            // the gate is shut: that open and close was a sound with no
+            // words (a cough, a key), and these are a voice too quiet for
+            // the gate. Timed from that sound, the turn's timing line
+            // measured from a moment long before it. Not reset at the close
+            // itself: a short answer's words often come after its own close.
+            timing.restart(talking: false)
+        }
         timing.lags.append(lag)
         if !text.isEmpty, timing.firstWordsAt == nil {
             timing.firstWordsAt = Date()

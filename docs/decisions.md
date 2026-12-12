@@ -1281,15 +1281,21 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   Code, hanging up, sleep, a callback) run only while their turn's reply is
   still wanted; tools that only read always run, and a name not on the
   reading list counts as acting, so a new tool gets the stricter rule.
-  Typing asks again before Return and, withdrawn by then, leaves the text
-  typed and unsent rather than erasing it. A sound while the reply is
-  being thought of holds it (made, not played) until words take the turn
-  or it is quiet, as a sound over the voice already paused it; taking it
-  back at once dropped the reply on a cough. A held reply isn't settled,
-  so its acting tools wait for the hold to end rather than run: otherwise
-  half a request could reach Claude Code while the user was still finishing
-  it. That is the "wait" the speculative replies of the plan will use for
-  a reply that isn't committed.
+  Typing asks once the paste can reach the program and not again: once the
+  text is in, Return follows. A check before Return was tried the same day
+  and taken out, as it left the text typed and unsent, and the next message
+  was pasted after it and went in with it. A sound while the reply is
+  being thought of holds it (made, not played) until there are words or it
+  is quiet, as a sound over the voice already paused it; taking it back at
+  once dropped the reply on a cough. Any words take a held reply back, not
+  only words that take a turn: none of it was heard, so "yes" answers what
+  came before, and kept as a backchannel it was never sent. A held reply,
+  or a voice paused by a sound, isn't settled, so acting tools wait for it
+  to be played on or dropped rather than run: otherwise half a request, or
+  one the user was saying "no, wait" to, could reach Claude Code. That is
+  the "wait" the speculative replies of the plan will use for a reply that
+  isn't committed. A hang-up or sleep waits for the sound to be judged too,
+  and called off it disarms a callback.
 - **2026-12-11. Once a voice call's voice is quiet, a new opening of the
   loudness gate says the words are the user's, not its echo.** The tail
   rule (the voice's last words, in order) dropped answers that repeat the

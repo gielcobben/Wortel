@@ -149,6 +149,16 @@ enum VoiceText {
         return true
     }
 
+    /// Whether `text`, heard over a reply, takes the turn back from it. Over
+    /// a reply being heard (`replyHeard`), only words that take a turn: "yes"
+    /// is listening. Over one held or still being thought of, none of it has
+    /// been heard, so any words do: "yes" then answers what was said before
+    /// (a question, with a session update told as the user answers it), and
+    /// taken for a backchannel it was never sent (2026-12-11).
+    static func takesTurnBack(_ text: String, replyHeard: Bool) -> Bool {
+        replyHeard ? takesTurn(text) : !words(text).isEmpty
+    }
+
     /// The words of `text`, lowercased, without punctuation.
     static func words(_ text: String) -> [String] {
         text.lowercased()

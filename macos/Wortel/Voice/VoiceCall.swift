@@ -110,8 +110,10 @@ final class VoiceCall {
     /// What happens once the voice has finished what it is saying: the
     /// `end_call` and `sleep` tools, after their goodbye or how to wake.
     /// Talking over it calls it off.
-    private enum AfterSpeaking { case hangUp, sleep }
+    private enum AfterSpeaking { case hangUp, callBack, sleep }
     private var afterSpeaking: AfterSpeaking?
+    /// The record's line for it, taken out if it is called off.
+    private var afterSpeakingEntry: VoiceText.CallEntry?
     /// Woken in the middle of a turn, by a wake phrase heard as it was said:
     /// the turn, when it ends, is what came after the phrase.
     private var wokeThisTurn = false
@@ -120,10 +122,10 @@ final class VoiceCall {
     private var lastSleepHint: Date?
     private static let sleepHintEvery: TimeInterval = 20
     private var confirmInterruption: DispatchWorkItem?
-    /// Acting tools waiting for a held reply to be played or dropped
-    /// (`mayAct`). Every end of a hold resumes them (`holdEnded`), as does
-    /// the end of the call.
-    private var holdWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Acting tools waiting for a held or paused reply to be played or
+    /// dropped (`mayAct`). Every end of a hold or a pause resumes them
+    /// (`settled`), as does the end of the call.
+    private var undecidedWaiters: [CheckedContinuation<Void, Never>] = []
     private var talking = false
     /// What the transcript last said Claude Code is doing, read in the
     /// background when the user starts talking and when the session reports,
@@ -293,7 +295,7 @@ final class VoiceCall {
         logReply("ended")
         keepMind()
         speaker?.stop()
-        holdEnded()
+        settled()
         listener.stop()
         audio.stop()
         if !keepCard { panel.close() }
@@ -373,7 +375,7 @@ final class VoiceCall {
         logReply("ended")
         brain?.end()
         speaker?.stop()
-        holdEnded()
+        settled()
         listener.stop()
         audio.stop()
         state = .ended
@@ -397,7 +399,7 @@ final class VoiceCall {
             self.listener.setVoiceAudible(true)
             if self.clock?.firstSoundAt == nil { self.clock?.firstSoundAt = Date() }
         }
-        speaker.onHoldEnded = { [weak self] in self?.holdEnded() }
+        speaker.onSettled = { [weak self] in self?.settled() }
         speaker.onFinished = { [weak self] in
             guard let self, self.state != .ended else { return }
             self.panel.model.endClaudeLine()
@@ -474,14 +476,16 @@ final class VoiceCall {
         confirmInterruption?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, let speaker = self.speaker, speaker.isPaused || speaker.isHeld else { return }
+                guard let self, let speaker = self.speaker, speaker.isUndecided else { return }
                 let held = speaker.isHeld
                 let heard = self.listener.currentTurn
-                let takes = VoiceText.takesTurn(heard)
+                // Held, none of the reply has been heard: any words are
+                // the user going on, even "yes" (`takesTurnBack`).
+                let takes = VoiceText.takesTurnBack(heard, replyHeard: !held)
                 let echo = takes && self.listener.isEcho(heard, of: speaker.recentlySaid)
                 if takes, !echo {
                     if held {
-                        VoiceAudio.log.notice("hold: words that take the turn, the reply is taken back")
+                        VoiceAudio.log.notice("hold: words while it thought, the reply is taken back")
                         self.takeBack()
                     } else {
                         VoiceAudio.log.notice("barge-in: words that take the turn, voice stopped")
@@ -492,6 +496,8 @@ final class VoiceCall {
                 } else {
                     let why = self.listener.isTalking ? "still a sound when it gave up"
                         : echo ? "the words were echo" : heard.isEmpty ? "quiet, no words" : "no words that take the turn"
+                    // A hang-up or sleep the reply asked for waits for this
+                    // (`carryOutAfterSpeaking`); played, it goes ahead.
                     if held {
                         VoiceAudio.log.notice("hold: the reply plays (\(why, privacy: .public))")
                         speaker.release()
@@ -530,11 +536,13 @@ final class VoiceCall {
         }
         panel.heard(words)
         listener.noteShown()
-        // Held by a sound before any of the reply was heard: words that take
-        // the turn take it back, as the user talking on always did.
+        // Held by a sound before any of the reply was heard: any words take
+        // it back, as the user talking on always did. Not only words that
+        // take a turn: "yes" to the question before is the user's answer,
+        // not a backchannel to a reply they haven't heard.
         if speaker.isHeld {
-            if VoiceText.takesTurn(words) {
-                VoiceAudio.log.notice("hold: words that take the turn, the reply is taken back")
+            if VoiceText.takesTurnBack(words, replyHeard: false) {
+                VoiceAudio.log.notice("hold: words while it thought, the reply is taken back")
                 takeBack()
             }
             return
@@ -599,17 +607,12 @@ final class VoiceCall {
         }
         if state == .thinking {
             // Said while the reply was being thought of, before any of it was
-            // heard. No more than a backchannel: the reply goes on, played if
-            // it was held. Otherwise the user went on talking: it is taken
-            // back, and this turn goes with a note.
-            guard VoiceText.takesTurn(turn) else {
-                VoiceAudio.log.notice("hold: the turn was no more than a backchannel, the reply goes on")
-                if speaker.isHeld {
-                    confirmInterruption?.cancel()
-                    speaker.release()
-                }
-                return
-            }
+            // heard: the user went on talking, whatever the words. Even "yes"
+            // is an answer to what was said before (a session update told as
+            // they answer the voice's question), never a backchannel to a
+            // reply they haven't heard. It is taken back, and this turn goes
+            // with a note. Kept as a backchannel for a while (2026-12-11), a
+            // "yes" was never sent.
             takeBack()
         }
         if speaker.isSpeaking {
@@ -647,12 +650,22 @@ final class VoiceCall {
 
     /// The hang-up or sleep a reply asked for (`end_call`, `sleep`,
     /// `call_back_when_done`) doesn't happen once the user talks over it or
-    /// takes the reply back.
+    /// takes the reply back: the callback is disarmed, and the record loses
+    /// the line that said it happened.
     private func callOffAfterSpeaking() {
         guard afterSpeaking != nil else { return }
         VoiceAudio.log.notice("tools: talked over, the hang-up or sleep is called off")
-        afterSpeaking = nil
+        dropAfterSpeaking()
         panel.status("Still here", for: 2.5)
+    }
+
+    /// Forget the pending hang-up or sleep, and what it set up.
+    private func dropAfterSpeaking() {
+        guard let action = afterSpeaking else { return }
+        afterSpeaking = nil
+        if action == .callBack, let session { VoiceCallback.shared.disarm(session) }
+        if let entry = afterSpeakingEntry, let index = record.lastIndex(of: entry) { record.remove(at: index) }
+        afterSpeakingEntry = nil
     }
 
     /// The record keeps what the user heard of a cut-off reply: the entry of
@@ -854,16 +867,15 @@ final class VoiceCall {
             guard !message.isEmpty else { return "The message was empty, so nothing was typed." }
             return await type(message, pressReturn: false, turn: turn)
         case VoiceBrain.endTool:
-            afterSpeaking = .hangUp
-            record.append(.init(at: Date(), who: .voice, text: "(ended the call)"))
+            setAfterSpeaking(.hangUp, noted: "(ended the call)")
             VoiceAudio.log.notice("tools: \(VoiceBrain.endTool, privacy: .public), once the goodbye is spoken")
             panel.status("Ending the call\u{2026}")
             return "The call ends once your goodbye has been spoken. If the user talks over it, it stays open."
         case VoiceBrain.callBackTool:
             guard let session else { return "The session has closed, so there is nothing to call back about." }
+            // Armed after, as setting it drops (and disarms) any before.
+            setAfterSpeaking(.callBack, noted: "(hung up, to call back)")
             VoiceCallback.shared.arm(session)
-            afterSpeaking = .hangUp
-            record.append(.init(at: Date(), who: .voice, text: "(hung up, to call back)"))
             VoiceAudio.log.notice("tools: \(VoiceBrain.callBackTool, privacy: .public), once the goodbye is spoken")
             panel.status("Hanging up to call you back", detail: "Wortel calls you back when Claude Code is done or needs you.")
             return """
@@ -872,8 +884,7 @@ final class VoiceCall {
                 If the user talks over the goodbye, the call stays open.
                 """
         case VoiceBrain.sleepTool:
-            afterSpeaking = .sleep
-            record.append(.init(at: Date(), who: .voice, text: "(went to sleep)"))
+            setAfterSpeaking(.sleep, noted: "(went to sleep)")
             VoiceAudio.log.notice("tools: \(VoiceBrain.sleepTool, privacy: .public), once this reply is spoken")
             return "You go to sleep once this reply has been spoken. The user wakes you by saying hey Claude, or wake up, and you wake by yourself when Claude Code finishes, asks something or hits an error."
         case VoiceBrain.readSessionTool:
@@ -891,32 +902,35 @@ final class VoiceCall {
 
     /// Whether an acting tool of the mind's turn `turn` may go ahead now:
     /// only while that turn's reply is still wanted. While the reply is held
-    /// by a sound it isn't settled yet, so the tool waits until the hold
-    /// ends, played (it goes ahead) or taken back (it is refused). Every
-    /// end of a hold, and the end of the call, resumes the wait
-    /// (`holdEnded`).
+    /// by a sound, or the voice paused by one, it isn't settled yet, so the
+    /// tool waits until it is: played on (it goes ahead) or taken back or
+    /// stopped (it is refused). Every end of a hold or a pause, and the end
+    /// of the call, resumes the wait (`settled`). A pause counts too: the
+    /// mind says "I'll ask Claude Code", the voice starts, the user says
+    /// "no, wait", and the tool call lands in the moment before the words
+    /// are recognised.
     private func mayAct(turn: Int, tool name: String) async -> Bool {
         let shown = VoiceBrain.tools.contains { $0["name"] as? String == name } ? name : "an unknown tool"
         while true {
             guard state != .ended, let brain, let speaker else { return false }
-            switch VoiceText.toolDecision(.acting, turn: turn, wantedTurn: brain.wantedTurn, committed: !speaker.isHeld) {
+            switch VoiceText.toolDecision(.acting, turn: turn, wantedTurn: brain.wantedTurn, committed: !speaker.isUndecided) {
             case .run:
                 return true
             case .refuse:
                 VoiceAudio.log.notice("tools: refused \(shown, privacy: .public), its turn was withdrawn")
                 return false
             case .wait:
-                VoiceAudio.log.notice("tools: \(shown, privacy: .public) waits, the reply is held by a sound")
-                await withCheckedContinuation { holdWaiters.append($0) }
+                VoiceAudio.log.notice("tools: \(shown, privacy: .public) waits, the reply is \(speaker.isHeld ? "held" : "paused", privacy: .public) by a sound")
+                await withCheckedContinuation { undecidedWaiters.append($0) }
             }
         }
     }
 
-    /// A hold ended (or the call did): the acting tools waiting on it ask
-    /// again.
-    private func holdEnded() {
-        let waiting = holdWaiters
-        holdWaiters = []
+    /// A hold or a pause ended (or the call did): the acting tools waiting
+    /// on it ask again.
+    private func settled() {
+        let waiting = undecidedWaiters
+        undecidedWaiters = []
         for waiter in waiting { waiter.resume() }
     }
 
@@ -929,6 +943,16 @@ final class VoiceCall {
         }
     }
 
+    /// A hang-up or sleep for once the voice has finished, with its line in
+    /// the record.
+    private func setAfterSpeaking(_ action: AfterSpeaking, noted text: String) {
+        dropAfterSpeaking()
+        afterSpeaking = action
+        let entry = VoiceText.CallEntry(at: Date(), who: .voice, text: text)
+        record.append(entry)
+        afterSpeakingEntry = entry
+    }
+
     /// The card's moon or the titlebar's call button: asleep at once,
     /// whatever the voice was doing, or awake again.
     func toggleSleep() {
@@ -939,7 +963,7 @@ final class VoiceCall {
             record.append(.init(at: Date(), who: .voice, text: "I'm here."))
             return
         }
-        afterSpeaking = nil
+        dropAfterSpeaking()
         if speaker?.isSpeaking == true { interrupt() }
         logReply("asleep")
         if brain?.isResponding == true { brain?.cancel() }
@@ -969,12 +993,17 @@ final class VoiceCall {
     }
 
     /// Hangs up or goes to sleep, if one is waiting for the voice to finish;
-    /// true when it did.
+    /// true when it did. Not while a sound is still being judged (a held or
+    /// paused reply): the judgement plays it, and this follows, or takes it
+    /// back, which calls it off. A held reply with nothing to say used to
+    /// finish at once, and hung up in the middle of the user's sound.
     private func carryOutAfterSpeaking() -> Bool {
-        guard let action = afterSpeaking, speaker?.isSpeaking != true, brain?.isResponding != true else { return false }
+        guard let action = afterSpeaking, speaker?.isSpeaking != true, speaker?.isUndecided != true,
+              brain?.isResponding != true else { return false }
         afterSpeaking = nil
+        afterSpeakingEntry = nil
         switch action {
-        case .hangUp:
+        case .hangUp, .callBack:
             VoiceAudio.log.notice("tools: hung up")
             end()
         case .sleep:
@@ -985,11 +1014,12 @@ final class VoiceCall {
 
     /// Types `message` into the session's agent, and presses Return when
     /// `pressReturn`, the way `wortel send` (with `--enter`) does. Its turn
-    /// is asked again once the paste can reach the program (up to 5 s) and
-    /// again just before Return: withdrawn before the text went in, nothing
-    /// is typed; withdrawn after, the text is left typed and unsent (never
-    /// erase what is in someone's input), the record says so, and the
-    /// mind's next message carries a note of it.
+    /// is asked again once the paste can reach the program (up to 5 s): the
+    /// point of no return is just before the text goes in. Withdrawn by
+    /// then, nothing is typed. Once the text is in, Return follows 0.2 s
+    /// later (the program's own pace) without asking again: a text left
+    /// typed and unsent would sit in the input, and the next message pasted
+    /// after it would go in as one.
     private func type(_ message: String, pressReturn: Bool, turn: Int) async -> String {
         guard let session else { return "The session has closed." }
         guard session.sleep.agent == nil, session.runningAgent != nil else {
@@ -1004,7 +1034,7 @@ final class VoiceCall {
         let ready = await withCheckedContinuation { continuation in
             view.whenPasteReachesProgram(within: 5) { continuation.resume(returning: $0) }
         }
-        guard ready, view.surface != nil, !view.shellHasExited else {
+        guard ready else {
             rewrite(entry, as: "(not sent) " + message)
             return "The terminal wasn't ready for input, so nothing was sent."
         }
@@ -1014,27 +1044,17 @@ final class VoiceCall {
         }
         guard view.surface != nil, !view.shellHasExited else {
             rewrite(entry, as: "(not sent) " + message)
-            return "The terminal closed, so nothing was sent."
+            return "The terminal wasn't ready for input, so nothing was sent."
         }
         view.sendText(message, scripted: true)
         guard pressReturn else {
             return "Typed into Claude Code's input box and not sent. The user can change it and send it with Return."
         }
         try? await Task.sleep(nanoseconds: 200_000_000)
-        guard await mayAct(turn: turn, tool: name) else {
-            VoiceAudio.log.notice("tools: typed into Claude Code and left unsent, its turn was withdrawn before Return")
-            rewrite(entry, as: "(typed, not sent: the user was still talking) " + message)
-            brain?.noteForNextMessage("""
-                (Wortel: your last message for Claude Code was typed into its input box but not sent, because the user \
-                was still talking. It is still there, unsent. Tell the user. Sending it again would type it a second time.)
-                """)
-            return "Typed into Claude Code's input box but not sent: the user was still talking. It is still there, unsent."
-        }
-        guard view.surface != nil, !view.shellHasExited else {
+        guard view.pressReturn(scripted: true) else {
             rewrite(entry, as: "(typed, not sent) " + message)
-            return "The terminal closed before Return, so it wasn't sent."
+            return "Typed into Claude Code's input box, but the terminal closed before Return, so it wasn't sent."
         }
-        view.pressReturn(scripted: true)
         return "Sent. Claude Code has started on it. Its live state is in each <session_state> note and in \(VoiceBrain.checkTool); Wortel also tells you when it finishes or needs something."
     }
 

@@ -42,15 +42,21 @@ final class VoiceSpeaker {
     private var replyFinished = true
     private var buffersInFlight = 0
     private var generation = 0
-    private(set) var isPaused = false
+    /// Paused by a sound over the voice (`pause`), until `resume` or `stop`.
+    private(set) var isPaused = false {
+        didSet { if oldValue || isHeld, !isUndecided { onSettled?() } }
+    }
     /// Held: the reply's audio is made but doesn't start playing, while a
     /// sound in the room says whether the user is taking the turn back
     /// (`hold`). Ends by `release`, which plays it, or by `stop`, which
-    /// drops it, or when the reply finishes with nothing to play; each
-    /// says so through `onHoldEnded`.
+    /// drops it. A held reply that finishes with nothing to play stays held
+    /// until one of them, so whatever waits for it to finish (a hang-up)
+    /// waits for the sound to be judged too.
     private(set) var isHeld = false {
-        didSet { if oldValue, !isHeld { onHoldEnded?() } }
+        didSet { if oldValue || isPaused, !isUndecided { onSettled?() } }
     }
+    /// Paused or held: whether the reply will be heard isn't settled yet.
+    var isUndecided: Bool { isPaused || isHeld }
 
     /// The first chunk of a reply's audio has been made (`chunkFrames`, or a
     /// short piece whole): for the reply's timing line.
@@ -59,8 +65,9 @@ final class VoiceSpeaker {
     var onFirstAudio: (() -> Void)?
     /// Everything of the reply has been played.
     var onFinished: (() -> Void)?
-    /// A hold has ended, played or dropped.
-    var onHoldEnded: (() -> Void)?
+    /// A pause or a hold has ended (`isUndecided` turned false): played on,
+    /// or dropped. Once each time, even when both end together.
+    var onSettled: (() -> Void)?
 
     init(audio: VoiceAudio, language: String) {
         self.audio = audio
@@ -142,11 +149,13 @@ final class VoiceSpeaker {
         isHeld = true
     }
 
-    /// The held reply plays, as soon as it is ready.
+    /// The held reply plays, as soon as it is ready, or is over if it
+    /// finished with nothing to play.
     func release() {
         guard isHeld else { return }
         isHeld = false
         startPlayingIfReady()
+        finishIfDone()
     }
 
     func resume() {
@@ -357,14 +366,13 @@ final class VoiceSpeaker {
     }
 
     private func finishIfDone() {
-        guard replyFinished, waiting.isEmpty, !making, buffersInFlight == 0 else { return }
+        // Held with nothing to play: finished once it is released.
+        guard replyFinished, waiting.isEmpty, !making, buffersInFlight == 0, !isHeld else { return }
         // Stopped between replies, so the player's clock starts again at the
         // next reply's first sound and the frame sums stay small.
         remember(scheduled.map(\.text).joined(separator: " "))
         audio.stopPlayer()
         scheduled = []
-        // Held with nothing to play: there is nothing left to hold.
-        isHeld = false
         onFinished?()
     }
 

@@ -229,6 +229,21 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(decide(.reading, turn: 0, wanted: 0), .run)
     }
 
+    func testAnyWordsTakeBackAReplyNotYetHeard() {
+        // Held, or still being thought of: "yes" answers the question before.
+        XCTAssertTrue(VoiceText.takesTurnBack("Yes.", replyHeard: false))
+        XCTAssertTrue(VoiceText.takesTurnBack("mhm", replyHeard: false))
+        XCTAssertTrue(VoiceText.takesTurnBack("no wait", replyHeard: false))
+        // A sound with no words doesn't.
+        XCTAssertFalse(VoiceText.takesTurnBack("", replyHeard: false))
+        XCTAssertFalse(VoiceText.takesTurnBack(" ... ", replyHeard: false))
+        // Over a reply being heard, "yes" is listening, as before.
+        XCTAssertFalse(VoiceText.takesTurnBack("Yes.", replyHeard: true))
+        XCTAssertFalse(VoiceText.takesTurnBack("mhm", replyHeard: true))
+        XCTAssertTrue(VoiceText.takesTurnBack("no wait", replyHeard: true))
+        XCTAssertEqual(VoiceText.takesTurnBack("Yes.", replyHeard: true), VoiceText.takesTurn("Yes."))
+    }
+
     // MARK: - What Claude Code is doing now
 
     private func turnTranscript(_ entries: [[String: Any]]) -> Data {

@@ -321,6 +321,26 @@ Homebrew's Periphery formula is deprecated and is disabled on 2027-08-12;
 before then CI needs Periphery from its own release instead
 (`.github/workflows/macos.yml`).
 
+### When the ratchet stops you
+
+Fix what it names; the numbers it compares against are main's. Three things
+that are not obvious (2026-12-10):
+
+- **The warnings themselves.** `check.sh` removes its logs when it ends,
+  failed or not. Touch the files the ratchet names and build again; an
+  incremental build prints the warnings of exactly those files.
+- **Periphery's findings for one file.** Run the scan the ratchet runs,
+  `periphery scan` with `PERIPHERY_ARGS` from `ratchet.py` and
+  `--index-store-path <DerivedData>/Index.noindex/DataStore`, and look for
+  the file in its output.
+- **A runtime issue only CI sees.** CI's runner runs the tests at Utility
+  priority, so a high-priority queue waiting on the test thread is a
+  priority inversion there and nowhere else. Reproduce it with
+  `taskpolicy -c utility xcodebuild ... test`, or the whole check with
+  `taskpolicy -c utility ../scripts/check.sh macos`. In a test, wait by
+  polling a flag behind a lock rather than on a semaphore the other side
+  signals (`PtyHostCloseTests`).
+
 ### The SwiftLint rules
 
 Each one finds a bug, not a style. Nothing else is on, and the code is not
@@ -331,7 +351,7 @@ reformatted.
 | `force_try` | a thrown error becomes a crash | 3 |
 | `force_cast` | a wrong type becomes a crash | 4 |
 | `unowned_variable_capture` | a capture that outlives its object is a crash, where `weak` is a nil | 1 |
-| `discarded_notification_center_observer` | a block observer nobody keeps can never be removed | 3 |
+| `discarded_notification_center_observer` | a block observer nobody keeps can never be removed | 2 |
 | `unhandled_throwing_task` | a `Task` that throws drops the error unseen | 0 |
 | `identical_operands`, `duplicate_conditions` | a comparison or branch that can never be what it reads as | 0 |
 | `duplicated_key_in_dictionary_literal` | the first value silently lost | 0 |

@@ -1947,7 +1947,7 @@ changes.
   last 5 turns of 10 open windows or more, unknown until 3 are in,
   forgotten on a change of device (`cut`), kept in memory only.
 - **The gate's opening level** (`Gate.step`'s `floor`): once the level is
-  known, a sound must reach the user's level less 14 dB
+  known, a sound must reach the user's level less 17 dB
   (`UserLevel.margin`) to open the gate, as the same span and core as
   before; never less than the fixed -42, never more than -30
   (`UserLevel.ceiling`); over the voice the higher of that and -32. Only
@@ -1955,7 +1955,7 @@ changes.
   user's turn ends where it did. A sound that would have opened it at the
   fixed level and doesn't is counted once, at the point its quiet would
   have closed it, with its loudest window: `level: a sound kept out,
-  loudest -33 dBFS, the user's level -20 dBFS, margin 14 dB`, `level
+  loudest -39 dBFS, the user's level -20 dBFS, margin 17 dB`, `level
   kept sound` in the events. The audio thread reads the floor from a lock
   once a buffer (`VoiceListener.gateFloor`).
 - **The ceiling is safe**: every one of the owner's turns in both calls
@@ -1983,7 +1983,7 @@ changes.
   (`keepsWordsFromAfar`). Each lot is marked `level words peak= user=
   margin= words= from= to= in|out`; kept out, `level: words with the
   gate shut kept out, peak -35 dBFS, the user's level -19 dBFS, margin
-  14 dB (4 words)`.
+  17 dB (4 words)`.
 - **Lines**: `level: the user's level is known, -19 dBFS over 3 turns; a
   sound must reach -33 dBFS to open the gate` (`level user known`), and
   `level: the user's level starts again (device change)` (`level user
@@ -2018,11 +2018,20 @@ The other voice, against the same floor: its stretches at 242.6 to 243.2
 s and 245.4 to 247.0 s never opened the gate (their loudest 0.1 s is under
 -34); the one at 263.8 to 266.2 s, which opened it in the call, opens it
 at a floor of -35 and lower, so it is kept out with 0 dB to spare at
--34. The margin is where both hold: 13 or 14 dB with the user at -20,
-1 dB wide. 14, the one that errs towards letting the user in. That is
-the honest size of it: at the gate's own measure, the loudest 0.1 s of
-a sound, the other voice reached -33 dBFS and the owner's softest
-openings inside a turn -32, though their speech is 15 dB apart in RMS.
+-34. Both hold only at 13 or 14 dB with the user at -20, 1 dB wide: at
+the gate's own measure, the loudest 0.1 s of a sound, the other voice
+reached -33 dBFS and the owner's softest openings inside a turn -32,
+though their speech is 15 dB apart in RMS. That is too thin to stand on
+in a room, and the two mistakes are not equal: a user shut out of their
+own call is worse than a far voice let in. So the margin is 17 dB
+(the same day, replayed on both recordings): the owner's turns then have
+4 dB, every turn of both calls ends where it did at 14 with the same
+number of words, the other voice's words that got into a turn are still
+dropped (their sound never opened the gate at any level), and what is
+given up is that its loudest stretch, 263.8 to 266.2 s, opens the gate
+again and ends as a turn of no words, which is dropped. The table above
+is the sweep at 14; at 17 each floor is 3 dB lower and each slack 3 dB
+more.
 
 **Not yet seen in a call.** What it can't do:
 - The user turning to talk to someone else is still at the Mac and

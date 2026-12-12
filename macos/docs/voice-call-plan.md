@@ -178,7 +178,7 @@ Say "um" alone and nothing after: nothing is sent (`turn: fillers alone
 after your third turn: the log says `level: a sound kept out` or `words
 with the gate shut kept out`, and nothing of theirs is sent. Lean back or
 speak softly in a turn and watch for those same lines on your own words:
-that says the margin (14 dB, `VoiceText.UserLevel.margin`) is too small
+that says the margin (17 dB, `VoiceText.UserLevel.margin`) is too small
 for you. Send the log's `level:` lines.
 
 **The card, resized** (built 2026-12-12, proved off screen only). Drag a

@@ -819,7 +819,7 @@ final class VoiceTextTests: XCTestCase {
         user.reset()
         XCTAssertNil(user.level)
         for high: Float in [-20, -19, -21] { user.add(turn(high)) }
-        XCTAssertEqual(user.floor, -34)
+        XCTAssertEqual(user.floor, -37)
         // A user learned very loud never lifts the opening level past the
         // ceiling.
         user.reset()

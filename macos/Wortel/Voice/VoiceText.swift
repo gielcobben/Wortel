@@ -1962,9 +1962,16 @@ enum VoiceText {
         static let fewest = 10
         /// How far under the user's level a sound may be and still open
         /// the gate as theirs, and words with the gate shut still join
-        /// their turn. Chosen from the owner's two recorded calls of
-        /// 2026-12-12 (`docs/voice-call.md`, "The gate knows the user").
-        static let margin: Float = 14
+        /// their turn. From the owner's two recorded calls of 2026-12-12
+        /// (`docs/voice-call.md`, "The gate knows the user"): at 14 the
+        /// other voice's loudest stretch was kept out with 0 dB to spare
+        /// and the owner's softest turns opened it with 1 dB, too thin
+        /// both ways, and shutting the user out is the worse mistake. At
+        /// 17 their turns have 4 dB, the words the other voice got into a
+        /// turn are still dropped (they never opened the gate at any
+        /// level), and what is given up is that its loudest stretch opens
+        /// the gate again: in the call a turn of no words.
+        static let margin: Float = 17
         /// How far before a result's range its loudness is read, for words
         /// with the gate shut (`VoiceListener.isFromAfar`): a final's range
         /// can begin after its words' sound. On the owner's first recorded

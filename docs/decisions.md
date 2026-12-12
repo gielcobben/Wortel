@@ -1700,7 +1700,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     level is the median of the last five sent turns' 90th-percentile
     window (the median of a turn's windows wandered 17 dB for one
     speaker), known after three, forgotten on a device change, memory
-    only. A sound must then reach that less 14 dB to open the gate
+    only. A sound must then reach that less 17 dB to open the gate
     (never above -30, never below -42, over the voice never below -32);
     the gate still closes on the fixed level. Words with the gate shut
     and the voice quiet whose sound (from half a second before their
@@ -1708,10 +1708,13 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     rather than their loudest window, unless they ask to stop or the
     call is asleep. The margin came from replaying both
     recordings: 13 or 14 dB kept every one of the owner's turns and kept
-    the other voice out with the user at -20; 14 errs towards the user.
-    It is 1 dB wide on each side: at the gate's measure, the loudest
-    0.1 s, the other voice reached -33 dBFS and the owner's softest
-    openings -32, though in RMS they are 15 dB apart. In a full replay
+    the other voice out with the user at -20, but 1 dB wide on each
+    side: at the gate's measure, the loudest 0.1 s, the other voice
+    reached -33 dBFS and the owner's softest openings -32, though in
+    RMS they are 15 dB apart. Shutting the user out is the worse
+    mistake, so it is 17: the owner's turns have 4 dB, the other
+    voice's words in a turn are still dropped, and its loudest stretch
+    opens the gate again (a turn of no words in the call). In a full replay
     whose level read -22 the other voice got in. The automatic gain
     control was left alone: it didn't drift through either call.
 - **2026-12-12. After the owner's first real calls, a voice call wakes by

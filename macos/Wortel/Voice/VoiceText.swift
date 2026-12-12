@@ -363,6 +363,34 @@ enum VoiceText {
         return matching * 4 >= heardWords.count * 3
     }
 
+    /// Whether `heard` is the voice's own words coming back. While the voice
+    /// is audible, `isEcho`, as always. Once it is quiet, only its tail
+    /// (`isTailEcho`), and only if the loudness gate hasn't opened since the
+    /// voice's last sound (`gateOpenedSince`): the echo of the tail arrives
+    /// without a new opening, as the room decays rather than starts, while
+    /// the user answering opens it. "Yes, run it again" after "Do you want
+    /// me to run it again?" was dropped as echo for 3 s (2026-12-11), and of
+    /// 23 echo drops in a day's log, 19 came with the gate open.
+    static func isVoiceEcho(_ heard: String, of said: String, voiceAudible: Bool, gateOpenedSince: Bool) -> Bool {
+        if voiceAudible { return isEcho(heard, of: said) }
+        return !gateOpenedSince && isTailEcho(heard, of: said)
+    }
+
+    /// How soon after the voice's last sound a gate opening may still be
+    /// the voice itself. Once it is quiet the gate's threshold drops from
+    /// -32 to -42 dBFS, and the microphone's buffers run a little behind
+    /// the speaker, so the last of the voice and the room's ring after it
+    /// can open the gate in the first moments. The user answering takes
+    /// longer: about 0.2 s to start and 85 ms of sound to open the gate.
+    /// Not measured in a call yet.
+    static let voiceTailGrace: TimeInterval = 0.2
+
+    /// Whether a gate opening `seconds` after the voice went quiet counts
+    /// as the user starting to talk, for `isVoiceEcho`.
+    static func gateOpeningIsUsers(afterVoiceStopped seconds: TimeInterval) -> Bool {
+        seconds >= voiceTailGrace
+    }
+
     /// How long a pause after `turn` ends it: the normal pause, or a longer
     /// one when the turn stops in the middle of a sentence ("so I want to",
     /// "and um,"), so a moment to think isn't taken for the end.

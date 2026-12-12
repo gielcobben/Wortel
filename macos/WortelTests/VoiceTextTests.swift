@@ -326,6 +326,38 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.isEcho("run", of: said))
     }
 
+    /// Once the voice is quiet, the user answering opens the gate, and the
+    /// echo of the voice's last words doesn't: the same words count as the
+    /// user's with a new opening, and as echo without one.
+    func testAShortAnswerAfterTheVoiceIsNotEcho() {
+        let said = "I can run the tests again if you like. Do you want me to run it again?"
+        for answer in ["yes run it again", "Yes, run it again.", "run it again", "again"] {
+            XCTAssertFalse(VoiceText.isVoiceEcho(answer, of: said, voiceAudible: false, gateOpenedSince: true), answer)
+            XCTAssertTrue(VoiceText.isVoiceEcho(answer, of: said, voiceAudible: false, gateOpenedSince: false), answer)
+        }
+        let waiting = "Tell me when you want me to wait."
+        XCTAssertFalse(VoiceText.isVoiceEcho("wait", of: waiting, voiceAudible: false, gateOpenedSince: true))
+        XCTAssertTrue(VoiceText.isVoiceEcho("wait", of: waiting, voiceAudible: false, gateOpenedSince: false))
+        let stopping = "Say the word and I will stop."
+        XCTAssertFalse(VoiceText.isVoiceEcho("stop", of: stopping, voiceAudible: false, gateOpenedSince: true))
+        XCTAssertTrue(VoiceText.isVoiceEcho("stop", of: stopping, voiceAudible: false, gateOpenedSince: false))
+        // Not the tail at all: never echo once quiet.
+        XCTAssertFalse(VoiceText.isVoiceEcho("can you", of: said, voiceAudible: false, gateOpenedSince: false))
+        // While the voice is audible the rule is as it was, gate or not.
+        XCTAssertTrue(VoiceText.isVoiceEcho("run it again", of: said, voiceAudible: true, gateOpenedSince: true))
+        XCTAssertTrue(VoiceText.isVoiceEcho("the tests if you like", of: said, voiceAudible: true, gateOpenedSince: false))
+        XCTAssertFalse(VoiceText.isVoiceEcho("wait stop that", of: said, voiceAudible: true, gateOpenedSince: false))
+    }
+
+    /// A gate opening in the first moments after the voice goes quiet may be
+    /// its own tail; later, it is the user.
+    func testAGateOpeningRightAfterTheVoiceIsItsTail() {
+        XCTAssertFalse(VoiceText.gateOpeningIsUsers(afterVoiceStopped: 0))
+        XCTAssertFalse(VoiceText.gateOpeningIsUsers(afterVoiceStopped: 0.1))
+        XCTAssertTrue(VoiceText.gateOpeningIsUsers(afterVoiceStopped: VoiceText.voiceTailGrace))
+        XCTAssertTrue(VoiceText.gateOpeningIsUsers(afterVoiceStopped: 0.6))
+    }
+
     func testHandedWordsLineUpWithTokens() {
         let handed = VoiceText.handedWords("check foo/bar now")
         XCTAssertEqual(handed.count, 3)

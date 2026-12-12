@@ -99,13 +99,29 @@ final class VoiceListener {
     /// by someone talking over it, resumed): raises the gate while it plays.
     func setVoiceAudible(_ audible: Bool) {
         voiceIsSpeaking.value = audible
+        if audible {
+            voiceQuietSince = nil
+            gateOpenedSinceVoice = false
+        } else if voiceAudible {
+            // Went quiet now. A gate already open (the voice's own tail, or
+            // someone talking over it) doesn't count as opening since.
+            voiceQuietSince = Date()
+            gateOpenedSinceVoice = false
+        }
         voiceAudible = audible
     }
 
+    /// When the voice last went quiet, while it is; nil while it plays.
+    private var voiceQuietSince: Date?
+    /// The gate has opened since the voice went quiet, later than its tail
+    /// could have opened it (`VoiceText.gateOpeningIsUsers`): the user.
+    private(set) var gateOpenedSinceVoice = false
+
     /// Whether `heard` is the voice's own words heard back: anywhere in what
-    /// it said while it plays, only its last words once it is quiet.
+    /// it said while it plays; once it is quiet, only its last words, and
+    /// only if the gate hasn't opened since (`VoiceText.isVoiceEcho`).
     func isEcho(_ heard: String, of said: String) -> Bool {
-        voiceAudible ? VoiceText.isEcho(heard, of: said) : VoiceText.isTailEcho(heard, of: said)
+        VoiceText.isVoiceEcho(heard, of: said, voiceAudible: voiceAudible, gateOpenedSince: gateOpenedSinceVoice)
     }
 
     /// Whether the loudness gate says someone is talking now.
@@ -282,6 +298,10 @@ final class VoiceListener {
     /// by the length of its buffers.
     private func talkingChanged(_ nowTalking: Bool, run: TimeInterval) {
         talking = nowTalking
+        if nowTalking, !voiceAudible, let quiet = voiceQuietSince,
+           VoiceText.gateOpeningIsUsers(afterVoiceStopped: Date().timeIntervalSince(quiet)) {
+            gateOpenedSinceVoice = true
+        }
         if nowTalking {
             if timing.gateAt == nil { timing.gateAt = Date() }
             timing.stoppedAt = nil

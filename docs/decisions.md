@@ -1290,6 +1290,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   half a request could reach Claude Code while the user was still finishing
   it. That is the "wait" the speculative replies of the plan will use for
   a reply that isn't committed.
+- **2026-12-11. Once a voice call's voice is quiet, a new opening of the
+  loudness gate says the words are the user's, not its echo.** The tail
+  rule (the voice's last words, in order) dropped answers that repeat the
+  question's end: "yes, run it again" after "do you want me to run it
+  again?". The echo of the tail comes as the room decays, without a new
+  opening; the user answering opens the gate. Chosen over a shorter echo
+  window or a looser match, which trade one miss for another. A gate
+  already open when the voice stops, or opening in its first 0.2 s, doesn't
+  count, since the last of the voice can still be in the microphone's
+  buffers at the lower threshold; the 0.2 s is reasoned and not yet
+  measured. While the voice plays, the echo test is unchanged.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

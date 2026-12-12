@@ -551,12 +551,14 @@ final class VoiceCall {
     }
 
     /// Words dropped as the voice's own: which test (anywhere in what it
-    /// said while it plays, its last words once quiet) and whether the gate
-    /// was open. Counts only, never the words.
+    /// said while it plays, its last words once quiet), whether the gate
+    /// was open, and whether it had opened since the voice went quiet.
+    /// Counts only, never the words.
     private func logEcho(_ what: String, _ text: String) {
         let test = listener.voiceAudible ? "any" : "tail"
         let gate = listener.isTalking ? "open" : "shut"
-        VoiceAudio.log.notice("echo: dropped \(what, privacy: .public) (test=\(test, privacy: .public) gate=\(gate, privacy: .public) words=\(VoiceText.words(text).count, privacy: .public))")
+        let since = listener.gateOpenedSinceVoice ? "yes" : "no"
+        VoiceAudio.log.notice("echo: dropped \(what, privacy: .public) (test=\(test, privacy: .public) gate=\(gate, privacy: .public) openedSince=\(since, privacy: .public) words=\(VoiceText.words(text).count, privacy: .public))")
     }
 
     private func turnEnded(_ turn: String, end: VoiceListener.TurnEnd) {

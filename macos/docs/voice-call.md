@@ -317,6 +317,20 @@ talking. For Claude Code, the whole last message is read from its transcript
   plays, nothing changed. Where in the audio the words end was tried first
   and taken out the same day: a guess runs on into the silence after it, so
   the voice's own tail got through as the user's.
+  The tail rule then dropped short answers that repeat the question's last
+  words: "yes, run it again", "run it again" and "again" after "Do you want
+  me to run it again?", and "wait" or "stop" after a reply ending in them,
+  for 3 s (found 2026-12-11; of 23 echo drops in a day's log, 19 came with
+  the gate open). Now, once the voice is quiet, words are its tail only if
+  the loudness gate hasn't opened since its last sound
+  (`VoiceText.isVoiceEcho`, `VoiceListener.gateOpenedSinceVoice`): echo of
+  the tail comes as the room decays, without a new opening, while the user
+  answering opens it. A gate already open when the voice goes quiet doesn't
+  count, nor one opening in its first 0.2 s (`VoiceText.voiceTailGrace`),
+  when the gate's threshold has just dropped from -32 to -42 dBFS and the
+  last of the voice can still be in the microphone's buffers; 0.2 s is
+  reasoned, not measured. While the voice plays, nothing changed. The echo
+  log line says whether the gate had opened since (`openedSince`).
   And the words a turn already took are dropped from the next guesses up
   to where the last of them is found (`VoiceText.dropping(handed:from:)`,
   `handedWords`, one per whitespace-separated word),

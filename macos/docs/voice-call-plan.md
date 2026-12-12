@@ -31,12 +31,11 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 1. Right | B | A short answer isn't dropped as echo | small | "Yes, run it again" vanishes after "run it again?" |
-| | C | The card's three layout bugs | small | Seen on every call |
+| 1. Right | C | The card's three layout bugs | small | Seen on every call |
 | 2. Fast | 3 | Speak before the tool | small | 39% of turns waited over 2 s for the mind, mostly tool turns |
 | | 2 | Warm before the first turn | small | 1.5 s off a call's first reply only, so after 3 |
-| | 4 | Speculative replies | medium | The biggest win, about 1.9 s to 1.2 s; needs 1 |
-| | 5 | Barge-in and the stop gate | small to medium | Needs A and B: stopping on words leans on the echo test |
+| | 4 | Speculative replies | medium | The biggest win, about 1.9 s to 1.2 s; needs 1, done |
+| | 5 | Barge-in and the stop gate | small to medium | Needed A and B, done: stopping on words leans on the echo test |
 | 3. Smart | D | Recorded turns, replayed | medium | Smart Turn can only be judged on real turns |
 | | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
 | | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
@@ -85,26 +84,6 @@ and in English.
 **After phase 4**: listed with its steps.
 
 ---
-
-## B. A short answer isn't dropped as echo
-
-**The problem, measured.** After the voice asks "Do you want me to run it
-again?", `VoiceText.isTailEcho` is true for "yes run it again", "run it
-again" and "again" for 3 s (a probe against the real `VoiceText.swift`,
-2026-12-11). "Wait" and "stop" fail the same way after a reply ending in
-them. Of 23 echo drops in a day's log, 19 came with the gate open, which is
-the user's voice, not the room's.
-
-**The fix.** Echo of the tail arrives without a new gate opening: the room
-decays, it doesn't start. Once the voice is quiet, words count as tail echo
-only if the gate has not opened since the voice's last sound. A pure rule in
-`VoiceText` (the words, what was said, whether the voice is audible, whether
-the gate opened since), tested with the cases above and with a true echo
-(tail words, gate never opened). While the voice is audible, `isEcho` stays
-as it is.
-
-Touches: `VoiceText.swift`, `VoiceListener.swift` (remember that the gate
-opened since the voice stopped), `VoiceCall.swift`, `VoiceTextTests.swift`.
 
 ## C. The card's three layout bugs
 

@@ -816,7 +816,11 @@ talking. For Claude Code, the whole last message is read from its transcript
   up, new words don't move what is being read. The scroll that opens it is
   the card's to its end, momentum included: passed on, it moved the turn as
   the card grew. It closes once it is back at the bottom with the pointer
-  off the card for 2 s, or on a click on the words; the panel never takes
+  off the card for 2 s (asked of the pointer's own place each tick, since a
+  panel that is never key can miss the hover's end), on a click on the
+  words, or when the card is dragged: a drag closes it at once, the card's
+  bottom edge staying under the pointer as the top comes down, and the
+  place remembered for the next call is the card at rest; the panel never takes
   the keyboard, so there is no Escape and no selection. Not while ringing,
   missed, failed, ended or docked; asleep it opens. An old turn keeps its
   final text only, 200 turns at most, taken from the card's own lines, not

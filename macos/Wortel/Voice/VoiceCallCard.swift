@@ -35,6 +35,11 @@ final class VoiceCallCard {
     private var host: CardHostingView?
     private var panel: NSPanel?
     private var dragFrom: (mouse: NSPoint, origin: NSPoint)?
+    /// The window's height with the card at rest, its history closed: what
+    /// the room above the card, a drag's limit and the place remembered
+    /// are measured with, as the window may still be tall from a history
+    /// on its way closed (`fit`).
+    private var restingHeight: CGFloat = 0
     /// A shrink of the window waiting for the card's animation (`fit`).
     private var shrink: DispatchWorkItem?
     private var ticker: Timer?
@@ -96,6 +101,8 @@ final class VoiceCallCard {
         panel.isReleasedWhenClosed = false
         panel.contentView = host
         panel.onScroll = { [weak self] in self?.scrolled($0) ?? false }
+        model.pointerOnCard = { [weak self] in self?.pointerOnCard() ?? false }
+        restingHeight = size.height
         self.host = host
         self.panel = panel
         let screen = area?.window?.screen ?? NSApp.keyWindow?.screen ?? NSScreen.main
@@ -232,12 +239,21 @@ final class VoiceCallCard {
     private func drag() {
         guard let panel else { return }
         let mouse = NSEvent.mouseLocation
-        if dragFrom == nil { dragFrom = (mouse, panel.frame.origin) }
+        if dragFrom == nil {
+            dragFrom = (mouse, panel.frame.origin)
+            // A history goes away as the card is moved: its height was the
+            // room above the card where it opened, not where it is taken.
+            // Its bottom stays as it closes, and the drag is measured from
+            // the window's bottom corner, so the card doesn't move under
+            // the pointer; only its top comes down.
+            model.closeHistory()
+        }
         guard let from = dragFrom else { return }
         var origin = NSPoint(x: from.origin.x + mouse.x - from.mouse.x,
                              y: from.origin.y + mouse.y - from.mouse.y)
-        // Kept where it can be grabbed again: the card's top on a screen.
-        let frame = NSRect(origin: origin, size: panel.frame.size)
+        // Kept where it can be grabbed again: the card's top on a screen,
+        // the card at rest, as a history closing is on its way there.
+        let frame = NSRect(origin: origin, size: NSSize(width: panel.frame.width, height: restingHeight))
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? panel.screen
         if let visible = screen?.visibleFrame {
             let margin = CardHostingView.margin
@@ -250,7 +266,9 @@ final class VoiceCallCard {
     private func dragEnded() {
         dragFrom = nil
         guard let panel else { return }
-        let topLeft = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
+        // The card at rest's corner, not a window still tall from its
+        // history: the next call's card opens where this one was left.
+        let topLeft = NSPoint(x: panel.frame.minX, y: panel.frame.minY + restingHeight)
         UserDefaults.standard.set(NSStringFromPoint(topLeft), forKey: Self.placeKey)
     }
 
@@ -259,8 +277,9 @@ final class VoiceCallCard {
     /// drag may take the card (`drag`).
     private func scrolled(_ event: NSEvent) -> Bool {
         guard let panel, !inButton else { return false }
-        // Over the card, not its clear margin.
-        let card = panel.frame.insetBy(dx: CardHostingView.margin, dy: CardHostingView.margin)
+        // Over the card at rest, not its clear margin, nor the window still
+        // tall a moment after its history closed (`fit`).
+        let card = restingCard(panel)
         guard card.contains(panel.convertPoint(toScreen: event.locationInWindow)) || model.historyOpen else { return false }
         var room: CGFloat?
         if let visible = (panel.screen ?? NSScreen.main)?.visibleFrame {
@@ -268,6 +287,22 @@ final class VoiceCallCard {
             room = visible.maxY - card.minY - (card.height - VoiceCallCardView.wordsHeight)
         }
         return model.scrolled(event, room: room)
+    }
+
+    /// The card at rest on the screen: the window's bottom edge stays, and
+    /// its top is the resting height up from it.
+    private func restingCard(_ panel: NSPanel) -> NSRect {
+        let margin = CardHostingView.margin
+        return NSRect(x: panel.frame.minX + margin, y: panel.frame.minY + margin,
+                      width: panel.frame.width - 2 * margin, height: restingHeight - 2 * margin)
+    }
+
+    /// Whether the pointer is on the card as it is drawn now, for a history
+    /// to close by itself when the panel never heard the pointer leave.
+    private func pointerOnCard() -> Bool {
+        guard let panel, panel.isVisible else { return false }
+        let card = panel.frame.insetBy(dx: CardHostingView.margin, dy: CardHostingView.margin)
+        return card.contains(NSEvent.mouseLocation)
     }
 
     /// The card grew or shrank (its history opening or closing): the window
@@ -298,6 +333,7 @@ final class VoiceCallCard {
     /// top half of a screen, moving the row.
     private func resize(to size: NSSize) {
         guard let panel, size != panel.frame.size else { return }
+        if !model.historyShown { restingHeight = size.height }
         panel.setFrame(NSRect(x: panel.frame.minX, y: panel.frame.minY, width: size.width, height: size.height), display: true)
     }
 
@@ -598,6 +634,9 @@ final class VoiceCallModel {
     /// closing by itself (`settleHistory`). Not read by a view.
     @ObservationIgnored var historyAtBottom = true
     @ObservationIgnored var pointerOver = false
+    /// Where the pointer really is, asked while the history is open
+    /// (`VoiceCallCard.pointerOnCard`).
+    @ObservationIgnored var pointerOnCard: (() -> Bool)?
     @ObservationIgnored private var pointerLeft = Date.distantPast
     @ObservationIgnored private var historyOpenedAt = Date.distantPast
     /// When the card was last dragged: the click that ends a drag doesn't
@@ -689,7 +728,12 @@ final class VoiceCallModel {
     /// pointer has been off the card a moment. Scrolled up, it stays: the
     /// person is reading.
     private func settleHistory(now: Date) {
-        guard historyOpen, historyAtBottom, !pointerOver else { return }
+        guard historyOpen else { return }
+        // Hover alone missed the pointer leaving: the window shrinking
+        // from under a still pointer, the screen locking, a Space changing.
+        // Held, the history never closed and the turn never left.
+        if pointerOver, let onCard = pointerOnCard, !onCard() { pointer(over: false) }
+        guard historyAtBottom, !pointerOver else { return }
         if now.timeIntervalSince(max(pointerLeft, historyOpenedAt)) >= Self.historyCloses { closeHistory() }
     }
 
@@ -1438,7 +1482,12 @@ private struct History: View {
         .simultaneousGesture(TapGesture().onEnded {
             if Date().timeIntervalSince(model.draggedAt) > 0.3 { model.closeHistory() }
         })
-        .onAppear { reveal() }
+        .onAppear {
+            // Closed in the same pass as it opened (the call ended, or the
+            // card docked): no change of `historyOpen` will come to put the
+            // card at rest again.
+            if model.historyOpen { reveal() } else { model.historyClosed() }
+        }
         .onChange(of: model.historyOpen) { _, open in
             if open { reopen() } else { close() }
         }

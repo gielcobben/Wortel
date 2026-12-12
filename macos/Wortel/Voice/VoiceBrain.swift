@@ -30,7 +30,9 @@ final class VoiceBrain {
     var onText: ((String) -> Void)?
     var onReplyDone: (() -> Void)?
     var onError: ((String) -> Void)?
-    var onTool: ((String, [String: Any]) async -> String)?
+    /// A tool call: its name, its input, and the turn it belongs to
+    /// (`runningTurn` when it came; 0 for none), answered with its result.
+    var onTool: ((String, [String: Any], Int) async -> String)?
 
     private let system: String
     private let server = VoiceToolServer()
@@ -49,8 +51,20 @@ final class VoiceBrain {
     private var wanted = 0
     private var replyText = ""
     private var pendingNote: String?
+    /// Notes for the next message beside the interruption note: something
+    /// the mind should know that happened after its turn was withdrawn.
+    private var laterNotes: [String] = []
 
     var isResponding: Bool { wanted != 0 && finished < wanted }
+    /// The turn whose reply is still wanted, or 0 when none is.
+    var wantedTurn: Int { isResponding ? wanted : 0 }
+    /// Whether the reply to `turn` is still wanted: not interrupted, taken
+    /// back, cancelled or replaced by a newer turn.
+    func isWanted(_ turn: Int) -> Bool { turn > 0 && turn == wantedTurn }
+    /// The turn `claude` is working on: it takes them in order, so the one
+    /// after the last it finished; 0 when it has none. A tool call that
+    /// comes in belongs to it.
+    var runningTurn: Int { finished < sent ? finished + 1 : 0 }
     /// The process is still there to talk to.
     var isAlive: Bool { process?.isRunning == true && input != nil }
     /// Something has been said to it: a mind worth carrying on with.
@@ -69,7 +83,10 @@ final class VoiceBrain {
             throw VoiceCallError("The claude command wasn't found, so the call can't use your Claude subscription. Install Claude Code, or turn off Use your Claude subscription in Settings, Voice, to use an API key.")
         }
         server.onTool = { [weak self] name, input in
-            await self?.onTool?(name, input) ?? "The call has ended."
+            guard let self else { return "The call has ended." }
+            // Read as the call comes in, before anything waits.
+            let turn = self.runningTurn
+            return await self.onTool?(name, input, turn) ?? "The call has ended."
         }
         try await server.start()
 
@@ -144,21 +161,26 @@ final class VoiceBrain {
     // MARK: Turns
 
     func userSaid(_ text: String, state: String) {
-        var content = text
-        if let note = pendingNote {
-            content = note + "\n" + text
-            pendingNote = nil
-        }
-        send(Self.stateNote(state) + content)
+        send(Self.stateNote(state) + takeNotes() + text)
     }
 
     func sessionUpdate(_ text: String, state: String) {
-        var note = ""
-        if let pending = pendingNote {
-            note = pending + "\n"
-            pendingNote = nil
-        }
-        send(Self.stateNote(state) + note + "<session_update>\n\(text)\n</session_update>")
+        send(Self.stateNote(state) + takeNotes() + "<session_update>\n\(text)\n</session_update>")
+    }
+
+    /// Said with whatever the mind is sent next, after any interruption
+    /// note: a message typed into Claude Code and left unsent.
+    func noteForNextMessage(_ note: String) {
+        laterNotes.append(note)
+    }
+
+    /// The notes the next message opens with, each on a line of its own,
+    /// used up.
+    private func takeNotes() -> String {
+        let notes = ([pendingNote].compactMap { $0 } + laterNotes)
+        pendingNote = nil
+        laterNotes = []
+        return notes.map { $0 + "\n" }.joined()
     }
 
     /// A new call carrying on with this mind (`VoiceCall.keepMind`): said

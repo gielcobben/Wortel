@@ -373,6 +373,40 @@ enum VoiceText {
         return 0.7
     }
 
+    // MARK: - Tools and withdrawn turns
+
+    /// A tool of the mind's either only reads (harmless whenever it runs) or
+    /// acts on the world: types into Claude Code, hangs up, goes to sleep,
+    /// arms a callback.
+    enum ToolKind: Equatable { case reading, acting }
+
+    /// What a tool call does now: runs, waits until its turn is committed,
+    /// or is refused because its turn is gone.
+    enum ToolDecision: Equatable { case run, wait, refuse }
+
+    /// The tools that only read. Every other name acts, so a tool added or
+    /// renamed without being listed here gets the stricter rule, never the
+    /// looser one.
+    static let readingTools: Set<String> = ["check_claude_code", "search_this_call", "read_claude_code_session"]
+
+    static func toolKind(_ name: String) -> ToolKind {
+        readingTools.contains(name) ? .reading : .acting
+    }
+
+    /// Whether a tool call from the mind's turn `turn` may go ahead.
+    /// `wantedTurn` is the turn whose reply is still wanted (0 when none
+    /// is: it was interrupted, taken back, cancelled or is done), and
+    /// `committed` whether that reply is sure to be the one the user hears.
+    /// Reading tools always run. Acting ones run only for the wanted turn,
+    /// and only once it is committed; until then they wait. A turn the
+    /// user took back could otherwise still type into Claude Code and press
+    /// Return, or hang up (2026-12-11).
+    static func toolDecision(_ kind: ToolKind, turn: Int, wantedTurn: Int, committed: Bool) -> ToolDecision {
+        guard kind == .acting else { return .run }
+        guard turn > 0, turn == wantedTurn else { return .refuse }
+        return committed ? .run : .wait
+    }
+
     // MARK: - The timing line
 
     /// The moments of one reply, from the user stopping to its first sound
@@ -389,10 +423,12 @@ enum VoiceText {
         var firstChunkAt: Date?
         var firstSoundAt: Date?
         var tools = 0
+        /// Times a sound held the reply while it was being thought of.
+        var holds = 0
     }
 
     /// One reply as one line of `key=value`, always in this order:
-    /// `kind ref quiet end sent text made sound total tools outcome`. Every
+    /// `kind ref quiet end sent text made sound total tools holds outcome`. Every
     /// time is whole milliseconds after `ref`: the gate closing (`gate`), or
     /// with no gate close the turn's end (`end`), or for a session update the
     /// send (`sent`). `quiet` is the quiet the gate waited through, so
@@ -421,7 +457,7 @@ enum VoiceText {
             "kind=\(timing.kind)", "ref=\(ref)", "quiet=\(ms(timing.quietBeforeGate))",
             "end=\(at(timing.turnEndedAt))", "sent=\(at(timing.sentAt))", "text=\(at(timing.firstTextAt))",
             "made=\(at(timing.firstChunkAt))", "sound=\(at(timing.firstSoundAt))", "total=\(ms(total))",
-            "tools=\(timing.tools)", "outcome=\(outcome)",
+            "tools=\(timing.tools)", "holds=\(timing.holds)", "outcome=\(outcome)",
         ].joined(separator: " ")
     }
 

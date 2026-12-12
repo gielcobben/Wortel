@@ -1276,6 +1276,20 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   gate is measured from the buffers rather than added on as a fixed quarter
   second (`macos/docs/voice-call.md`). Counts, lengths and times only, never
   the words.
+- **2026-12-11. A voice call's withdrawn turn can't act, and a sound while
+  it thinks only holds the reply.** Tools that act (typing into Claude
+  Code, hanging up, sleep, a callback) run only while their turn's reply is
+  still wanted; tools that only read always run, and a name not on the
+  reading list counts as acting, so a new tool gets the stricter rule.
+  Typing asks again before Return and, withdrawn by then, leaves the text
+  typed and unsent rather than erasing it. A sound while the reply is
+  being thought of holds it (made, not played) until words take the turn
+  or it is quiet, as a sound over the voice already paused it; taking it
+  back at once dropped the reply on a cough. A held reply isn't settled,
+  so its acting tools wait for the hold to end rather than run: otherwise
+  half a request could reach Claude Code while the user was still finishing
+  it. That is the "wait" the speculative replies of the plan will use for
+  a reply that isn't committed.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

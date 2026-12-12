@@ -43,6 +43,14 @@ final class VoiceSpeaker {
     private var buffersInFlight = 0
     private var generation = 0
     private(set) var isPaused = false
+    /// Held: the reply's audio is made but doesn't start playing, while a
+    /// sound in the room says whether the user is taking the turn back
+    /// (`hold`). Ends by `release`, which plays it, or by `stop`, which
+    /// drops it, or when the reply finishes with nothing to play; each
+    /// says so through `onHoldEnded`.
+    private(set) var isHeld = false {
+        didSet { if oldValue, !isHeld { onHoldEnded?() } }
+    }
 
     /// The first chunk of a reply's audio has been made (`chunkFrames`, or a
     /// short piece whole): for the reply's timing line.
@@ -51,6 +59,8 @@ final class VoiceSpeaker {
     var onFirstAudio: (() -> Void)?
     /// Everything of the reply has been played.
     var onFinished: (() -> Void)?
+    /// A hold has ended, played or dropped.
+    var onHoldEnded: (() -> Void)?
 
     init(audio: VoiceAudio, language: String) {
         self.audio = audio
@@ -123,6 +133,20 @@ final class VoiceSpeaker {
         guard isSpeaking, !isPaused else { return }
         audio.pausePlayer()
         isPaused = true
+    }
+
+    /// Nothing of the reply starts playing until `release`; what comes is
+    /// still made. For a sound while the reply is being thought of, before
+    /// any of it was heard: it may be the user going on.
+    func hold() {
+        isHeld = true
+    }
+
+    /// The held reply plays, as soon as it is ready.
+    func release() {
+        guard isHeld else { return }
+        isHeld = false
+        startPlayingIfReady()
     }
 
     func resume() {
@@ -202,6 +226,7 @@ final class VoiceSpeaker {
         buffersInFlight = 0
         isPaused = false
         replyFinished = true
+        isHeld = false
     }
 
     // MARK: Making and playing
@@ -306,7 +331,7 @@ final class VoiceSpeaker {
     /// Play once the cushion is queued, or once there is nothing more coming
     /// for now (a short reply, or the end of what the model has said so far).
     private func startPlayingIfReady() {
-        guard !audio.isPlaying, !isPaused, buffersInFlight > 0 else { return }
+        guard !audio.isPlaying, !isPaused, !isHeld, buffersInFlight > 0 else { return }
         let queued = (scheduled.last.map { $0.start + $0.frames } ?? 0) - audio.playedFrames
         guard queued >= Self.cushionFrames || !making else { return }
         audio.playPlayer()
@@ -338,6 +363,8 @@ final class VoiceSpeaker {
         remember(scheduled.map(\.text).joined(separator: " "))
         audio.stopPlayer()
         scheduled = []
+        // Held with nothing to play: there is nothing left to hold.
+        isHeld = false
         onFinished?()
     }
 

@@ -174,7 +174,7 @@ final class VoiceTextTests: XCTestCase {
         timing.firstSoundAt = gate.addingTimeInterval(1.55)
         timing.tools = 1
         XCTAssertEqual(VoiceText.timingLine(timing, outcome: "done"),
-                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tools=1 outcome=done")
+                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tools=1 holds=0 outcome=done")
     }
 
     /// What didn't happen is a dash; with no gate close the turn's end is
@@ -184,12 +184,49 @@ final class VoiceTextTests: XCTestCase {
         let quiet = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: nil, quietBeforeGate: nil,
                                           turnEndedAt: end, sentAt: end)
         XCTAssertEqual(VoiceText.timingLine(quiet, outcome: "takenBack"),
-                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tools=0 outcome=takenBack")
+                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tools=0 holds=0 outcome=takenBack")
         var update = VoiceText.ReplyTiming(kind: "update", gateClosedAt: nil, quietBeforeGate: nil,
                                            turnEndedAt: nil, sentAt: end)
         update.firstTextAt = end.addingTimeInterval(0.9)
+        update.holds = 1
         XCTAssertEqual(VoiceText.timingLine(update, outcome: "interrupted"),
-                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tools=0 outcome=interrupted")
+                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tools=0 holds=1 outcome=interrupted")
+    }
+
+    // MARK: - Withdrawn turns
+
+    /// Reading tools are harmless and always run; anything else acts.
+    func testWhichToolsOnlyRead() {
+        for name in ["check_claude_code", "search_this_call", "read_claude_code_session"] {
+            XCTAssertEqual(VoiceText.toolKind(name), .reading, name)
+        }
+        for name in ["ask_claude_code", "draft_for_claude_code", "end_call", "sleep", "call_back_when_done",
+                     "a_tool_nobody_listed", ""] {
+            XCTAssertEqual(VoiceText.toolKind(name), .acting, name)
+        }
+    }
+
+    /// An acting tool runs for the wanted, committed turn, waits while it
+    /// isn't committed, and is refused once its turn is gone: taken back,
+    /// interrupted or replaced by the next one.
+    func testAWithdrawnTurnCannotAct() {
+        func decide(_ kind: VoiceText.ToolKind, turn: Int, wanted: Int, committed: Bool = true) -> VoiceText.ToolDecision {
+            VoiceText.toolDecision(kind, turn: turn, wantedTurn: wanted, committed: committed)
+        }
+        XCTAssertEqual(decide(.acting, turn: 3, wanted: 3), .run)
+        XCTAssertEqual(decide(.acting, turn: 3, wanted: 3, committed: false), .wait)
+        // Taken back or interrupted: nothing is wanted.
+        XCTAssertEqual(decide(.acting, turn: 3, wanted: 0), .refuse)
+        XCTAssertEqual(decide(.acting, turn: 3, wanted: 0, committed: false), .refuse)
+        // The user's next turn was sent: the old one's tools are late.
+        XCTAssertEqual(decide(.acting, turn: 3, wanted: 4), .refuse)
+        XCTAssertEqual(decide(.acting, turn: 3, wanted: 4, committed: false), .refuse)
+        // A call from no running turn.
+        XCTAssertEqual(decide(.acting, turn: 0, wanted: 0), .refuse)
+        // Reading runs whatever became of its turn.
+        XCTAssertEqual(decide(.reading, turn: 3, wanted: 0), .run)
+        XCTAssertEqual(decide(.reading, turn: 3, wanted: 3, committed: false), .run)
+        XCTAssertEqual(decide(.reading, turn: 0, wanted: 0), .run)
     }
 
     // MARK: - What Claude Code is doing now

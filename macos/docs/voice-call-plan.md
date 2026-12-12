@@ -31,8 +31,7 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 1. Right | 1 | A withdrawn turn can't act | small | Already a race today; speculation makes it common |
-| | B | A short answer isn't dropped as echo | small | "Yes, run it again" vanishes after "run it again?" |
+| 1. Right | B | A short answer isn't dropped as echo | small | "Yes, run it again" vanishes after "run it again?" |
 | | C | The card's three layout bugs | small | Seen on every call |
 | 2. Fast | 3 | Speak before the tool | small | 39% of turns waited over 2 s for the mind, mostly tool turns |
 | | 2 | Warm before the first turn | small | 1.5 s off a call's first reply only, so after 3 |
@@ -86,57 +85,6 @@ and in English.
 **After phase 4**: listed with its steps.
 
 ---
-
-## 1. A withdrawn turn can't act
-
-**The problem, today.** `takeBack()` (the user talks on while the mind is
-thinking) and `interrupt()` stop the turn with a `control_request`, but a tool
-call already on its way to `VoiceToolServer` still runs. `tool()` never asks
-whether its turn is still wanted, and `type()` waits up to 5 s for the paste
-and 0.2 s more before Return: a turn the user took back can still type into
-Claude Code and press Return. `end_call`, `sleep` and `call_back_when_done`
-can likewise set `afterSpeaking` from a turn that is gone. With speculation
-(step 4) most turns start before they are certain, so this has to be closed
-first.
-
-**The fix.**
-
-- `VoiceBrain` numbers its turns already (`sent`, `finished`, `wanted`). A
-  tool call belongs to the running turn, `finished + 1`. Give `onTool` that
-  number, and a way to ask `isWanted(turn)`.
-- Tools split in two. **Reading** (`check_claude_code`, `search_this_call`,
-  `read_claude_code_session`) always run: harmless, and in step 4 they save
-  time. **Acting** (`ask_claude_code`, `draft_for_claude_code`, `end_call`,
-  `sleep`, `call_back_when_done`) run only for a wanted turn, and (step 4)
-  only once it is committed: until then they wait.
-- `type()` checks again after `whenPasteReachesProgram` and again before
-  `pressReturn`. Withdrawn after the text went in but before Return: leave it
-  typed and unsent (never erase what is in someone's input), put that in the
-  record, and say it in the next message's note so the voice can tell the
-  user.
-- A refused acting tool answers the mind with a plain line ("Not sent: the
-  user was still talking"), so a turn that does run on doesn't claim it did.
-
-Make the decision a small pure function (turn, wanted, committed, tool kind
-to allowed, wait or refused) in `VoiceText` with tests in
-`VoiceTextTests`, as the other text rules are.
-
-Touches: `VoiceBrain.swift` (turn number to `onTool`, `isWanted`),
-`VoiceCall.swift` (`tool`, `type`, `afterSpeaking`), `VoiceText.swift`,
-`WortelTests/VoiceTextTests.swift`.
-
-**A sound while it thinks.** Today any opening of the loudness gate in
-`.thinking` calls `takeBack()` (`talkingChanged`): a cough or a key press
-drops the reply, and with no words following nothing is ever said. Change:
-in `.thinking` a sound only holds the reply (its audio is made but not
-played); words that take a turn (`VoiceText.takesTurn`, not echo) take it
-back as now; if the gate closes with no such words, the held reply plays.
-Step 4 builds on the same hold.
-
-Verify: the test program the measurements in `voice-call.md` used (the brain
-and `VoiceToolServer` without the app), pointed at a throwaway session (the
-`test-copy` skill): a turn that calls `ask_claude_code`, interrupted while the
-tool waits, types nothing. Never against a real session.
 
 ## B. A short answer isn't dropped as echo
 
@@ -267,8 +215,12 @@ the card stays on Listening and shows nothing of the reply):
 - `brain.userSaid` sends the turn as now.
 - Its text goes to the speaker in a held mode: pieces are made into chunks,
   but `startPlayingIfReady` waits for a release. Making audio is local and
-  free to throw away.
-- Acting tools wait for the commit (step 1); reading tools run.
+  free to throw away. Built with step 1 for a sound while thinking:
+  `VoiceSpeaker.hold`, `release`, `isHeld` and `onHoldEnded`.
+- Acting tools wait for the commit; reading tools run. Built with step 1:
+  `VoiceText.toolDecision` answers `.wait` for a wanted turn that isn't
+  committed, and `VoiceCall.mayAct` waits on `holdWaiters` until the hold
+  ends. Today "committed" is "not held"; the speculation joins it.
 - `deliverUpdates` doesn't send while one is open.
 
 **Commit**: the pause runs out with the same turn (compared as
@@ -293,7 +245,7 @@ turning it on by default.
 Touches: `VoiceCall.swift` (the speculation, `talkingChanged`,
 `wordsArrived`, `turnEnded`, `deliverUpdates`), `VoiceListener.swift`
 (a "stopped, probably finished" callback before `onTurn`), `VoiceSpeaker.swift`
-(held mode and release), `VoiceText.swift` (the continued-turn note, tested),
+(held mode and release, built), `VoiceText.swift` (the continued-turn note, tested),
 `VoiceBrain.swift` (nothing new beyond step 1).
 
 ## 5. Barge-in and the stop gate

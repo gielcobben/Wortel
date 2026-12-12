@@ -344,24 +344,57 @@ final class VoiceTextTests: XCTestCase {
     /// Once the voice is quiet, the user answering opens the gate, and the
     /// echo of the voice's last words doesn't: the same words count as the
     /// user's with a new opening, and as echo without one.
+    /// The echo rule with times: the voice went quiet at 10.0 s in the fed
+    /// audio, and the user's opening's loud run began at 10.6 s.
+    private func verdict(_ heard: String, of said: String, audible: Bool = false, opened: Bool = true,
+                         start: Double? = 10.6, opening: Double? = 10.6, margin: Double = 0.043) -> VoiceText.EchoVerdict {
+        VoiceText.echoVerdict(heard, of: said, voiceAudible: audible, gateOpenedSince: opened,
+                              wordsStart: start, openingStart: opening, margin: margin)
+    }
+
     func testAShortAnswerAfterTheVoiceIsNotEcho() {
         let said = "I can run the tests again if you like. Do you want me to run it again?"
         for answer in ["yes run it again", "Yes, run it again.", "run it again", "again"] {
-            XCTAssertFalse(VoiceText.isVoiceEcho(answer, of: said, voiceAudible: false, gateOpenedSince: true), answer)
-            XCTAssertTrue(VoiceText.isVoiceEcho(answer, of: said, voiceAudible: false, gateOpenedSince: false), answer)
+            // Said after the user opened the gate: theirs.
+            XCTAssertEqual(verdict(answer, of: said), .skippedTail, answer)
+            // No opening since the voice: its tail, as before.
+            XCTAssertEqual(verdict(answer, of: said, opened: false), .droppedTail, answer)
         }
         let waiting = "Tell me when you want me to wait."
-        XCTAssertFalse(VoiceText.isVoiceEcho("wait", of: waiting, voiceAudible: false, gateOpenedSince: true))
-        XCTAssertTrue(VoiceText.isVoiceEcho("wait", of: waiting, voiceAudible: false, gateOpenedSince: false))
+        XCTAssertEqual(verdict("wait", of: waiting), .skippedTail)
+        XCTAssertEqual(verdict("wait", of: waiting, opened: false), .droppedTail)
         let stopping = "Say the word and I will stop."
-        XCTAssertFalse(VoiceText.isVoiceEcho("stop", of: stopping, voiceAudible: false, gateOpenedSince: true))
-        XCTAssertTrue(VoiceText.isVoiceEcho("stop", of: stopping, voiceAudible: false, gateOpenedSince: false))
+        XCTAssertEqual(verdict("stop", of: stopping), .skippedTail)
+        XCTAssertEqual(verdict("stop", of: stopping, opened: false), .droppedTail)
         // Not the tail at all: never echo once quiet.
-        XCTAssertFalse(VoiceText.isVoiceEcho("can you", of: said, voiceAudible: false, gateOpenedSince: false))
-        // While the voice is audible the rule is as it was, gate or not.
-        XCTAssertTrue(VoiceText.isVoiceEcho("run it again", of: said, voiceAudible: true, gateOpenedSince: true))
-        XCTAssertTrue(VoiceText.isVoiceEcho("the tests if you like", of: said, voiceAudible: true, gateOpenedSince: false))
-        XCTAssertFalse(VoiceText.isVoiceEcho("wait stop that", of: said, voiceAudible: true, gateOpenedSince: false))
+        XCTAssertEqual(verdict("can you", of: said, opened: false), .kept)
+        // While the voice is audible the rule is as it was, gate or times.
+        XCTAssertEqual(verdict("run it again", of: said, audible: true), .droppedAny)
+        XCTAssertEqual(verdict("the tests if you like", of: said, audible: true, opened: false), .droppedAny)
+        XCTAssertEqual(verdict("wait stop that", of: said, audible: true, opened: false), .kept)
+    }
+
+    /// Words whose audio began before the user's opening are still tested
+    /// as the tail: late results for the voice's last words, a cough
+    /// opening the gate as they arrive.
+    func testLateEchoAfterACoughIsStillTheTail() {
+        let said = "The fix is ready. Do you want me to send it?"
+        // Recognised late, placed at 9.4 s, in the voice; a cough at 10.6 s.
+        XCTAssertEqual(verdict("send it", of: said, start: 9.4), .droppedTail)
+        // The same words placed after the opening: the user's.
+        XCTAssertEqual(verdict("send it", of: said, start: 10.7), .skippedTail)
+        // The margin: up to two buffers early still counts, more doesn't.
+        XCTAssertEqual(verdict("send it", of: said, start: 10.56), .skippedTail)
+        XCTAssertEqual(verdict("send it", of: said, start: 10.6 - 0.043), .skippedTail)
+        XCTAssertEqual(verdict("send it", of: said, start: 10.5), .droppedTail)
+        XCTAssertEqual(verdict("send it", of: said, start: 10.5, margin: 0.2), .skippedTail)
+        // Any doubt means the tail test: no start, no opening's run.
+        XCTAssertEqual(verdict("send it", of: said, start: nil), .droppedTail)
+        XCTAssertEqual(verdict("send it", of: said, opening: nil), .droppedTail)
+        // Words that aren't the tail are kept either way.
+        XCTAssertEqual(verdict("no not yet", of: said, start: 9.4), .kept)
+        // While the voice plays, times change nothing.
+        XCTAssertEqual(verdict("send it", of: said, audible: true, start: 10.7), .droppedAny)
     }
 
     /// A gate opening in the first moments after the voice goes quiet may be

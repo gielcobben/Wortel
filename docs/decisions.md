@@ -1296,17 +1296,27 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the "wait" the speculative replies of the plan will use for a reply that
   isn't committed. A hang-up or sleep waits for the sound to be judged too,
   and called off it disarms a callback.
-- **2026-12-11. Once a voice call's voice is quiet, a new opening of the
-  loudness gate says the words are the user's, not its echo.** The tail
-  rule (the voice's last words, in order) dropped answers that repeat the
+- **2026-12-11. Once a voice call's voice is quiet, words that began after
+  the user opened the gate are the user's, not its echo.** The tail rule
+  (the voice's last words, in order) dropped answers that repeat the
   question's end: "yes, run it again" after "do you want me to run it
-  again?". The echo of the tail comes as the room decays, without a new
-  opening; the user answering opens the gate. Chosen over a shorter echo
-  window or a looser match, which trade one miss for another. A gate
-  already open when the voice stops, or opening in its first 0.2 s, doesn't
-  count, since the last of the voice can still be in the microphone's
-  buffers at the lower threshold; the 0.2 s is reasoned and not yet
-  measured. While the voice plays, the echo test is unchanged.
+  again?". A new opening of the loudness gate alone was tried first and
+  turned down in review: recognition runs 0.3 to 1 s behind the audio, so
+  late words for the voice's last second, arriving as a cough opens the
+  gate, would have counted as the user's, and a late "send it" after "do
+  you want me to send it?" as consent. Echo taken as consent is the
+  failure to rule out; a short answer dropped is only said again. So the
+  tail test is skipped only when the gate opened since the voice went quiet
+  (not in its first 0.2 s) and the words' audio begins at or after where
+  that opening's loud run began, less two buffers; every other case is
+  tested as before. Chosen over a shorter echo window or a looser match,
+  which trade one miss for another, and over per-word times, which aren't
+  known to be on the results the call acts on. The cautious form, not
+  measured: it rests on a result carrying where its stretch began, and
+  whether a result after a silence starts at the new speech is not known.
+  If it starts earlier, the answer is dropped as before. `echo-result`
+  log lines measure it in the next real call. While the voice plays, the
+  echo test is unchanged.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

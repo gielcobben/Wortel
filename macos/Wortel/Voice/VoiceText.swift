@@ -373,18 +373,53 @@ enum VoiceText {
         return matching * 4 >= heardWords.count * 3
     }
 
+    /// What the echo rule made of some words (`echoVerdict`): kept as the
+    /// user's, dropped as echo while the voice was audible (`isEcho`) or
+    /// once it was quiet (`isTailEcho`), or kept because their audio began
+    /// after the user opened the gate, without the tail test.
+    enum EchoVerdict: String { case kept, droppedAny, droppedTail, skippedTail }
+
     /// Whether `heard` is the voice's own words coming back. While the voice
-    /// is audible, `isEcho`, as always. Once it is quiet, only its tail
-    /// (`isTailEcho`), and only if the loudness gate hasn't opened since the
-    /// voice's last sound (`gateOpenedSince`): the echo of the tail arrives
-    /// without a new opening, as the room decays rather than starts, while
-    /// the user answering opens it. "Yes, run it again" after "Do you want
-    /// me to run it again?" was dropped as echo for 3 s (2026-12-11), and of
-    /// 23 echo drops in a day's log, 19 came with the gate open.
-    static func isVoiceEcho(_ heard: String, of said: String, voiceAudible: Bool, gateOpenedSince: Bool) -> Bool {
-        if voiceAudible { return isEcho(heard, of: said) }
-        return !gateOpenedSince && isTailEcho(heard, of: said)
+    /// is audible, `isEcho`, as always. Once it is quiet, its tail
+    /// (`isTailEcho`), skipped only when both hold:
+    /// - the loudness gate opened since the voice went quiet, after
+    ///   `voiceTailGrace` (`gateOpenedSince`), and
+    /// - the words' audio begins (`wordsStart`, where in the fed audio
+    ///   recognition places them) at or after where that opening's loud run
+    ///   began (`openingStart`), less `margin`.
+    ///
+    /// "Yes, run it again" after "Do you want me to run it again?" was
+    /// dropped as echo for 3 s (2026-12-11). A new opening alone was tried
+    /// the same day and is not enough: recognition runs 0.3 to 1 s behind
+    /// the audio, so words for the voice's last second arrive after it went
+    /// quiet, and a cough opening the gate would have let them through as
+    /// the user's ("send it", taken for consent). Echo taken as consent is
+    /// the failure this must never allow; a short answer dropped is only
+    /// said again.
+    ///
+    /// The cautious form, not measured in a call yet. It rests on the note
+    /// of 2026-12-11 that a guess carries one time, where its stretch began.
+    /// Whether a result after a silence starts at the new speech or at the
+    /// end of the result before it is not known: if earlier, the words get
+    /// the tail test, as before, which is the safe side. Any doubt (no
+    /// opening, no start, no run) also means the tail test.
+    static func echoVerdict(_ heard: String, of said: String, voiceAudible: Bool, gateOpenedSince: Bool,
+                            wordsStart: Double?, openingStart: Double?, margin: Double) -> EchoVerdict {
+        if voiceAudible { return isEcho(heard, of: said) ? .droppedAny : .kept }
+        if gateOpenedSince, let wordsStart, let openingStart, wordsStart >= openingStart - margin {
+            return .skippedTail
+        }
+        return isTailEcho(heard, of: said) ? .droppedTail : .kept
     }
+
+    /// How far before the start of the loud run that opened the gate words
+    /// may begin and still be counted after it, in buffers of that run: two.
+    /// Recognition may place the words' start a frame early, and the first
+    /// buffer of speech may be just under the threshold, so the run starts
+    /// a buffer late. About 43 ms at 1,024 frames and 48 kHz; far less than
+    /// the 0.2 s grace between the voice going quiet and an opening that
+    /// counts, so the voice's own words can't fall inside it.
+    static let openingMarginBuffers = 2.0
 
     /// How soon after the voice's last sound a gate opening may still be
     /// the voice itself. Once it is quiet the gate's threshold drops from
@@ -392,11 +427,14 @@ enum VoiceText {
     /// the speaker, so the last of the voice and the room's ring after it
     /// can open the gate in the first moments. The user answering takes
     /// longer: about 0.2 s to start and 85 ms of sound to open the gate.
-    /// Not measured in a call yet.
+    /// Still needed with the start test in `echoVerdict`: an opening made by
+    /// the voice's own last sound, heard late through the microphone, has a
+    /// loud run that begins inside that sound, and its words could count as
+    /// after it. Not measured in a call yet.
     static let voiceTailGrace: TimeInterval = 0.2
 
     /// Whether a gate opening `seconds` after the voice went quiet counts
-    /// as the user starting to talk, for `isVoiceEcho`.
+    /// as the user starting to talk, for `echoVerdict`.
     static func gateOpeningIsUsers(afterVoiceStopped seconds: TimeInterval) -> Bool {
         seconds >= voiceTailGrace
     }

@@ -101,27 +101,52 @@ final class VoiceListener {
         voiceIsSpeaking.value = audible
         if audible {
             voiceQuietSince = nil
+            voiceQuietAudio = nil
             gateOpenedSinceVoice = false
+            openingStart = nil
         } else if voiceAudible {
             // Went quiet now. A gate already open (the voice's own tail, or
             // someone talking over it) doesn't count as opening since.
             voiceQuietSince = Date()
+            voiceQuietAudio = fedSeconds.withLock { $0 }
             gateOpenedSinceVoice = false
+            openingStart = nil
         }
         voiceAudible = audible
     }
 
-    /// When the voice last went quiet, while it is; nil while it plays.
+    /// When the voice last went quiet, while it is; nil while it plays. And
+    /// where that was in the fed audio, for the `echo-result` lines.
     private var voiceQuietSince: Date?
+    private var voiceQuietAudio: Double?
     /// The gate has opened since the voice went quiet, later than its tail
     /// could have opened it (`VoiceText.gateOpeningIsUsers`): the user.
     private(set) var gateOpenedSinceVoice = false
+    /// Where in the fed audio the loud run of that first opening began (the
+    /// gate needs `buffersToStart` loud buffers, so the speech began before
+    /// it said open), and the margin for it: `openingMarginBuffers` of that
+    /// run's buffers.
+    private var openingStart: Double?
+    private var openingMargin: Double = 0
+    /// Where the current or last loud run that opened the gate began, for
+    /// the `echo-result` lines.
+    private var lastRunStart: Double?
+    /// Where the words of the turn so far begin in the fed audio: the
+    /// earliest start of the results they came from. Earliest, so words
+    /// that run on from before an opening put the whole turn before it.
+    private var turnStart: Double?
+    /// What the echo rule last decided, for the `echo-result` line of the
+    /// result that asked it.
+    private var lastVerdict: VoiceText.EchoVerdict?
 
     /// Whether `heard` is the voice's own words heard back: anywhere in what
-    /// it said while it plays; once it is quiet, only its last words, and
-    /// only if the gate hasn't opened since (`VoiceText.isVoiceEcho`).
+    /// it said while it plays; once it is quiet, its last words, unless the
+    /// words began after the user opened the gate (`VoiceText.echoVerdict`).
     func isEcho(_ heard: String, of said: String) -> Bool {
-        VoiceText.isVoiceEcho(heard, of: said, voiceAudible: voiceAudible, gateOpenedSince: gateOpenedSinceVoice)
+        let verdict = VoiceText.echoVerdict(heard, of: said, voiceAudible: voiceAudible, gateOpenedSince: gateOpenedSinceVoice,
+                                            wordsStart: turnStart, openingStart: openingStart, margin: openingMargin)
+        lastVerdict = verdict
+        return verdict == .droppedAny || verdict == .droppedTail
     }
 
     /// Whether the loudness gate says someone is talking now.
@@ -181,8 +206,11 @@ final class VoiceListener {
         let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
         if let change = gate.step(loud: level > threshold, seconds: seconds,
                                   toStart: Self.buffersToStart, toStop: Self.buffersToStop) {
+            // Where the run that changed it began in the fed audio: this
+            // buffer was fed just now, so the run started its length back.
+            let runStart = fedSeconds.withLock { $0 } - change.run
             DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.talkingChanged(change.talking, run: change.run) }
+                MainActor.assumeIsolated { self?.talkingChanged(change.talking, run: change.run, runStart: runStart) }
             }
         }
     }
@@ -279,6 +307,7 @@ final class VoiceListener {
         markConsumed()
         finalText = ""
         volatileText = ""
+        turnStart = nil
     }
 
     /// Everything heard so far belongs to a turn that is gone (handed on, or
@@ -298,11 +327,17 @@ final class VoiceListener {
     // MARK: Turns
 
     /// `run` is how long the loud or quiet run that changed the gate lasted,
-    /// by the length of its buffers.
-    private func talkingChanged(_ nowTalking: Bool, run: TimeInterval) {
+    /// by the length of its buffers, and `runStart` where it began in the
+    /// fed audio.
+    private func talkingChanged(_ nowTalking: Bool, run: TimeInterval, runStart: Double) {
         talking = nowTalking
+        if nowTalking { lastRunStart = runStart }
         if nowTalking, !voiceAudible, let quiet = voiceQuietSince,
            VoiceText.gateOpeningIsUsers(afterVoiceStopped: Date().timeIntervalSince(quiet)) {
+            if !gateOpenedSinceVoice {
+                openingStart = runStart
+                openingMargin = VoiceText.openingMarginBuffers * run / Double(Self.buffersToStart)
+            }
             gateOpenedSinceVoice = true
         }
         if nowTalking {
@@ -372,7 +407,12 @@ final class VoiceListener {
         } else {
             volatileText = text
         }
+        if !text.isEmpty { turnStart = min(turnStart ?? .infinity, result.range.start.seconds) }
+        lastVerdict = nil
+        // As the echo test sees it: a drop clears it.
+        let wordsStart = turnStart
         onWords?(currentTurn)
+        logEchoResult(result, words: VoiceText.words(text).count, turnStart: wordsStart)
         // Words that come after the pause, from a quiet voice the gate missed.
         if !talking { scheduleEndOfTurn() }
     }
@@ -400,6 +440,34 @@ final class VoiceListener {
         finalText = ""
         volatileText = ""
         onTurn?(turn, end)
+        // After the turn is handed on, as its echo test still needs where
+        // its words began.
+        turnStart = nil
+    }
+
+    /// One line per recognition result while the voice is audible or for
+    /// 3 s after, to measure the echo rule in a real call
+    /// (`VoiceText.echoVerdict`): whether a result after a silence starts
+    /// at the new speech. Numbers and fixed words only, never the words.
+    /// Can go once the rule is settled.
+    private func logEchoResult(_ result: SpeechTranscriber.Result, words: Int, turnStart: Double?) {
+        guard voiceAudible || voiceQuietSince.map({ Date().timeIntervalSince($0) < 3 }) == true else { return }
+        func at(_ seconds: Double?) -> String { seconds.map { String(format: "%.3f", $0) } ?? "-" }
+        let line = [
+            "final=\(result.isFinal ? 1 : 0)",
+            "start=\(at(result.range.start.seconds))",
+            "end=\(at(result.range.end.seconds))",
+            "fed=\(at(fedSeconds.withLock { $0 }))",
+            "words=\(words)",
+            "gate=\(talking ? "open" : "shut")",
+            "voice=\(voiceAudible ? "on" : "off")",
+            "quietAt=\(at(voiceQuietAudio))",
+            "run=\(at(lastRunStart))",
+            "opening=\(at(openingStart))",
+            "turnStart=\(at(turnStart))",
+            "rule=\(lastVerdict?.rawValue ?? "none")",
+        ].joined(separator: " ")
+        VoiceAudio.log.notice("echo-result: \(line, privacy: .public)")
     }
 
     // MARK: Audio thread

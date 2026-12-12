@@ -175,6 +175,17 @@ talking. For Claude Code, the whole last message is read from its transcript
   path holds the user's name), and "timing: words dropped as echo" gives
   how many words (both carried more until 2026-12-11). Read them with
   `log show --last 1h --predicate 'category == "voice-call"'`.
+- **`echo-result:` lines measure the echo rule** and can go once it is
+  settled. One per recognition result while the voice plays or for 3 s
+  after it went quiet, in this order: `final` (1 or 0), `start` and `end`
+  (the result's place in the fed audio, in seconds), `fed` (audio fed by
+  now), `words` (a count), `gate` (open, shut), `voice` (on, off),
+  `quietAt` (where the voice went quiet), `run` (where the current or last
+  loud run that opened the gate began), `opening` (the run the rule
+  compares with: the first opening since the voice went quiet that counts),
+  `turnStart` (where the turn's words begin, as the rule saw them) and
+  `rule` (kept, droppedAny, droppedTail, skippedTail, or none when the
+  words weren't tested). `-` for none. Never the words.
 - Claude Code's permission prompts are answered in the terminal, not by voice.
 - The card is words first, as Live Voicemail shows a message being left,
   with one row under them (picked from sketches 2026-12-11): the turn being
@@ -351,16 +362,32 @@ talking. For Claude Code, the whole last message is read from its transcript
   words: "yes, run it again", "run it again" and "again" after "Do you want
   me to run it again?", and "wait" or "stop" after a reply ending in them,
   for 3 s (found 2026-12-11; of 23 echo drops in a day's log, 19 came with
-  the gate open). Now, once the voice is quiet, words are its tail only if
-  the loudness gate hasn't opened since its last sound
-  (`VoiceText.isVoiceEcho`, `VoiceListener.gateOpenedSinceVoice`): echo of
-  the tail comes as the room decays, without a new opening, while the user
-  answering opens it. A gate already open when the voice goes quiet doesn't
-  count, nor one opening in its first 0.2 s (`VoiceText.voiceTailGrace`),
-  when the gate's threshold has just dropped from -32 to -42 dBFS and the
-  last of the voice can still be in the microphone's buffers; 0.2 s is
-  reasoned, not measured. While the voice plays, nothing changed. The echo
-  log line says whether the gate had opened since (`openedSince`).
+  the gate open). Now, once the voice is quiet, words skip the tail test
+  only when both hold (`VoiceText.echoVerdict`): the loudness gate opened
+  since its last sound (`VoiceListener.gateOpenedSinceVoice`), and the
+  words' audio begins at or after where that opening's loud run began, less
+  two of its buffers (`openingMarginBuffers`, about 43 ms). The run's start,
+  not the moment the gate said open: it needs four loud buffers, so speech
+  began before it. The words' start is the earliest start of the results the
+  turn is made of. A new opening alone was tried first (885b65a6, the same
+  day) and a review turned it down: recognition runs 0.3 to 1 s behind the
+  audio, so words for the voice's last second arrive after it went quiet,
+  and a cough opening the gate let them through as the user's. After "Do
+  you want me to send it?", a late "send it" would have been taken for
+  consent. Echo taken as consent is the failure this must never allow; a
+  short answer dropped is only said again. A gate already open when the
+  voice goes quiet doesn't count, nor one opening in its first 0.2 s
+  (`VoiceText.voiceTailGrace`): the threshold has just dropped from -32 to
+  -42 dBFS and the last of the voice, heard late through the microphone,
+  can open it with a run that begins inside that last sound. 0.2 s is
+  reasoned, not measured. While the voice plays, nothing changed.
+  **The cautious form, not measured in a call.** It rests on the note
+  above that a guess carries one time, where its stretch began. Whether a
+  result after a silence starts at the new speech or at the end of the
+  result before it is not known. If it starts earlier, the words get the
+  tail test as before (a short answer repeating the tail is dropped), the
+  safe side. The `echo-result` lines (below) answer it. The echo log line
+  says whether the gate had opened since (`openedSince`).
   And the words a turn already took are dropped from the next guesses up
   to where the last of them is found (`VoiceText.dropping(handed:from:)`,
   `handedWords`, one per whitespace-separated word),

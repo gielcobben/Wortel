@@ -45,8 +45,9 @@ prototype's settings (`docs/voice-call.md`). It is not held to the rules
 above: the call is a prototype that never ships, and the tab is for trying it
 different ways. Before the call could ship, each of its rows would have to be
 argued for like any other, and most would go. Its rows are in three boxes, Hearing,
-Speaking and Thinking, and are defaults: a session's own language is kept
-in the app's defaults by session id, never in the session file (`docs/decisions.md` at the root, 2026-12-12).
+Speaking and Thinking, and are defaults: a session's language is chosen on
+the call's card and kept in the app's defaults by session id, never in the
+session file (`docs/decisions.md` at the root, 2026-12-12).
 
 The last three are the Updates tab, and are absent on a build where they can do
 nothing (a development build has no updater and never reports): absent, not

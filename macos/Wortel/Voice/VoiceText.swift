@@ -380,7 +380,7 @@ enum VoiceText {
     /// (`ungatedStop`), in English and Dutch.
     private static let stopWords: Set<String> = [
         "stop", "wait", "no", "nope", "hold", "hang", "pause", "cancel", "enough", "quiet", "sorry",
-        "nee", "wacht", "stil", "ho",
+        "nee", "wacht", "stil", "ho", "hou", "houd", "genoeg",
     ]
 
     /// Words recognition makes of a stop word's sound, or the voice of it,
@@ -451,7 +451,8 @@ enum VoiceText {
     /// (`ungatedStop`). Fewer than `stopWords`: "sorry", "quiet", "pause"
     /// or "cancel" in a guess wait for the final.
     private static let askingWords: Set<String> = ["stop", "wait", "no", "nope", "wacht", "nee", "ho"]
-    private static let askingPairs = [["hold", "on"], ["hang", "on"]]
+    /// "Hou op" as "hold on": Dutch for stop it.
+    private static let askingPairs = [["hold", "on"], ["hang", "on"], ["hou", "op"], ["houd", "op"]]
 
     /// Whether `heard` asks the voice to stop (`askingWords`, `askingPairs`,
     /// or the name as `bareNames` spells it).
@@ -535,7 +536,12 @@ enum VoiceText {
     /// it, besides the name after a greeting (`wakeGreetings`,
     /// `soundsLikeTheName`) or alone (`bareNames`). "Wortel" is easily
     /// misheard, so it isn't the only one.
-    static let wakePhrases = ["wake up", "are you there", "hey wortel", "wortel wake up", "i'm back", "im back"]
+    /// In Dutch too: "word wakker" (which dictation wrote "wordt wakker"),
+    /// "ben je er", "ben je daar", "ik ben terug": none of them woke a call
+    /// when Dutch dictation heard them on 2026-12-12
+    /// (`scripts/replay-voice-turns.sh --rules`, generated speech).
+    static let wakePhrases = ["wake up", "are you there", "hey wortel", "wortel wake up", "i'm back", "im back",
+                              "word wakker", "wordt wakker", "wakker worden", "ben je er", "ben je daar", "ik ben terug"]
     /// "Hey" and the like, before the name, accents taken off ("hé" is
     /// "he"), and the two-word ones (`wakeGreetingPairs`). With what
     /// recognition may make of "hey" ("hay", "hei", "he", "eh", "a", "ay"):
@@ -1241,6 +1247,9 @@ enum VoiceText {
     static func pauseToEndTurn(after turn: String) -> TimeInterval {
         let trimmed = turn.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let last = words(trimmed).last else { return turnPause }
+        // "Dat is het" ends on "het", which mid-sentence is a word that
+        // goes on: a turn that ends on a closing phrase is over.
+        if trimmed.range(of: closingPhrase, options: .regularExpression) != nil { return turnPause }
         if trimmed.hasSuffix(",") || continuing.contains(last) { return longTurnPause }
         return turnPause
     }
@@ -3111,6 +3120,25 @@ extension VoiceText {
             result = result.filter { known.contains($0.key) || $0.key == id }
         }
         return result
+    }
+
+    // MARK: - Lines the app says itself
+
+    /// The few lines Wortel says in a call itself, without the mind
+    /// (`VoiceCall`): each in English and Dutch. Everything else the voice
+    /// says is the mind's, which answers in the call's language; what the
+    /// card shows stays in English, as the rest of the app is.
+    enum OwnLine { case listening, here, stopped }
+
+    static func ownLine(_ line: OwnLine, language: String) -> String {
+        let dutch = languageCode(language) == "nl"
+        switch line {
+        case .listening: return dutch ? "Ik luister." : "I'm listening."
+        case .here: return dutch ? "Ik ben er." : "I'm here."
+        case .stopped:
+            return dutch ? "Het claude proces achter het gesprek is gestopt. Hang op en bel opnieuw."
+                : "The claude process behind the call stopped. End the call and start it again."
+        }
     }
 
     /// The mind's note when the call's language is set or changed: read by

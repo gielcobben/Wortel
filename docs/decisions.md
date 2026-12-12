@@ -1268,7 +1268,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   stop rules, which read only its results' text and times.
 - **2026-12-12. A session's language for a voice call is kept in the
   app's defaults, by session id, not in `sessions.json`.** One dictionary
-  (`VoiceCallSessionLanguages`). The call is a Debug-only prototype: a field in the session file
+  (`VoiceCallSessionLanguages`), set from the mic's menu on the call's
+  card. The call is a Debug-only prototype: a field in the session file
   would be read and written by every build, and saved away by an older
   one (`docs/incidents.md`), for a feature that never ships. An entry
   goes when it is next written and its session is neither open nor

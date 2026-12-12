@@ -10,9 +10,9 @@ import SwiftUI
 /// it thinks with. It always thinks on the user's Claude subscription
 /// (`VoiceBrain`). Interrupting it has no setting: it is meant to just work.
 ///
-/// The language here is every session's default: a session may have its
-/// own (`VoiceSettings.sessionLanguages`), and that may be one only the
-/// other recogniser hears.
+/// The language here is every session's default: a session keeps its own,
+/// chosen on the call card's microphone (`VoiceCall.chooseLanguage`), and
+/// that may be one only the other recogniser hears.
 @available(macOS 26.0, *)
 struct VoiceRows: View {
     @AppStorage(VoiceSettings.Key.model) private var model = VoiceSettings.defaultModel
@@ -73,7 +73,7 @@ struct VoiceRows: View {
                 }
             }
         }
-        Text("These are the defaults for every session. Changes here apply from the next call.")
+        Text("These are the defaults. To give one session a language of its own, from any this Mac hears, right-click the microphone on its call\u{2019}s card. Changes here apply from the next call.")
             .font(.system(size: 12))
             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             .fixedSize(horizontal: false, vertical: true)

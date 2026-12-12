@@ -43,6 +43,8 @@ of each phase, with the list under "The owner checks" for that phase.
 | | 6 | Smart Turn: judge it on recorded turns, then turn it on | small | Built and watching (2026-12-12); deciding waits for the owner's recorded turns. Silero VAD not built |
 | 4. Polish | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
 | | H | Scroll back: a real trackpad, the record, Copy | small | Built; needs the owner's hand |
+| 5. Languages | 1 | A second recogniser (dictation), Settings in Hearing and Speaking, a language per session, the mic's menu, Dutch in what the app says | large | Built 2026-12-12 (`voice-call.md`, "Hearing"); the owner's checks below |
+| | 2 | NVIDIA's Nemotron through FluidAudio, as a third recogniser behind the same seam | large | Not built: a 600 MB model and a new package, each asked for first |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
 Sonnet stays the default model throughout (`docs/decisions.md`,
@@ -281,6 +283,31 @@ on and the log open:
    have kept out. Send the `level:` lines with the recording.
 
 **After phase 4**: listed with its steps.
+
+**After languages, step 1**, in the order to try them:
+
+1. Settings, Voice: three boxes, Hearing, Speaking and Thinking. Pick
+   Dictation, then Speech recognition again with the language on Dutch:
+   the language falls to English at once, shown in its row.
+2. In a session, start a call and right-click the mic (or hold it down
+   half a second): a menu of Language and Voice. A plain click still
+   mutes, as quickly as before, and a held press that opened the menu
+   does not mute too.
+3. Choose Dutch mid-call while it is quiet: within about a second the
+   card says "Hearing Dutch", and the next reply is Dutch,
+   in the Dutch voice. Chosen while you talk or it speaks, it waits for
+   the end of that and then switches. If Dutch dictation isn't on the Mac
+   the card says "Downloading Dutch…" first.
+4. End the call and start another in that session: it hears Dutch from
+   the start, and says "Ik luister." Another session still hears English.
+5. In the Dutch call: "Stop." while it speaks stops it; "Hoi Claude" or
+   "Claude, word wakker" wakes it from a sleep; a held turn closed with
+   "dat is het" is sent at once; "Ik wil dat je naar de" waits for more.
+6. Mute, choose another language while muted, unmute: still one call, now
+   in the other language.
+7. With VoiceOver on the mic: its actions include "Language and Voice".
+8. Record This Call in a Dutch call: the events file's first line says
+   `language=nl_NL recogniser=dictation`; send it with the log.
 
 ---
 

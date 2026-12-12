@@ -1232,8 +1232,9 @@ final class VoiceTextTests: XCTestCase {
             ("Hoi Claude, wat is de status", "wat is de status"),
             ("H\u{00E9} Claude", ""),
             ("Ja, hoi Claude", ""),
-            ("Klaud, ben je er?", "ben je er"),
-            ("Claude, ben je er?", "ben je er"),
+            // "Ben je er" is a wake phrase, as "are you there" is (2026-12-12).
+            ("Klaud, ben je er?", ""),
+            ("Claude, ben je er?", ""),
             ("Tot straks! H\u{00E9} Claude, hoe staat het?", "hoe staat het"),
         ]
         for (turn, rest) in wakes {
@@ -1279,7 +1280,7 @@ final class VoiceTextTests: XCTestCase {
                                            stretches: ["and then he left", "hey Claude what's the status"]),
                        "what's the status")
         XCTAssertEqual(VoiceText.afterWake("dus dat was het hoi Claude ben je er",
-                                           stretches: ["dus dat was het", "hoi Claude ben je er"]), "ben je er")
+                                           stretches: ["dus dat was het", "hoi Claude ben je er"]), "")
         XCTAssertEqual(VoiceText.afterWake("and then he left wake up", stretches: ["and then he left", "wake up"]), "")
         // The name alone, then a pause: said to it.
         XCTAssertEqual(VoiceText.afterWake("Claude what's the status", stretches: ["Claude", "what's the status"]),
@@ -2669,5 +2670,33 @@ final class VoiceTextTests: XCTestCase {
                        ["b": "en_CA", "gone": "nl_NL"])
         XCTAssertEqual(VoiceText.sessionLanguages(stored, setting: "a", to: "en_US", known: []),
                        ["a": "en_US", "b": "en_CA", "gone": "nl_NL"])
+    }
+
+    /// What Wortel says itself has a Dutch form, with no dash in either.
+    func testOwnLinesInDutch() {
+        XCTAssertEqual(VoiceText.ownLine(.listening, language: "nl_NL"), "Ik luister.")
+        XCTAssertEqual(VoiceText.ownLine(.here, language: "nl"), "Ik ben er.")
+        XCTAssertEqual(VoiceText.ownLine(.here, language: "en_CA"), "I'm here.")
+        for line in [VoiceText.OwnLine.listening, .here, .stopped] {
+            for language in ["en_US", "nl_NL"] {
+                let text = VoiceText.ownLine(line, language: language)
+                XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}") || text.contains(" - "), text)
+            }
+        }
+        XCTAssertFalse(VoiceText.languageNote("Dutch", changed: true).contains("\u{2014}"))
+    }
+
+    /// Dutch as dictation wrote it on generated speech (2026-12-12): the
+    /// wake phrases, "hou op", and a closing phrase that ends on "het".
+    func testDutchWordsAsDictationWritesThem() {
+        XCTAssertEqual(VoiceText.afterWake("Claude wordt wakker"), "")
+        XCTAssertEqual(VoiceText.afterWake("ben je daar"), "")
+        XCTAssertEqual(VoiceText.afterWake("ik ben terug"), "")
+        XCTAssertNotNil(VoiceText.afterWake("hallo Claude ben je er nog?"))
+        XCTAssertTrue(VoiceText.asksToStop(VoiceText.words("Hou op")))
+        XCTAssertFalse(VoiceText.asksToStop(VoiceText.words("ik hou van koffie")))
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "wat staat er in de laatste Commit dat is het"), VoiceText.turnPause)
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "Ik wil dat je naar de"), VoiceText.longTurnPause)
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "ik denk dat het"), VoiceText.longTurnPause)
     }
 }

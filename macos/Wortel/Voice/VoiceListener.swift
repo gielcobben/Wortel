@@ -558,6 +558,48 @@ final class VoiceListener {
         return supported
     }
 
+    // MARK: Another language mid-call
+
+    /// Whether no turn of the user's is in hand: the gate shut, no words
+    /// heard since the last turn was handed on, no catch-up or finalize
+    /// waited for, no pause counting and nothing held. Where another
+    /// recogniser can take over without losing a word (`take`).
+    var isBetweenTurns: Bool {
+        !talking && heard.text.isEmpty && catchingUp == nil && finalizing == nil && pauseFrom == nil
+            && !isHolding && recogniser != nil
+    }
+
+    /// A recogniser for `locale` made ready beside the one hearing the
+    /// call, downloading its model first if it isn't on this Mac
+    /// (`downloading` is said first). Nothing is fed to it until `take`.
+    func prepareNext(locale: Locale, hints: [String], kind: VoiceRecogniserKind,
+                     downloading: @escaping () -> Void) async throws -> (VoiceRecogniser, Locale) {
+        let began = Date()
+        let next = AppleRecogniser(kind: kind)
+        let (supported, _) = try await next.prepare(locale: locale, hints: hints, downloading: downloading)
+        VoiceAudio.log.notice("timing: next speech recognition ready in \(Self.ms(Date().timeIntervalSince(began)), privacy: .public)")
+        return (next, supported)
+    }
+
+    /// `next` hears the call from the next buffer on, and the one before
+    /// is stopped: only between turns (`isBetweenTurns`), so no words are
+    /// half one's and half the other's. Its results are placed by where its
+    /// first buffer began in the fed audio (`VoiceRecogniserInput`), so
+    /// the pause and echo rules read them as they read the first one's.
+    func take(_ next: VoiceRecogniser, language supported: Locale) {
+        guard recogniser != nil else { return next.stop() }
+        let old = recogniser
+        next.onResult = { [weak self] result in self?.received(result) }
+        recogniser = next
+        let input = next.input
+        recogniserInput.withLock { $0 = input }
+        old?.stop()
+        language = supported.identifier
+        smartTurnLanguage = VoiceText.smartTurnHears(language: language)
+        mark("recogniser \(next.kind.rawValue) language=\(language)")
+        VoiceAudio.log.notice("call: now hearing \(self.language, privacy: .public) with \(next.kind.rawValue, privacy: .public)")
+    }
+
     /// Smart Turn for this call, if the model is in this build and the
     /// analyzer is fed what the model hears (16 kHz mono): no conversion of
     /// our own on the audio thread, which would allocate there. Otherwise

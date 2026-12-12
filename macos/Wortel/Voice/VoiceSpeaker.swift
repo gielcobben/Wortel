@@ -18,7 +18,9 @@ import Foundation
 final class VoiceSpeaker {
     private let audio: VoiceAudio
     private let synthesizer = AVSpeechSynthesizer()
-    let voice: AVSpeechSynthesisVoice?
+    /// The voice it speaks with: the one for the call's language, changed
+    /// with the language (`speak(in:)`).
+    private(set) var voice: AVSpeechSynthesisVoice?
 
     /// One piece of a reply, once it has been handed to the synthesizer.
     private struct Scheduled {
@@ -170,7 +172,22 @@ final class VoiceSpeaker {
     }
     /// The call's language code, for how a range or an arrow is read
     /// (`VoiceText.speakable`).
-    private let language: String
+    private var language: String
+
+    /// The call's language changed (the card's menu): what is made from
+    /// now on is made in `language`'s voice. Called between replies
+    /// (`VoiceCall.chooseLanguage`), so no reply changes voice halfway.
+    func speak(in language: String) {
+        self.language = language
+        voice = Self.chosenVoice(for: language)
+    }
+
+    /// The voice for `language` was chosen on the card's menu: taken at
+    /// once when it is the call's language.
+    func use(_ chosen: AVSpeechSynthesisVoice) {
+        guard chosen.language.hasPrefix(language) else { return }
+        voice = chosen
+    }
 
     /// What the voice has said lately, to tell its own words heard back
     /// through the microphone from the user's (`VoiceText.isEcho`): while it
@@ -859,8 +876,8 @@ final class VoiceSpeaker {
 
     // MARK: Choosing a voice
 
-    /// The voice picked for `language` in Settings
-    /// (`VoiceSettings.voice(for:)`) when it is installed and speaks it,
+    /// The voice picked for `language` (Settings, or the card's menu:
+    /// `VoiceSettings.voice(for:)`) when it is installed and speaks it,
     /// otherwise the best one.
     static func chosenVoice(for language: String) -> AVSpeechSynthesisVoice? {
         if let id = VoiceSettings.voice(for: language), let voice = AVSpeechSynthesisVoice(identifier: id),

@@ -294,5 +294,11 @@ enum VoiceRecognition {
     static func name(_ identifier: String) -> String {
         Locale.current.localizedString(forIdentifier: identifier) ?? identifier
     }
+
+    /// Without its region ("Dutch"), for the card's one line, which a
+    /// region made too long to read whole.
+    static func shortName(_ identifier: String) -> String {
+        Locale.current.localizedString(forLanguageCode: VoiceText.languageCode(identifier)) ?? name(identifier)
+    }
 }
 #endif

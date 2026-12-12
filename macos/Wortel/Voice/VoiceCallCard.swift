@@ -25,6 +25,10 @@ final class VoiceCallCard {
     var onSleep: (() -> Void)?
     /// The mic: muted, or unmuted (`VoiceCall.press`).
     var onMute: (() -> Void)?
+    /// The mic's menu, opened by a right-click, a Control-click or a press
+    /// held on it: the call's language and voice (`VoiceCall.micMenu`).
+    /// Nil, or a nil menu, while there is no call to change.
+    var micMenu: (() -> NSMenu?)?
     /// A call waiting: End & Answer, and Later.
     var onSwitch: (() -> Void)?
     var onLater: (() -> Void)?
@@ -102,6 +106,7 @@ final class VoiceCallCard {
         model.onClose = { [weak self] in self?.onClose?() }
         model.onSleep = { [weak self] in self?.onSleep?() }
         model.onMute = { [weak self] in self?.onMute?() }
+        model.micMenu = { [weak self] in self?.micMenu?() }
         model.onSwitch = { [weak self] in self?.onSwitch?() }
         model.onAccept = { [weak self] in self?.onAccept?() }
         model.onCallBack = { [weak self] in self?.onCallBack?() }
@@ -1669,6 +1674,7 @@ final class VoiceCallModel {
     var onClose: (() -> Void)?
     var onSleep: (() -> Void)?
     var onMute: (() -> Void)?
+    @ObservationIgnored var micMenu: (() -> NSMenu?)?
     var onSwitch: (() -> Void)?
     var onLater: (() -> Void)?
     var onAccept: (() -> Void)?
@@ -2357,7 +2363,8 @@ struct VoiceCallCardView: View {
                 // or ended. The mic first, so the red pill is the moon's
                 // neighbour, not the mute's: a call was ended by a click
                 // meant for the button beside it (2026-12-12).
-                QuietButtonView(button: .mic, quiet: model.quietLook, action: { model.onMute?() })
+                QuietButtonView(button: .mic, quiet: model.quietLook, action: { model.onMute?() },
+                                menu: { model.micMenu?() })
                     .transition(.opacity)
                 QuietButtonView(button: .moon, quiet: model.quietLook, action: { model.onSleep?() })
                     .transition(.opacity)
@@ -3090,12 +3097,19 @@ private struct QuietButtonView: View {
     let button: VoiceText.QuietButton
     let quiet: VoiceText.Quiet?
     let action: () -> Void
+    /// The button's menu, if it has one (the mic's: `VoiceCall.micMenu`).
+    var menu: (() -> NSMenu?)? = nil
     @State private var hovering = false
+    @State private var anchor = MicMenuAnchor()
 
     var body: some View {
         let lit = VoiceText.isLit(button, quiet: quiet)
         let label = VoiceText.quietButtonLabel(button, quiet: quiet)
-        Button(action: action) {
+        let control = Button {
+            // A press held long enough to open the menu isn't a click too.
+            guard !anchor.heldOpen else { return }
+            action()
+        } label: {
             // Filled either way (2026-12-11: the outline read as thin).
             Image(systemName: VoiceText.quietButtonSymbol(button, quiet: quiet))
                 .font(.system(size: 11, weight: .medium))
@@ -3109,6 +3123,135 @@ private struct QuietButtonView: View {
         .onHover { hovering = $0 }
         .help(label)
         .accessibilityLabel(label)
+        if let menu {
+            control
+                .overlay(MenuCatcher(anchor: anchor, menu: menu))
+                .accessibilityAction(named: "Language and Voice") { anchor.pop(menu(), held: false) }
+        } else {
+            control
+        }
+    }
+}
+
+/// Where a button's menu opens, and whether a press held on the button
+/// opened it, so the button's own click at its release does nothing
+/// (`QuietButtonView`).
+@available(macOS 26.0, *)
+@MainActor
+private final class MicMenuAnchor {
+    weak var view: NSView?
+    private(set) var heldOpen = false
+    /// The press being timed (`MenuCatcher.timePress`), by its event's
+    /// time, so the same press isn't timed twice.
+    var timing: (pressed: TimeInterval, work: DispatchWorkItem)?
+    /// What took the press's release while it was being timed.
+    var watch: Any?
+
+    /// Opens `menu` under the button, and holds back the button's click if
+    /// a held press opened it: the menu takes the release, and a release
+    /// sent outside the button lets SwiftUI's press go without a click.
+    func pop(_ menu: NSMenu?, held: Bool) {
+        guard let menu, let view else { return }
+        heldOpen = held
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.height + 4), in: view)
+        guard held else { return }
+        if let window = view.window,
+           let release = NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
+                                            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                            clickCount: 1, pressure: 0) {
+            window.sendEvent(release)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.heldOpen = false }
+    }
+
+    func cancelTiming() {
+        timing?.work.cancel()
+        timing = nil
+        if let watch { NSEvent.removeMonitor(watch) }
+        watch = nil
+    }
+}
+
+/// Over a button with a menu: takes a right-click and a Control-click,
+/// which open the menu as a context menu does, and times a plain press,
+/// which it leaves to the button: held `MenuCatcher.hold` without moving
+/// off the button, it opens the menu, as a held press does on the
+/// system's buttons that have one. A plain click is the button's, at its
+/// release, as before.
+@available(macOS 26.0, *)
+private struct MenuCatcher: NSViewRepresentable {
+    let anchor: MicMenuAnchor
+    let menu: () -> NSMenu?
+
+    /// How long a press is held before the menu opens.
+    static let hold: TimeInterval = 0.5
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.anchor = anchor
+        view.makeMenu = menu
+        anchor.view = view
+        return view
+    }
+
+    func updateNSView(_ view: CatcherView, context: Context) {
+        view.anchor = anchor
+        view.makeMenu = menu
+        anchor.view = view
+    }
+
+    static func dismantleNSView(_ view: CatcherView, coordinator: ()) {
+        view.anchor?.cancelTiming()
+    }
+
+    final class CatcherView: NSView {
+        var anchor: MicMenuAnchor?
+        var makeMenu: (() -> NSMenu?)?
+
+        /// Itself only for the clicks that open the menu; for everything
+        /// else nothing, so the button below gets it.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent, super.hitTest(point) != nil else { return nil }
+            switch event.type {
+            case .rightMouseDown: return self
+            case .leftMouseDown where event.modifierFlags.contains(.control): return self
+            case .leftMouseDown:
+                timePress(event)
+                return nil
+            default: return nil
+            }
+        }
+
+        override func rightMouseDown(with event: NSEvent) { open(event) }
+        override func mouseDown(with event: NSEvent) { open(event) }
+
+        private func open(_ event: NSEvent) {
+            guard let menu = makeMenu?() else { return }
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
+
+        /// A plain press: the menu opens if it is still held, on the
+        /// button, `MenuCatcher.hold` later. Its release or a drag off the
+        /// button before then is the button's alone.
+        private func timePress(_ event: NSEvent) {
+            guard let anchor, anchor.timing?.pressed != event.timestamp else { return }
+            anchor.cancelTiming()
+            let work = DispatchWorkItem { [weak self, weak anchor] in
+                guard let self, let anchor else { return }
+                anchor.cancelTiming()
+                guard NSEvent.pressedMouseButtons & 1 != 0, let window = self.window else { return }
+                let at = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                guard self.bounds.contains(at) else { return }
+                anchor.pop(self.makeMenu?(), held: true)
+            }
+            anchor.timing = (event.timestamp, work)
+            anchor.watch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak anchor] release in
+                anchor?.cancelTiming()
+                return release
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + MenuCatcher.hold, execute: work)
+        }
     }
 }
 

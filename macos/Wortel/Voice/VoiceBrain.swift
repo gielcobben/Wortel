@@ -442,6 +442,12 @@ final class VoiceBrain {
     func newCall(_ note: String) {
         // After any note carried still waiting, and before a speculation's:
         // one thrown away as the last call ended left one (`withdraw`).
+        carry(note)
+    }
+
+    /// A note for the mind, sent with the next message and never said:
+    /// the call's language changed (`VoiceCall.chooseLanguage`).
+    func carry(_ note: String) {
         pendingNote.carried = [pendingNote.carried, note].compactMap { $0 }.joined(separator: "\n")
     }
 

@@ -222,6 +222,7 @@ final class VoiceCall {
         panel.onClose = { [weak self] in self?.end(by: "the card's button") }
         panel.onSleep = { [weak self] in self?.press(.moon) }
         panel.onMute = { [weak self] in self?.press(.mic) }
+        panel.micMenu = { [weak self] in self?.micMenu() }
         panel.onAccept = { [weak self] in self?.answer() }
         panel.onSwitch = { [weak self] in
             guard let self, let waiting = self.waiting else { return }
@@ -408,6 +409,7 @@ final class VoiceCall {
         guard state != .ended else { return audio.stop() }
         panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
         state = .listening
+        learnLanguages()
         if let incoming {
             Task {
                 let text = await callbackOpening(incoming)
@@ -415,7 +417,7 @@ final class VoiceCall {
                 queueUpdate(text)
             }
         } else {
-            speaker?.announce("I'm listening.")
+            speaker?.announce(VoiceText.ownLine(.listening, language: language))
         }
     }
 
@@ -701,7 +703,10 @@ final class VoiceCall {
             self.panel.status("Claude ran into a problem", detail: message, for: 6)
             self.speaker?.stop()
             self.settled()
-            self.speaker?.announce(message)
+            // Said in the call's language when it is Wortel's own line; an
+            // error from claude itself is said as it came.
+            self.speaker?.announce(message == VoiceBrain.stoppedMessage
+                ? VoiceText.ownLine(.stopped, language: self.language) : message)
             self.state = .listening
         }
         brain.onTool = { [weak self] name, input, turn in
@@ -1063,8 +1068,9 @@ final class VoiceCall {
             panel.you(turn)
             // Only the phrase: answered here at once, without the mind.
             guard !rest.isEmpty else {
-                speaker.announce("I'm here.")
-                record.append(.init(at: Date(), who: .voice, text: "I'm here."))
+                let here = VoiceText.ownLine(.here, language: language)
+                speaker.announce(here)
+                record.append(.init(at: Date(), who: .voice, text: here))
                 return
             }
             asked = .turn(turn)
@@ -1980,8 +1986,9 @@ final class VoiceCall {
         guard let quiet else { return }
         wake(byVoice: false)
         if VoiceText.saysImHere(comingBackFrom: quiet) {
-            speaker?.announce("I'm here.")
-            record.append(.init(at: Date(), who: .voice, text: "I'm here."))
+            let here = VoiceText.ownLine(.here, language: language)
+            speaker?.announce(here)
+            record.append(.init(at: Date(), who: .voice, text: here))
         } else {
             record.append(.init(at: Date(), who: .user, text: "(the user unmuted the call)"))
         }
@@ -2394,9 +2401,15 @@ final class VoiceCall {
     /// The language this call hears: the session's own, or the Settings
     /// default (`VoiceSettings.language(for:)`), until recognition is
     /// ready and says which it hears (`prepareRecognition`).
-    private lazy var language = VoiceSettings.language(for: session?.id).identifier
+    private(set) lazy var language = VoiceSettings.language(for: session?.id).identifier
     /// The recogniser hearing it (`VoiceRecognition.choose`).
-    private var recogniserKind = VoiceRecogniserKind.speech
+    fileprivate var recogniserKind = VoiceRecogniserKind.speech
+    /// A language chosen on the mic's menu that the call hasn't taken yet
+    /// (`chooseLanguage`), and how many have been chosen, so the latest wins.
+    fileprivate var pendingLanguage: String?
+    fileprivate var languageChanges = 0
+    /// The languages the mic's menu offers (`learnLanguages`).
+    fileprivate var menuLanguages: [String] = []
 
     /// Speech recognition for this call: the session's language, heard by
     /// the recogniser chosen in Settings, or by the other when only it has
@@ -2406,10 +2419,10 @@ final class VoiceCall {
         let locale = Locale(identifier: language)
         let kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser)
         recogniserKind = kind
-        let name = VoiceRecognition.name(locale.identifier)
+        let name = VoiceRecognition.shortName(locale.identifier)
         VoiceAudio.log.notice("call: hearing \(locale.identifier, privacy: .public) with \(kind.rawValue, privacy: .public)")
         return try await listener.prepare(locale: locale, hints: hints(), kind: kind) { [weak self] in
-            self?.panel.status("Getting \(name) speech recognition\u{2026}", detail: "Its model is downloading, the first time only.")
+            self?.panel.status("Downloading \(name)\u{2026}", detail: "Speech recognition for \(name), the first time only.")
         }
     }
 
@@ -2426,6 +2439,122 @@ final class VoiceCall {
         case .enhanced: return "Enhanced"
         default: return "a basic voice: download a Premium one in System Settings, Accessibility, Spoken Content"
         }
+    }
+}
+
+// MARK: - The mic's menu: language and voice
+
+@available(macOS 26.0, *)
+extension VoiceCall {
+    /// The mic's menu (`VoiceCallCard.micMenu`): this session's language,
+    /// from every language a recogniser on this Mac hears, each once (which
+    /// recogniser is never shown: `VoiceRecognition.choose`), and the voice
+    /// for it, best first. Nil while there is no call to change: ringing,
+    /// starting, failed or ended.
+    func micMenu() -> NSMenu? {
+        guard state != .ringing, state != .starting, state != .ended, speaker != nil else { return nil }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(.sectionHeader(title: "Language"))
+        let current = VoiceText.localeKey(pendingLanguage ?? language)
+        let languages = menuLanguages.isEmpty ? [current] : menuLanguages
+        for id in languages {
+            let item = ClosureMenuItem(title: VoiceRecognition.name(id)) { [weak self] in self?.chooseLanguage(id) }
+            item.state = VoiceText.localeKey(id) == current ? .on : .off
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "Voice"))
+        let code = VoiceText.languageCode(current)
+        let voices = VoiceSpeaker.voices(for: code)
+        let using = pendingLanguage == nil ? speaker?.voice?.identifier : VoiceSpeaker.chosenVoice(for: code)?.identifier
+        for voice in voices {
+            let item = ClosureMenuItem(title: VoiceRows.label(voice)) { [weak self] in self?.chooseVoice(voice, for: code) }
+            item.state = voice.identifier == using ? .on : .off
+            menu.addItem(item)
+        }
+        if voices.isEmpty {
+            let none = NSMenuItem(title: "No voice installed for this language", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        return menu
+    }
+
+    /// Each recogniser's installed languages, asked once recognition is
+    /// ready and again after a change: the menu is built at once from
+    /// what is known.
+    func learnLanguages() {
+        Task { [weak self] in
+            let installed = await VoiceRecognition.installed()
+            guard let self else { return }
+            self.menuLanguages = VoiceText.menuLanguages(installed: installed, current: self.language,
+                                                         name: VoiceRecognition.name)
+        }
+    }
+
+    /// A language chosen on the mic's menu: this session's from now on
+    /// (`VoiceSettings.sessionLanguages`), and this call's at the next
+    /// moment nothing of a turn is in hand and the voice is quiet, so no
+    /// turn is heard half in one language and no reply changes voice
+    /// halfway. Its recogniser is made ready at once (a model not on this
+    /// Mac is downloaded, and the card says so), recognition is handed to
+    /// it, the voice speaks the language, and the mind is told in a note
+    /// it doesn't read out. A choice made while one is on its way wins.
+    func chooseLanguage(_ identifier: String) {
+        guard let session else { return }
+        let known = Set(manager.sessions.map(\.id.uuidString) + manager.archived.map(\.id.uuidString))
+        VoiceSettings.setSessionLanguage(identifier, for: session.id, known: known)
+        let target = VoiceText.localeKey(identifier)
+        guard target != VoiceText.localeKey(pendingLanguage ?? language) else { return }
+        languageChanges += 1
+        let change = languageChanges
+        let name = VoiceRecognition.shortName(identifier)
+        pendingLanguage = target
+        VoiceAudio.log.notice("call: language chosen \(target, privacy: .public)")
+        panel.status("Switching to \(name)\u{2026}", detail: "From the end of what is being said.")
+        Task { [weak self] in
+            guard let self else { return }
+            let locale = Locale(identifier: target)
+            let kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser)
+            do {
+                let (next, used) = try await self.listener.prepareNext(locale: locale, hints: self.hints(), kind: kind) {
+                    [weak self] in
+                    self?.panel.status("Downloading \(name)\u{2026}", detail: "Speech recognition for \(name), the first time only.")
+                }
+                // Between turns, with the voice quiet: checked each tenth
+                // of a second, for as long as the call lasts.
+                while self.languageChanges == change, self.state != .ended,
+                      !(self.listener.isBetweenTurns && self.speaker?.isSpeaking == false
+                        && (self.state == .listening || self.state == .sleeping)) {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                guard self.languageChanges == change, self.state != .ended else { return next.stop() }
+                self.listener.take(next, language: used)
+                self.language = used.identifier
+                self.recogniserKind = kind
+                self.pendingLanguage = nil
+                self.speaker?.speak(in: VoiceText.languageCode(used.identifier))
+                self.brain?.carry(VoiceText.languageNote(VoiceRecognition.englishName(used.identifier), changed: true))
+                self.panel.status("Hearing \(VoiceRecognition.shortName(used.identifier))",
+                                  detail: VoiceRecognition.name(used.identifier), for: 2)
+                self.learnLanguages()
+            } catch {
+                guard self.languageChanges == change else { return }
+                self.pendingLanguage = nil
+                VoiceAudio.log.error("call: couldn't switch to \(target, privacy: .public)")
+                self.panel.status("Couldn\u{2019}t switch to \(name)", detail: error.localizedDescription, for: 4)
+            }
+        }
+    }
+
+    /// A voice chosen on the mic's menu: the one for its language from
+    /// now on, in every session (`VoiceSettings.voice(for:)`), and this
+    /// call's from its next piece when it is the call's language.
+    func chooseVoice(_ voice: AVSpeechSynthesisVoice, for language: String) {
+        VoiceSettings.setVoice(voice.identifier, for: language)
+        speaker?.use(voice)
+        panel.status("Voice: \(voice.name)", for: 2)
     }
 }
 #endif

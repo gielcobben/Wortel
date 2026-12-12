@@ -21,7 +21,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Voice | `Wortel/Voice/VoiceSpeaker.swift` | `AVSpeechSynthesizer` writing each piece of the reply to buffers, resampled and gathered into 100 ms chunks on the synthesizer's queue, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition or dictation, "Hearing", below), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the voice for that language (picked from those installed, heard once when picked; the best installed unless set), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session may have a language of its own ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition or dictation, "Hearing", below), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the voice for that language (picked from those installed, heard once when picked; the best installed unless set), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's mic ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the mute, sleep and hang-up buttons |
@@ -1436,6 +1436,9 @@ real gate and turn end. Debug builds only, as the call is.
     `recogniser=speech|dictation` since 2026-12-12, and a recording
     without it was heard by speech recognition), and
     `buffers seconds=` (the first buffer's length);
+  - `recogniser speech|dictation language=` when the language was changed
+    mid-call from the mic's menu ("Hearing", below), at the buffer the
+    new recogniser heard first;
   - `gate open run= voice=on|off` (the sound began `run` before) and
     `gate close quiet=` (the quiet began `quiet` before), at the gate's own
     place in the audio;
@@ -2438,7 +2441,7 @@ language at once to the nearest it hears (the same language elsewhere,
 the Mac's, English: `VoiceText.fallbackLocale`), shown in its row, so a
 call never fails on it. A language not on the Mac yet is in the menu
 under "Downloaded at the first call", and a call that needs it says
-"Getting Dutch speech recognition…" while it downloads.
+"Downloading Dutch…" while it does.
 
 **A language per session.** The session's own language comes first, the
 Settings one is the default (`VoiceSettings.language(for:)`). It is kept
@@ -2446,13 +2449,74 @@ in the app's defaults, one dictionary by session id
 (`VoiceCallSessionLanguages`), not in `sessions.json`
 (`../../docs/decisions.md`, 2026-12-12): an entry goes when the
 dictionary is next written and its session is neither open nor archived.
-The voice is chosen per language (`VoiceCallVoices`, by language code),
-so a Dutch call speaks with the Dutch
+The voice is chosen per language (`VoiceCallVoices`, by language code:
+Settings, or the card's menu), so a Dutch call speaks with the Dutch
 voice chosen once; the one voice of before (`VoiceCallVoice`) still
 counts for its own language. The mind is told the language in its
 system prompt ("This call is set to Dutch: speak it"), and a call that
 carries on with a kept mind is told again in its first note, so the
 first reply is in the call's language.
+
+**The mic's menu.** A right-click, a Control-click, or a press held half
+a second on the card's mic opens a menu (`VoiceCall.micMenu`): Language,
+every language a recogniser on this Mac has installed, each once and
+none of them named by recogniser, the one in use ticked; then Voice,
+the voices installed for that language, best first. A plain click
+mutes as before, at its release: the press is timed beside the button
+(`MicMenuAnchor`, `MenuCatcher` in `VoiceCallCard.swift`), which takes
+only the right-click and the Control-click itself and leaves every
+other click to the button; a held press that opened the menu sends the
+button a release outside it, so it doesn't mute too. VoiceOver has it as
+the mic's action "Language and Voice". There is no menu while the call
+rings, starts, failed or ended. Chosen there, a voice is that
+language's from then on, in every session, and this call's from its
+next piece; a language is this session's from then on.
+
+**A language changed mid-call** (`VoiceCall.chooseLanguage`). Its
+recogniser is made ready at once (`VoiceListener.prepareNext`, the
+download said on the card if there is one), and the card says
+"Switching to Dutch…". It takes over at the first moment no turn of the
+user's is in hand (`VoiceListener.isBetweenTurns`: the gate shut, no
+words since the last turn, no catch-up, finalize or pause counting,
+nothing held) and the voice is quiet, the call listening or asleep:
+checked every 0.1 s, so when the call is quiet it is within about a
+second of the choice, and otherwise at the end of what is being said,
+so no turn is heard half in one language and no reply changes voice
+halfway. Then the new recogniser is fed from the next buffer and the old
+one stopped (`VoiceListener.take`), the voice speaks the language
+(`VoiceSpeaker.speak(in:)`), the mind gets a note it doesn't read out
+("The user switched this call to Dutch…", `VoiceBrain.carry`), and the
+card says "Hearing Dutch" for two seconds. A mute or a
+sleep stays as it was, and the call, its mind and the record go on. The
+last choice wins; one that fails says "Couldn't switch to Dutch" and
+leaves the call as it was. The events file marks the change.
+
+**Dutch in what the app says.** The mind answers in the call's language;
+what Wortel says itself, without the mind, is in it too
+(`VoiceText.ownLine`): "Ik luister." at the start, "Ik ben er." on
+waking, and the line for a mind that stopped. What the card shows stays
+in English, as the rest of the app does, and so do the notes to the mind,
+which it reads and never says. Dictation's Dutch, generated speech fed
+through the listener (2026-12-12), set the word lists:
+
+- "word wakker" (written "wordt wakker"), "ben je er", "ben je daar" and
+  "ik ben terug" woke nothing; they are wake phrases now, as "are you
+  there" is, and "Claude, ben je er?" wakes without sending "ben je er"
+  on, as its English does. "Hé Claude" and "hallo Claude" woke already.
+- "Hou op" didn't ask the voice to stop; it does now, as "hold on" does,
+  and "hou", "houd" and "genoeg" are stop words over the voice.
+- A held turn closed with "dat is het" waited the long pause, as "het"
+  is a word that goes on mid-sentence; a turn that ends on a closing
+  phrase is over now (`pauseToEndTurn`).
+- "Eh", "ehm" and "nou" alone came back as no words at all, so the
+  filler rule never sees them; "ja" and "oké, prima" are backchannels.
+
+Not fixed, and not known on a person's voice: "Hoi Claude" was written
+"Home Claude", which doesn't wake; dictation left a trailing "en" off
+("ligt en" came back "ligt."), so that turn didn't get the long pause;
+and "Dat was het." or "That's it." after a question came back as
+nothing, from speech recognition too, which looks like the generated
+voice more than either recogniser.
 
 ## What was measured
 

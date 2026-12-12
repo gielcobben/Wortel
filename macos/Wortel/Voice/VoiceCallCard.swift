@@ -678,7 +678,10 @@ struct VoiceCallCardView: View {
     static let rowHeight: CGFloat = 30
 
     var body: some View {
-        styled
+        // Read here: the keyframe closure below isn't on the main actor.
+        let shown = model.shown
+        let asleep = model.state == .sleeping
+        return styled
             .animation(Self.flow, value: model.lines)
             .animation(Self.settle, value: model.status)
             .animation(Self.settle, value: model.failure)
@@ -691,9 +694,9 @@ struct VoiceCallCardView: View {
             .animation(model.quiet ? .smooth(duration: 1.0) : Self.flow, value: model.quiet)
             // Asleep: the whole card steps back, and comes forward for a
             // moment when it is talked to (`hintAsleep`).
-            .keyframeAnimator(initialValue: 0.0, trigger: model.pulse) { [model] view, lift in
+            .keyframeAnimator(initialValue: 0.0, trigger: model.pulse) { view, lift in
                 view
-                    .opacity(model.shown ? (model.state == .sleeping ? 0.72 + 0.28 * lift : 1) : 0)
+                    .opacity(shown ? (asleep ? 0.72 + 0.28 * lift : 1) : 0)
                     .scaleEffect(1 + 0.012 * lift)
             } keyframes: { _ in
                 CubicKeyframe(1, duration: 0.35)
@@ -913,6 +916,8 @@ struct VoiceCallCardView: View {
             if model.waiting != nil {
                 Button("Later") { model.onLater?() }
                     .buttonStyle(.plain)
+                    // Its own width: the label beside it gives way instead.
+                    .fixedSize()
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
@@ -920,7 +925,8 @@ struct VoiceCallCardView: View {
                     model.onSwitch?()
                 }
                 .transition(.opacity)
-            } else {
+            } else if model.failure == nil, model.state != .ended {
+                // Nothing to put to sleep once the call has failed or ended.
                 SleepButton(asleep: model.state == .sleeping, action: { model.onSleep?() })
                     .transition(.opacity)
             }
@@ -982,10 +988,16 @@ private struct CaptionLine: View {
     static var font: Font { .system(size: size, weight: weight) }
     /// Between the lines of a turn.
     static let spacing: CGFloat = 2
-    /// A line of the text, as AppKit lays out the system font at this size.
-    static var lineHeight: CGFloat {
-        ceil(NSLayoutManager().defaultLineHeight(for: .systemFont(ofSize: size, weight: .semibold)))
-    }
+    /// A line of the text, as SwiftUI lays it out: asked of SwiftUI itself,
+    /// once. AppKit's `defaultLineHeight` is 23pt at this size and SwiftUI
+    /// makes the line 24pt, so three lines didn't fit the area reserved for
+    /// three, and a turn of exactly three faded its first line (2026-12-11).
+    /// No font metric gives the same number at every size: ascender plus
+    /// descender rounded up is off by a point at 15, 17 and 24pt.
+    @MainActor static let lineHeight: CGFloat = {
+        let probe = Text("Ag").font(font).fixedSize()
+        return NSHostingView(rootView: probe).fittingSize.height
+    }()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -1050,7 +1062,11 @@ private struct BlurIn: TextRenderer {
     let still: Bool
 
     /// Room for the blur round the text, so it isn't cut off at the edges.
-    var displayPadding: EdgeInsets { EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10) }
+    /// Not at the sides: padding there makes SwiftUI draw the text wider
+    /// than it sized it, so a reply sometimes had a line too many in its
+    /// frame, an empty row, and drew past the card's padding. The card's
+    /// clip leaves room at the sides instead (`VoiceCallCardView.wordsBleed`).
+    var displayPadding: EdgeInsets { EdgeInsets(top: 10, leading: 0, bottom: 10, trailing: 0) }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {

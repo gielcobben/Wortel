@@ -22,7 +22,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only: model, voice (picked from those installed, heard once when picked; the best installed unless set), language (`SpeechTranscriber.supportedLocales`; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown out, what was heard, the interruption note, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
-| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel: state, a five-bar meter (a moon while asleep), how long the reply took, the sleep and hang-up buttons, and the conversation as a four-line stream whose words come in as they are spoken or heard |
+| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel: state, a five-bar meter (a moon while asleep), the sleep and hang-up buttons, and the turn being spoken, three lines high, whose words come in as they are spoken or heard |
 
 Claude Code's results come in through `SessionManager.raiseReported`, the one
 funnel for what an agent reports, and are told as their gist when nobody is
@@ -179,8 +179,14 @@ talking. For Claude Code, the whole last message is read from its transcript
   state changes, or for its few seconds. A call that couldn't go on says
   why where the words go.
 - The card is one height in every state, ringing, in a call and missed,
-  from the moment it opens: 420 by 131pt, measured 2026-12-11 by rendering
-  each state off screen. It used to open short and grow when the user first
+  from the moment it opens: 420 by 134pt, measured 2026-12-11 by rendering
+  each state off screen. The words' area is three lines as SwiftUI lays them
+  out (24pt a line, 2pt between: 76pt), asked of SwiftUI itself
+  (`CaptionLine.lineHeight`): AppKit's line height is a point less, and a
+  turn of exactly three lines then faded its first. The words' renderer
+  takes room for its blur above and below only: room at the sides made
+  SwiftUI draw the text wider than it had sized it, and a long reply
+  sometimes had an empty row under it. It used to open short and grow when the user first
   spoke; then it kept a slot of one height under the captions for a note or
   a call waiting, empty most of the call, which read as space reserved for
   nothing (2026-12-11).
@@ -265,7 +271,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   was quiet, were tried and taken out. The end button is a small red pill.
 - Asleep, the card dims, a moon stands in for the meter, and a moon button
   beside the red pill puts the voice to sleep at once (stopping what it was
-  saying or about to say) or wakes it (`VoiceCall.toggleSleep`). A wake
+  saying or about to say) or wakes it (`VoiceCall.toggleSleep`). A call
+  that failed or ended has no moon button. A wake
   phrase wakes the call the moment it is recognized, not when the turn ends;
   a turn that was only the phrase is answered "I'm here." on this Mac, with
   no call to the mind, and one with more is answered by the mind as usual.

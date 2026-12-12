@@ -25,13 +25,13 @@ plan goes after first.
 
 ## Order
 
-Four phases. Numbered steps are the first plan's; lettered steps were added
+Four phases; phase 1 is built (2026-12-11) and waits for the owner's call.
+Numbered steps are the first plan's; lettered steps were added
 on 2026-12-11 from the review's findings. The owner tries a build at the end
 of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 1. Right | C | The card's three layout bugs | small | Seen on every call |
 | 2. Fast | 3 | Speak before the tool | small | 39% of turns waited over 2 s for the mind, mostly tool turns |
 | | 2 | Warm before the first turn | small | 1.5 s off a call's first reply only, so after 3 |
 | | 4 | Speculative replies | medium | The biggest win, about 1.9 s to 1.2 s; needs 1, done |
@@ -84,42 +84,6 @@ and in English.
 **After phase 4**: listed with its steps.
 
 ---
-
-## C. The card's three layout bugs
-
-All three reproduced with the real `VoiceCallCardView` drawn off screen
-(2026-12-11).
-
-- **An empty row under a scrolled reply.** `BlurIn.displayPadding` is 10 on
-  all four sides. SwiftUI then draws the text 20pt wider than it sized it:
-  of 71 reply lengths, 7 were sized for one more line than was drawn (69 to
-  74 and 78 words), which is the empty row, and drawn lines ran past the
-  right padding. With padding top and bottom only: 0 of 71. Fix: leading and
-  trailing 0; `wordsBleed` already gives the blur its room at the sides.
-  Check that a word blurring in at a line's start or end isn't clipped.
-- **Three lines don't fit three lines.** `CaptionLine.lineHeight` is
-  AppKit's `defaultLineHeight` (23pt) and the area is 3 × 23 + 4 = 73pt;
-  SwiftUI lays three lines out at 76pt, so a three-line turn counts as
-  overflowing: its first line fades and it sits 3pt high. Fix: measure what
-  SwiftUI uses (24pt a line, 2pt between: 76pt), so the card grows 3pt, and
-  say the new height wherever a doc gives the old one.
-- **"Later" wraps** to "La / ter" with a call waiting from a session with a
-  long name: `fixedSize()` on the button, the label truncates instead.
-
-With them, two things that aren't layout:
-
-- The build warning: the keyframe closure reads `model.shown` and
-  `model.state` (main actor) from a `Sendable` closure. Read both into
-  locals before it.
-- A failed or ended card still shows the sleep button. Hide it there.
-
-Touches: `VoiceCallCard.swift`, `voice-call.md` and `DESIGN.md` for the
-height.
-
-Proof: the off-screen harness, run before and after: the sizing check gives
-0 of 71, the sweep of reply lengths has no empty row, a three-line turn has
-no fade, and the gallery of states in light and dark shows nothing else
-moved.
 
 ## 2. Warm before the first turn
 

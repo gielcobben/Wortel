@@ -12,4 +12,6 @@ Drag a session onto another window’s sidebar to move it there, or out of the w
 
 A session’s menu has Move to New Window and Move to Window, and Window ▸ Merge All Windows puts everything back in one.
 
+With two or more windows open and Wortel already in front, a click on its Dock icon shows them all side by side, so a small window behind a big one is easy to find.
+
 Closing a window closes its sessions, and asks first if something is still running in them. New Worktree Session is `⌥⇧⌘N`, since `⇧⌘N` opens a window.

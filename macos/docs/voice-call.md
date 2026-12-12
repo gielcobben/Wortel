@@ -18,7 +18,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Ears | `Wortel/Voice/VoiceListener.swift` | Speech recognition on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
 | Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below) |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
-| Voice | `Wortel/Voice/VoiceSpeaker.swift` | `AVSpeechSynthesizer` writing each piece of the reply to buffers, resampled and gathered into 100 ms chunks on the synthesizer's queue, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions |
+| Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
 | Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition or dictation, "Hearing", below), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the voice for that language (picked from those installed, heard once when picked; the best installed unless set), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's mic ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
@@ -1440,6 +1440,29 @@ talking. For Claude Code, the whole last message is read from its transcript
   request, so nothing guesses at it. With a stand-in that queues as
   `claude` did, a turn sent 0.1, 0.5 and 2 s after the warm-up got its own
   reply each time, with no interrupt written.
+
+## The speech engine (2026-12-12)
+
+What makes the voice's sound is behind a protocol of the app's own,
+`VoiceSpeechEngine` (`Wortel/Voice/VoiceSpeechEngine.swift`), so another
+engine can take Apple's place. The speaker asks it for one piece at a
+time (`make`, with the text already `VoiceText.speakable`), and it hands
+back, on a thread of its own and in order, buffers in its own format
+(mono float at its own rate), word marks if it has them (a frame of its
+own audio and where the word ends in the text), and an end, once, which
+may say the piece couldn't be made. `cancel` stops it at once; what was
+already on its way is dropped by the speaker's generation, as before.
+Everything after that is the speaker's and the same for every engine:
+the chunker and resampling to the player's format, the cushion, what was
+heard, the captions, `recentlySaid`, `timeLeft`.
+
+Apple's synthesizer is the first engine (`AppleSpeechEngine`), and taking
+it behind the protocol changed nothing: the same chunks, sample for
+sample, and the same word marks, frame for frame, for five pieces in
+English (Ava Premium) and Dutch (Xander), made the old way and the new
+and compared (2026-12-12, a harness outside the repository running the
+code before and after side by side; the synthesizer is deterministic, two
+runs the old way were identical too).
 
 ## Recording a call, and replaying its turns (2026-12-11)
 

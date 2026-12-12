@@ -3,26 +3,29 @@ import AVFAudio
 import Foundation
 
 /// The voice of a call (`VoiceCall`): pieces of a reply, spoken one after
-/// another as they arrive, with Apple's on-device speech synthesizer, played
-/// through the call's engine (`VoiceAudio`) so the echo cancellation hears it.
+/// another as they arrive, made by a speech engine (`VoiceSpeechEngine`:
+/// Apple's on-device synthesizer), played through the call's engine
+/// (`VoiceAudio`) so the echo cancellation hears it.
 ///
 /// It keeps where each piece starts and how long it is in the player's frames,
 /// so when the voice is cut off it can say what was heard and what wasn't
 /// (`stop`). A piece still being made counts its frames so far.
 ///
-/// Main thread, except the synthesizer's buffer callback, which hops to main
-/// with each buffer. A `generation` that moves on with every stop drops what
-/// was still on its way from before.
+/// Main thread, except what the speech engine hands back on its own thread
+/// (`VoicePieceOutput`), gathered into chunks there and hopping to main with
+/// each. A `generation` that moves on with every stop drops what was still
+/// on its way from before.
 @available(macOS 26.0, *)
 @MainActor
 final class VoiceSpeaker {
     private let audio: VoiceAudio
-    private let synthesizer = AVSpeechSynthesizer()
-    /// The voice it speaks with: the one for the call's language, changed
-    /// with the language (`speak(in:)`).
-    private(set) var voice: AVSpeechSynthesisVoice?
+    /// Apple's synthesizer: what makes every piece.
+    private let apple: AppleSpeechEngine
+    /// The Apple voice it speaks with: the one for the call's language,
+    /// changed with the language (`speak(in:)`).
+    var voice: AVSpeechSynthesisVoice? { apple.voice }
 
-    /// One piece of a reply, once it has been handed to the synthesizer.
+    /// One piece of a reply, once it has been handed to the engine.
     private struct Scheduled {
         let text: String
         let start: AVAudioFramePosition
@@ -32,7 +35,7 @@ final class VoiceSpeaker {
         let number: Int
         var inFlight = 0
         /// Where each word starts, in the player's frames from `start`, and
-        /// where it ends in `text`: the synthesizer's word markers.
+        /// where it ends in `text`: the engine's word marks, if it has them.
         var words: [Word] = []
     }
 
@@ -168,7 +171,7 @@ final class VoiceSpeaker {
     init(audio: VoiceAudio, language: String) {
         self.audio = audio
         self.language = language
-        self.voice = Self.chosenVoice(for: language)
+        self.apple = AppleSpeechEngine(voice: Self.chosenVoice(for: language))
     }
     /// The call's language code, for how a range or an arrow is read
     /// (`VoiceText.speakable`).
@@ -179,14 +182,14 @@ final class VoiceSpeaker {
     /// (`VoiceCall.chooseLanguage`), so no reply changes voice halfway.
     func speak(in language: String) {
         self.language = language
-        voice = Self.chosenVoice(for: language)
+        apple.voice = Self.chosenVoice(for: language)
     }
 
     /// The voice for `language` was chosen on the card's menu: taken at
     /// once when it is the call's language.
     func use(_ chosen: AVSpeechSynthesisVoice) {
         guard chosen.language.hasPrefix(language) else { return }
-        voice = chosen
+        apple.voice = chosen
     }
 
     /// What the voice has said lately, to tell its own words heard back
@@ -411,7 +414,7 @@ final class VoiceSpeaker {
         switchBegan = Date()
         lastProgress = Date()
         generation += 1
-        synthesizer.stopSpeaking(at: .immediate)
+        apple.cancel()
         making = false
         buffersInFlight = 0
         let cutAt = scheduled.firstIndex { $0.number > piecesOver }
@@ -666,7 +669,7 @@ final class VoiceSpeaker {
         breakCheck?.cancel()
         breakCheck = nil
         finishAfterSwitch = false
-        synthesizer.stopSpeaking(at: .immediate)
+        apple.cancel()
         audio.stopPlayer()
         waiting = []
         scheduled = []
@@ -713,55 +716,44 @@ final class VoiceSpeaker {
         guard !making, !isSwitching, !waiting.isEmpty else { return }
         making = true
         let (text, number) = waiting.removeFirst()
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice
         let generation = self.generation
         // Where it starts: after what is already scheduled, or now.
         let start = max(scheduled.last.map { $0.start + $0.frames } ?? 0, audio.playedFrames)
         scheduled.append(Scheduled(text: text, start: start, frames: 0, number: number))
         let index = scheduled.count - 1
         let chunker = Chunker(target: audio.playFormat)
-        let source = SourceFormat()
         let playRate = audio.playFormat.sampleRate
-        synthesizer.write(utterance, toBufferCallback: { [weak self] buffer in
-            // The synthesizer's own queue: converted and gathered here, so
+        let owner = WeakSpeaker(self)
+        apple.make(text, output: VoicePieceOutput(audio: { buffer in
+            // The engine's own thread: converted and gathered here, so
             // main sees a buffer every 100ms instead of every 10.
-            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
-            source.note(pcm.format)
-            let ended = pcm.frameLength == 0
-            let chunk = ended ? chunker.finish() : chunker.add(pcm)
-            guard chunk != nil || ended else { return }
+            guard let chunk = chunker.add(buffer) else { return }
             nonisolated(unsafe) let handed = chunk
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self?.received(handed, ended: ended, generation: generation, index: index)
+                    owner.speaker?.received(handed, ended: false, generation: generation, index: index)
                 }
             }
-        }, toMarkerCallback: { [weak self] markers in
-            // The same queue. A marker's offset is in bytes of the
-            // synthesizer's own audio (22.05 kHz mono float: 4 a frame),
-            // which comes before the marker, so its format is known here.
-            guard let (bytesPerFrame, rate) = source.format else { return }
-            let words: [(AVAudioFramePosition, NSRange)] = markers.filter { $0.mark == .word }.map {
-                let frame = Double($0.byteSampleOffset) / bytesPerFrame
-                return (AVAudioFramePosition(frame * playRate / rate), $0.textRange)
-            }
-            guard !words.isEmpty else { return }
+        }, words: { marks, rate in
+            let words = marks.map { Word(offset: AVAudioFramePosition($0.frame * playRate / rate), end: $0.end) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self?.marked(words, generation: generation, index: index)
+                    owner.speaker?.marked(words, generation: generation, index: index)
                 }
             }
-        })
+        }, end: { _ in
+            nonisolated(unsafe) let handed = chunker.finish()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    owner.speaker?.received(handed, ended: true, generation: generation, index: index)
+                }
+            }
+        }))
     }
 
-    private func marked(_ words: [(AVAudioFramePosition, NSRange)], generation: Int, index: Int) {
+    private func marked(_ words: [Word], generation: Int, index: Int) {
         guard generation == self.generation, scheduled.indices.contains(index) else { return }
-        let text = scheduled[index].text
-        for (offset, range) in words {
-            guard let range = Range(range, in: text) else { continue }
-            scheduled[index].words.append(Word(offset: offset, end: range.upperBound))
-        }
+        scheduled[index].words.append(contentsOf: words)
     }
 
     private func received(_ chunk: AVAudioPCMBuffer?, ended: Bool, generation: Int, index: Int) {
@@ -919,23 +911,16 @@ final class VoiceSpeaker {
         } ?? AVSpeechSynthesisVoice(language: language)
     }
 }
-/// The synthesizer's own audio format, noted from its first buffer on its
-/// queue and read there by the marker callback.
-private final class SourceFormat: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: (bytesPerFrame: Double, rate: Double)?
-    func note(_ format: AVAudioFormat) {
-        lock.withLock {
-            guard stored == nil else { return }
-            let bytes = Double(format.streamDescription.pointee.mBytesPerFrame)
-            if bytes > 0 { stored = (bytes, format.sampleRate) }
-        }
-    }
-    var format: (bytesPerFrame: Double, rate: Double)? { lock.withLock { stored } }
+/// The speaker, held weakly by what an engine hands back on its own thread:
+/// a stop or the call's end lets it go while a piece is still being made.
+@available(macOS 26.0, *)
+private final class WeakSpeaker: Sendable {
+    weak let speaker: VoiceSpeaker?
+    init(_ speaker: VoiceSpeaker) { self.speaker = speaker }
 }
 
-/// Turns the synthesizer's small buffers into 100ms buffers in the player's
-/// format, on the synthesizer's queue, for one piece. One converter for the
+/// Turns an engine's buffers into 100ms buffers in the player's format, on
+/// the engine's own thread, for one piece. One converter for the
 /// whole piece, so the resampler's filter runs on across buffer edges, and
 /// flushed at its end so the last few milliseconds are not left inside it.
 /// The resampler at its best quality: 22.05 to 48kHz for Apple's voices.

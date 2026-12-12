@@ -116,6 +116,22 @@ sessions: windows are how work is set apart, never how a layout is built.
 Until 2026-11-26 this idea was "a fixed frame of four places", and the side
 column and the strip were places of their own (`docs/decisions.md`).
 
+**The details are the product.** What makes Wortel feel like itself is
+rarely a feature. It is where a fade ends, how a drag settles, whether a
+panel comes to rest in a corner or a few points off it, what a scroll does
+when it reaches the end. Each one is small enough to skip, and nobody would
+report it missing. Together they are the difference between an app that
+works and one people like to use, so they get real effort and are never
+left as finishing touches for later. An interaction is not done when it
+works. It is done when its edges have been thought through: where does what
+scrolls out go, and what cuts it off? What does letting go do? Where does it
+come to rest, and is that remembered? What happens at the smallest size, at
+the largest, at the edge of the screen, and when it is interrupted halfway?
+Anything that moves, resizes, scrolls or fades is asked those questions
+before it is shown, and looked at zoomed in. The limit is the rest of this
+page: a detail earns its place by making something clearer or calmer, never
+by being noticed for itself.
+
 **Glass for the frame, pages for the work.** The whole window sits on one
 behind-window material, so the desktop tints it. The titlebar band and the
 sidebar let that through. The terminal and the side column are opaque pages
@@ -731,6 +747,9 @@ are in the comments in `SidebarOutlineView.swift` and `Chrome.swift`.
 - Use the system's component and keep its behaviour.
 - Check light and dark, and on a wallpaper: the glass takes its colour.
 - Look at it zoomed in before calling it done.
+- Finish the edges of an interaction before calling it done: where a fade
+  ends, how a drag settles, where a thing comes to rest ("The details are
+  the product", above).
 
 **Don't**
 

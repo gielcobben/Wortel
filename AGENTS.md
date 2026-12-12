@@ -96,6 +96,11 @@ only for something decided once that truly differs per person, and each one is
 argued for in `docs/decisions.md`. What is flipped while working is a checkmark
 in the View menu.
 
+**The details are the product.** Where a fade ends, how a drag settles, where
+a panel comes to rest: these are what make Wortel feel like itself, and they
+get real effort. An interaction is not done when it works, it is done when its
+edges have been thought through (`DESIGN.md`, "The idea").
+
 **Cost tracks the window on screen**, not the size of the repository or the
 number of sessions.
 

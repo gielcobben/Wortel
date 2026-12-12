@@ -767,8 +767,13 @@ talking. For Claude Code, the whole last message is read from its transcript
 - Claude Code's permission prompts are answered in the terminal, not by voice.
 - The card is words first, as Live Voicemail shows a message being left,
   with one row under them (picked from sketches 2026-12-11): the turn being
-  spoken, 20pt semibold, one speaker's turn at a time (Claude's in the text
-  colour, the user's in grey), in a window three lines high: from the top
+  spoken, 20pt, one speaker's turn at a time (both in the text colour,
+  Claude's semibold and the user's regular: the two read apart by weight;
+  the grey the user's turns had until 2026-12-12 was 3.8:1 on the light
+  card, below the 4.5:1 body text needs, and the owner found it faded after
+  a call; a bar beside them and a medium weight were tried in renders, the
+  bar one thing too many on a small card, medium too close to semibold),
+  in a window three lines high: from the top
   left while the turn fits, then held to its bottom, earlier lines sliding
   up and out under a fade at the top that is there only then (at first it
   was held to the bottom from the first line, so a short turn sat low with
@@ -856,6 +861,25 @@ talking. For Claude Code, the whole last message is read from its transcript
   for the analyzer to consume audio up to the time it is given; in a call
   the microphone feeds it all along. Since 2026-12-11 a turn's end asks for
   it, bounded (above).
+- The card can be made bigger by its edges (2026-12-12, the owner's ask
+  after a call; `VoiceCallCard`'s edge bands, 5pt inside the card and 4pt
+  outside). Its sides make it wider, from 420 up to 720 or the screen's
+  width, the other side staying put; with the history open its top, and the
+  two top corners, make the history taller, a whole row at a time, up to
+  the menu bar or as many rows as the turns fill. The bottom never moves,
+  the body still moves the card, and a double-click on any edge puts it
+  back to 420 wide and nine rows. The width and the rows are two plain
+  numbers in UserDefaults (`VoiceCallCardWidth`,
+  `VoiceCallCardHistoryRows`), removed again at the standard size: not a
+  setting, nothing in Settings. The history doesn't close while an edge is
+  held; its 2 s start when it is let go. The resize pointer shows only over
+  an edge, with arrows only in the directions the card can still go, set
+  from the card's own tick when the pointer has moved. Nothing animates
+  while an edge is held, and VoiceOver isn't offered the edges: the card
+  works the same at any size. Proved off screen with events sent to the
+  real panel; a real trackpad, the pointer over a panel of an app in the
+  background, and a card saved wide opening on a smaller screen are the
+  owner's to try.
 - The card is small and quiet (2026-12-11): 420 wide, the turn being spoken
   sliding up on a 0.5 s spring as it wraps, its clip reaching 12pt past the
   text so a word blurring in at a line's end isn't cut off (before the
@@ -886,8 +910,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   and the row never move (`VoiceCallCard.resize`). Scrolled up over the
   card, it grows upwards into the call's earlier turns (`History`): nine
   rows at most, or the whole rows there is room for under the menu bar
-  (it doesn't open for fewer than four), the user's turns in grey, a 14pt
-  gap between turns, the live turn still coming in at the bottom; scrolled
+  (it doesn't open for fewer than four), the user's turns in regular weight
+  and the voice's semibold, a 14pt gap between turns, the live turn still coming in at the bottom; scrolled
   up, new words don't move what is being read. The scroll that opens it is
   the card's to its end, momentum included: passed on, it moved the turn as
   the card grew. It closes once it is back at the bottom with the pointer

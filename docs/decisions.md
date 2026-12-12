@@ -1253,6 +1253,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   most of the call so the card wouldn't change height, it was the space that
   looked reserved. Ringing and missed are the same two parts: what happened in
   the large text, Decline and Accept (or Close and Call Back) in the row.
+- **2026-12-12. The voice card is resized by its edges, and the user's
+  turns are in the text colour.** After a real call the owner found their
+  own turns faded and the card small. The size is direct: drag a side to
+  widen it (420 to 720), the top with the history open for more rows, and
+  double-click an edge to put it back. It is remembered as two numbers in
+  UserDefaults and is not a setting: nothing differs per person that a drag
+  doesn't say. The user's turns lose their grey (3.8:1 on the light card)
+  for the text colour in regular weight, against the voice's semibold.
 - **2026-12-12. The voice card scrolls back through the call, upwards, and
   closes by itself.** The owner tried to scroll up in their first call to
   reread what the voice had said. Scrolling up over the card grows it

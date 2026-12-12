@@ -168,6 +168,15 @@ Smart Turn heard it unfinished (a `held:` line) the turn waits for you,
 and goes on as one. Read the `level:` lines and `audio: input gain
 control ...` after the call.
 
+**The card, resized** (built 2026-12-12, proved off screen only). Drag a
+side of the card: it widens to that side, the pointer showing the resize
+arrows only over the edge. Scroll up to open the history and drag its top
+edge: more rows, one at a time, and it stays open while held. Double-click
+an edge: back to the standard size. End the call and start another: the
+size is as it was left. Try it with the card over another app's window,
+and on the second screen if there is one. Your own turns are in the text
+colour now, lighter in weight than the voice's.
+
 **After phase 4**: listed with its steps.
 
 ---

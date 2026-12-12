@@ -1205,9 +1205,11 @@ real gate and turn end. Debug builds only, as the call is.
     `speculation thrown why=`;
   - `echo dropped words=N`;
   - Smart Turn's (below), all at the close they are about:
-    `smart p= ms= heard=` (its answer), `smart pause wentOn= policy= why=
-    cutoff=yes|perhaps|no` (the user went on) and `smart turn ended= rule=
-    policy= why= cutoffs=` (the turn ended);
+    `smart p= ms= wait= asked= heard=` (its answer: the prediction, the
+    wait from the ask, the ask from the close, in ms), `smart pause
+    wentOn= would= why= late= cutoff=yes|perhaps|no` (the user went on)
+    and `smart turn ended= rule= would= why= late= cutoffs=` (the turn
+    ended), `would` the pause as deciding would have timed it;
   - `end seconds= dropped=` when it closes.
   The gate's lines are at the place the gate found; the rest at the moment
   the main thread acted, placed in the audio by `VoiceListener.audioNow`
@@ -1280,8 +1282,9 @@ and says how many of the call's own gate changes its gate found within
   `Resources/SmartTurn.mlpackage` (into the temp folder, again only when
   it changed) and the app's own `VoiceTurnDetector` runs it. Under each
   turn it prints each pause the model judged: `smart at the close 11.780:
-  p=7 (3 ms, 3.42 s heard), policy 3.000 s (incomplete)`. Then the turn
-  ends the policy would have made (`VoiceText.smartTurnPause`), and with a
+  p=7 (3 ms, 3.42 s heard), policy 3.000 s (incomplete)`, the pause timed
+  as deciding would (`VoiceText.smartTurnEnd`, the answer in after the
+  prediction). Then the turn ends the policy would have made, and with a
   marks file the marks are counted twice, for today's rule and for the
   policy. A recording at the model's 16 kHz only. In `--gate-only` it asks
   at every close the gate hears, on the turn's audio from its first sound
@@ -1535,8 +1538,11 @@ less (`../../docs/decisions.md`, 2026-12-12).
 - **When it is asked.** At each gate close after the turn has words, or
   when its first words come while that pause still runs (a short "yes"'s
   words often come after its own close); once a pause. Never on a sound
-  with no words, never on a close made by a change of device, never when
-  words under the gate's threshold restarted the pause, never in a
+  with no words, never while its words may still be the voice's echo
+  (heard while the voice was ducked, waiting for their final), never on a
+  close made by a change of device or on a pause whose end one held,
+  never when words under the gate's threshold restarted the pause, never
+  in a
   language not on its list (the call says so at its start), and not once
   4 s have passed since the close. It hears the turn from 0.2 s before its
   first sound up to the close, the last 8 s of it, zero-padded at the
@@ -1558,48 +1564,79 @@ less (`../../docs/decisions.md`, 2026-12-12).
   Deciding, a "complete" also counts as the words looking whole for a
   speculation (`VoiceText.wordsLookWhole`, `by=smart`), and a "not
   complete" holds one off on that close.
+- **When the pause would end, deciding** (`VoiceText.smartTurnEnd`,
+  tested): the word rule's pause until the answer is in, since the model
+  is asked only once the turn has words, which a short answer's often
+  bring 0.5 to 1 s after the close (and its answer takes the prediction,
+  and on a call's first turn perhaps the model's load). An answer in
+  before the rule's pause ran out: the policy's pause, but never before
+  the answer came. An answer at or after it: the rule's, as the turn's
+  end had begun by then and the answer changes nothing (`answer late`).
+  The deciding listener times its pause by this sum, and the watching
+  log reports it, so the two can't drift (2026-12-12; the first lines
+  counted from the close as if the answer were always in, and overstated
+  what it would save by up to the whole wait for it).
 - **Its lines**, at `.notice` in the `voice-call` category, numbers and
   fixed words only:
   - at the call's start, `smart-turn: on for this call, watching only`
     (or `deciding the pause`; `, but not in this language: the word rule
     decides`) and `smart-turn: the model loaded in 120 ms, warmed up in 70
     ms` (the first load after a build is about a second);
-  - for each turn handed on with a judged pause:
+  - one line for each pause of a turn, once it is over (the user went on,
+    or the turn ended). From the check below, a "yes" whose words came
+    after its close:
 
     ```
-    smart-turn: turn ended 716 ms after its last close (today's pause 700 ms),
-    the policy's pause 3000 ms (incomplete): would have kept the user waiting
-    2300 ms longer; would-be cut-offs 0; pauses: 1) p=6 (14 ms, 3.42 s heard),
-    policy 3000 ms incomplete, went on at 1200 ms: kept; 2) p=15 (14 ms,
-    5.54 s heard), policy 3000 ms incomplete, went on at 100 ms: kept; 3)
-    p=161 (10 ms, 7.34 s heard), policy 3000 ms incomplete, ended
+    smart-turn: pause 1: p=885, asked 602 ms after the close, answered 16 ms
+    later (prediction 16 ms, 0.88 s heard); policy 500 ms complete, deciding
+    it would end 619 ms after the close; turn ended
     ```
 
-    (one line in the log; from the check below, a turn of "First I want
-    to look at the failing test, and then", a pause, "Thanks, that is all I
-    needed for now.")
+    `p` is the answer in thousandths; `asked` when the model was asked,
+    from the close (at the close, or when the turn's first words came);
+    `answered ... later` the wait for the answer, which is the prediction
+    unless it queued behind the model's load; `heard` how much of the turn
+    it had. Without an answer, `p=-` and why: `no words`, `not answered
+    yet` (the turn ended first), `no answer` (the model failed), `too
+    late`, `language`, `device change`. Then the policy's pause and when
+    the pause would have run out, deciding, from the close (`answer late`
+    when it came after today's pause had run out). Last, what became of
+    it: `turn ended`, or `went on at N ms` and `kept`; `would have cut
+    off` when the pause, deciding, had run out by then and today's hadn't;
+    `would perhaps have cut off` when both had and only the wait for
+    recognition kept the turn (deciding would have started that wait
+    sooner). A pause whose end a change of device held (its end waited for
+    the microphone and then started again) says `a device change held its
+    end, not counted` and counts in no total.
+  - then one line for the turn:
+
+    ```
+    smart-turn: turn of 1 pause ended 708 ms after its last close; today's
+    pause 700 ms, deciding 619 ms (complete): would have saved 81 ms;
+    would-be cut-offs 0
+    ```
 
     `ended` is from the last close to the turn handed on (today's pause
     and the wait for recognition after it), `today's pause` the word
-    rule's, `the policy's pause` what the policy would have waited and
-    why. `saved` or `kept the user waiting` is the difference of the two
-    pauses, the wait for recognition taken to be the same. Each pause of
-    the turn follows: `p` the model's answer in thousandths, how long the
-    judgement took and how much of the turn it heard, or `p=-` and why not
-    (`no words`, `no answer`, `device change`, `too late`, `language`),
-    the policy's pause, and when the user went on: `would have cut off`
-    when the policy's pause had run out by then and today's hadn't;
-    `perhaps` when both had and only the wait for recognition kept the
-    turn (the policy's would have started that wait sooner).
+    rule's, `deciding` when the pause would have run out once it decides,
+    and why (`, answer late` when the answer came after today's pause had
+    run out: then the same). `saved` or `kept the user waiting` is the
+    difference, the wait for recognition taken to be the same. On the
+    same turn the first lines said `would have saved 200 ms`: they didn't
+    count the 619 ms the answer took to come.
   - at the call's end: `smart-turn: the call, 5 turns, 8 pauses judged,
-    would have cut off 0 (perhaps 0 more), would have saved 800 ms and kept
-    the user waiting 2300 ms longer, a judgement took 13 ms (median)`.
+    would have cut off 0 (perhaps 0 more), 0 turns' answers late, would
+    have saved 681 ms and kept the user waiting 2300 ms longer, a
+    judgement took 13 ms (median)`.
 
-  The recording's events have the same as `smart` lines (above).
+  The recording's events have the same as `smart` lines (above). Nothing
+  of a turn's pauses is kept once its line is written, so a long turn
+  costs nothing and no line grows with it.
 - **To turn it on**: `static let smartTurnActs = true` in
-  `VoiceListener.swift`, and build. The pause is then the policy's, its
-  "complete" may start a speculation, and the lines are the same (`ended`
-  is then the policy's pause plus the wait).
+  `VoiceListener.swift`, and build, once the list in the plan's step 6 is
+  through. The pause is then `VoiceText.smartTurnEnd`'s, its "complete"
+  may start a speculation, and the lines are the same (`ended` is then the
+  pause, deciding, plus the wait).
 - **Memory** (2026-12-12, the process's footprint, in programs, not the
   app): on the listener's own path 7 MB before the call, 28 to 32 MB with
   the detector loaded and through the call, 21 to 25 MB after it (two
@@ -1624,6 +1661,18 @@ less (`../../docs/decisions.md`, 2026-12-12).
   close, and a 3 s wait carrying the pause after "Thanks, that is all I
   needed for now", which the model heard as not complete, into the next
   turn). Not yet in a call.
+
+  Again after the lines were corrected (2026-12-12, same program and
+  recording): with `smartTurnActs` false every pause scheduled, every turn
+  end's kind and words and every text were again those of a run without
+  the model; the "yes" (asked 602 ms after its close, answered 16 ms
+  later) now says deciding would end it 619 ms after the close and save
+  81 ms, where the first lines said 500 ms and 200 ms; the call's saving
+  went from 800 ms to 681 ms. With `smartTurnActs` true that turn ended
+  619 ms after its close, as the line said it would. With the "yes"'s
+  words held back past the rule's 0.7 s, the turn ended on the rule and
+  its pause said `not answered yet`. A change of device while a pause was
+  pending made its line say `a device change held its end, not counted`.
 
 ## What was measured
 

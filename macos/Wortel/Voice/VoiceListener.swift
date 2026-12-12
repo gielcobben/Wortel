@@ -114,26 +114,39 @@ final class VoiceListener {
     /// `VoiceText.smartTurnPreRoll`, never the turn before or the voice.
     private var turnSoundStart: Double?
     /// The pause in progress as Smart Turn judges it, beside the word rule:
-    /// its number, where the gate closed (in the fed audio) and when,
-    /// whether the model was asked, its answer, and when today's pause and
-    /// the policy's run out (`notePolicy`). Nil while the gate is open,
-    /// and when there is no detector.
+    /// its number, where the gate closed (in the fed audio) and when, when
+    /// the model was asked and why not, its answer and when it came,
+    /// whether a change of device held its end, and as last timed
+    /// (`notePolicy`) where the pause began, the word rule's pause and the
+    /// policy. Nil while the gate is open, and when there is no detector.
     private struct Judged {
         let id: Int
         let close: Double
         let closedAt: Date
-        var asked = false
+        var asked: Date?
         var skipped: String?
         var answer: VoiceTurnDetector.Answer?
-        var ruleEnds: Date?
+        var answeredAt: Date?
+        var switched = false
+        var started: Date?
+        var rule: TimeInterval?
         var policy: VoiceText.SmartTurnPause?
-        var policyEnds: Date?
+
+        /// When the pause runs out by the word rule, and when it would once
+        /// Smart Turn decides: the one sum the deciding listener times its
+        /// pause by (`VoiceText.smartTurnEnd`).
+        var ends: (rule: Date, smart: Date, end: VoiceText.SmartTurnEnd)? {
+            guard let started, let rule else { return nil }
+            let end = VoiceText.smartTurnEnd(rule: rule, policy: policy,
+                                             answeredAfter: answeredAt.map { $0.timeIntervalSince(started) })
+            return (started.addingTimeInterval(rule), started.addingTimeInterval(end.seconds), end)
+        }
     }
     private var judging: Judged?
     private var judgings = 0
-    /// The turn's pauses, judged and over, as their part of its
-    /// `smart-turn:` line, and its would-be cut-offs.
-    private var judgedPauses: [String] = []
+    /// The turn's pauses logged so far (each its own line, `logPause`), and
+    /// its would-be cut-offs: counts only, so a long turn keeps nothing.
+    private var turnPauses = 0
     private var turnCutOffs = 0
     /// The call's totals, for the line at its end.
     private var smartTotals = SmartTotals()
@@ -142,9 +155,12 @@ final class VoiceListener {
         var judged = 0
         var cutOffs = 0
         var maybeCutOffs = 0
+        var late = 0
         var saved: TimeInterval = 0
         var cost: TimeInterval = 0
+        /// Judgement times for the median, the first `tookKept` of them.
         var took: [TimeInterval] = []
+        static let tookKept = 4096
     }
 
     /// The words of the turn so far, and which results are of a turn
@@ -477,6 +493,13 @@ final class VoiceListener {
         mark("device change")
         afterCut.value = true
         audioSwitching = true
+        // Smart Turn: a pause whose end the switch holds isn't timed as the
+        // user's (its end waits for the microphone, then starts again), so
+        // it is not asked about if it wasn't yet, and not counted.
+        if judging != nil {
+            judging?.switched = true
+            if judging?.asked == nil, judging?.skipped == nil { judging?.skipped = "device change" }
+        }
         guard talking else { return }
         VoiceAudio.log.notice("audio: the gate was open at the change, closed there")
         // Not a sound without words: its words were cut off. Closed where
@@ -491,6 +514,8 @@ final class VoiceListener {
         cutting = false
     }
     private var cutting = false
+    /// In `received`, while a turn is handed on again for its late words.
+    private var handingOnAgain = false
     /// Between `cut` and `carriedOn`: a turn's end waits.
     private var audioSwitching = false
 
@@ -863,7 +888,9 @@ final class VoiceListener {
             // so it is handed on again at once, whole.
             stopCatchingUp()
             pauseFrom = nil
+            handingOnAgain = true
             handOn()
+            handingOnAgain = false
             return
         }
         if let from = pauseFrom {
@@ -972,7 +999,8 @@ final class VoiceListener {
         // a quarter second of quiet (`VoiceText.Gate.closeAfter`).
         let rule = VoiceText.pauseToEndTurn(after: currentTurn) * VoiceSettings.pause.scale
         // Smart Turn's policy is worked out beside it, and is the pause
-        // only once it decides.
+        // only once it decides: by `VoiceText.smartTurnEnd`, the same sum
+        // its watching lines report.
         let smart = notePolicy(started: started, rule: rule)
         let pause = Self.smartTurnActs ? smart?.seconds ?? rule : rule
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, pause - Date().timeIntervalSince(started)), execute: work)
@@ -1173,13 +1201,10 @@ final class VoiceListener {
         }
         mark("turn end kind=\(timing.lateWords != nil ? "late" : "normal") words=\(VoiceText.words(turn).count)")
         VoiceAudio.log.notice("timing: turn \(self.timing.summary(), privacy: .public)")
-        if timing.lateWords != nil, timing.stoppedAt == nil {
-            // Handed on again for its late words: Smart Turn's line was the
-            // first hand-on's, and what it holds now is a sound since.
-            forgetJudging(soundStart: nil)
-        } else {
-            logSmartTurn()
-        }
+        // Handed on again for its late words: Smart Turn's lines were the
+        // first hand-on's, and what it holds now (a pause, where a sound
+        // began) is a sound's since, left to that sound's turn.
+        if !handingOnAgain { logSmartTurn() }
         // A turn handed on again for its late words (`received`) has no
         // close of its own: it ended where it did the first time.
         let first = timing.lateWords != nil && timing.stoppedAt == nil ? lastHandOn?.end : nil
@@ -1217,19 +1242,24 @@ final class VoiceListener {
         guard detector != nil else { return }
         judgings += 1
         judging = Judged(id: judgings, close: close, closedAt: gateClosedAt ?? Date())
-        if cutting { judging?.skipped = "device change" }
+        if cutting {
+            judging?.skipped = "device change"
+            judging?.switched = true
+        }
     }
 
     /// Asks the model about the pause in progress, once: at its close if the
     /// turn has words by then, or when its first words come while the pause
     /// still runs from that close. Never before the turn has words: on a
-    /// sound that isn't speech the model's answer means nothing. It hears
-    /// the turn from its first sound up to the close, the last 8 s of it,
-    /// whenever it is asked (`VoiceTurnDetector.complete`), so a late ask
-    /// hears what an ask at the close would have.
+    /// sound that isn't speech the model's answer means nothing; nor while
+    /// they may still be the voice's own echo (`echoUndecided`, waiting for
+    /// a final). It hears the turn from its first sound up to the close,
+    /// the last 8 s of it, whenever it is asked
+    /// (`VoiceTurnDetector.complete`), so a late ask hears what an ask at
+    /// the close would have.
     private func askSmartTurn() {
-        guard let detector, let judged = judging, !judged.asked, judged.skipped == nil, !talking,
-              pauseFrom == judged.close, restartedThrough == nil, smartTurnLanguage,
+        guard let detector, let judged = judging, judged.asked == nil, judged.skipped == nil, !talking,
+              pauseFrom == judged.close, restartedThrough == nil, smartTurnLanguage, !echoUndecided,
               !VoiceText.words(currentTurn).isEmpty, let soundStart = turnSoundStart else { return }
         let rate = Double(VoiceTurnDetector.sampleRate)
         // The ring keeps 4 s more than the window: past that, the close's
@@ -1238,7 +1268,7 @@ final class VoiceListener {
             judging?.skipped = "too late"
             return
         }
-        judging?.asked = true
+        judging?.asked = Date()
         let from = Int(((soundStart - VoiceText.smartTurnPreRoll - detectorBase) * rate).rounded())
         let through = Int(((judged.close - detectorBase) * rate).rounded())
         let id = judged.id
@@ -1248,16 +1278,20 @@ final class VoiceListener {
     /// The model's answer for pause `id`, if that pause is still the one in
     /// progress (the user may have gone on first). Watching, it only notes
     /// what the policy would do; deciding, the pause is timed again with it
-    /// and a "complete" may start a speculation (`considerWhole`).
+    /// and a "complete" may start a speculation (`considerWhole`). Either
+    /// way through `notePolicy`, so what the log says deciding would do is
+    /// what deciding does.
     private func answered(id: Int, _ answer: VoiceTurnDetector.Answer?) {
         guard judging?.id == id, let judged = judging else { return }
         guard let answer else {
             judging?.skipped = "no answer"
             return
         }
+        let now = Date()
         judging?.answer = answer
+        judging?.answeredAt = now
         smartTotals.judged += 1
-        smartTotals.took.append(answer.seconds)
+        if smartTotals.took.count < SmartTotals.tookKept { smartTotals.took.append(answer.seconds) }
         if let started = pauseStartedAt {
             if Self.smartTurnActs, catchingUp == nil {
                 timeEndOfTurn()
@@ -1265,99 +1299,134 @@ final class VoiceListener {
                 _ = notePolicy(started: started, rule: VoiceText.pauseToEndTurn(after: currentTurn) * VoiceSettings.pause.scale)
             }
         }
-        mark(String(format: "smart p=%d ms=%d heard=%.2f", VoiceText.perMille(answer.probability),
-                    Int((answer.seconds * 1000).rounded()), answer.heard), at: judged.close)
+        let asked = judged.asked.map { now.timeIntervalSince($0) } ?? 0
+        let askedAfter = judged.asked.map { $0.timeIntervalSince(judged.closedAt) } ?? 0
+        mark(String(format: "smart p=%d ms=%d wait=%d asked=%d heard=%.2f", VoiceText.perMille(answer.probability),
+                    Self.whole(answer.seconds), Self.whole(asked), Self.whole(askedAfter), answer.heard),
+             at: judged.close)
         if Self.smartTurnActs { considerWhole() }
     }
 
     /// What the policy makes of the pause in progress now, beside the word
-    /// rule's `rule`, both from `started` (`timeEndOfTurn`): noted for the
-    /// `smart-turn:` line, and returned for when it decides. Nil when the
-    /// pause doesn't run from the close being judged. After words that
-    /// restarted the pause (someone going on under the gate's threshold)
-    /// the close's judgement no longer stands, and the word rule decides.
-    private func notePolicy(started: Date, rule: TimeInterval) -> VoiceText.SmartTurnPause? {
+    /// rule's `rule`, both from `started` (`timeEndOfTurn`), and when the
+    /// pause runs out once it decides (`VoiceText.smartTurnEnd`, the answer's
+    /// arrival counted): noted for the `smart-turn:` lines, and returned
+    /// for when it decides. Nil when the pause doesn't run from the close
+    /// being judged. After words that restarted the pause (someone going on
+    /// under the gate's threshold) the close's judgement no longer stands,
+    /// and the word rule decides.
+    private func notePolicy(started: Date, rule: TimeInterval) -> VoiceText.SmartTurnEnd? {
         guard let judged = judging, pauseFrom == judged.close else { return nil }
         let turn = currentTurn
         let pause = VoiceText.smartTurnPause(probability: restartedThrough == nil ? judged.answer?.probability : nil,
                                              wordsUnfinished: VoiceText.pauseToEndTurn(after: turn) > VoiceText.turnPause,
                                              speechHeard: !VoiceText.words(turn).isEmpty, languageHeard: smartTurnLanguage,
                                              scale: VoiceSettings.pause.scale)
-        judging?.ruleEnds = started.addingTimeInterval(rule)
+        judging?.started = started
+        judging?.rule = rule
         judging?.policy = pause
-        judging?.policyEnds = started.addingTimeInterval(pause.seconds)
-        return pause
+        return judging?.ends?.end
     }
 
-    /// The judged pause, as its part of the turn's line: the answer (in
-    /// thousandths, how long it took, how much of the turn it heard) or why
-    /// there is none, and the policy's pause.
-    private static func describe(_ judged: Judged) -> String {
-        var part: String
-        if let answer = judged.answer {
-            part = String(format: "p=%d (%d ms, %.2f s heard)", VoiceText.perMille(answer.probability),
-                          Int((answer.seconds * 1000).rounded()), answer.heard)
-        } else {
-            part = "p=- (\(judged.skipped ?? judged.policy?.why.rawValue ?? "not asked"))"
-        }
-        if let policy = judged.policy { part += ", policy \(ms(policy.seconds)) \(policy.why.rawValue)" }
-        return part
-    }
+    /// "1 pause", "3 pauses".
+    private static func pauses(_ count: Int) -> String { count == 1 ? "1 pause" : "\(count) pauses" }
 
-    /// The user went on (the gate opened) in the pause being judged: had
-    /// the policy's pause run out by now, it would have handed the turn on
-    /// and cut them off. When today's pause had run out too, today's turn
-    /// was waiting for recognition to catch up, which kept it; the policy's
-    /// would have started that wait sooner, and may or may not have.
-    private func wentOn() {
-        guard let judged = judging else { return }
-        judging = nil
-        let now = Date()
-        var part = Self.describe(judged) + ", went on at \(Self.ms(now.timeIntervalSince(judged.closedAt)))"
-        let policyRanOut = judged.policyEnds.map { $0 <= now } ?? false
-        let ruleRanOut = judged.ruleEnds.map { $0 <= now } ?? false
-        let cutOff: String
-        if policyRanOut, !ruleRanOut {
-            turnCutOffs += 1
-            smartTotals.cutOffs += 1
-            part += ": would have cut off"
-            cutOff = "yes"
-        } else if policyRanOut, let policy = judged.policyEnds, let rule = judged.ruleEnds, policy < rule {
-            smartTotals.maybeCutOffs += 1
-            part += ": would perhaps have cut off (today's pause had run out too, recognition's catch-up kept it)"
-            cutOff = "perhaps"
-        } else {
-            part += ": kept"
-            cutOff = "no"
-        }
-        judgedPauses.append(part)
-        mark(String(format: "smart pause wentOn=%.3f policy=%.3f why=%@ cutoff=%@", now.timeIntervalSince(judged.closedAt),
-                    judged.policy?.seconds ?? -1, Self.word(judged.policy?.why), cutOff), at: judged.close)
-    }
+    /// Milliseconds, whole, for a recording's events.
+    private static func whole(_ seconds: TimeInterval) -> Int { Int((seconds * 1000).rounded()) }
 
     /// A reason as one word, for a recording's events.
     private static func word(_ why: VoiceText.SmartTurnWhy?) -> String {
         (why?.rawValue ?? "-").replacingOccurrences(of: " ", with: "-")
     }
 
-    /// The turn is handed on with words: one line of what Smart Turn judged
-    /// at each of its pauses and what the policy would have done, against
-    /// what the word rule did. Times are from the last pause's close: when
-    /// the turn ended (the pause and the wait for recognition after it),
-    /// when today's pause ran out, and when the policy's would have; what
-    /// it would have saved or cost is the difference of the two pauses, the
-    /// wait for recognition taken to be the same.
+    /// One pause of the turn, over: its own short line, at `.notice`.
+    /// The model's answer in thousandths, when it was asked (after the
+    /// close) and how long its answer took to come (the prediction, and on
+    /// a call's first turn perhaps the model's load), the prediction alone
+    /// and how much of the turn it heard; or why there is none. Then the
+    /// policy's pause and when the pause would run out once it decides,
+    /// from the close, `answer late` when the answer came only after
+    /// today's pause had run out; then what became of it (`outcome`).
+    private func logPause(_ judged: Judged, _ outcome: String) {
+        turnPauses += 1
+        var line = "smart-turn: pause \(turnPauses)"
+        if judged.switched {
+            line += ": a device change held its end, not counted"
+            VoiceAudio.log.notice("\(line, privacy: .public); \(outcome, privacy: .public)")
+            return
+        }
+        if let answer = judged.answer, let asked = judged.asked, let answeredAt = judged.answeredAt {
+            line += ": p=\(VoiceText.perMille(answer.probability)), asked \(Self.ms(asked.timeIntervalSince(judged.closedAt))) after the close, answered \(Self.ms(answeredAt.timeIntervalSince(asked))) later (prediction \(Self.ms(answer.seconds)), "
+            line += String(format: "%.2f s heard)", answer.heard)
+        } else {
+            line += ": p=- (\(judged.skipped ?? (judged.asked != nil ? "not answered yet" : judged.policy?.why.rawValue ?? "not asked")))"
+        }
+        if let policy = judged.policy, let ends = judged.ends {
+            line += "; policy \(Self.ms(policy.seconds)) \(policy.why.rawValue), deciding it would end \(Self.ms(ends.smart.timeIntervalSince(judged.closedAt))) after the close"
+            if ends.end.late { line += " (answer late)" }
+        }
+        VoiceAudio.log.notice("\(line, privacy: .public); \(outcome, privacy: .public)")
+    }
+
+    /// The user went on (the gate opened) in the pause being judged: had
+    /// the pause as deciding would have timed it run out by now, it would
+    /// have handed the turn on and cut them off. When today's pause had run
+    /// out too, today's turn was waiting for recognition to catch up, which
+    /// kept it; deciding would have started that wait sooner, and may or
+    /// may not have.
+    private func wentOn() {
+        guard let judged = judging else { return }
+        judging = nil
+        let now = Date()
+        let after = now.timeIntervalSince(judged.closedAt)
+        var outcome = "went on at \(Self.ms(after))"
+        let cutOff: String
+        if judged.switched {
+            cutOff = "no"
+        } else if let ends = judged.ends, ends.smart <= now, ends.rule > now {
+            turnCutOffs += 1
+            smartTotals.cutOffs += 1
+            outcome += ": would have cut off"
+            cutOff = "yes"
+        } else if let ends = judged.ends, ends.smart <= now, ends.smart < ends.rule {
+            smartTotals.maybeCutOffs += 1
+            outcome += ": would perhaps have cut off (today's pause had run out too, recognition's catch-up kept it)"
+            cutOff = "perhaps"
+        } else {
+            outcome += ": kept"
+            cutOff = "no"
+        }
+        logPause(judged, outcome)
+        mark(String(format: "smart pause wentOn=%.3f would=%.3f why=%@ late=%@ cutoff=%@", after,
+                    judged.ends.map { $0.smart.timeIntervalSince(judged.closedAt) } ?? -1,
+                    Self.word(judged.policy?.why), judged.ends?.end.late == true ? "yes" : "no", cutOff),
+             at: judged.close)
+    }
+
+    /// The turn is handed on with words: its last pause's line, then one
+    /// short line for the turn against what the word rule did. Times are
+    /// from the last pause's close: when the turn ended (the pause and the
+    /// wait for recognition after it), when today's pause ran out, and when
+    /// it would have, deciding (`VoiceText.smartTurnEnd`); what it would
+    /// have saved or cost is the difference, the wait for recognition taken
+    /// to be the same.
     private func logSmartTurn() {
         defer { forgetJudging(soundStart: nil) }
-        guard detector != nil, judging != nil || !judgedPauses.isEmpty else { return }
-        var line = "smart-turn: turn"
-        var parts = judgedPauses
-        if let judged = judging, let ruleEnds = judged.ruleEnds, let policy = judged.policy, let policyEnds = judged.policyEnds {
+        guard detector != nil, judging != nil || turnPauses > 0 else { return }
+        var line: String
+        if let judged = judging, judged.switched {
+            logPause(judged, "turn ended")
+            line = "smart-turn: turn of \(Self.pauses(turnPauses)) ended after a device change held its end: not counted"
+        } else if let judged = judging, let ends = judged.ends, let policy = judged.policy {
+            logPause(judged, "turn ended")
             let ended = Date().timeIntervalSince(judged.closedAt)
-            let rule = ruleEnds.timeIntervalSince(judged.closedAt)
-            let would = policyEnds.timeIntervalSince(judged.closedAt)
+            let rule = ends.rule.timeIntervalSince(judged.closedAt)
+            let would = ends.smart.timeIntervalSince(judged.closedAt)
             let difference = rule - would
-            line += " ended \(Self.ms(ended)) after its last close (today's pause \(Self.ms(rule))), the policy's pause \(Self.ms(would)) (\(policy.why.rawValue)): "
+            line = "smart-turn: turn of \(Self.pauses(turnPauses)) ended \(Self.ms(ended)) after its last close; today's pause \(Self.ms(rule)), deciding \(Self.ms(would)) (\(policy.why.rawValue)\(ends.end.late ? ", answer late" : "")): "
+            if ends.end.late {
+                smartTotals.late += 1
+            }
             if difference >= 0.0005 {
                 line += "would have saved \(Self.ms(difference))"
                 smartTotals.saved += difference
@@ -1367,14 +1436,14 @@ final class VoiceListener {
             } else {
                 line += "the same"
             }
-            mark(String(format: "smart turn ended=%.3f rule=%.3f policy=%.3f why=%@ cutoffs=%d", ended, rule, would,
-                        Self.word(policy.why), turnCutOffs), at: judged.close)
-            parts.append(Self.describe(judged) + ", ended")
+            mark(String(format: "smart turn ended=%.3f rule=%.3f would=%.3f why=%@ late=%@ cutoffs=%d", ended, rule, would,
+                        Self.word(policy.why), ends.end.late ? "yes" : "no", turnCutOffs), at: judged.close)
         } else {
-            line += " ended with no pause of its own being judged (words under the gate's threshold): the word rule's"
+            if let judged = judging { logPause(judged, "turn ended") }
+            line = "smart-turn: turn of \(Self.pauses(turnPauses)) ended with no pause of its own judged (words under the gate's threshold): the word rule's"
         }
         smartTotals.turns += 1
-        line += "; would-be cut-offs \(turnCutOffs); pauses: " + parts.enumerated().map { "\($0.offset + 1)) \($0.element)" }.joined(separator: "; ")
+        line += "; would-be cut-offs \(turnCutOffs)"
         VoiceAudio.log.notice("\(line, privacy: .public)")
     }
 
@@ -1383,21 +1452,22 @@ final class VoiceListener {
     /// sound began, if the gate is open on it.
     private func forgetJudging(soundStart: Double?) {
         judging = nil
-        judgedPauses = []
+        turnPauses = 0
         turnCutOffs = 0
         turnSoundStart = soundStart
     }
 
     /// The call's line, at its end: turns, pauses judged, would-be
-    /// cut-offs, the time the policy would have saved and cost, and how
-    /// long a judgement took (the median).
+    /// cut-offs, answers that came too late to change a turn's end, the
+    /// time deciding would have saved and cost, and how long a judgement
+    /// took (the median).
     private func logSmartTotals() {
         guard detector != nil, smartTotals.turns > 0 || smartTotals.judged > 0 else { return }
         let took = smartTotals.took.sorted()
         let median = took.isEmpty ? "-" : Self.ms(took.count % 2 == 1 ? took[took.count / 2]
                                                   : (took[took.count / 2 - 1] + took[took.count / 2]) / 2)
         let totals = smartTotals
-        VoiceAudio.log.notice("smart-turn: the call, \(totals.turns, privacy: .public) turns, \(totals.judged, privacy: .public) pauses judged, would have cut off \(totals.cutOffs, privacy: .public) (perhaps \(totals.maybeCutOffs, privacy: .public) more), would have saved \(Self.ms(totals.saved), privacy: .public) and kept the user waiting \(Self.ms(totals.cost), privacy: .public) longer, a judgement took \(median, privacy: .public) (median)")
+        VoiceAudio.log.notice("smart-turn: the call, \(totals.turns, privacy: .public) turns, \(totals.judged, privacy: .public) pauses judged, would have cut off \(totals.cutOffs, privacy: .public) (perhaps \(totals.maybeCutOffs, privacy: .public) more), \(totals.late, privacy: .public) turns' answers late, would have saved \(Self.ms(totals.saved), privacy: .public) and kept the user waiting \(Self.ms(totals.cost), privacy: .public) longer, a judgement took \(median, privacy: .public) (median)")
         smartTotals = SmartTotals()
     }
 

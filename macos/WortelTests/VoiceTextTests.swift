@@ -559,6 +559,35 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(pause(0.99, language: false).byModel)
     }
 
+    /// When the pause runs out once the model decides: never before its
+    /// answer, and the rule's when the answer is missing or late.
+    func testSmartTurnEnd() {
+        let complete = VoiceText.SmartTurnPause(seconds: 0.5, why: .complete)
+        let incomplete = VoiceText.SmartTurnPause(seconds: 3, why: .incomplete)
+        let noAnswer = VoiceText.SmartTurnPause(seconds: 0.7, why: .noAnswer)
+        func end(_ rule: TimeInterval, _ policy: VoiceText.SmartTurnPause?, _ after: TimeInterval?)
+            -> VoiceText.SmartTurnEnd {
+            VoiceText.smartTurnEnd(rule: rule, policy: policy, answeredAfter: after)
+        }
+        // In before the policy's pause ran out: the policy's.
+        XCTAssertEqual(end(0.7, complete, 0.02), .init(seconds: 0.5, late: false))
+        XCTAssertEqual(end(0.7, incomplete, 0.02), .init(seconds: 3, late: false))
+        // In after the policy's pause, before the rule's: as it arrives.
+        XCTAssertEqual(end(0.7, complete, 0.62), .init(seconds: 0.62, late: false))
+        // Not complete, answered late in the rule's pause: still the wait.
+        XCTAssertEqual(end(0.7, incomplete, 0.65), .init(seconds: 3, late: false))
+        // At or after the rule's pause ran out: the rule's, whatever it said.
+        XCTAssertEqual(end(0.7, complete, 0.7), .init(seconds: 0.7, late: true))
+        XCTAssertEqual(end(0.7, complete, 1.1), .init(seconds: 0.7, late: true))
+        XCTAssertEqual(end(0.7, incomplete, 1.1), .init(seconds: 0.7, late: true))
+        XCTAssertEqual(end(1.5, complete, 1.1), .init(seconds: 1.1, late: false))
+        // No answer, or no policy: the rule's.
+        XCTAssertEqual(end(0.7, complete, nil), .init(seconds: 0.7, late: false))
+        XCTAssertEqual(end(0.7, nil, 0.1), .init(seconds: 0.7, late: false))
+        // A policy that is the rule's own pause stays that.
+        XCTAssertEqual(end(0.7, noAnswer, 0.1), .init(seconds: 0.7, late: false))
+    }
+
     /// Its languages by code, from the recogniser's identifiers.
     func testSmartTurnLanguages() {
         for identifier in ["en-US", "en_GB", "nl-NL", "nl", "de-DE", "zh-Hans-CN", "nb-NO", "pt-BR"] {

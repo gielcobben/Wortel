@@ -309,9 +309,13 @@ func judge(_ smart: Smart, from: Double, close: Double, heardAt: Double, scale: 
     }
     let policy = VoiceText.smartTurnPause(probability: answer?.probability, wordsUnfinished: false, speechHeard: true,
                                           languageHeard: smart.languageHeard, scale: scale)
+    // As deciding times it (`VoiceText.smartTurnEnd`): asked at the close,
+    // here the answer comes after the prediction alone.
+    let rule = VoiceText.pauseToEndTurn(after: "") * scale
+    let end = VoiceText.smartTurnEnd(rule: rule, policy: policy, answeredAfter: answer?.seconds)
     return Judgement(close: close, heardAt: heardAt, probability: answer.map { VoiceText.perMille($0.probability) },
                      took: answer.map { Int(($0.seconds * 1000).rounded()) }, heard: answer?.heard,
-                     policy: policy.seconds, why: policy.why.rawValue)
+                     policy: end.seconds, why: policy.why.rawValue + (end.late ? ", answer late" : ""))
 }
 
 // MARK: - Full: the real listener
@@ -352,7 +356,7 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         } else if event.hasPrefix("smart pause") || event.hasPrefix("smart turn") {
             // The policy's pause for the pause judged at `at`; it ends a turn
             // there when it would have cut the user off, or the turn ended.
-            let policy = value("policy").flatMap(Double.init)
+            let policy = value("would").flatMap(Double.init)
             if let index = judgements.lastIndex(where: { abs($0.close - at) < 1e-6 }) {
                 judgements[index].policy = policy
                 judgements[index].why = value("why")

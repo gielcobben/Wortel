@@ -960,6 +960,34 @@ enum VoiceText {
         return SmartTurnPause(seconds: min(rule, max(smartTurnGrace * scale, smartTurnFloor)), why: .complete)
     }
 
+    /// When the pause runs out once Smart Turn decides it, from where it
+    /// began: the one sum both the deciding listener and its watching log
+    /// use, so what the log says it would have done is what it does.
+    ///
+    /// The pause is the word rule's (`rule`) until the answer is in: the
+    /// model is asked only once the turn has words, which a short answer's
+    /// often bring 0.5 to 1 s after the close, and its answer takes the
+    /// prediction, and on a call's first turn perhaps the model's load.
+    /// - No answer by the time the pause ends (`answeredAfter` nil): the
+    ///   rule's.
+    /// - An answer at or after the rule's pause ran out (`late`): the rule's.
+    ///   The turn's end had begun by then (the wait for recognition, or the
+    ///   hand-on), and the answer changes nothing.
+    /// - An answer before it: the policy's pause, but never before the
+    ///   answer came (`policy`'s own pause may have passed while it was on
+    ///   its way, and the pause ends as it arrives).
+    struct SmartTurnEnd: Equatable {
+        let seconds: TimeInterval
+        let late: Bool
+    }
+
+    static func smartTurnEnd(rule: TimeInterval, policy: SmartTurnPause?,
+                             answeredAfter: TimeInterval?) -> SmartTurnEnd {
+        guard let answeredAfter, let policy else { return SmartTurnEnd(seconds: rule, late: false) }
+        guard answeredAfter < rule else { return SmartTurnEnd(seconds: rule, late: true) }
+        return SmartTurnEnd(seconds: max(policy.seconds, answeredAfter), late: false)
+    }
+
     /// A probability as the log and a recording's events write it: whole
     /// thousandths.
     static func perMille(_ probability: Float) -> Int {

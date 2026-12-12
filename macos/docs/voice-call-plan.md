@@ -253,6 +253,32 @@ recording's events and the replay (`--smart`). It decides nothing:
   less: `static let smartTurnActs = true` in `VoiceListener.swift`. Tune
   the policy's numbers (`VoiceText.smartTurnComplete`, `smartTurnGrace`,
   `smartTurnWait`) on the same recordings first, if they say so.
+- **Before the switch is flipped, check each of these** (from a review,
+  2026-12-12). Each is a way deciding could do worse than the watching
+  lines say:
+  - The answer usually comes after the rule's 0.7 s has already started
+    the catch-up for recognition, and is then ignored. The model is asked
+    only once the turn has words, and a short answer's words often come
+    0.5 to 1 s after the close. The lines say `answer late` for these;
+    count them. If most turns are late, deciding changes little, and
+    asking sooner (before the words, at the close) is the real question.
+  - A "complete" asks recognition to finalize sooner and more often. When
+    the user goes on, that cuts one sentence into pieces recognised
+    separately, which can recognise worse than the whole.
+  - A speculation started by a "complete" begins before the final for
+    the last sound has come, so it may answer words that are still
+    changing.
+  - "Incomplete" costs the longer of 3 s and the rule's pause on every
+    false "incomplete", and short answers ("yes", "ok") are the likely
+    victims. That wait is not bounded by the Settings pause.
+  - The words asked about may still be the voice's own echo (the ask now
+    waits while they are undecided, but a decided echo is still possible),
+    or late words of the turn before.
+  - The first turn's answer may wait behind the model's load (about a
+    second after a build). The lines show it as the wait after the ask.
+  - Whether running the model on the Neural Engine beside speech
+    recognition slows recognition. Measure it in a call: the time from a
+    close to its final, with and without the detector.
 - **A speech detector (Silero VAD) in place of the loudness gate, not
   built.** The gate's close is what asks the model now. Silero would hear
   speech rather than loudness, over the voice too; whether through

@@ -116,12 +116,14 @@ enum VoiceText {
         // in the call's language: English "to" went into a Dutch reply
         // (2026-12-12). In a language without words here, an arrow is a
         // pause and a range keeps a plain hyphen, which the voice reads
-        // its own way (not checked). With a space ("in 2026 \u{2014} 5
-        // more") the dash is between clauses, below.
+        // its own way (not checked). An em dash with spaces ("in 2026
+        // \u{2014} 5 more") is between clauses, below.
         let words = rangeWords[language]
         text = text.replacingOccurrences(of: #"\s*(->|=>|[\x{2192}\x{21D2}\x{27F6}\x{27F9}])\s*"#,
                                          with: words.map { " \($0.arrow) " } ?? ", ", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"(\d)[\x{2013}\x{2014}](\d)"#,
+        // An en dash with spaces between numbers ("3 \u{2013} 5") is a range
+        // too, as typeset; an em dash with spaces is between clauses.
+        text = text.replacingOccurrences(of: #"(\d)(?:[\x{2013}\x{2014}]|\s+\x{2013}\s+)(\d)"#,
                                          with: words.map { "$1 \($0.range) $2" } ?? "$1-$2", options: .regularExpression)
         // A dash between clauses: an em or en dash, or a hyphen with a space
         // on both sides. Not a hyphen inside a word ("follow-up").
@@ -227,20 +229,22 @@ enum VoiceText {
         return false
     }
 
-    /// How soon after a turn that was only a backchannel the reply may end
-    /// for it to be the answer to the reply's last words (`nodAnswers`).
-    static let nodBeforeEnd: TimeInterval = 1
-
     /// Whether a turn that was only a backchannel, said over the reply or
     /// as it gave way, is sent once the reply ends: it was an answer, not a
-    /// nod. So when the piece playing as it ended (or the reply's last
-    /// sentence so far) asked something (`asked`), or the reply ended
-    /// within `nodBeforeEnd` of it (`endedAfter`, nil while it hasn't).
-    /// "Yes" over the end of "Shall I run the tests?" was dropped as a nod
-    /// and never sent (review of 2026-12-12). A "yeah" in the middle of an
-    /// explanation is still a nod: dropped, as before.
-    static func nodAnswers(asked: Bool, endedAfter: TimeInterval?) -> Bool {
-        asked || (endedAfter.map { $0 <= nodBeforeEnd } ?? false)
+    /// nod. Only when the piece playing as the user's sound began (`over`,
+    /// its number and words) asked something (`asks`) and was the reply's
+    /// last (`lastPiece`), and the user isn't going on at the reply's end
+    /// (`userGoingOn`: talking, or words in the turn). "Yes" over the end
+    /// of "Shall I run the tests?" was dropped as a nod and never sent
+    /// (review of 2026-12-12). Read when the turn ended, the piece was
+    /// often the next sentence's, and an "mm-hm" over "The build failed on
+    /// the linker." went as "yes" to the "Want me to fix it?" after it; a
+    /// rule that sent a nod when the reply ended within a second did the
+    /// same with any statement's end (review of the same day). A "yeah" in
+    /// the middle of an explanation is a nod: dropped, as before.
+    static func nodAnswers(over: (number: Int, text: String)?, lastPiece: Int, userGoingOn: Bool) -> Bool {
+        guard let over, !userGoingOn else { return false }
+        return over.number == lastPiece && asks(over.text)
     }
 
     /// Whether `piece` asks something: it ends in a question mark, before
@@ -454,15 +458,22 @@ enum VoiceText {
     // MARK: - Sleep
 
     /// What wakes a sleeping call (the `sleep` tool), as the user would say
-    /// it, besides the name (`wakeNames`, with a greeting or alone). "Wortel"
-    /// is easily misheard, so it isn't the only one.
-    static let wakePhrases = ["wake up", "hey wortel", "i'm back", "im back"]
-    /// "Hey" and the like, before the name, accents taken off ("hé").
-    static let wakeGreetings: Set<String> = ["hey", "hi", "hello", "okay", "ok", "oke", "he", "hee", "hoi", "hallo", "hay", "hej"]
-    /// The name as recognition writes it, said in English or with a Dutch
-    /// accent: "hey cloud", "hey Claud" didn't wake the call (2026-12-12).
-    /// "Claude's" is "claude" once its "'s" is taken off (`afterWake`).
+    /// it, besides the name after a greeting (`wakeGreetings`, `wakeNames`)
+    /// or alone (`bareNames`). "Wortel" is easily misheard, so it isn't the
+    /// only one.
+    static let wakePhrases = ["wake up", "are you there", "hey wortel", "wortel wake up", "i'm back", "im back"]
+    /// "Hey" and the like, before the name, accents taken off ("hé"), and
+    /// the two-word ones (`wakeGreetingPairs`).
+    static let wakeGreetings: Set<String> = ["hey", "hi", "hello", "okay", "ok", "oke", "he", "hee", "hoi", "hallo", "hay", "hej", "yo"]
+    static let wakeGreetingPairs = [["hey", "there"], ["excuse", "me"]]
+    /// The name as recognition writes it after a greeting, said in English
+    /// or with a Dutch accent: "hey cloud", "hey Claud" didn't wake the
+    /// call (2026-12-12). "Claude's" counts here, its "'s" taken off.
     static let wakeNames: Set<String> = ["claude", "claud", "claudes", "cloud", "clawed", "claw", "clod", "clode", "klod", "klaud", "klaude"]
+    /// The name alone, spelled as the name: the near-misses ("cloud",
+    /// "claw", "clawed", "clod") are ordinary words, and wake only after a
+    /// greeting.
+    static let bareNames: Set<String> = ["claude", "claud", "klaud", "klaude"]
     /// Sounds a turn may open with before the wake phrase ("uh, hey
     /// Claude", "okay, wake up", "yeah, I'm back"), at most two of them.
     private static let wakeLeadIns: Set<String> = [
@@ -472,21 +483,42 @@ enum VoiceText {
 
     /// Whether a turn heard while sleeping wakes the call, and if so what
     /// was said after the wake phrase (empty when nothing was): nil when it
-    /// doesn't wake it. The phrase is the name, after a greeting or alone
-    /// ("Claude, I'm back"), or one of `wakePhrases`, and a wake phrase
-    /// after the name is part of it ("Claude, wake up" is all phrase). It
-    /// must open something, after at most two sounds like "uh": the turn,
-    /// a sentence in it (recognition's full stop or question mark), or one
-    /// of its `stretches` (the listener's results, split where the speaker
-    /// paused). Found anywhere, "I told Claude to wake up the server" woke
-    /// the call (2026-12-12); only at the turn's start, "Claude, wake up",
-    /// a "yeah" first, the late words of a turn ignored before, or talk to
-    /// someone else with no pause before "hey Claude" kept it asleep. Asleep
-    /// is where a miss strands the user, so it errs towards waking: a
-    /// stretch that opens with the name by chance after a pause mid-sentence
-    /// wakes it too, which costs a reply; a miss costs the call.
+    /// doesn't wake it. After at most two sounds like "uh":
+    /// - a greeting and the name ("hey Claude", "hé Claude", "excuse me
+    ///   Claude"), or a wake phrase ("wake up", "are you there", "I'm
+    ///   back"), opening the turn, a later sentence in it (after
+    ///   recognition's full stop, question or exclamation mark), or one of
+    ///   its later `stretches` (recognition's results, split where the
+    ///   speaker paused: late words of a turn ignored before can be in
+    ///   front);
+    /// - the name alone (`bareNames`) only opening the turn, and only when
+    ///   nothing follows, a wake phrase follows ("Claude, wake up"), or it
+    ///   is said to someone: a comma, question or exclamation mark after it
+    ///   ("Claude, what's the status"), or a pause (its stretch is the name
+    ///   alone).
+    /// "Claude Code" is never the name. A wake phrase right after the name
+    /// is part of the wake ("Claude, wake up" says "I'm here.").
+    ///
+    /// Found anywhere, "I told Claude to wake up the server" woke the call
+    /// (2026-12-12); only at the turn's start, "Claude, wake up" and "yeah,
+    /// hey Claude" didn't. Loosened to the name alone at any start, the
+    /// owner talking about the tool ("Claude's done", "Yeah, Claude Code is
+    /// slow", "I asked it. Claude said the tests pass.") and ordinary words
+    /// ("Cloud storage is cheap") woke it, and a call woken by mistake
+    /// listens to the room and may act (review of 2026-12-12). A false
+    /// wake costs more than a phrase said again, so this is the cautious
+    /// side: "Claude what's the status" said in one breath, with no comma
+    /// from recognition, stays asleep.
     static func afterWake(_ turn: String, stretches: [String] = []) -> String? {
-        var candidates = [turn]
+        // The name alone with a pause after it: its stretch has nothing
+        // else but sounds before it.
+        let pausedAfterName = stretches.count > 1 && stretches.first.map { first in
+            let words = wakeWords(first)
+            guard let name = words.last, bareNames.contains(name) else { return false }
+            return words.dropLast().count <= 2 && words.dropLast().allSatisfy(wakeLeadIns.contains)
+        } == true
+        if let after = wakeAt(turn, turnStart: true, pausedAfterName: pausedAfterName) { return after }
+        var candidates: [String] = []
         // Every sentence after the first, to the turn's end.
         var rest = Substring(turn)
         while let stop = rest.firstIndex(where: { ".?!".contains($0) }) {
@@ -498,46 +530,86 @@ enum VoiceText {
             candidates.append(stretches[index...].joined(separator: " "))
         }
         for candidate in candidates {
-            if let after = wakeAt(candidate) { return after }
+            if let after = wakeAt(candidate, turnStart: false, pausedAfterName: false) { return after }
         }
         return nil
     }
 
-    /// `afterWake` for a phrase that opens `text`.
-    private static func wakeAt(_ text: String) -> String? {
-        let spoken = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    /// The words `afterWake` matches: lowercased, accents and punctuation
+    /// off, the curly apostrophe made straight.
+    private static func wakeWords(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
             .replacingOccurrences(of: "\u{2019}", with: "'")
             .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted)
             .filter { !$0.isEmpty }
-            .map { $0.hasSuffix("'s") ? String($0.dropLast(2)) : $0 }
+    }
+
+    /// `afterWake` for a phrase that opens `text`.
+    private static func wakeAt(_ text: String, turnStart: Bool, pausedAfterName: Bool) -> String? {
+        let spoken = wakeWords(text)
         let original = text.split(whereSeparator: \.isWhitespace)
+        let aligned = original.count == spoken.count
         let phrases = wakePhrases.map { $0.split(separator: " ").map(String.init) }
         func phrase(at index: Int) -> Int? {
             phrases.first { index + $0.count <= spoken.count && Array(spoken[index..<index + $0.count]) == $0 }?.count
         }
+        /// The name at `index`, not "Claude Code".
+        func name(at index: Int, in names: Set<String>, possessive: Bool) -> Bool {
+            guard index < spoken.count else { return false }
+            var word = spoken[index]
+            if possessive, word.hasSuffix("'s") { word = String(word.dropLast(2)) }
+            return names.contains(word) && (index + 1 >= spoken.count || spoken[index + 1] != "code")
+        }
+        func greeting(at index: Int) -> Int? {
+            if let pair = wakeGreetingPairs.first(where: { index + 2 <= spoken.count && Array(spoken[index..<index + 2]) == $0 }) {
+                return pair.count
+            }
+            return index < spoken.count && wakeGreetings.contains(spoken[index]) ? 1 : nil
+        }
         for start in 0...min(2, spoken.count) {
             if start > 0, !wakeLeadIns.contains(spoken[start - 1]) { break }
             var length: Int?
-            if start + 1 < spoken.count, wakeGreetings.contains(spoken[start]), wakeNames.contains(spoken[start + 1]) {
-                length = 2
-            } else if start < spoken.count, wakeNames.contains(spoken[start]) {
-                length = 1
+            if let greeted = greeting(at: start), name(at: start + greeted, in: wakeNames, possessive: true) {
+                length = greeted + 1
             } else if let words = phrase(at: start) {
                 length = words
+            } else if turnStart, name(at: start, in: bareNames, possessive: false) {
+                // Said to someone, or it isn't the name being called.
+                let next = start + 1
+                let marked = aligned && original[start].last.map { ",?!".contains($0) } == true
+                if next == spoken.count || phrase(at: next) != nil || marked || pausedAfterName { length = 1 }
             }
             guard var length else { continue }
             // "Claude, wake up": the phrase after the name is the wake too.
-            if wakeNames.contains(spoken[start + length - 1]), let more = phrase(at: start + length) { length += more }
+            if let more = phrase(at: start + length), start + length > 0,
+               wakeNames.contains(spoken[start + length - 1]) || bareNames.contains(spoken[start + length - 1]) {
+                length += more
+            }
             // The rest, as said, if the words line up one to one.
             let after = start + length
-            guard original.count == spoken.count else {
+            guard aligned else {
                 return spoken[after...].joined(separator: " ")
             }
             return original[after...].joined(separator: " ")
                 .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
         }
         return nil
+    }
+
+    /// How long after the call went to sleep words that are its sleep
+    /// line's echo don't wake it (`wakeIsTheSleepLine`): the 3 s the echo
+    /// test keeps what was said (`VoiceSpeaker.recentlySaid`), and room.
+    static let sleepEchoWindow: TimeInterval = 5
+
+    /// Whether words that would wake the call are its own sleep line come
+    /// back: within `sleepEchoWindow` of going to sleep, mostly words of
+    /// that line (`isEcho`). A sleep reply whose last sentence opened with
+    /// the name, guessed in part, failed the tail test and woke the call
+    /// (review of 2026-12-12). The cost: a "hey Claude" in that time,
+    /// when the line said those words, has to be said again.
+    static func wakeIsTheSleepLine(_ words: String, line: String, after: TimeInterval) -> Bool {
+        after < sleepEchoWindow && isEcho(words, of: line)
     }
 
     // MARK: - Searching the call
@@ -736,6 +808,22 @@ enum VoiceText {
         return false
     }
 
+    /// The words of `heard` after the ones held undecided (`undecided`, the
+    /// turn as it stood then), when they take the turn and aren't a run of
+    /// what the voice said since the duck (`since`): the user's, said in
+    /// the same stretch as the echo. Nil otherwise, and when `heard`
+    /// doesn't begin with the undecided words. Judged with them, "whole
+    /// build stop" was two words in three the voice's and the "stop" went
+    /// with the echo (review of 2026-12-12). An echo growing word by word
+    /// adds words that are a run of what it said, and stays echo.
+    static func addedAfterUndecided(_ heard: String, undecided: String, since: String) -> String? {
+        let held = handedWords(undecided)
+        guard !held.isEmpty else { return nil }
+        let added = dropping(handed: held, from: heard)
+        guard words(added).count < words(heard).count, takesTurn(added), !isRunEcho(added, of: since) else { return nil }
+        return added
+    }
+
     /// How far before the duck what the voice said counts as said since
     /// it, for the ducked echo test (`echoVerdict`): the voice ducks about
     /// 0.2 s after the loud run that ducked it began (0.1 s of sound for
@@ -748,7 +836,9 @@ enum VoiceText {
     /// once it was quiet (`isTailEcho`), or kept because their audio began
     /// after the user opened the gate, without the tail test. While ducked,
     /// kept or dropped by the run rule, or `undecidedDucked`: neither yet.
-    enum EchoVerdict: String { case kept, droppedAny, droppedTail, skippedTail, keptDucked, droppedDucked, undecidedDucked }
+    /// `keptAdded`: words held undecided were joined by words that take
+    /// the turn and aren't the voice's (`addedAfterUndecided`).
+    enum EchoVerdict: String { case kept, droppedAny, droppedTail, skippedTail, keptDucked, droppedDucked, undecidedDucked, keptAdded }
 
     /// Whether `heard` is the voice's own words coming back. While the voice
     /// is audible, `isEcho`, as always. Once it is quiet, its tail
@@ -797,18 +887,30 @@ enum VoiceText {
     /// `undecidedDucked`: neither dropped nor taken as a turn, until its
     /// final says where it began. `latest` with `isFinal` is also how the
     /// end of a turn is judged, its words as final as they will be.
+    /// `undecided`, the turn as it stood when last undecided: words added
+    /// to it since are judged on their own too (`addedAfterUndecided`).
     static func echoVerdict(_ heard: String, of said: String, voiceAudible: Bool, gateOpenedSince: Bool,
                             wordsStart: Double?, openingStart: Double?, margin: Double,
                             ducked: (since: String, runStart: Double)? = nil,
-                            latest: (start: Double, isFinal: Bool)? = nil) -> EchoVerdict {
+                            latest: (start: Double, isFinal: Bool)? = nil,
+                            undecided: String? = nil) -> EchoVerdict {
         if voiceAudible {
             if let ducked {
                 let afterRun = { (start: Double?) in start.map { $0 >= ducked.runStart - margin } ?? false }
+                let verdict: EchoVerdict
                 if afterRun(wordsStart) || (latest?.isFinal == true && afterRun(latest?.start)) {
-                    return isRunEcho(heard, of: ducked.since) ? .droppedDucked : .keptDucked
+                    verdict = isRunEcho(heard, of: ducked.since) ? .droppedDucked : .keptDucked
+                } else if !isEcho(heard, of: said) {
+                    verdict = .kept
+                } else {
+                    verdict = latest?.isFinal == false ? .undecidedDucked : .droppedAny
                 }
-                guard isEcho(heard, of: said) else { return .kept }
-                return latest?.isFinal == false ? .undecidedDucked : .droppedAny
+                // Words held undecided, then more: the added ones on their
+                // own decide, and when they are the user's, the held ones
+                // are left out (`keptAdded`), whatever the whole would be.
+                guard let undecided, addedAfterUndecided(heard, undecided: undecided, since: ducked.since) != nil
+                else { return verdict }
+                return .keptAdded
             }
             return isEcho(heard, of: said) ? .droppedAny : .kept
         }

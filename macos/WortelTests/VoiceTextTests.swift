@@ -129,6 +129,8 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.speakable("Done in 2026 \u{2014} 5 more next year"), "Done in 2026, 5 more next year")
         XCTAssertEqual(VoiceText.speakable("Done in 2026 \u{2014} 5 more", language: "nl"), "Done in 2026, 5 more")
         XCTAssertEqual(VoiceText.speakable("On 2026-12-12"), "On 2026-12-12")
+        XCTAssertEqual(VoiceText.speakable("Pages 3 \u{2013} 5 changed"), "Pages 3 to 5 changed")
+        XCTAssertEqual(VoiceText.speakable("Pages 3 \u{2013} 5 changed", language: "nl"), "Pages 3 tot 5 changed")
     }
 
     // MARK: - Heard
@@ -831,70 +833,116 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(activity.lastStep, "running: Run the unit tests")
     }
 
-    func testWakePhrases() {
-        XCTAssertEqual(VoiceText.afterWake("Hey Claude, what's the status?"), "what's the status")
-        XCTAssertEqual(VoiceText.afterWake("hey claude"), "")
-        XCTAssertEqual(VoiceText.afterWake("Okay, wake up."), "")
-        XCTAssertEqual(VoiceText.afterWake("I\u{2019}m back, where were we"), "where were we")
-        XCTAssertNil(VoiceText.afterWake("I was talking to someone else"))
-        // The name alone opens it too: asleep, waking is the safe side.
-        XCTAssertEqual(VoiceText.afterWake("Claude is great"), "is great")
+    /// The wake rule (review of 2026-12-12, the cautious form): each
+    /// phrase, wakes or not, and what is said after it.
+    func testWakeRule() {
+        let wakes: [(String, String)] = [
+            ("hey Claude", ""),
+            ("Hey Claude, what's the status?", "what's the status"),
+            ("H\u{00E9} Claude", ""),
+            ("Okay Claude", ""),
+            ("Hi Claude, are the tests done", "are the tests done"),
+            ("Yo Claude", ""),
+            ("Hey there Claude", ""),
+            ("Excuse me Claude, one thing", "one thing"),
+            ("Hey cloud", ""),
+            ("Hey Claud, are you there?", ""),
+            ("Hey Claude's", ""),
+            ("Uh, hey Claude, what's new", "what's new"),
+            ("Yeah, hey Claude", ""),
+            ("Hmm, I'm back", ""),
+            ("Alright, wake up", ""),
+            ("Okay, wake up.", ""),
+            ("Wake up", ""),
+            ("Are you there?", ""),
+            ("I\u{2019}m back, where were we", "where were we"),
+            ("Okay, hey wortel", ""),
+            ("Wortel, wake up", ""),
+            ("Claude", ""),
+            ("Claude?", ""),
+            ("Claude, wake up", ""),
+            ("Claude wake up", ""),
+            ("Claude, I'm back", ""),
+            ("Claude, are you there", ""),
+            ("Claude, what's the status", "what's the status"),
+            ("Claude, I'm back. What did the tests say?", "What did the tests say"),
+            ("Hello? Claude?", ""),
+            ("See you later. Hey Claude, I'm back.", ""),
+            // Dutch.
+            ("Hoi Claude, wat is de status", "wat is de status"),
+            ("H\u{00E9} Claude", ""),
+            ("Ja, hoi Claude", ""),
+            ("Klaud, ben je er?", "ben je er"),
+            ("Claude, ben je er?", "ben je er"),
+            ("Tot straks! H\u{00E9} Claude, hoe staat het?", "hoe staat het"),
+        ]
+        for (turn, rest) in wakes {
+            XCTAssertEqual(VoiceText.afterWake(turn), rest, turn)
+        }
+        let asleep = [
+            "Cloud storage is cheap",
+            "So cloud costs went up",
+            "Claude Monet painted that",
+            "Claude's done",
+            "Claude's back, let's go",
+            "Claude is great",
+            "Claude said the tests pass",
+            "Claude what's the status",
+            "Yeah, Claude Code is slow",
+            "Hey Claude Code is slow",
+            "Claude Code, wake up",
+            "I asked it. Claude said the tests pass.",
+            "I told Claude to wake up the server",
+            "Then I said hey Claude",
+            "Tell them I'm back",
+            "um uh oh wake up",
+            "Clawed back the costs",
+            "Claw, wake up",
+            "I was talking to someone else",
+            "",
+            // Dutch.
+            "Claude is klaar",
+            "Claude zegt dat de tests slagen",
+            "Ik heb Claude gevraagd om wakker te worden",
+            "Nou, Claude Code is traag",
+        ]
+        for turn in asleep {
+            XCTAssertNil(VoiceText.afterWake(turn), turn)
+        }
     }
 
-    /// The ordinary ways of waking it that the first rule missed (review
-    /// of 2026-12-12), in English and Dutch, and what still doesn't.
-    func testWakeByTheNameAloneAfterAFillerOrInALaterSentenceOrStretch() {
-        // The name, and a wake phrase after it is part of the wake.
-        XCTAssertEqual(VoiceText.afterWake("Claude, wake up"), "")
-        XCTAssertEqual(VoiceText.afterWake("Claude, I'm back"), "")
-        XCTAssertEqual(VoiceText.afterWake("Claude, I'm back. What did the tests say?"), "What did the tests say")
-        XCTAssertEqual(VoiceText.afterWake("Claude?"), "")
-        XCTAssertEqual(VoiceText.afterWake("Claude's back, let's go"), "back, let's go")
-        XCTAssertEqual(VoiceText.afterWake("Hey Claude's"), "")
-        XCTAssertEqual(VoiceText.afterWake("Klaud, ben je er?"), "ben je er")
-        XCTAssertEqual(VoiceText.afterWake("Hoi Claude, wat is de status"), "wat is de status")
-        // Fillers before it.
-        for lead in ["Hmm", "Mm", "Yeah", "Alright", "Right", "Ja", "Nou", "Oké"] {
-            XCTAssertEqual(VoiceText.afterWake("\(lead), hey Claude, what's new"), "what's new", lead)
-            XCTAssertEqual(VoiceText.afterWake("\(lead), I'm back"), "", lead)
-        }
-        XCTAssertEqual(VoiceText.afterWake("Ja, ja, Claude"), "")
-        // Talk to someone else, no pause, then a new sentence.
-        XCTAssertEqual(VoiceText.afterWake("See you later. Hey Claude, I'm back."), "")
-        XCTAssertEqual(VoiceText.afterWake("Tot straks! Hé Claude, hoe staat het?"), "hoe staat het")
-        // The late words of a turn ignored before, joined in front of this
-        // one: found at the start of the turn's later stretch.
+    /// Stretches: a later one may open with a greeting and the name or a
+    /// wake phrase (late words of an ignored turn in front); the name alone
+    /// wakes only opening the turn, with a pause after it.
+    func testWakeInTheTurnsStretches() {
         XCTAssertEqual(VoiceText.afterWake("and then he left hey Claude what's the status",
                                            stretches: ["and then he left", "hey Claude what's the status"]),
                        "what's the status")
-        XCTAssertEqual(VoiceText.afterWake("dus dat was het Claude ben je er",
-                                           stretches: ["dus dat was het", "Claude ben je er"]), "ben je er")
-        // Mid-sentence to someone else, in one stretch: asleep still.
-        XCTAssertNil(VoiceText.afterWake("I told Claude to wake up the server"))
-        XCTAssertNil(VoiceText.afterWake("I told Claude to wake up the server", stretches: ["I told Claude to wake up the server"]))
-        XCTAssertNil(VoiceText.afterWake("Ik heb Claude gevraagd om wakker te worden"))
-        XCTAssertNil(VoiceText.afterWake("Then I said hey Claude"))
-        XCTAssertNil(VoiceText.afterWake("we went to the cloud office"))
-        // Chosen: a pause mid-sentence that makes "Claude" open a stretch
-        // wakes it. A false wake costs a reply; a missed one the call.
-        XCTAssertEqual(VoiceText.afterWake("I told Claude to wake up the server",
-                                           stretches: ["I told", "Claude to wake up the server"]),
-                       "to wake up the server")
+        XCTAssertEqual(VoiceText.afterWake("dus dat was het hoi Claude ben je er",
+                                           stretches: ["dus dat was het", "hoi Claude ben je er"]), "ben je er")
+        XCTAssertEqual(VoiceText.afterWake("and then he left wake up", stretches: ["and then he left", "wake up"]), "")
+        // The name alone, then a pause: said to it.
+        XCTAssertEqual(VoiceText.afterWake("Claude what's the status", stretches: ["Claude", "what's the status"]),
+                       "what's the status")
+        XCTAssertEqual(VoiceText.afterWake("uh Claude what's the status", stretches: ["uh Claude", "what's the status"]),
+                       "what's the status")
+        // The name alone opening a later stretch: talk about it.
+        XCTAssertNil(VoiceText.afterWake("I told Claude to wake up the server",
+                                         stretches: ["I told", "Claude to wake up the server"]))
+        XCTAssertNil(VoiceText.afterWake("dus Claude zegt dat het klaar is", stretches: ["dus", "Claude zegt dat het klaar is"]))
+        // In one stretch with the rest, no comma: asleep.
+        XCTAssertNil(VoiceText.afterWake("Claude what's the status", stretches: ["Claude what's the status"]))
     }
 
-    /// The phrase opens the turn, after at most two sounds like "uh"; the
-    /// name may be misheard, and a Dutch "hé" is a greeting.
-    func testWakePhrasesOpenTheTurnAndForgiveTheName() {
-        XCTAssertEqual(VoiceText.afterWake("Hey cloud"), "")
-        XCTAssertEqual(VoiceText.afterWake("Hey Claud, are you there?"), "are you there")
-        XCTAssertEqual(VoiceText.afterWake("H\u{00E9} Claude"), "")
-        XCTAssertEqual(VoiceText.afterWake("Uh, hey Claude, what's new"), "what's new")
-        XCTAssertEqual(VoiceText.afterWake("Okay, hey wortel"), "")
-        XCTAssertNil(VoiceText.afterWake("I told Claude to wake up the server"))
-        XCTAssertNil(VoiceText.afterWake("Then I said hey Claude"))
-        XCTAssertNil(VoiceText.afterWake("Tell them I'm back"))
-        XCTAssertNil(VoiceText.afterWake("um uh oh wake up"))
-        XCTAssertNil(VoiceText.afterWake(""))
+    /// The sleep line's echo doesn't wake it for a few seconds; after that,
+    /// and with other words, it does.
+    func testTheSleepLinesEchoDoesNotWakeIt() {
+        let line = "Okay, I'll be quiet. Say hey Claude when you need me."
+        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude when you need me", line: line, after: 1.5))
+        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, after: 4))
+        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, after: VoiceText.sleepEchoWindow))
+        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude, what's the status", line: line, after: 2))
+        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: "", after: 1))
     }
 
     func testDroppingTheWordsATurnTook() {
@@ -1100,23 +1148,68 @@ final class VoiceTextTests: XCTestCase {
                        .droppedAny)
     }
 
+    /// Words held undecided, then the user's own in the same stretch: the
+    /// added words are judged on their own, and kept when they take the
+    /// turn and aren't a run of what the voice said since (review of
+    /// 2026-12-12). A pure echo growing word by word stays echo.
+    func testWordsAddedAfterUndecidedEchoAreJudgedOnTheirOwn() {
+        let said = "I can run the unit tests or the whole build?"
+        let since = "or the whole build?"
+        func verdict(_ heard: String, undecided: String?, latest: (Double, Bool)) -> VoiceText.EchoVerdict {
+            VoiceText.echoVerdict(heard, of: said, voiceAudible: true, gateOpenedSince: false,
+                                  wordsStart: 10.1, openingStart: nil, margin: VoiceText.openingMargin,
+                                  ducked: (since: since, runStart: 10.6), latest: (start: latest.0, isFinal: latest.1),
+                                  undecided: undecided)
+        }
+        // "whole build" held, then "stop" in the same stretch: kept, at the
+        // guess and at the final, and only "stop" is the user's.
+        XCTAssertEqual(verdict("whole build", undecided: nil, latest: (10.1, false)), .undecidedDucked)
+        XCTAssertEqual(verdict("whole build stop", undecided: "whole build", latest: (10.1, false)), .keptAdded)
+        XCTAssertEqual(verdict("whole build stop", undecided: "whole build", latest: (10.8, true)), .keptAdded)
+        XCTAssertEqual(verdict("whole build stop", undecided: "whole build", latest: (10.1, true)), .keptAdded)
+        XCTAssertEqual(VoiceText.addedAfterUndecided("whole build stop", undecided: "whole build", since: since), "stop")
+        // Without it, judged whole: dropped, the stop with it.
+        XCTAssertEqual(verdict("whole build stop", undecided: nil, latest: (10.1, true)), .droppedAny)
+        // "or the whole" held, then "no wait".
+        XCTAssertEqual(verdict("or the whole no wait", undecided: "or the whole", latest: (10.1, false)), .keptAdded)
+        XCTAssertEqual(VoiceText.addedAfterUndecided("or the whole no wait", undecided: "or the whole", since: since), "no wait")
+        // A pure echo growing word by word: undecided, then dropped.
+        XCTAssertEqual(verdict("or the", undecided: nil, latest: (10.1, false)), .undecidedDucked)
+        XCTAssertEqual(verdict("or the whole", undecided: "or the", latest: (10.1, false)), .undecidedDucked)
+        XCTAssertEqual(verdict("or the whole build", undecided: "or the whole", latest: (10.1, false)), .undecidedDucked)
+        XCTAssertEqual(verdict("or the whole build", undecided: "or the whole", latest: (10.9, true)), .droppedDucked)
+        // A backchannel added is not a turn: the echo still goes.
+        XCTAssertEqual(verdict("whole build yeah", undecided: "whole build", latest: (10.1, true)), .droppedAny)
+        // Words that don't begin with the held ones (recognition revised
+        // them) are judged whole, as before.
+        XCTAssertNil(VoiceText.addedAfterUndecided("hole bill stop", undecided: "whole build", since: since))
+    }
+
     /// A turn that was only a backchannel, over the reply, is an answer
-    /// when the piece playing asked something or the reply ends within a
-    /// second; otherwise a nod (review of 2026-12-12).
-    func testABackchannelOverAQuestionIsAnAnswer() {
+    /// only when the piece playing as its sound began asked something and
+    /// was the reply's last, and the user isn't going on (review of
+    /// 2026-12-12).
+    func testABackchannelIsAnAnswerOnlyOverTheClosingQuestion() {
         XCTAssertTrue(VoiceText.asks("Shall I run the tests?"))
         XCTAssertTrue(VoiceText.asks("Did you mean \"the build?\""))
         XCTAssertTrue(VoiceText.asks("Zal ik de tests draaien? "))
         XCTAssertFalse(VoiceText.asks("The tests pass, and the build is green."))
         XCTAssertFalse(VoiceText.asks(""))
-        // "Yes" over "Shall I run the tests?": sent, however long the reply.
-        XCTAssertTrue(VoiceText.nodAnswers(asked: true, endedAfter: 6))
-        // "Yeah" as the reply's last words played: sent.
-        XCTAssertTrue(VoiceText.nodAnswers(asked: false, endedAfter: 0.4))
-        XCTAssertTrue(VoiceText.nodAnswers(asked: false, endedAfter: VoiceText.nodBeforeEnd))
-        // "Yeah" in the middle of an explanation: a nod, dropped.
-        XCTAssertFalse(VoiceText.nodAnswers(asked: false, endedAfter: 5))
-        XCTAssertFalse(VoiceText.nodAnswers(asked: false, endedAfter: nil))
+        let statement = (number: 7, text: "The build failed on the linker.")
+        let question = (number: 8, text: "Want me to ask Claude Code to fix it?")
+        // "Mm-hm" near the end of the statement, the turn ending while the
+        // question plays: a nod, not "yes" to the question.
+        XCTAssertFalse(VoiceText.nodAnswers(over: statement, lastPiece: 8, userGoingOn: false))
+        // "Yes" over the question, the reply's last piece: sent.
+        XCTAssertTrue(VoiceText.nodAnswers(over: question, lastPiece: 8, userGoingOn: false))
+        // Over a question with more said after it: a nod.
+        XCTAssertFalse(VoiceText.nodAnswers(over: question, lastPiece: 9, userGoingOn: false))
+        // The user going on at the reply's end: that turn decides.
+        XCTAssertFalse(VoiceText.nodAnswers(over: question, lastPiece: 8, userGoingOn: true))
+        // No piece known: a nod.
+        XCTAssertFalse(VoiceText.nodAnswers(over: nil, lastPiece: 8, userGoingOn: false))
+        // A "yeah" in the middle of an explanation: a nod.
+        XCTAssertFalse(VoiceText.nodAnswers(over: (3, "It reads the config first."), lastPiece: 6, userGoingOn: false))
         XCTAssertFalse(VoiceText.takesTurn("yes"))
         XCTAssertFalse(VoiceText.takesTurn("ja ja"))
     }

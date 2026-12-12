@@ -248,8 +248,16 @@ talking. For Claude Code, the whole last message is read from its transcript
   to its 4 s; the turn's end, which waits for recognition to catch up,
   judges what it has as final. Until that review the run rule's drop
   counted for nothing (`VoiceListener.isEcho` returned only the any-word
-  and tail drops), so the ducked voice's own echo stopped it. Pinned by
-  tests with guess-then-final sequences; not tried in a call.
+  and tail drops), so the ducked voice's own echo stopped it. Words added
+  to undecided ones in the same stretch are judged on their own as well
+  (`VoiceText.addedAfterUndecided`): if they take the turn and aren't a
+  run of what the voice said since, they are the user's and the held
+  words are left out of what is shown and sent (`keptAdded`,
+  `VoiceListener.withoutEcho`). Judged whole, "whole build" held and then
+  "stop" read "whole build stop", two words in three the voice's, and
+  the stop was dropped with the echo (second review, 2026-12-12). An
+  echo growing word by word adds the voice's words, and stays echo.
+  Pinned by tests with guess-then-final sequences; not tried in a call.
   Counting ducked as quiet was the other way, and was not taken: the
   gate's threshold would fall to -42 dBFS under a voice still playing, and
   the tail test would let its echo through. `isUndecided` is true, as for a pause: acting
@@ -439,8 +447,9 @@ talking. For Claude Code, the whole last message is read from its transcript
     the card shows what is spoken, so this is the net under it. A hyphen
     inside a word stays. In another language a range keeps a plain hyphen
     and an arrow is a pause (a comma), as English words in it were wrong;
-    how its voice reads "3-5" is not checked. A dash with spaces between
-    numbers ("in 2026 — 5 more") is between clauses. A space is taken out
+    how its voice reads "3-5" is not checked. An en dash with spaces
+    between numbers ("3 – 5") is a range too; an em dash with spaces
+    ("in 2026 — 5 more") is between clauses. A space is taken out
     before punctuation only where a space or the end follows: ".env" and
     ".5" are words, and "Add .env" became "Add.env" (review, 2026-12-12).
   - A backchannel is up to three words, every one of them from a list of
@@ -449,34 +458,53 @@ talking. For Claude Code, the whole last message is read from its transcript
     one of its phrases (`VoiceText.takesTurn`). Before, only one or two
     words from a short list were, and "got it" stopped the voice.
   - A turn that is only a backchannel, over the reply or as it gives way,
-    is kept until the reply ends and then sent as the user's turn, shown
-    and recorded, if the piece playing then (or the last one that played)
-    asked something (ends in "?", `VoiceText.asks`) or the reply ended
-    within a second of it (`nodAnswers`, `nodBeforeEnd`): "yes" over the
-    end of "Shall I run the tests?" was dropped as a nod and never sent
-    (review, 2026-12-12). Otherwise it is dropped, as before: a "yeah"
-    in the middle of an explanation is a nod. Logged `kept for the
-    reply's end, asked: yes|no`, then `answered the reply, sent` or `was
-    a nod, dropped`, with how long after it the reply ended. Words that
-    take the turn, or a stop, drop it.
-  - A wake phrase must open the turn, after at most two sounds like "uh",
-    "okay", "yeah", "hmm", "right", "ja" or "nou"; the name as recognition
-    writes it (Claude, Claud, cloud, clawed and a few more, "'s" taken
-    off), alone or after a greeting (hey, hi, okay, hé, hoi and a few more,
-    accents taken off), or "wake up", "hey Wortel", "I'm back"; a wake
-    phrase right after the name is part of it ("Claude, wake up" says
-    "I'm here."). Before, the phrase anywhere woke the call ("I told
-    Claude to wake up the server") and "hey cloud", "hey Claud" and "hé
-    Claude" didn't. "Opens the turn" also means opens a sentence in it
-    (after recognition's full stop or question mark) or one of its
-    stretches (`VoiceListener.stretches`, recognition's results split
-    where the speaker paused): the first rule missed "Claude, wake up",
-    "Claude, I'm back", "yeah, hey Claude", the late words of a turn
-    ignored before joined in front of the new one, and "see you later.
-    Hey Claude" said with no pause (review, 2026-12-12). Asleep, a miss
-    strands the user, so it errs towards waking: "Claude" opening a
-    stretch by chance after a pause mid-sentence wakes it, which costs a
-    reply; said in one breath, "I told Claude to wake up" still doesn't.
+    is kept until the reply ends, and sent then as the user's turn, shown
+    and recorded, only if the piece playing as the user's sound began (the
+    gate's opening, or its first words if the gate never opened) asked
+    something (ends in "?", `VoiceText.asks`) and was the reply's last,
+    and the user isn't talking or into a new turn by then
+    (`VoiceText.nodAnswers`): "yes" over the end of "Shall I run the
+    tests?" was dropped as a nod and never sent (review, 2026-12-12).
+    Otherwise it is dropped, as before: a "yeah" in the middle of an
+    explanation, or near the end of a statement, is a nod. The first
+    form read the piece when the turn ended, a second or two later, and
+    also sent a nod when the reply ended within a second: an "mm-hm" over
+    "The build failed on the linker." went as "yes" to the "Want me to ask
+    Claude Code to fix it?" after it (review of the same day). Logged
+    `kept for the reply's end, over a question: yes|no`, then `answered
+    the reply's closing question, sent` or `was a nod, dropped (why)`.
+    Words that take the turn, or a stop, drop it.
+  - The wake rule (`VoiceText.afterWake`, the cautious form after a
+    second review, 2026-12-12). After at most two sounds like "uh",
+    "okay", "yeah", "hmm", "right", "ja" or "nou":
+    - a greeting and the name (hey, hi, hello, okay, yo, hé, hoi, "hey
+      there", "excuse me", accents taken off; Claude as recognition writes
+      it, cloud, claw, clawed and clod among them, "'s" taken off), or a
+      wake phrase ("wake up", "are you there", "I'm back", "hey Wortel",
+      "Wortel, wake up"), opening the turn, a later sentence in it, or a
+      later stretch of it (`VoiceListener.stretches`: late words of a turn
+      ignored before can be in front);
+    - the name alone (Claude, Claud, Klaud, never cloud or claw) only
+      opening the turn, and only with nothing after it, a wake phrase
+      after it, or a comma, question or exclamation mark after it from
+      recognition, or a pause (its stretch is the name alone).
+    "Claude Code" is never the name. A wake phrase right after the name
+    is part of it ("Claude, wake up" says "I'm here."). Wakes: "hey
+    Claude", "Claude, wake up", "Claude, what's the status", "Claude?",
+    "yeah, hey Claude", "see you later. Hey Claude", "hoi Claude", "Klaud,
+    ben je er?". Stays asleep: "Claude's done", "Yeah, Claude Code is
+    slow", "I asked it. Claude said the tests pass.", "Cloud storage is
+    cheap", "Claude Monet painted that", "I told Claude to wake up the
+    server", "Claude is klaar", and, the cost, "Claude what's the status"
+    said in one breath with no comma from recognition. The loosened rule
+    of the first review woke on all of those, and a call woken by mistake
+    listens to the room and may act, so a phrase said again is the
+    cheaper miss. Only a final wakes it, never a guess: the echo test
+    has then had the whole words (up to about half a second asleep for
+    it). Within 5 s of going to sleep, words that are mostly the sleep
+    line's own don't wake it (`wakeIsTheSleepLine`), and waking words
+    dropped as echo don't leave the next turn marked as the one that
+    woke it.
   - A full stop, question or exclamation mark followed by closing quotes
     or brackets ends the sentence after them, and letters each with a full
     stop ("U.S.", "a.m.") are a word, not an end (`VoiceText.pieces`).
@@ -1397,11 +1425,25 @@ built again and the call carries on.
   each time. A change during that wait cuts the new engine too
   (`cutAgain`: the listener is cut again), and one that comes after a
   rebuild in the same switch, or within 5 s of the last switch, is given
-  1 s (`settleAgain`) rather than 0.5 s before the next engine. After a failure, one more try 1.5 s later (`retryAfter`: a device
-  still settling has had about 2 s by then); a second failure, or a switch
-  still going 10 s after the change (`switchLimit`, a device that never
-  settles), ends the call with "The microphone or speakers changed and the
-  call could not carry on." on the card. A new change during the switch
+  1 s (`settleAgain`) rather than 0.5 s before the next engine. A change
+  after the new engine's first microphone buffer cuts the listener again
+  even if the switch hasn't looked at the microphone yet (`heardAtRebuild`).
+  After a failure, one more try 1.5 s later (`retryAfter`: a device
+  still settling has had about 2 s by then); a second failure, or 10 s
+  without a working microphone (`switchLimit`, counted from the first
+  change or from the last change that cut a working one), ends the call
+  with "The microphone or speakers changed and the call could not carry
+  on." on the card. A switch whose microphone keeps coming back lasts at
+  most 30 s (`switchCap`): then the voice carries on if the microphone is
+  back, or as soon as it is, and a later change is a new switch; the call
+  doesn't end for it. Until the second review (2026-12-12) the 10 s ran
+  from the first change, and a link flapping every 2 s, never quiet for
+  2.5 s, ended a call that had a microphone most of the time. Offline, a
+  change every 2.2 s for 40 s: no failure, the voice back at 30.0 s, the
+  later changes a second switch, carried on once they stopped. If the user
+  is talking as the voice carries on, it comes back ducked and the sound
+  is judged as any over it (`VoiceCall.audioSwitched`): the piece said
+  again used to start at full volume over them. A new change during the switch
   starts the wait again and forgets the failures: the device has moved on.
   Replayed offline (2026-12-12), the 23:07 sequence posted on the engine
   of each moment made one switch, three engines, the listener cut twice

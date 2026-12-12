@@ -299,6 +299,24 @@ final class VoiceListener {
     /// nor a turn yet.
     var echoUndecided: Bool { lastVerdict == .undecidedDucked }
 
+    /// The turn as it stood at the last undecided verdict: words added to
+    /// it later are judged on their own too (`VoiceText.addedAfterUndecided`).
+    private var undecidedWords: String?
+    /// Those words, once words added after them were kept as the user's
+    /// (`EchoVerdict.keptAdded`): the voice's, left out of what is shown
+    /// and sent (`withoutEcho`).
+    private var echoPrefix: String?
+
+    /// `text` without the voice's words that came before the user's in the
+    /// same stretch (`echoPrefix`), when there were any.
+    func withoutEcho(_ text: String) -> String {
+        echoPrefix.map { VoiceText.dropping(handed: VoiceText.handedWords($0), from: text) } ?? text
+    }
+
+    /// Whether the latest result with words was a final: a guess doesn't
+    /// wake a sleeping call (`VoiceCall.wordsArrived`).
+    var latestWordsFinal: Bool { latestWords?.isFinal ?? false }
+
     /// The texts of the turn's stretches, in order (`VoiceText.Heard`):
     /// where a wake phrase may open it (`VoiceText.afterWake`). The ended
     /// turn's while it is handed on.
@@ -337,8 +355,10 @@ final class VoiceListener {
         let latest = latestWords.map { (start: $0.start, isFinal: $0.isFinal || turnOver) }
         let verdict = VoiceText.echoVerdict(heard, of: said, voiceAudible: voiceAudible, gateOpenedSince: gateOpenedSinceVoice,
                                             wordsStart: turnStart, openingStart: openingStart, margin: VoiceText.openingMargin,
-                                            ducked: ducked, latest: latest)
+                                            ducked: ducked, latest: latest, undecided: undecidedWords)
         lastVerdict = verdict
+        if verdict == .undecidedDucked { undecidedWords = heard }
+        if verdict == .keptAdded, echoPrefix == nil { echoPrefix = undecidedWords }
         // The run rule's drop counts too: until the review of 2026-12-12 it
         // didn't, and the voice's own echo while ducked stopped it.
         return verdict == .droppedAny || verdict == .droppedTail || verdict == .droppedDucked
@@ -703,6 +723,8 @@ final class VoiceListener {
         _ = heard.handOn(fed: fed, through: fed, remember: false)
         turnStart = nil
         latestWords = nil
+        undecidedWords = nil
+        echoPrefix = nil
         forgetWhole()
         // Nothing of Smart Turn's judgements of the voice's echo is kept;
         // the user's own sound, if the gate is open, starts the turn.
@@ -1231,6 +1253,8 @@ final class VoiceListener {
         // its words began, and the wake test its stretches.
         turnStart = nil
         latestWords = nil
+        undecidedWords = nil
+        echoPrefix = nil
         endedStretches = nil
     }
 

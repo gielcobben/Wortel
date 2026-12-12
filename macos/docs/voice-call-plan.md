@@ -142,8 +142,12 @@ of the Mac's sound drops to call quality while the call is on: expected
 `voice-call.md`). Over a long reply, say "got it", then "okay okay": the
 voice carries on, and the card keeps the reply's words (your words don't
 replace them). Say "wait, stop": it stops, and your words show. Put it to
-sleep, then say "I told Claude to wake up" in the middle of a sentence: it
-stays asleep. Then "hey Claude": it wakes. A reply with a dash or an emoji
+sleep, then say "I told Claude to wake up" in the middle of a sentence,
+"Claude's done" and "Claude Code is slow": it stays asleep. Then "hey
+Claude": it wakes; asleep again, "Claude, wake up" wakes it too. Over the
+end of a question that closes a reply, say "yes": it is sent, and shows
+as your turn; say "mm-hm" over a statement that is followed by a
+question: nothing is sent. A reply with a dash or an emoji
 in it, if one comes, is spoken with a pause and without the emoji. Saying
 nothing to speech meant for someone else in the room is not built (no
 safe way yet, `voice-call.md`): decide whether it should be.

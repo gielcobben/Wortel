@@ -504,11 +504,11 @@ final class VoiceSpeaker {
     }
 
     /// The piece of the reply playing now, or else the last one that began
-    /// playing: what a short answer over the voice answers
-    /// (`VoiceText.asks`). Nil before any has.
-    var pieceInPlay: String? {
+    /// playing, its number and words: what a short answer over the voice
+    /// answers (`VoiceText.nodAnswers`). Nil before any has.
+    var pieceInPlay: (number: Int, text: String)? {
         let played = audio.playedFrames
-        return scheduled.last { $0.frames > 0 && $0.start < played }?.text
+        return scheduled.last { $0.frames > 0 && $0.start < played }.map { ($0.number, $0.text) }
     }
 
     /// What the voice said from `VoiceText.duckLookBack` before it ducked

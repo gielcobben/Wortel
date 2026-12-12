@@ -254,10 +254,19 @@ final class VoiceAudio {
     /// be slow to start, and two misses end the call. Neither is measured.
     static let microphoneWithin: TimeInterval = 2
     static let microphoneWithinRunning: TimeInterval = 4
-    /// The longest a switch may take, however many changes keep coming: a
-    /// device that never settles ends the call rather than leaving it
-    /// switching for ever.
+    /// The longest a switch may go without a working microphone, from the
+    /// first change or from when the microphone was last heard: a device
+    /// that never comes back ends the call rather than leaving it
+    /// switching for ever. Until the review of 2026-12-12 it ran from the
+    /// first change, and with the voice waiting `quietBeforeVoice`, a link
+    /// that flapped every 2 s ended a call that had a microphone most of
+    /// the time.
     static let switchLimit: TimeInterval = 10
+    /// The longest one switch lasts while the microphone keeps coming
+    /// back: at it the voice carries on if the microphone is back (or as
+    /// soon as it is), and later changes are a new switch. The call
+    /// doesn't end for it.
+    static let switchCap: TimeInterval = 30
 
     /// The switch under way: when it began, the formats before it, the
     /// failed tries since the last change notification, and the changes
@@ -272,6 +281,14 @@ final class VoiceAudio {
         var lastChange: Date
         /// The microphone is heard on the engine built in this switch.
         var microphoneBack = false
+        /// When the microphone was last heard: the first change, or a
+        /// later one that cut an engine whose microphone was working.
+        var microphoneLastHeard: Date
+        /// The microphone's buffer count when the engine of this switch
+        /// was built, nil before one is: buffers past it mean the new
+        /// engine's microphone was heard, whether or not
+        /// `waitForMicrophone` has looked yet.
+        var heardAtRebuild: Int?
     }
     /// When the last switch was done, for `settleAgain`.
     private var lastSwitchDone: Date?
@@ -328,8 +345,14 @@ final class VoiceAudio {
             current.changes += 1
             current.failures = 0
             current.lastChange = Date()
+            // Its microphone heard, even if `waitForMicrophone` hasn't
+            // looked yet: the listener has its buffers, and must be cut
+            // too (until the review of 2026-12-12, only once it had).
             let wasBack = current.microphoneBack
+                || current.heardAtRebuild.map { micBuffers.withLock { $0 } > $0 } ?? false
             current.microphoneBack = false
+            current.heardAtRebuild = nil
+            if wasBack { current.microphoneLastHeard = Date() }
             settle = current.tries > 0 ? Self.settleAgain : Self.settle
             switching = current
             // A new engine already up, waiting for its microphone or for
@@ -341,7 +364,7 @@ final class VoiceAudio {
             let recent = lastSwitchDone.map { Date().timeIntervalSince($0) < Self.recentSwitch } ?? false
             settle = recent ? Self.settleAgain : Self.settle
             VoiceAudio.log.notice("audio: the device changed (\(why, privacy: .public), engine running: \(self.engine.isRunning ? "yes" : "no", privacy: .public)\(recent ? ", soon after the last switch" : "", privacy: .public)), switching from \(self.formats.description, privacy: .public)")
-            switching = Switching(began: Date(), before: formats, lastChange: Date())
+            switching = Switching(began: Date(), before: formats, lastChange: Date(), microphoneLastHeard: Date())
             cut()
             onSwitch?(.began)
         }
@@ -371,12 +394,13 @@ final class VoiceAudio {
 
     private func tryRebuild() {
         guard isStarted, var current = switching else { return }
-        guard Date().timeIntervalSince(current.began) < Self.switchLimit else {
-            return giveUp("the device didn't settle in \(Int(Self.switchLimit)) s")
+        guard Date().timeIntervalSince(current.microphoneLastHeard) < Self.switchLimit else {
+            return giveUp("no microphone for \(Int(Self.switchLimit)) s")
         }
         current.tries += 1
-        switching = current
         let heard = micBuffers.withLock { $0 }
+        current.heardAtRebuild = heard
+        switching = current
         do {
             try rebuild()
         } catch {
@@ -423,14 +447,19 @@ final class VoiceAudio {
         later(0.05) { [weak self] in self?.waitForMicrophone(after: heard, since: started) }
     }
 
-    /// Done once no change has come for `quietBeforeVoice`: the voice
-    /// carries on. A change before then cuts the new engine too
-    /// (`changed`), and this wait ends with it.
+    /// Done once no change has come for `quietBeforeVoice`, or the switch
+    /// has lasted `switchCap`: the voice carries on. A change before then
+    /// cuts the new engine too (`changed`), and this wait ends with it.
     private func waitForQuiet() {
         guard let current = switching, current.microphoneBack else { return }
-        let left = Self.quietBeforeVoice - Date().timeIntervalSince(current.lastChange)
-        guard left <= 0 else {
-            return later(left) { [weak self] in self?.waitForQuiet() }
+        let now = Date()
+        let left = Self.quietBeforeVoice - now.timeIntervalSince(current.lastChange)
+        let capLeft = Self.switchCap - now.timeIntervalSince(current.began)
+        guard left <= 0 || capLeft <= 0 else {
+            return later(min(left, capLeft)) { [weak self] in self?.waitForQuiet() }
+        }
+        if left > 0 {
+            VoiceAudio.log.notice("audio: changes for \(Int(Self.switchCap), privacy: .public) s, the microphone back: carrying on, a later change is a new switch")
         }
         switching = nil
         lastSwitchDone = Date()

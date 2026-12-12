@@ -1594,8 +1594,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   change soon after a rebuild gets 1 s before the next engine rather than
   0.5 s. A turn's end waits for the microphone and its pause starts again
   then. The cost: a wired plug-in's voice comes back about 3 s after the
-  change rather than about 0.7 s. Review findings, not yet tried on a
-  device.
+  change rather than about 0.7 s. The call ends after 10 s with no
+  working microphone, not 10 s after the first change, as a link that
+  flaps every 2 s is never quiet for 2.5 s; a switch whose microphone
+  keeps coming back carries on at 30 s. Review findings, not yet tried
+  on a device.
 - **2026-12-12. A voice call's backchannel is up to three listening words,
   and its wake phrase must open the turn.** "Got it", "I see", "okay okay"
   and "ja ja" stopped the voice; a backchannel is now up to three words,
@@ -1604,14 +1607,22 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   server"), and "hey cloud" didn't: the phrase must now open the turn,
   after at most two sounds like "uh", and the name's usual mishearings
   count. A false wake costs an "I'm here"; a missed one, a user talking to
-  nobody. Changed after a review the same day, towards waking: the name
-  alone counts, "yeah", "hmm", "ja" and the like may come first, and the
-  phrase may open a later sentence or stretch of the turn (late words of
-  an ignored turn in front, no pause after talking to someone else); a
-  stretch that opens with the name by chance mid-sentence wakes it too.
-  A backchannel over the reply is kept and sent once the reply ends if
-  the piece playing asked something or the reply ended within a second
-  of it: "yes" to a question is an answer, not a nod. The user's words
+  nobody. Loosened after a review the same day (the name alone anywhere
+  a sentence or stretch began), it woke on "Claude's done", "Claude Code
+  is slow" and "Cloud storage...", and a call woken by mistake listens to
+  the room and may act; a second review the same day settled on the
+  cautious side. A greeting and the name, or a wake phrase, wake it at
+  the start of the turn, of a later sentence or of a later stretch, after
+  "yeah", "hmm", "ja" and the like; the name alone only opening the turn,
+  with nothing, a wake phrase, a comma or a pause after it; "Claude Code"
+  never; only on a final, and not on the sleep line's echo. "Claude
+  what's the status" in one breath stays asleep: a phrase said again is
+  the cheaper miss. A backchannel over the reply is sent once the reply
+  ends only if the piece playing as the user's sound began asked
+  something and was the reply's last: "yes" to the closing question is
+  an answer, an "mm-hm" over the statement before it is a nod (a rule
+  that also sent a nod when the reply ended within a second, and read
+  the piece late, sent it as "yes"). The user's words
   over the voice show on the card only once they
   take the turn. The prompt gains `docs/voice.md`'s plain tone and "ask,
   don't guess" at words it couldn't make out; "say nothing to speech not

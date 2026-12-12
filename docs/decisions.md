@@ -1346,6 +1346,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   up, sleep and a callback don't wait, as what they do already waits for
   the voice to finish. A tool whose words never finish playing (a stalled
   voice, 3 s without progress) is refused rather than sent unheard.
+- **2026-12-11. A voice call's mind starts beside speech recognition and
+  is warmed with a silent first turn.** A call's first reply was slower
+  than the rest (2.6 s against 1.1 s in the review). Measured: the process
+  and its tool server are ready 0.15 s after the spawn, yet a first turn
+  after 3 s idle took 0.86 to 1.9 s to its first words, against 0.62 to
+  0.79 s for any second turn, and 0.68 s for a turn after a warm-up. The
+  time is the first request, which only a turn makes, so both were built:
+  the parallel start, and a `<warmup/>` turn whose reply is never heard,
+  shown or kept and whose tool calls are refused. It costs one small turn
+  of the user's subscription per call. A user who speaks first stops it,
+  losing only the head start.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

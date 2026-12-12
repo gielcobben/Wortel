@@ -54,6 +54,9 @@ final class VoiceBrain {
     private var wanted = 0
     private var replyText = ""
     private var pendingNote: String?
+    /// The silent first turn (`warm`), and when it was sent; 0 for none.
+    private var warmUpTurn = 0
+    private var warmUpSentAt: Date?
 
     var isResponding: Bool { wanted != 0 && finished < wanted }
     /// The turn whose reply is still wanted, or 0 when none is.
@@ -67,8 +70,9 @@ final class VoiceBrain {
     var runningTurn: Int { finished < sent ? finished + 1 : 0 }
     /// The process is still there to talk to.
     var isAlive: Bool { process?.isRunning == true && input != nil }
-    /// Something has been said to it: a mind worth carrying on with.
-    var hasTalked: Bool { sent > 0 }
+    /// Something has been said to it: a mind worth carrying on with. The
+    /// warm-up doesn't count.
+    var hasTalked: Bool { sent > (warmUpTurn > 0 ? 1 : 0) }
 
     init(system: String) {
         self.system = system
@@ -86,6 +90,11 @@ final class VoiceBrain {
             guard let self else { return "The call has ended." }
             // Read as the call comes in, before anything waits.
             let turn = self.runningTurn
+            // The warm-up's: never run, whatever the tool.
+            if turn > 0, turn == self.warmUpTurn {
+                VoiceAudio.log.notice("mind: a tool call from the warm-up, refused")
+                return "Not done: this is the warm-up, before the call."
+            }
             return await self.onTool?(name, input, turn) ?? "The call has ended."
         }
         try await server.start()
@@ -160,6 +169,31 @@ final class VoiceBrain {
     }
 
     // MARK: Turns
+
+    /// A silent first turn, sent as soon as the process is up, so the
+    /// user's first is as quick as a later one. Measured 2026-12-11
+    /// (`claude` 2.1.346, Sonnet 5.5, the call's prompt and tools): the
+    /// process had its tool server connected 0.15 s after the spawn, before
+    /// any turn, yet left idle for 3 s it still took 0.86 and 1.9 s to the
+    /// first words of its first turn with a cold prompt cache (0.74 s
+    /// warm), against 0.62 to 0.79 s for every second turn, and 0.68 s for
+    /// a turn after a warm-up. Not the process's start, then: the first
+    /// request, and only a turn makes it. The reply isn't wanted (`wanted`
+    /// stays as it is), so
+    /// nothing of it is heard, shown, timed or put in the call's record, and
+    /// its tool calls are refused before they reach the call. A turn of the
+    /// user's sent while it runs stops it, as any send stops what runs: the
+    /// head start is lost, nothing else.
+    func warm() {
+        guard sent == 0, isAlive else { return }
+        sent += 1
+        warmUpTurn = sent
+        warmUpSentAt = Date()
+        write(["type": "user", "message": ["role": "user", "content": Self.warmUpMessage]])
+    }
+
+    /// What the warm-up says; the system prompt tells the mind what it is.
+    static let warmUpMessage = "<warmup/>"
 
     func userSaid(_ text: String, state: String) {
         var content = text
@@ -264,6 +298,13 @@ final class VoiceBrain {
             onText?(text)
         case "result":
             finished += 1
+            if finished == warmUpTurn, let at = warmUpSentAt {
+                // Times and token counts only: whether the cache was filled.
+                let usage = event["usage"] as? [String: Any]
+                let written = usage?["cache_creation_input_tokens"] as? Int ?? -1
+                let read = usage?["cache_read_input_tokens"] as? Int ?? -1
+                VoiceAudio.log.notice("mind: warm-up done in \(VoiceListener.ms(Date().timeIntervalSince(at)), privacy: .public) (\(event["subtype"] as? String ?? "-", privacy: .public), cache written \(written, privacy: .public), read \(read, privacy: .public))")
+            }
             guard finished == wanted else { return }
             wanted = 0
             if event["is_error"] as? Bool == true {

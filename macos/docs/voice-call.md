@@ -498,6 +498,43 @@ talking. For Claude Code, the whole last message is read from its transcript
   with a tool call. An interrupted reply's `result` comes back as
   `error_during_execution` and is not an error. Not `--bare`: it only takes
   an API key.
+- **Warm before the first turn** (2026-12-11). The mind starts beside
+  speech recognition, not after it (`VoiceCall.begin`, `async let`), and
+  once its process is up it is sent a silent first turn
+  (`VoiceBrain.warm`): the message `<warmup/>`, which the system prompt
+  says comes from Wortel before the user has spoken, to be answered "ok"
+  with no tool and never mentioned. Its reply isn't wanted, so nothing of
+  it is heard, shown, timed or kept in the call's record, its tool calls
+  are refused before they reach the call, and it doesn't count as having
+  talked (`hasTalked`), so an unanswered ring doesn't keep the mind. A
+  turn of the user's sent while it runs stops it, as any send does. A
+  carried-on mind isn't warmed again: it is warm. The card says "Preparing
+  speech recognition" while both start, and "Starting Claude" only when a
+  kept mind ran out meanwhile and a new one is started after. Measured the
+  same day with `claude` 2.1.346, Sonnet 5.5, the call's flags and a
+  do-nothing tool server, time to the first words of a turn:
+
+  | Process | First turn | Second turn |
+  | --- | --- | --- |
+  | Idle 3 s, cold prompt cache | 1919 ms (cache written) | 650 ms |
+  | Idle 3 s, cold prompt cache | 861 ms (cache written) | 792 ms |
+  | Idle 3 s, warm prompt cache | 743 ms | 623 ms |
+  | Warm-up sent at the spawn, the turn 1 s after it ended | 675 ms (cache read) | |
+  | The turn sent at the spawn (two runs) | 1182, 1268 ms | |
+
+  The process had its tool server connected 0.14 to 0.16 s after the
+  spawn, before any turn, so the slow first turn is not the process's
+  start but its first request, which only a turn makes: hence the warm-up
+  as well as the parallel start. The warm-up itself took 3.1 s to its
+  first words when sent at the spawn. Speech recognition's prepare took 5
+  to 132 ms in earlier logs (no download), so the parallel start gains
+  little except on the first call of the day. Not timed in a call: the
+  first reply's timing line against a later one's says whether it is
+  within 0.3 s. How the warm-up ends on each way out: recognition failing
+  ends the started mind; the mind failing is ended where it started and
+  reported once recognition is prepared; a call hung up, declined or
+  replaced while it started ends the mind and stops recognition; a kept
+  mind that ran out meanwhile is replaced by a new one.
 
 ## What was measured
 

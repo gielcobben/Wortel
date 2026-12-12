@@ -32,8 +32,7 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 2. Fast | 2 | Warm before the first turn | small | 1.5 s off a call's first reply only |
-| | 4 | Speculative replies | medium | The biggest win, about 1.9 s to 1.2 s; needs 1, done |
+| 2. Fast | 4 | Speculative replies | medium | The biggest win, about 1.9 s to 1.2 s; needs 1, done |
 | | 5 | Barge-in and the stop gate | small to medium | Needed A and B, done: stopping on words leans on the echo test |
 | 3. Smart | D | Recorded turns, replayed | medium | Smart Turn can only be judged on real turns |
 | | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
@@ -83,37 +82,6 @@ and in English.
 **After phase 4**: listed with its steps.
 
 ---
-
-## 2. Warm before the first turn
-
-A fresh call's first reply is 2.6 s against 1.1 s once warm (review). Two
-things, both while the card says "Preparing speech recognition":
-
-- **Start the mind beside speech recognition, not after it.** `begin()` now
-  runs `listener.prepare` and only then `VoiceBrain.start`. Run them
-  together (`async let`); the first call of the day, which downloads the
-  speech model, gains most.
-- **A silent first turn.** Once the process is up, send it a turn the user
-  never hears: a `<warmup/>` message the system prompt says to answer with
-  "ok" and nothing else, its output dropped (a send that doesn't set
-  `wanted`). This pays for the process's own start, the connection to the
-  tool server and the prompt cache before the user's first words. If the user
-  speaks first, their turn stops the warm-up as any send does: nothing lost
-  but the head start.
-
-Not needed for a kept mind (`VoiceCall.keepMind`), which is warm. A ringing
-callback starts its mind already; warm it there too, so Answer is quick.
-
-Find out first what the 1.5 s is (process start, MCP connect, cold cache),
-from `claude`'s stream: the `system` init event's time against the first
-`stream_event`. If it is the process start alone, the warm-up turn adds
-nothing and only the parallel start is built.
-
-Touches: `VoiceCall.swift` (`begin`), `VoiceBrain.swift` (`warm()`, the
-prompt line).
-
-Done when: the first reply of a fresh call is within 0.3 s of a warm one in
-the timing line.
 
 ## 3. Returning before the paste (left unbuilt)
 

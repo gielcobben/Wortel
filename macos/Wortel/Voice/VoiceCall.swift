@@ -213,11 +213,39 @@ final class VoiceCall {
             throw VoiceCallError("Wortel may not use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition.")
         }
         panel.status("Preparing speech recognition\u{2026}", detail: "The first time downloads its model.")
-        let used = try await listener.prepare(locale: Self.locale, hints: hints())
+        // The mind starts beside speech recognition, not after it, and warms
+        // up while the call opens (`VoiceBrain.warm`), unless the last call's
+        // mind carries on, which is warm. Until it is handed to the call, a
+        // mind started here is ended on every way out: recognition or the
+        // mind failing, or the call ended (hung up, declined, replaced by
+        // another) while this waited. Nothing else would end its process.
+        let carriesOn = session.map { Self.kept[$0.id] != nil } ?? false
+        async let recognition = listener.prepare(locale: Self.locale, hints: hints())
+        var early: VoiceBrain?
+        var mindFailure: Error?
+        if !carriesOn {
+            do { early = try await startMind() } catch { mindFailure = error }
+        }
+        let used: Locale
+        do {
+            used = try await recognition
+        } catch {
+            early?.end()
+            throw error
+        }
+        if let mindFailure { throw mindFailure }
+        guard state != .ended else {
+            early?.end()
+            // Its recognition was set up after the call's end stopped it.
+            listener.stop()
+            return
+        }
         let language = used.language.languageCode?.identifier ?? "en"
         let speaker = VoiceSpeaker(audio: audio, language: language)
         let brain: VoiceBrain
-        if let session, let kept = Self.takeMind(for: session) {
+        if let early {
+            brain = early
+        } else if let session, let kept = Self.takeMind(for: session) {
             // The last call with this session ended in the last half hour:
             // this one carries on with its mind, and its record.
             brain = kept.brain
@@ -229,9 +257,14 @@ final class VoiceCall {
                 """)
             VoiceAudio.log.notice("mind: carried on from a call that ended \(ago, privacy: .public) ago")
         } else {
+            // The kept mind ran out or stopped while recognition prepared.
             panel.status("Starting Claude\u{2026}", detail: "On your Claude subscription.")
-            brain = VoiceBrain(system: systemPrompt())
-            try await brain.start()
+            brain = try await startMind()
+            guard state != .ended else {
+                brain.end()
+                listener.stop()
+                return
+            }
         }
         self.speaker = speaker
         self.brain = brain
@@ -246,6 +279,20 @@ final class VoiceCall {
         // Ringing: the rest waits for Answer (`answer`).
         guard state != .ended, state != .ringing else { return }
         try connect()
+    }
+
+    /// A new mind for this call, started and warming up; ended again if it
+    /// couldn't start, as its tool server may already be listening.
+    private func startMind() async throws -> VoiceBrain {
+        let brain = VoiceBrain(system: systemPrompt())
+        do {
+            try await brain.start()
+        } catch {
+            brain.end()
+            throw error
+        }
+        brain.warm()
+        return brain
     }
 
     /// The microphone on, and the call begun: "I'm listening", or, calling
@@ -1316,6 +1363,10 @@ final class VoiceCall {
         The user's words come from speech recognition and may contain misheard words: read past them. \
         A message that opens with a note in brackets saying you were cut off means the user interrupted you. \
         Answer what they said, and pick up what you were saying only if it still matters.
+
+        A message that is only \(VoiceBrain.warmUpMessage) comes from Wortel as the line opens, before the user has said anything. \
+        Reply with the single word ok and use no tool. The user never hears or sees it and it is not part of the call: \
+        never mention it, and don't take it as anything the user said or wants.
         """
     }
 

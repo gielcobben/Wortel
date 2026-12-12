@@ -1317,6 +1317,22 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   If it starts earlier, the answer is dropped as before. `echo-result`
   log lines measure it in the next real call. While the voice plays, the
   echo test is unchanged.
+- **2026-12-11. A voice call speaks before a tool, and every tool shows in
+  the card's row.** The mind called the tool first and spoke after, so a
+  request for Claude Code was silent for the whole tool and the mind's
+  second request: 39% of a day's turns waited over 2 s for the first words.
+  Now the prompt asks for one short sentence of what it is about to do,
+  never of how it went, then the tool, and nothing after a tool that acts
+  unless the result changes that, following OpenAI's published advice for
+  voice agents (no filler, varied wording, nothing before a direct answer).
+  The sentence is said the moment the stream says a tool is starting, not
+  held for more text. The acting tool doesn't wait for it to be heard:
+  making it wait would put the sentence's length back on every send, so a
+  "no, wait" over it stops the send only if it comes before the paste.
+  Returning from a send before the paste lands was left out: "Sent" would
+  then mean "being sent". Checking, reading the session and searching the
+  call show in the row's one label while they run, as sending did, not in
+  a new place for status.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

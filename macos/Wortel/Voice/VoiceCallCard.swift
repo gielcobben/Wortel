@@ -370,7 +370,8 @@ final class VoiceCallCard {
     func waiting(_ call: VoiceCallModel.Waiting?) { model.waiting = call }
 
     /// The label says what the call is doing for a moment, in place of its
-    /// state: sending to Claude Code. It used to be a note under the
+    /// state: a tool of the voice's at work, such as sending to Claude Code
+    /// or searching the call. It used to be a note under the
     /// captions with the whole message, and the card jumped taller with
     /// each send (2026-12-11).
     func activity(_ activity: VoiceCallModel.Activity) {
@@ -455,10 +456,28 @@ final class VoiceCallModel {
     /// Shown in the label in place of the state while it lasts.
     var activity: Activity?
 
+    /// Each of the voice's tools that takes a moment, while it runs. Hanging
+    /// up, sleep and a callback have their own status.
     enum Activity: Equatable {
-        case sending, drafting
-        var label: String { self == .sending ? "Sending to Claude Code" : "Typing for Claude Code" }
-        var symbol: String { self == .sending ? "paperplane.fill" : "keyboard" }
+        case sending, drafting, checking, reading, searching
+        var label: String {
+            switch self {
+            case .sending: "Sending to Claude Code"
+            case .drafting: "Typing for Claude Code"
+            case .checking: "Checking on Claude Code"
+            case .reading: "Reading the session"
+            case .searching: "Searching this call"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .sending: "paperplane.fill"
+            case .drafting: "keyboard"
+            case .checking: "eye"
+            case .reading: "text.bubble"
+            case .searching: "magnifyingglass"
+            }
+        }
     }
     /// The conversation, oldest first, a turn a line; the last is shown
     /// (`VoiceCallCardView.transcript`).

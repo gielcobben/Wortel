@@ -153,8 +153,9 @@ talking. For Claude Code, the whole last message is read from its transcript
   logged once the reply is over, however it ended, as `key=value` in a fixed
   order: `kind` (turn, wake, update), `ref`, `quiet`, `end`, `sent`, `text`
   (the mind's first text), `made` (the first chunk of audio made), `sound`
-  (the first sound played), `total`, `tools` (tool calls of the reply that
-  ran), `holds` (times a sound held it while it was thought of) and
+  (the first sound played), `total`, `tool` (when its first tool call began
+  in the stream: after `text` when it spoke first), `tools` (tool calls of
+  the reply that ran), `holds` (times a sound held it while it was thought of) and
   `outcome` (done, interrupted, takenBack, error, asleep, replaced, ended).
   Every time is whole ms after the gate closed (`ref=gate`), or the turn's
   end when the gate never closed (a voice too quiet for it), or the send
@@ -312,10 +313,50 @@ talking. For Claude Code, the whole last message is read from its transcript
   no call to the mind, and one with more is answered by the mind as usual.
   Before, waking waited for the end of the turn and then a reply from the
   mind: about two seconds before anything was heard.
-- Sending to Claude Code (or typing a draft for it) shows in the row's
-  label, in place of the state, with a paper plane (or a keyboard): "Sending
-  to Claude Code", at least 1.2 s, then the state again. It was a note under the captions with the
-  whole message, and the card jumped taller with each send.
+- Each of the voice's tools that takes a moment shows in the row's label
+  while it runs, in place of the state, with a symbol: "Sending to Claude
+  Code" (a paper plane), "Typing for Claude Code" (a keyboard, a draft),
+  "Checking on Claude Code", "Reading the session" and "Searching this
+  call" (since 2026-12-11; only sends and drafts showed before), at least
+  1.2 s, then the state again. Hanging up, sleep and a callback return at
+  once and say what they do in a status of their own. Sending was a note
+  under the captions with the whole message, and the card jumped taller
+  with each send.
+- **It speaks before a tool** (2026-12-11). The mind is told to say one short
+  sentence of what it is about to do before any tool call, in the same
+  reply ("I'll ask Claude Code to run the tests", never "done" before it is),
+  and nothing after a tool that acts unless the result changes that; no
+  filler, worded differently each time, and nothing before a direct answer.
+  It used to call the tool first and speak after: a day's log (243 turns)
+  had the mind's first words a median 1.4 s after the send and over 2 s in
+  39% of turns, the slow ones tool turns. `VoiceText.pieces` holds a
+  sentence back until more text follows it, and the sentence before a tool
+  is the last text before it, so it would be heard only after the tool and
+  the mind's next request (about 0.8 to 0.95 s, measured). When the stream
+  says a tool call is starting (`content_block_start` with a `tool_use`
+  block, `VoiceBrain.onToolStarting`), what is held is said at once
+  (`VoiceCall.speakWhatIsHeld`), and again when the tool call itself comes
+  in, in case it overtakes the stream. Measured with `claude` 2.1.346 and
+  Sonnet 5.5 (2026-12-11, six turns): the tool block started 37 to 430 ms
+  before the call reached the tool server, the words before it all in by
+  then; checked again in the app's own `VoiceBrain` and `VoiceToolServer`
+  against a stand-in `claude` that calls the tool at once: text, then the
+  start, then the call, on the main thread. The words are queued before an
+  acting tool runs, and nothing waits for them to be heard: the tool goes
+  ahead while they play, so by these timings a send is typed about half a
+  second into its own sentence. In the six turns, on two earlier wordings
+  of the prompt, the mind spoke first on three of four tool turns (once a
+  check went without), and said more after each of the three sends ("It's
+  started"), once after checking on it; the wording was tightened after
+  that, and the final one isn't measured. Not tried in a call.
+- While the mind waits for a tool after its first words, nothing is made
+  or played, yet the reply isn't over: those words count for the echo test
+  (`VoiceSpeaker.recentlySaid` takes a reply in progress, not only while
+  it plays), or their echo, recognised late, could have been taken for a
+  turn of the user's and cut the tool's turn off. In that gap a sound
+  doesn't pause anything, as nothing plays: a "no, wait" then reaches the
+  mind when the turn ends, as a new turn, and an acting tool still waiting
+  for the paste is refused by it, one already typed isn't.
 - The card starts in the bottom-left corner, 16pt in, unless it was left
   somewhere: not the top right, where the Mac's notifications come in, and
   not the top middle, where it began. In the lower half of a screen it grows

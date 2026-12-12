@@ -55,6 +55,15 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertNil(VoiceText.lastPiece("  \n "))
     }
 
+    /// The sentence before a tool call ends the text with nothing after
+    /// it, so it is held as unfinished: the call says it when the tool
+    /// starts (`VoiceCall.speakWhatIsHeld`), as it does at a reply's end.
+    func testTheSentenceBeforeAToolIsHeldUntilSaid() {
+        let (pieces, rest) = VoiceText.pieces(from: "I'll ask Claude Code to run the tests.", isFirstOfReply: true)
+        XCTAssertEqual(pieces, [])
+        XCTAssertEqual(VoiceText.lastPiece(rest), "I'll ask Claude Code to run the tests.")
+    }
+
     // MARK: - Speakable
 
     func testMarkdownIsTakenOut() {
@@ -172,9 +181,10 @@ final class VoiceTextTests: XCTestCase {
         timing.firstTextAt = gate.addingTimeInterval(1.4)
         timing.firstChunkAt = gate.addingTimeInterval(1.5)
         timing.firstSoundAt = gate.addingTimeInterval(1.55)
+        timing.toolAt = gate.addingTimeInterval(1.62)
         timing.tools = 1
         XCTAssertEqual(VoiceText.timingLine(timing, outcome: "done"),
-                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tools=1 holds=0 outcome=done")
+                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tool=1620 tools=1 holds=0 outcome=done")
     }
 
     /// What didn't happen is a dash; with no gate close the turn's end is
@@ -184,13 +194,13 @@ final class VoiceTextTests: XCTestCase {
         let quiet = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: nil, quietBeforeGate: nil,
                                           turnEndedAt: end, sentAt: end)
         XCTAssertEqual(VoiceText.timingLine(quiet, outcome: "takenBack"),
-                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tools=0 holds=0 outcome=takenBack")
+                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tool=- tools=0 holds=0 outcome=takenBack")
         var update = VoiceText.ReplyTiming(kind: "update", gateClosedAt: nil, quietBeforeGate: nil,
                                            turnEndedAt: nil, sentAt: end)
         update.firstTextAt = end.addingTimeInterval(0.9)
         update.holds = 1
         XCTAssertEqual(VoiceText.timingLine(update, outcome: "interrupted"),
-                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tools=0 holds=1 outcome=interrupted")
+                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tool=- tools=0 holds=1 outcome=interrupted")
     }
 
     // MARK: - Withdrawn turns

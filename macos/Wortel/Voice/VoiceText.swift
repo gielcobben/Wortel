@@ -488,7 +488,8 @@ enum VoiceText {
     /// The moments of one reply, from the user stopping to its first sound
     /// (`VoiceCall.logReply`): the loudness gate closing and how much quiet
     /// that took, the turn's end, the send to the mind, its first text, the
-    /// first chunk of audio made, and the first sound played.
+    /// first chunk of audio made, the first sound played, and when its first
+    /// tool call began in the stream.
     struct ReplyTiming {
         var kind: String
         var gateClosedAt: Date?
@@ -498,13 +499,16 @@ enum VoiceText {
         var firstTextAt: Date?
         var firstChunkAt: Date?
         var firstSoundAt: Date?
+        /// The mind began its first tool call: after `firstTextAt` when it
+        /// spoke before the tool, as the prompt asks.
+        var toolAt: Date?
         var tools = 0
         /// Times a sound held the reply while it was being thought of.
         var holds = 0
     }
 
     /// One reply as one line of `key=value`, always in this order:
-    /// `kind ref quiet end sent text made sound total tools holds outcome`. Every
+    /// `kind ref quiet end sent text made sound total tool tools holds outcome`. Every
     /// time is whole milliseconds after `ref`: the gate closing (`gate`), or
     /// with no gate close the turn's end (`end`), or for a session update the
     /// send (`sent`). `quiet` is the quiet the gate waited through, so
@@ -533,7 +537,7 @@ enum VoiceText {
             "kind=\(timing.kind)", "ref=\(ref)", "quiet=\(ms(timing.quietBeforeGate))",
             "end=\(at(timing.turnEndedAt))", "sent=\(at(timing.sentAt))", "text=\(at(timing.firstTextAt))",
             "made=\(at(timing.firstChunkAt))", "sound=\(at(timing.firstSoundAt))", "total=\(ms(total))",
-            "tools=\(timing.tools)", "holds=\(timing.holds)", "outcome=\(outcome)",
+            "tool=\(at(timing.toolAt))", "tools=\(timing.tools)", "holds=\(timing.holds)", "outcome=\(outcome)",
         ].joined(separator: " ")
     }
 

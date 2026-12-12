@@ -85,7 +85,11 @@ final class VoiceSpeaker {
     /// unheard.
     var recentlySaid: String {
         let earlier = (finishedAt.map { Date().timeIntervalSince($0) < 3 } ?? false) ? said : ""
-        guard isSpeaking else { return earlier }
+        // A reply in progress counts in a gap too: the words before a tool
+        // call have played and the rest waits for the tool, so nothing is
+        // being made or played, yet those words are what echoes now. They
+        // go into `said` only when the reply ends.
+        guard isSpeaking || !scheduled.isEmpty else { return earlier }
         // A little past the speaker, for markers that run a few ms early.
         let now = heard(upTo: audio.playedFrames + frames(0.3), margin: 0).heard
         return [earlier, now].filter { !$0.isEmpty }.joined(separator: " ")

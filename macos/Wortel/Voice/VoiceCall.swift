@@ -328,6 +328,7 @@ final class VoiceCall {
         brain.onReplyDone = nil
         brain.onError = nil
         brain.onTool = nil
+        brain.onToolStarting = nil
         let id = session.id
         if let old = Self.kept.removeValue(forKey: id) {
             old.timer.invalidate()
@@ -413,6 +414,11 @@ final class VoiceCall {
         }
 
         brain.onText = { [weak self] text in self?.streamed(text) }
+        brain.onToolStarting = { [weak self] in
+            guard let self else { return }
+            if self.clock?.toolAt == nil { self.clock?.toolAt = Date() }
+            self.speakWhatIsHeld()
+        }
         brain.onReplyDone = { [weak self] in self?.replyDone() }
         brain.onError = { [weak self] message in
             guard let self else { return }
@@ -740,6 +746,23 @@ final class VoiceCall {
         }
     }
 
+    /// The words before a tool call, said now. `pieces` holds back what
+    /// hasn't ended in a sentence's end followed by more text, and the
+    /// sentence before a tool ends the text: held, it was heard only once
+    /// the tool had run and the mind had answered again, about a second
+    /// later (measured 2026-12-11). Said when the stream says a tool call
+    /// is starting, and again as the call comes in, in case it overtakes
+    /// that event: the words are queued before any tool acts, and nothing
+    /// waits for them to be heard.
+    private func speakWhatIsHeld() {
+        guard state == .thinking || state == .speaking, let speaker else { return }
+        if let last = VoiceText.lastPiece(unspoken) {
+            speaker.say(last)
+            firstPieceOfReply = false
+        }
+        unspoken = ""
+    }
+
     private func replyDone() {
         guard state != .ended, let speaker else { return }
         if let last = VoiceText.lastPiece(unspoken) { speaker.say(last) }
@@ -851,6 +874,9 @@ final class VoiceCall {
     /// waits while that reply is held (`mayAct`); one that only reads
     /// always runs (`VoiceText.toolDecision`).
     private func tool(_ name: String, _ input: [String: Any], turn: Int) async -> String {
+        // The words before it go first, if the stream's own word of the
+        // call hasn't come yet (`onToolStarting`).
+        if brain?.isWanted(turn) == true { speakWhatIsHeld() }
         if VoiceText.toolKind(name) == .acting {
             guard await mayAct(turn: turn, tool: name) else { return Self.refusal(name) }
         }
@@ -861,6 +887,8 @@ final class VoiceCall {
             guard !message.isEmpty else { return "The message was empty, so nothing was sent." }
             return await type(message, pressReturn: true, turn: turn)
         case VoiceBrain.checkTool:
+            panel.activity(.checking)
+            defer { panel.activityDone() }
             return await check()
         case VoiceBrain.draftTool:
             let message = (input["message"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -890,9 +918,13 @@ final class VoiceCall {
         case VoiceBrain.readSessionTool:
             let query = input["query"] as? String ?? ""
             let last = (input["last"] as? Int) ?? (input["last"] as? Double).map { Int($0) } ?? (query.isEmpty ? 6 : 8)
+            panel.activity(.reading)
+            defer { panel.activityDone() }
             return await readSession(query: query, last: last)
         case VoiceBrain.searchTool:
             let query = input["query"] as? String ?? ""
+            panel.activity(.searching)
+            defer { panel.activityDone() }
             VoiceAudio.log.notice("search: \(VoiceBrain.searchTool, privacy: .public) over \(self.record.count, privacy: .public) entries")
             return VoiceText.searchCall(record, for: query, now: Date())
         default:
@@ -1048,14 +1080,14 @@ final class VoiceCall {
         }
         view.sendText(message, scripted: true)
         guard pressReturn else {
-            return "Typed into Claude Code's input box and not sent. The user can change it and send it with Return."
+            return "Typed into Claude Code's input box and not sent. The user can change it and send it with Return. If you told the user what you were doing before this, there is nothing more to say about it now."
         }
         try? await Task.sleep(nanoseconds: 200_000_000)
         guard view.pressReturn(scripted: true) else {
             rewrite(entry, as: "(typed, not sent) " + message)
             return "Typed into Claude Code's input box, but the terminal closed before Return, so it wasn't sent."
         }
-        return "Sent. Claude Code has started on it. Its live state is in each <session_state> note and in \(VoiceBrain.checkTool); Wortel also tells you when it finishes or needs something."
+        return "Sent. Claude Code has started on it. Its live state is in each <session_state> note, and Wortel tells you when it finishes or needs something. If you told the user what you were doing before this, there is nothing more to say about it now."
     }
 
     /// The record's entry for what was sent, said again as what happened.
@@ -1182,10 +1214,21 @@ final class VoiceCall {
         - Say file names, not paths. Round numbers and summarise rather than reading out output.
         - Reply in the language the user speaks.
 
+        Before every tool call, even a quick look, say one short sentence first, in the same reply, so the user hears you \
+        straight away while the tool runs: what you are about to do, then the tool call. Never say how it went before it has happened: \
+        "I'll ask Claude Code to run the tests" is right, "Done, the tests are running" is wrong. \
+        After a tool that does something, stop there, with no more words and no check on how it is going: they have heard what \
+        you are doing, and saying it again only makes them wait. Say more only when its result changes what you told them, \
+        such as a send that failed. \
+        After a tool that looks something up, give the answer. \
+        Word it differently every time and never say the same sentence twice in a call; that example is not a line to reuse. \
+        No filler such as "hmm", "let me think" or "one moment while I process that". \
+        When you can answer without a tool, just answer, with nothing before it.
+
         The call is attached to one Wortel session, named "\(name)", in the folder "\(folder)", where Claude Code runs. \
         You are the voice; Claude Code does the work. For anything that needs the code, files, commands, git or the web, \
-        hand it to Claude Code with \(VoiceBrain.askTool): pass the user's request in full, with what you know from the call, \
-        then tell the user briefly that it's on its way. Don't do that work yourself and never invent results. \
+        hand it to Claude Code with \(VoiceBrain.askTool): pass the user's request in full, with what you know from the call. \
+        Don't do that work yourself and never invent results. \
         Every message you get, from the user or from Wortel, starts with a <session_state> note: Claude Code's live state at the moment it was sent. \
         It is for you, not to be read out. It is current; anything earlier in the call about Claude Code's progress, \
         a tool result, an older update or what you said yourself, may be out of date. \

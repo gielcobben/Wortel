@@ -30,6 +30,9 @@ final class VoiceBrain {
     var onText: ((String) -> Void)?
     var onReplyDone: (() -> Void)?
     var onError: ((String) -> Void)?
+    /// The wanted reply is starting a tool call: the words before it are
+    /// all in (`onText`), and the call itself follows over the tool server.
+    var onToolStarting: (() -> Void)?
     /// A tool call: its name, its input, and the turn it belongs to
     /// (`runningTurn` when it came; 0 for none), answered with its result.
     var onTool: ((String, [String: Any], Int) async -> String)?
@@ -244,8 +247,16 @@ final class VoiceBrain {
     private func handle(_ event: [String: Any]) {
         switch event["type"] as? String {
         case "stream_event":
-            guard finished + 1 == wanted, let inner = event["event"] as? [String: Any],
-                  inner["type"] as? String == "content_block_delta",
+            guard finished + 1 == wanted, let inner = event["event"] as? [String: Any] else { return }
+            if inner["type"] as? String == "content_block_start",
+               (inner["content_block"] as? [String: Any])?["type"] as? String == "tool_use" {
+                // Measured 2026-12-11: this comes 37 to 430 ms before the
+                // tool call reaches `VoiceToolServer`, the words before it
+                // already streamed.
+                onToolStarting?()
+                return
+            }
+            guard inner["type"] as? String == "content_block_delta",
                   let delta = inner["delta"] as? [String: Any],
                   delta["type"] as? String == "text_delta",
                   let text = delta["text"] as? String else { return }

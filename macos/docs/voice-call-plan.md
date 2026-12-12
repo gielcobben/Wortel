@@ -32,8 +32,7 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 2. Fast | 3 | Speak before the tool | small | 39% of turns waited over 2 s for the mind, mostly tool turns |
-| | 2 | Warm before the first turn | small | 1.5 s off a call's first reply only, so after 3 |
+| 2. Fast | 2 | Warm before the first turn | small | 1.5 s off a call's first reply only |
 | | 4 | Speculative replies | medium | The biggest win, about 1.9 s to 1.2 s; needs 1, done |
 | | 5 | Barge-in and the stop gate | small to medium | Needed A and B, done: stopping on words leans on the echo test |
 | 3. Smart | D | Recorded turns, replayed | medium | Smart Turn can only be judged on real turns |
@@ -116,29 +115,15 @@ prompt line).
 Done when: the first reply of a fresh call is within 0.3 s of a warm one in
 the timing line.
 
-## 3. Speak before the tool
+## 3. Returning before the paste (left unbuilt)
 
-Turns with a tool take 3.6 to 3.8 s on Sonnet before anything is heard: the
-mind decides, calls `ask_claude_code`, Wortel types (the paste wait, then
-0.2 s), and only the second half of the turn says "it's on its way".
-
-- **Say it first.** The system prompt asks for a few words before any tool
-  that takes time ("I'll ask Claude Code to..."), in the same reply, then the
-  tool, then nothing more unless the result changes the story.
-- **Let those words go at once.** `VoiceText.pieces` holds back a fragment
-  until a sentence ends. When a `tool_use` block starts
-  (`content_block_start` in the stream, ignored today), flush what is held
-  with `lastPiece`, so the words before the tool are spoken while it runs.
-- **Optional, decide after measuring:** return from `ask_claude_code` as soon
-  as the text is handed over, and report a failed send as a session update
-  later. It takes the paste wait off the turn, but "Sent" would then mean
-  "being sent". Only if the first two leave the turn slow.
-
-Touches: `VoiceBrain.swift` (the `content_block_start` event, a new
-`onToolStarting`), `VoiceCall.swift` (flush on it, the prompt),
-`VoiceText.swift` if the flush needs a rule.
-
-Done when: a tool turn's first sound is about a plain turn's.
+Speaking before the tool and saying those words at once landed on
+2026-12-11 (`voice-call.md`). Left out on purpose: returning from
+`ask_claude_code` as soon as the text is handed over and reporting a failed
+send later. It takes the paste wait off the turn, but "Sent" would then
+mean "being sent", and the words before the tool now cover the wait. Decide
+only once the timing lines (`text`, `tool`, `sound`) show a tool turn still
+slow.
 
 ## 4. Speculative replies
 

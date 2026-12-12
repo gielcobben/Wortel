@@ -84,9 +84,8 @@ final class VoiceCall {
     private let listener = VoiceListener()
     private var speaker: VoiceSpeaker?
     private var brain: VoiceBrain?
-    /// When the turn or update in progress was handed to the mind, to time
-    /// its first words; nil once they came.
-    private var replyAskedAt: Date?
+    /// The moments of the reply in progress, for its timing line (`logReply`).
+    private var clock: VoiceText.ReplyTiming?
     private let panel: VoiceCallCard
     /// End without closing the card: a ring missed, the card staying as a
     /// missed call (`endKeepingCard`).
@@ -122,7 +121,6 @@ final class VoiceCall {
     private static let sleepHintEvery: TimeInterval = 20
     private var confirmInterruption: DispatchWorkItem?
     private var talking = false
-    private var stoppedTalkingAt: Date?
     /// What the transcript last said Claude Code is doing, read in the
     /// background when the user starts talking and when the session reports,
     /// so every turn can carry the live state without waiting on a file read
@@ -288,6 +286,7 @@ final class VoiceCall {
         guard state != .ended else { return panel.close() }
         state = .ended
         confirmInterruption?.cancel()
+        logReply("ended")
         keepMind()
         speaker?.stop()
         listener.stop()
@@ -366,6 +365,7 @@ final class VoiceCall {
         panel.show(state: .ended)
         panel.failed(message)
         confirmInterruption?.cancel()
+        logReply("ended")
         brain?.end()
         speaker?.stop()
         listener.stop()
@@ -380,25 +380,23 @@ final class VoiceCall {
     private func wire(_ speaker: VoiceSpeaker, _ brain: VoiceBrain) {
         listener.onTalkingChanged = { [weak self] talking in self?.talkingChanged(talking) }
         listener.onWords = { [weak self] words in self?.wordsArrived(words) }
-        listener.onTurn = { [weak self] turn in self?.turnEnded(turn) }
+        listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }
 
+        speaker.onFirstChunk = { [weak self] in
+            if self?.clock?.firstChunkAt == nil { self?.clock?.firstChunkAt = Date() }
+        }
         speaker.onFirstAudio = { [weak self] in
             guard let self, self.state != .ended else { return }
             self.state = .speaking
             self.listener.setVoiceAudible(true)
-            if let stopped = self.stoppedTalkingAt {
-                // The gate says "stopped" after `buffersToStop` quiet buffers,
-                // about a quarter second after the voice actually stopped.
-                let seconds = Date().timeIntervalSince(stopped) + 0.25
-                VoiceAudio.log.notice("timing: first sound \(VoiceListener.ms(seconds), privacy: .public) after the user stopped talking")
-                self.stoppedTalkingAt = nil
-            }
+            if self.clock?.firstSoundAt == nil { self.clock?.firstSoundAt = Date() }
         }
         speaker.onFinished = { [weak self] in
             guard let self, self.state != .ended else { return }
             self.panel.model.endClaudeLine()
             self.listener.setVoiceAudible(false)
             if self.brain?.isResponding != true {
+                self.logReply("done")
                 if self.carryOutAfterSpeaking() { return }
                 self.state = .listening
                 self.deliverUpdates()
@@ -411,6 +409,7 @@ final class VoiceCall {
             guard let self else { return }
             // Ringing, there is no call to say it in: a missed call (`fail`).
             if self.state == .ringing { return self.fail(message) }
+            self.logReply("error")
             self.panel.status("Claude ran into a problem", detail: message, for: 6)
             self.speaker?.stop()
             self.speaker?.announce(message)
@@ -426,11 +425,7 @@ final class VoiceCall {
     private func talkingChanged(_ nowTalking: Bool) {
         guard state != .ended, let speaker else { return }
         talking = nowTalking
-        guard nowTalking else {
-            stoppedTalkingAt = Date()
-            return
-        }
-        stoppedTalkingAt = nil
+        guard nowTalking else { return }
         // Read now, so the turn this starts carries a fresh state.
         Task { await refreshActivity() }
         switch state {
@@ -442,7 +437,7 @@ final class VoiceCall {
             // Nothing plays while paused, so the user needs no raised voice
             // to be heard.
             listener.setVoiceAudible(false)
-            VoiceAudio.log.info("barge-in: paused the voice")
+            VoiceAudio.log.notice("barge-in: paused the voice")
             confirmBargeIn(after: 0.8, giveUpAt: Date().addingTimeInterval(4))
         case .thinking:
             // Still talking: the reply waits for the whole turn.
@@ -464,13 +459,17 @@ final class VoiceCall {
             MainActor.assumeIsolated {
                 guard let self, let speaker = self.speaker, speaker.isPaused else { return }
                 let heard = self.listener.currentTurn
-                if VoiceText.takesTurn(heard), !self.listener.isEcho(heard, of: speaker.recentlySaid) {
-                    VoiceAudio.log.info("barge-in: words heard, voice stopped")
+                let takes = VoiceText.takesTurn(heard)
+                let echo = takes && self.listener.isEcho(heard, of: speaker.recentlySaid)
+                if takes, !echo {
+                    VoiceAudio.log.notice("barge-in: words that take the turn, voice stopped")
                     self.interrupt()
                 } else if self.listener.isTalking, Date() < giveUpAt {
                     self.confirmBargeIn(after: 0.3, giveUpAt: giveUpAt)
                 } else {
-                    VoiceAudio.log.info("barge-in: only a sound, voice resumed")
+                    let why = self.listener.isTalking ? "still a sound when it gave up"
+                        : echo ? "the words were echo" : heard.isEmpty ? "quiet, no words" : "no words that take the turn"
+                    VoiceAudio.log.notice("barge-in: voice resumed (\(why, privacy: .public))")
                     self.resumeVoice()
                 }
             }
@@ -490,7 +489,7 @@ final class VoiceCall {
         let said = speaker.recentlySaid
         if !said.isEmpty, listener.isEcho(words, of: said) {
             // The voice's own words, heard back: not the user's turn.
-            VoiceAudio.log.info("echo: dropped words heard back from the voice")
+            logEcho("words", words)
             listener.discardHeard()
             return
         }
@@ -509,16 +508,25 @@ final class VoiceCall {
         // already in effect, says the sound is the user's and not leftover
         // echo misheard.
         if speaker.isSpeaking, speaker.isPaused || listener.isTalking, VoiceText.takesTurn(words) {
-            VoiceAudio.log.info("barge-in: words over the voice, stopped it")
+            VoiceAudio.log.notice("barge-in: words over the voice, stopped it (\(speaker.isPaused ? "paused" : "gate open", privacy: .public))")
             interrupt()
         }
     }
 
-    private func turnEnded(_ turn: String) {
+    /// Words dropped as the voice's own: which test (anywhere in what it
+    /// said while it plays, its last words once quiet) and whether the gate
+    /// was open. Counts only, never the words.
+    private func logEcho(_ what: String, _ text: String) {
+        let test = listener.voiceAudible ? "any" : "tail"
+        let gate = listener.isTalking ? "open" : "shut"
+        VoiceAudio.log.notice("echo: dropped \(what, privacy: .public) (test=\(test, privacy: .public) gate=\(gate, privacy: .public) words=\(VoiceText.words(text).count, privacy: .public))")
+    }
+
+    private func turnEnded(_ turn: String, end: VoiceListener.TurnEnd) {
         guard state != .ended, let speaker, let brain else { return }
         if state == .sleeping {
             guard VoiceText.afterWake(turn) != nil else {
-                VoiceAudio.log.info("sleep: a turn without a wake phrase, ignored")
+                VoiceAudio.log.notice("sleep: a turn without a wake phrase, ignored")
                 if lastSleepHint.map({ Date().timeIntervalSince($0) > Self.sleepHintEvery }) ?? true {
                     lastSleepHint = Date()
                     panel.hintAsleep()
@@ -539,7 +547,7 @@ final class VoiceCall {
                 return
             }
             asked = .turn(turn)
-            beginReply()
+            beginReply("wake", end: end)
             brain.userSaid("(You were asleep; the user just woke you.) " + rest, state: sessionState())
             return
         }
@@ -547,12 +555,13 @@ final class VoiceCall {
         if !said.isEmpty, listener.isEcho(turn, of: said) {
             // The voice's own words, heard back and taken for a turn, made
             // it stop and answer itself: the repeats.
-            VoiceAudio.log.info("echo: dropped a turn that was the voice's own words")
+            logEcho("a turn", turn)
             return
         }
         if speaker.isSpeaking {
             // Said over the voice. A sound, not a turn: let it carry on.
             guard VoiceText.takesTurn(turn) else {
+                VoiceAudio.log.notice("barge-in: the turn was no more than a backchannel, voice carries on")
                 resumeVoice()
                 return
             }
@@ -562,7 +571,7 @@ final class VoiceCall {
         panel.you(turn)
         record.append(.init(at: Date(), who: .user, text: turn))
         asked = .turn(turn)
-        beginReply()
+        beginReply("turn", end: end)
         brain.userSaid(turn, state: sessionState())
     }
 
@@ -571,6 +580,7 @@ final class VoiceCall {
     private func interrupt() {
         confirmInterruption?.cancel()
         guard let speaker, let brain else { return }
+        logReply("interrupted")
         if afterSpeaking != nil {
             VoiceAudio.log.notice("tools: talked over, the hang-up or sleep is called off")
             afterSpeaking = nil
@@ -604,6 +614,8 @@ final class VoiceCall {
     /// their next words go to the mind with a note that they cut in.
     private func takeBack() {
         guard let brain else { return }
+        VoiceAudio.log.notice("thinking: the user talked on, the reply is taken back")
+        logReply("takenBack")
         speaker?.stop()
         // Nothing of the reply was heard.
         noteHeard("")
@@ -615,8 +627,12 @@ final class VoiceCall {
 
     // MARK: The reply
 
-    private func beginReply() {
-        replyAskedAt = Date()
+    /// A reply is asked for: `kind` is what asked it (a turn, a wake turn
+    /// or a session update), `end` when the turn ended, for the timing line.
+    private func beginReply(_ kind: String, end: VoiceListener.TurnEnd?) {
+        logReply("replaced")
+        clock = VoiceText.ReplyTiming(kind: kind, gateClosedAt: end?.gateClosedAt, quietBeforeGate: end?.quietBeforeGate,
+                                      turnEndedAt: end?.endedAt, sentAt: Date())
         replyText = ""
         replyEntry = nil
         unspoken = ""
@@ -625,12 +641,19 @@ final class VoiceCall {
         state = .thinking
     }
 
+    /// The reply's one timing line, once it is over, however it ended:
+    /// `outcome` says how (done, interrupted, takenBack, error, asleep,
+    /// replaced, ended). At `.notice`, which macOS keeps; times and counts
+    /// only.
+    private func logReply(_ outcome: String) {
+        guard let clock else { return }
+        self.clock = nil
+        VoiceAudio.log.notice("timing: reply \(VoiceText.timingLine(clock, outcome: outcome), privacy: .public)")
+    }
+
     private func streamed(_ text: String) {
         guard state == .thinking || state == .speaking, let speaker else { return }
-        if let asked = replyAskedAt {
-            replyAskedAt = nil
-            VoiceAudio.log.notice("timing: first words from the mind \(VoiceListener.ms(Date().timeIntervalSince(asked)), privacy: .public) after the turn was sent")
-        }
+        if clock?.firstTextAt == nil { clock?.firstTextAt = Date() }
         unspoken += text
         replyText += text
         let (pieces, rest) = VoiceText.pieces(from: unspoken, isFirstOfReply: firstPieceOfReply)
@@ -743,11 +766,12 @@ final class VoiceCall {
         pendingUpdates = []
         record.append(.init(at: Date(), who: .wortel, text: text))
         asked = .update(text)
-        beginReply()
+        beginReply("update", end: nil)
         brain.sessionUpdate(text, state: sessionState())
     }
 
     private func tool(_ name: String, _ input: [String: Any]) async -> String {
+        clock?.tools += 1
         switch name {
         case VoiceBrain.askTool:
             let message = (input["message"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -809,6 +833,7 @@ final class VoiceCall {
         }
         afterSpeaking = nil
         if speaker?.isSpeaking == true { interrupt() }
+        logReply("asleep")
         if brain?.isResponding == true { brain?.cancel() }
         speaker?.stop()
         replyText = ""

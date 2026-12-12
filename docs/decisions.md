@@ -1267,6 +1267,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   template image, which macOS tints, so the colours and the tile can't come
   along. A phone symbol was offered and turned down: it's Wortel's item, not
   the call's.
+- **2026-12-11. A voice call logs its decisions at `.notice`, and one timing
+  line a reply.** At `.info` macOS didn't keep them: a day's log had none of
+  the barge-in, interrupted or echo lines, so cutting in couldn't be checked
+  afterwards. `.notice` is kept. The reply's times went into one line of
+  `key=value` in a fixed order, every time after the gate closed, rather
+  than several lines that had to be matched up, and the quiet before the
+  gate is measured from the buffers rather than added on as a fixed quarter
+  second (`macos/docs/voice-call.md`). Counts, lengths and times only, never
+  the words.
 
 - **2026-07-08. The window paints the background; the terminal is transparent
   with no blur.** Blur costs the compositor every frame (`1206fcc`). Since

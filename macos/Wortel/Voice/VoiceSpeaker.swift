@@ -44,6 +44,9 @@ final class VoiceSpeaker {
     private var generation = 0
     private(set) var isPaused = false
 
+    /// The first chunk of a reply's audio has been made (`chunkFrames`, or a
+    /// short piece whole): for the reply's timing line.
+    var onFirstChunk: (() -> Void)?
     /// The first sound of a reply has been sent to the speaker.
     var onFirstAudio: (() -> Void)?
     /// Everything of the reply has been played.
@@ -89,6 +92,7 @@ final class VoiceSpeaker {
     /// there are no more.
     func beginReply() {
         replyFinished = false
+        firstChunkMade = false
         firstAudioSent = false
     }
 
@@ -132,7 +136,7 @@ final class VoiceSpeaker {
     func stop() -> (heard: String, unsaid: String) {
         let (heard, unsaid) = heard(upTo: audio.playedFrames, margin: frames(0.15))
         let rest = (unsaid + waiting).joined(separator: " ")
-        VoiceAudio.log.info("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
+        VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
         reset()
         remember(heard)
         return (heard, rest)
@@ -202,6 +206,7 @@ final class VoiceSpeaker {
 
     // MARK: Making and playing
 
+    private var firstChunkMade = false
     private var firstAudioSent = false
 
     /// Audio a piece has ready, at least this much, is handed to the player
@@ -274,6 +279,10 @@ final class VoiceSpeaker {
     private func received(_ chunk: AVAudioPCMBuffer?, ended: Bool, generation: Int, index: Int) {
         guard generation == self.generation, scheduled.indices.contains(index) else { return }
         if let chunk, chunk.frameLength > 0 {
+            if !firstChunkMade {
+                firstChunkMade = true
+                onFirstChunk?()
+            }
             scheduled[index].frames += AVAudioFramePosition(chunk.frameLength)
             buffersInFlight += 1
             audio.player.scheduleBuffer(chunk, completionCallbackType: .dataPlayedBack) { [weak self] _ in

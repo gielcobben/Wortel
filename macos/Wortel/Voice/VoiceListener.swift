@@ -26,7 +26,8 @@ final class VoiceListener {
     nonisolated static let talkingLevel: Float = -42
     nonisolated static let talkingLevelOverVoice: Float = -32
     /// How many loud buffers in a row (about 21 ms each) start talking, and
-    /// how many quiet ones end it.
+    /// how many quiet ones end it. How long the quiet really lasted is
+    /// measured from the buffers (`TurnTiming.quietBeforeGate`).
     nonisolated private static let buffersToStart = 4
     nonisolated private static let buffersToStop = 12
 
@@ -34,8 +35,18 @@ final class VoiceListener {
     var onTalkingChanged: ((Bool) -> Void)?
     /// The turn so far, as words come in: final words and the current guess.
     var onWords: ((String) -> Void)?
-    /// A whole turn, once it has ended.
-    var onTurn: ((String) -> Void)?
+    /// A whole turn, once it has ended, and when it ended (`TurnEnd`), for
+    /// the reply's timing line.
+    var onTurn: ((String, TurnEnd) -> Void)?
+
+    /// Where a turn ended in time: the gate closing (nil when the turn ended
+    /// on words alone, from a voice too quiet for the gate), how much quiet
+    /// that took, and the moment the pause ran out and it was handed on.
+    struct TurnEnd {
+        let gateClosedAt: Date?
+        let quietBeforeGate: TimeInterval?
+        let endedAt: Date
+    }
 
     /// Set while the voice is speaking: raises the loudness that counts as
     /// talking. Read on the audio thread, so a plain flag behind a lock.
@@ -151,9 +162,11 @@ final class VoiceListener {
     nonisolated func hear(_ buffer: AVAudioPCMBuffer, level: Float) {
         feeder?.feed(buffer)
         let threshold = voiceIsSpeaking.value ? Self.talkingLevelOverVoice : Self.talkingLevel
-        if let change = gate.step(loud: level > threshold, toStart: Self.buffersToStart, toStop: Self.buffersToStop) {
+        let seconds = Double(buffer.frameLength) / buffer.format.sampleRate
+        if let change = gate.step(loud: level > threshold, seconds: seconds,
+                                  toStart: Self.buffersToStart, toStop: Self.buffersToStop) {
             DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.talkingChanged(change) }
+                MainActor.assumeIsolated { self?.talkingChanged(change.talking, run: change.run) }
             }
         }
     }
@@ -192,6 +205,10 @@ final class VoiceListener {
         var wordsBeforeGate = false
         /// The gate closed: the pause before the turn ends starts here.
         var stoppedAt: Date?
+        /// The quiet the gate waited through before it closed: the user
+        /// stopped this long before `stoppedAt`. The buffers' own length,
+        /// so it follows the device's rate and `buffersToStop`.
+        var quietBeforeGate: TimeInterval?
         var lags: [TimeInterval] = []
         var lateDropped = 0
         /// Results that ran on from the last turn, kept from its end.
@@ -261,13 +278,17 @@ final class VoiceListener {
 
     // MARK: Turns
 
-    private func talkingChanged(_ nowTalking: Bool) {
+    /// `run` is how long the loud or quiet run that changed the gate lasted,
+    /// by the length of its buffers.
+    private func talkingChanged(_ nowTalking: Bool, run: TimeInterval) {
         talking = nowTalking
         if nowTalking {
             if timing.gateAt == nil { timing.gateAt = Date() }
             timing.stoppedAt = nil
+            timing.quietBeforeGate = nil
         } else {
             timing.stoppedAt = Date()
+            timing.quietBeforeGate = run
         }
         onTalkingChanged?(nowTalking)
         if nowTalking {
@@ -339,11 +360,12 @@ final class VoiceListener {
         let turn = currentTurn
         guard !turn.isEmpty else { return }
         VoiceAudio.log.notice("timing: turn \(self.timing.summary(), privacy: .public)")
+        let end = TurnEnd(gateClosedAt: timing.stoppedAt, quietBeforeGate: timing.quietBeforeGate, endedAt: Date())
         timing = TurnTiming()
         markConsumed()
         finalText = ""
         volatileText = ""
-        onTurn?(turn)
+        onTurn?(turn, end)
     }
 
     // MARK: Audio thread
@@ -363,18 +385,26 @@ final class VoiceListener {
     private final class Gate: @unchecked Sendable {
         private var talking = false
         private var run = 0
+        /// How long the buffers of the run so far last, in seconds.
+        private var runSeconds: TimeInterval = 0
 
-        /// The new state when it changes, else nil.
-        func step(loud: Bool, toStart: Int, toStop: Int) -> Bool? {
+        /// The new state when it changes, with how long the run that changed
+        /// it lasted (the quiet before a stop, the sound before a start);
+        /// else nil.
+        func step(loud: Bool, seconds: TimeInterval, toStart: Int, toStop: Int) -> (talking: Bool, run: TimeInterval)? {
             if loud == talking {
                 run = 0
+                runSeconds = 0
                 return nil
             }
             run += 1
+            runSeconds += seconds
             guard run >= (talking ? toStop : toStart) else { return nil }
             talking.toggle()
+            let lasted = runSeconds
             run = 0
-            return talking
+            runSeconds = 0
+            return (talking, lasted)
         }
     }
 

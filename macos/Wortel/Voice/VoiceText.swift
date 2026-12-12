@@ -373,6 +373,58 @@ enum VoiceText {
         return 0.7
     }
 
+    // MARK: - The timing line
+
+    /// The moments of one reply, from the user stopping to its first sound
+    /// (`VoiceCall.logReply`): the loudness gate closing and how much quiet
+    /// that took, the turn's end, the send to the mind, its first text, the
+    /// first chunk of audio made, and the first sound played.
+    struct ReplyTiming {
+        var kind: String
+        var gateClosedAt: Date?
+        var quietBeforeGate: TimeInterval?
+        var turnEndedAt: Date?
+        var sentAt: Date
+        var firstTextAt: Date?
+        var firstChunkAt: Date?
+        var firstSoundAt: Date?
+        var tools = 0
+    }
+
+    /// One reply as one line of `key=value`, always in this order:
+    /// `kind ref quiet end sent text made sound total tools outcome`. Every
+    /// time is whole milliseconds after `ref`: the gate closing (`gate`), or
+    /// with no gate close the turn's end (`end`), or for a session update the
+    /// send (`sent`). `quiet` is the quiet the gate waited through, so
+    /// `total` (quiet plus sound) runs from the user stopping to the first
+    /// sound. `-` for what didn't happen. Times and counts only: the line
+    /// never carries what was said.
+    static func timingLine(_ timing: ReplyTiming, outcome: String) -> String {
+        let ref: String
+        let origin: Date
+        if let gate = timing.gateClosedAt {
+            (ref, origin) = ("gate", gate)
+        } else if let end = timing.turnEndedAt {
+            (ref, origin) = ("end", end)
+        } else {
+            (ref, origin) = ("sent", timing.sentAt)
+        }
+        func ms(_ seconds: TimeInterval?) -> String {
+            seconds.map { String(Int(($0 * 1000).rounded())) } ?? "-"
+        }
+        func at(_ date: Date?) -> String { ms(date.map { $0.timeIntervalSince(origin) }) }
+        var total: TimeInterval?
+        if ref == "gate", let quiet = timing.quietBeforeGate, let sound = timing.firstSoundAt {
+            total = quiet + sound.timeIntervalSince(origin)
+        }
+        return [
+            "kind=\(timing.kind)", "ref=\(ref)", "quiet=\(ms(timing.quietBeforeGate))",
+            "end=\(at(timing.turnEndedAt))", "sent=\(at(timing.sentAt))", "text=\(at(timing.firstTextAt))",
+            "made=\(at(timing.firstChunkAt))", "sound=\(at(timing.firstSoundAt))", "total=\(ms(total))",
+            "tools=\(timing.tools)", "outcome=\(outcome)",
+        ].joined(separator: " ")
+    }
+
     // MARK: - Claude Code's last message
 
     /// How much of Claude Code's last message is passed to the voice. Enough

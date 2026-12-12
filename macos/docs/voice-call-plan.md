@@ -23,10 +23,6 @@ The review put a plain turn at about 1.9 s from the user stopping to the first
 sound. The pause and the mind run one after the other; that is the second the
 plan goes after first.
 
-`voice-call.md` says a turn ends on "about a second of quiet"; the code says
-0.7 s after the gate's quarter second. Correct the doc with the first step
-that touches it.
-
 ## Order
 
 Four phases. Numbered steps are the first plan's; lettered steps were added
@@ -35,8 +31,7 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 1. Right | 0 | One timing line a turn | small | Every step below is judged by it |
-| | A | The player knows what it played while paused | small | Every barge-in loses what was heard, and the voice's tail passes as the user |
+| 1. Right | A | The player knows what it played while paused | small | Every barge-in loses what was heard, and the voice's tail passes as the user |
 | | 1 | A withdrawn turn can't act | small | Already a race today; speculation makes it common |
 | | B | A short answer isn't dropped as echo | small | "Yes, run it again" vanishes after "run it again?" |
 | | C | The card's three layout bugs | small | Seen on every call |
@@ -92,33 +87,6 @@ and in English.
 **After phase 4**: listed with its steps.
 
 ---
-
-## 0. One timing line a turn
-
-The log already has the pieces ("timing:" lines in the `voice-call`
-category), spread over several lines and missing two. Add one line a turn:
-gate closed, turn ended, sent to the mind, first text, first piece made,
-first sound, each as ms after the gate closed, plus whether a tool ran and
-(from step 4) whether it was speculative and whether that held.
-
-Touches: `VoiceCall.swift` (`beginReply`, `streamed`, `onFirstAudio`),
-`VoiceSpeaker.swift` (when the first chunk of a reply is made),
-`VoiceListener.swift` (`TurnTiming` gains the gate close). The `+ 0.25` in
-`onFirstAudio` becomes derived from `buffersToStop` and the buffer's real
-length, so step 5 can't leave it wrong.
-
-**Kept in the log.** macOS keeps `.notice` and above and drops `.info`. The
-review found none of the "barge-in:", "interrupted:" or "echo:" lines in a
-day's log (0 of 1,224 lines), so cutting in could not be checked afterwards.
-Every decision line goes to `.notice`: the gate pausing the voice, resume or
-stop and why, words dropped as echo (which test, and whether the gate was
-open), a turn taken back, a tool refused (step 1), a wake phrase heard or
-missed. Counts and lengths only, never the words.
-
-Done when: ten turns in a call give ten lines that add up, the plain-turn
-total matches the review's 1.9 s or the plan's numbers get corrected, and
-`log show --last 1h --predicate 'category == "voice-call"'` lists the
-decisions.
 
 ## A. The player knows what it played while paused
 
@@ -368,9 +336,9 @@ buffers (about 85 ms), then the voice pauses and waits 0.8 s for words, then
 every 0.3 s up to 4 s. Words stop it only while it is paused or the gate is
 open. A user speaking under -32 dBFS never opens the gate over the voice,
 and is only acted on when their turn ends, 0.7 s after they stop: that, not
-the pause itself, is the likely "not instant". Confirm with step 0's line
-before changing anything: onset to pause, and how often words came with the
-gate shut (`wordsBeforeGate`).
+the pause itself, is the likely "not instant". Confirm with the timing and
+decision lines (`voice-call.md`) before changing anything: onset to pause,
+and how often words came with the gate shut (`wordsBeforeGate`).
 
 - **Duck at once, stop on words.** At the first loud buffers over the voice
   fade it to about a fifth in 30 ms (the player's volume), rather than a
@@ -381,7 +349,7 @@ gate shut (`wordsBeforeGate`).
   gate is shut. The gate condition was there to keep echo out; try it on the
   Mac's speakers, not headphones, since that is where echo lives.
 - **A shorter confirm.** 0.8 s was set before the recogniser's lag was
-  measured; use step 0's "gate to first words" to set it.
+  measured; use the "gate to first words" of the "timing: turn" line to set it.
 - **The stop gate.** 12 buffers (0.25 s) to 8 (about 0.17 s) now, written
   in milliseconds rather than buffers, since a buffer's length follows the
   device's rate. It moves the speculative start (step 4) earlier, but flaps

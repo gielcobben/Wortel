@@ -160,6 +160,38 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "first the tests,"), 1.5)
     }
 
+    // MARK: - The timing line
+
+    /// One line a reply, in a fixed order, every time after the gate closed,
+    /// and the total from the user stopping to the first sound.
+    func testTheTimingLineIsFixedAndAddsUp() {
+        let gate = Date(timeIntervalSince1970: 1_000)
+        var timing = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: gate, quietBeforeGate: 0.256,
+                                           turnEndedAt: gate.addingTimeInterval(0.7),
+                                           sentAt: gate.addingTimeInterval(0.701))
+        timing.firstTextAt = gate.addingTimeInterval(1.4)
+        timing.firstChunkAt = gate.addingTimeInterval(1.5)
+        timing.firstSoundAt = gate.addingTimeInterval(1.55)
+        timing.tools = 1
+        XCTAssertEqual(VoiceText.timingLine(timing, outcome: "done"),
+                       "kind=turn ref=gate quiet=256 end=700 sent=701 text=1400 made=1500 sound=1550 total=1806 tools=1 outcome=done")
+    }
+
+    /// What didn't happen is a dash; with no gate close the turn's end is
+    /// the origin, and an update's is its send.
+    func testTheTimingLineWithoutAGateOrASound() {
+        let end = Date(timeIntervalSince1970: 2_000)
+        let quiet = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: nil, quietBeforeGate: nil,
+                                          turnEndedAt: end, sentAt: end)
+        XCTAssertEqual(VoiceText.timingLine(quiet, outcome: "takenBack"),
+                       "kind=turn ref=end quiet=- end=0 sent=0 text=- made=- sound=- total=- tools=0 outcome=takenBack")
+        var update = VoiceText.ReplyTiming(kind: "update", gateClosedAt: nil, quietBeforeGate: nil,
+                                           turnEndedAt: nil, sentAt: end)
+        update.firstTextAt = end.addingTimeInterval(0.9)
+        XCTAssertEqual(VoiceText.timingLine(update, outcome: "interrupted"),
+                       "kind=update ref=sent quiet=- end=- sent=0 text=900 made=- sound=- total=- tools=0 outcome=interrupted")
+    }
+
     // MARK: - What Claude Code is doing now
 
     private func turnTranscript(_ entries: [[String: Any]]) -> Data {

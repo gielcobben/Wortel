@@ -31,10 +31,13 @@ talking. For Claude Code, the whole last message is read from its transcript
 
 ## Phase 1, what it does and doesn't
 
-- A turn ends on a pause: about a second of quiet after words, and nearer
-  two when it stops mid-sentence ("so I want to", "and um,"),
-  `VoiceText.pauseToEndTurn`. Expect the first sound about 1.5 s after you
-  stop.
+- A turn ends on a pause: the loudness gate closes after 12 quiet buffers
+  (about a quarter second at 48 kHz, `VoiceListener.buffersToStop`), and
+  the turn ends 0.7 s after that, or 1.5 s when it stops mid-sentence ("so
+  I want to", "and um,"), times the Settings pause
+  (`VoiceText.pauseToEndTurn`). The review of 2026-12-11 put the first sound
+  of a plain turn at about 1.9 s after you stop; each reply's timing line
+  (below) says what it really was.
 - Talking over the voice silences it at once. Words that take a turn stop it;
   while the sound goes on it stays paused (up to 4 s) waiting for them, and
   only quiet with nothing said, or a backchannel ("mm-hm", "yeah"), lets it
@@ -49,7 +52,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   in the session's window and hid with it). Dragged anywhere on the card it
   follows the pointer, and its top-left corner is kept for the next call
   (`VoiceCallCardTopLeft` in the defaults). Decisions about barge-in and
-  echo go to the `voice-call` log category.
+  echo go to the `voice-call` log category, at `.notice` (below).
 - Talking again before the reply starts takes the reply back and sends the
   whole turn again.
 - What was heard when cut off comes from the synthesizer's word markers
@@ -85,10 +88,30 @@ talking. For Claude Code, the whole last message is read from its transcript
   to first words, how far the recogniser runs behind the audio (what was fed
   less the end of each result), first words to the card, the pause to the
   end of the turn, late results and echo drops; at the start, how long speech
-  recognition took to be ready; and the first sound after the user stopped.
+  recognition took to be ready.
+- **One timing line a reply** ("timing: reply", `VoiceText.timingLine`),
+  logged once the reply is over, however it ended, as `key=value` in a fixed
+  order: `kind` (turn, wake, update), `ref`, `quiet`, `end`, `sent`, `text`
+  (the mind's first text), `made` (the first chunk of audio made), `sound`
+  (the first sound played), `total`, `tools` (tool calls in the reply) and
+  `outcome` (done, interrupted, takenBack, error, asleep, replaced, ended).
+  Every time is whole ms after the gate closed (`ref=gate`), or the turn's
+  end when the gate never closed (a voice too quiet for it), or the send
+  for a session update. `quiet` is how long the user had been quiet when
+  the gate closed, measured from the buffers' own length (it used to be a
+  fixed 0.25 s added on), so `total`, quiet plus sound, is from the user
+  stopping to the first sound. `-` for what didn't happen.
+- **Decisions are logged at `.notice`**, since macOS keeps `.notice` and
+  above and drops `.info`: a day's log had none of the barge-in, interrupted
+  or echo lines (2026-12-11). Logged: the voice paused by a sound, resumed
+  or stopped and why, what was heard when it stopped (in characters), words
+  dropped as echo (which test, whether the gate was open, how many words), a
+  reply taken back, a sleeping call's turn without the wake phrase, and the
+  wake. Counts, lengths, times and fixed words only, never what was said.
   Read them with
-  `log show --last 10m --info --predicate 'category == "voice-call"'`.
-  Words are logged `.private`.
+  `log show --last 1h --predicate 'category == "voice-call"'`.
+  The one older line that carries words ("timing: words dropped as echo")
+  logs them `.private`.
 - Claude Code's permission prompts are answered in the terminal, not by voice.
 - The card is words first, as Live Voicemail shows a message being left,
   with one row under them (picked from sketches 2026-12-11): the turn being

@@ -103,10 +103,12 @@ final class VoiceListener {
     /// talking. Read on the audio thread, so a plain flag behind a lock.
     let voiceIsSpeaking = LockedFlag()
 
-    private var transcriber: SpeechTranscriber?
-    private var analyzer: SpeechAnalyzer?
-    private var inputs: AsyncStream<AnalyzerInput>.Continuation?
-    private var resultsTask: Task<Void, Never>?
+    /// What hears the words (`VoiceRecogniser`): Apple's speech
+    /// recognition, made in `prepare`.
+    private var recogniser: VoiceRecogniser?
+    /// Its way in, which the feeder hands each buffer to on the audio
+    /// thread: under a lock, so another can take its place mid-call.
+    nonisolated let recogniserInput = OSAllocatedUnfairLock<VoiceRecogniserInput?>(initialState: nil)
     /// Only ever stepped on the audio thread.
     nonisolated(unsafe) private var gate = VoiceText.Gate()
     /// Watching only (`gateKnowsTheUser` false): the same gate with the
@@ -114,9 +116,8 @@ final class VoiceListener {
     /// sounds alone. Only ever stepped on the audio thread.
     nonisolated(unsafe) private var watchGate = VoiceText.Gate()
     nonisolated(unsafe) private var feeder: Feeder?
-    /// The analyzer's sample rate, for the times `finalize` is given.
-    private var analyzerRate: Double = 16_000
-    /// The analyzer's format and language, for a recording (`startRecording`).
+    /// The format the recogniser is fed, and its language, for a recording
+    /// (`startRecording`).
     private var analyzerFormat: AVAudioFormat?
     private var language = ""
 
@@ -527,48 +528,32 @@ final class VoiceListener {
 
     // MARK: Start and stop
 
-    /// Prepares transcription for `locale`, downloading its model if it isn't
-    /// on this Mac yet. Returns the locale used.
-    func prepare(locale: Locale, hints: [String]) async throws -> Locale {
+    /// Prepares `kind` of recogniser for `locale`, downloading its model if
+    /// it isn't on this Mac yet (`downloading` is said first). Returns the
+    /// locale used.
+    func prepare(locale: Locale, hints: [String], kind: VoiceRecogniserKind = .speech,
+                 downloading: @escaping () -> Void = {}) async throws -> Locale {
         let began = Date()
-        var downloaded: TimeInterval?
+        var downloadStarted: Date?
         defer {
             let total = Date().timeIntervalSince(began)
+            let downloaded = downloadStarted.map { Date().timeIntervalSince($0) }
             VoiceAudio.log.notice("timing: speech recognition ready in \(Self.ms(total), privacy: .public) (model download \(downloaded.map(Self.ms) ?? "not needed", privacy: .public))")
         }
-        let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale)
-            ?? Locale(identifier: "en-US")
-        let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [],
-                                            reportingOptions: [.volatileResults, .fastResults],
-                                            attributeOptions: [])
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            let start = Date()
-            try await request.downloadAndInstall()
-            downloaded = Date().timeIntervalSince(start)
+        let recogniser = AppleRecogniser(kind: kind)
+        let (supported, format) = try await recogniser.prepare(locale: locale, hints: hints) {
+            downloadStarted = Date()
+            downloading()
         }
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-            throw VoiceCallError("Speech recognition has no audio format for \(supported.identifier).")
-        }
-        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
-        let context = AnalysisContext()
-        context.contextualStrings[.general] = hints
-        let analyzer = SpeechAnalyzer(inputSequence: stream, modules: [transcriber], analysisContext: context)
-        self.transcriber = transcriber
-        self.analyzer = analyzer
-        self.inputs = continuation
-        self.feeder = Feeder(target: format, inputs: continuation, fed: fedAudio, recording: recording,
+        recogniser.onResult = { [weak self] result in self?.received(result) }
+        self.recogniser = recogniser
+        let input = recogniser.input
+        recogniserInput.withLock { $0 = input }
+        self.feeder = Feeder(target: format, sink: recogniserInput, fed: fedAudio, recording: recording,
                              detector: turnDetector)
-        self.analyzerRate = format.sampleRate
         self.analyzerFormat = format
         self.language = supported.identifier
         startTurnDetector(format: format)
-        resultsTask = Task { [weak self] in
-            do {
-                for try await result in transcriber.results {
-                    self?.received(result)
-                }
-            } catch {}
-        }
         return supported
     }
 
@@ -715,11 +700,8 @@ final class VoiceListener {
         endTimer?.cancel()
         wholeCheck?.cancel()
         stopCatchingUp()
-        inputs?.finish()
-        resultsTask?.cancel()
-        let analyzer = self.analyzer
-        Task { await analyzer?.cancelAndFinishNow() }
-        self.analyzer = nil
+        recogniser?.stop()
+        recogniser = nil
         logSmartTotals()
         // The model and its ring go with the call: let go here, under the
         // lock, so the audio thread's last append is over first and the
@@ -737,7 +719,7 @@ final class VoiceListener {
     /// (`VoiceRecorder`). Only once recognition is running.
     func startRecording() throws {
         guard recorder == nil else { return }
-        guard let format = analyzerFormat, feeder != nil, analyzer != nil else {
+        guard let format = analyzerFormat, feeder != nil, recogniser != nil else {
             throw VoiceCallError("Speech recognition isn't running.")
         }
         let setup = String(format: "rate=%d pause=%@ scale=%.2f language=%@", Int(format.sampleRate),
@@ -1119,9 +1101,9 @@ final class VoiceListener {
         }
     }
 
-    private func received(_ result: SpeechTranscriber.Result) {
-        let full = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-        let start = result.range.start.seconds, end = result.range.end.seconds
+    private func received(_ result: VoiceRecognised) {
+        let full = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = result.start, end = result.end
         let fed = fedSeconds
         // Someone else's words, far under the user's level: not this turn's,
         // and no turn of their own (2026-12-12: words from across the room,
@@ -1402,7 +1384,7 @@ final class VoiceListener {
     /// it: it is taken as lost once it is older than `recognitionLag`, or
     /// once a turn waiting behind it reaches its limit (`loseFinalize`).
     private func catchUp(through: Double) {
-        guard let analyzer else {
+        guard let recogniser else {
             settledThrough = through
             handOn()
             return
@@ -1414,7 +1396,7 @@ final class VoiceListener {
         }
         let queued = finalizing != nil
         catchingUp = (id, through, Date(), queued)
-        if !queued { finalize(through: through, on: analyzer) }
+        if !queued { finalize(through: through, on: recogniser) }
         let limit = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.reachedLimit(id: id) }
         }
@@ -1443,18 +1425,16 @@ final class VoiceListener {
         VoiceAudio.log.notice("timing: finalize lost, no return \(Self.ms(Date().timeIntervalSince(out.asked)), privacy: .public) after it was asked (\(why, privacy: .public))")
     }
 
-    private func finalize(through: Double, on analyzer: SpeechAnalyzer) {
+    private func finalize(through: Double, on recogniser: VoiceRecogniser) {
         finalizes += 1
         let id = finalizes
         finalizing = (id, through, Date())
         // A result after this point is of a new stretch (`VoiceText.Heard`).
         heard.finalizing(through: through)
-        // Whole frames, rounded down, so never past what was fed.
-        let time = CMTime(value: CMTimeValue((through * analyzerRate).rounded(.down)), timescale: CMTimeScale(analyzerRate))
         Task { [weak self] in
             let done: Bool
             do {
-                try await analyzer.finalize(through: time)
+                try await recogniser.finalize(through: through)
                 done = true
             } catch {
                 done = false
@@ -1482,7 +1462,7 @@ final class VoiceListener {
         guard let wait = catchingUp, catchUpGrace == nil else { return }
         guard wait.through <= through + 1e-6 else {
             // It was an earlier turn's: this one's is asked for now.
-            if let analyzer { finalize(through: wait.through, on: analyzer) }
+            if let recogniser { finalize(through: wait.through, on: recogniser) }
             return
         }
         guard done else {
@@ -1879,13 +1859,13 @@ final class VoiceListener {
     /// (`VoiceText.echoVerdict`): whether a result after a silence starts
     /// at the new speech. Numbers and fixed words only, never the words.
     /// Can go once the rule is settled.
-    private func logEchoResult(_ result: SpeechTranscriber.Result, words: Int, turnStart: Double?) {
+    private func logEchoResult(_ result: VoiceRecognised, words: Int, turnStart: Double?) {
         guard voiceAudible || voiceQuietSince.map({ Date().timeIntervalSince($0) < 3 }) == true else { return }
         func at(_ seconds: Double?) -> String { seconds.map { String(format: "%.3f", $0) } ?? "-" }
         let line = [
             "final=\(result.isFinal ? 1 : 0)",
-            "start=\(at(result.range.start.seconds))",
-            "end=\(at(result.range.end.seconds))",
+            "start=\(at(result.start))",
+            "end=\(at(result.end))",
             "fed=\(at(fedSeconds))",
             "words=\(words)",
             "gate=\(talking ? "open" : "shut")",
@@ -1918,16 +1898,18 @@ final class VoiceListener {
     /// ever used on the audio thread.
     private final class Feeder: @unchecked Sendable {
         private let target: AVAudioFormat
-        private let inputs: AsyncStream<AnalyzerInput>.Continuation
+        /// The recogniser's way in (`VoiceRecogniserInput`), under a lock
+        /// so the main thread can hand over another mid-call.
+        private let sink: OSAllocatedUnfairLock<VoiceRecogniserInput?>
         private let fed: OSAllocatedUnfairLock<Fed>
         private let recording: OSAllocatedUnfairLock<VoiceRecorder?>
         private let detector: OSAllocatedUnfairLock<VoiceTurnDetector?>
         private var converter: AVAudioConverter?
 
-        init(target: AVAudioFormat, inputs: AsyncStream<AnalyzerInput>.Continuation, fed: OSAllocatedUnfairLock<Fed>,
+        init(target: AVAudioFormat, sink: OSAllocatedUnfairLock<VoiceRecogniserInput?>, fed: OSAllocatedUnfairLock<Fed>,
              recording: OSAllocatedUnfairLock<VoiceRecorder?>, detector: OSAllocatedUnfairLock<VoiceTurnDetector?>) {
             self.target = target
-            self.inputs = inputs
+            self.sink = sink
             self.fed = fed
             self.recording = recording
             self.detector = detector
@@ -1942,7 +1924,9 @@ final class VoiceListener {
         }
 
         private func yield(_ buffer: AVAudioPCMBuffer) {
-            inputs.yield(AnalyzerInput(buffer: buffer))
+            // Where this buffer begins in the fed audio, before it is
+            // counted: a recogniser's first buffer sets its base there.
+            sink.withLock { $0 }?.take(buffer, fedStart: fed.withLock { $0.seconds })
             let seconds = Double(buffer.frameLength) / target.sampleRate
             let now = DispatchTime.now().uptimeNanoseconds
             let start = fed.withLock { fed -> Double in
@@ -1993,7 +1977,7 @@ final class VoiceListener {
                 for channel in UnsafeMutableAudioBufferListPointer(silence.mutableAudioBufferList) {
                     if let data = channel.mData { memset(data, 0, Int(channel.mDataByteSize)) }
                 }
-                inputs.yield(AnalyzerInput(buffer: silence))
+                sink.withLock { $0 }?.take(silence, fedStart: start + Double(done) / target.sampleRate)
                 recording.withLock { $0 }?.take(silence, fedStart: start + Double(done) / target.sampleRate)
                 // The ring too, so its samples keep counting with the fed audio.
                 judge(silence)

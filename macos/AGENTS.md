@@ -156,6 +156,12 @@ Skills are in `../.agents/skills/` (Claude Code reads them through
   model and runs it on a stretch of that ring when main asks, one at a
   time and in order. Only a probability and its timings come back to main;
   nothing of the call's state is touched there.
+  The ninth is a voice call's recogniser input (`VoiceRecogniserInput`,
+  `VoiceListener.recogniserInput`): the microphone's tap hands each buffer
+  to the input in a lock that main sets, so another recogniser can take
+  its place mid-call, and the input keeps, under a lock of its own, where
+  in the fed audio its first buffer began, which main reads to place the
+  recogniser's results. Nothing else of the call's state is touched there.
 - **Nothing about the user's work leaves the machine.** Wortel reports anonymous
   feature usage (`Wortel/Telemetry/`, opt-out, `docs/telemetry.md`) and that is
   the whole of it. No case in `TelemetryEvent` takes a `String`, which is what

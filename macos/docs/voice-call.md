@@ -15,7 +15,8 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Part | File | What it does |
 | --- | --- | --- |
 | Sound | `Wortel/Voice/VoiceAudio.swift` | `AVAudioEngine` with voice processing on the input (echo cancellation), and a player node on the same engine for the voice, so the echo canceller hears what is played. The mixer feeds the speakers in mono at the mic's rate: left to the hardware's layout, voice processing refuses to start on a multichannel device (below). Built again on a change of device ("A change of device") |
-| Ears | `Wortel/Voice/VoiceListener.swift` | `SpeechAnalyzer` transcribing on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
+| Ears | `Wortel/Voice/VoiceListener.swift` | Speech recognition on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
+| Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift` | `AVSpeechSynthesizer` writing each piece of the reply to buffers, resampled and gathered into 100 ms chunks on the synthesizer's queue, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
@@ -602,7 +603,14 @@ talking. For Claude Code, the whole last message is read from its transcript
   (`SessionManager.busyTimes`).
 - Timing, once a turn, to the `voice-call` log category ("timing:" lines): gate
   to first words, how far the recogniser runs behind the audio (what was fed
-  less the end of each result), first words to the card, the pause to the
+  less the end of each result: for `SpeechTranscriber` a guess's end is the
+  audio fed, so this is about zero by construction and says nothing of how
+  late words are: a word first shows in a guess a median 0.62 to 0.66 s
+  after it ends in the audio, measured 2026-12-12 on three English files fed
+  in real time (dictation's 0.41 to 0.53 s on the same files and four Dutch
+  ones). For `DictationTranscriber` a guess ends with its last word, 0.1 to
+  0.2 s before the audio fed, so the number is that), first
+  words to the card, the pause to the
   end of the turn (from the gate's close to the turn handed on, the wait
   for recognition included), late results and echo drops, then
   `last words N ms after the close, pause restarted R` (how much audio had

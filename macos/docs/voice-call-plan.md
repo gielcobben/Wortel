@@ -10,18 +10,22 @@ Speech to speech (one model that hears and talks) is left out for now.
 
 ## Where the time goes today
 
-Read from the code on the branch, not measured again for this plan:
+Measured in the owner's first call on the phase 1 build (2026-12-11, the
+"timing: reply" lines of 17 replies), each time counted from when the user
+really stopped:
 
 | Step | Where | How long |
 | --- | --- | --- |
-| The loudness gate says the user stopped | `VoiceListener.buffersToStop`: 12 quiet buffers of 1024 frames | about 0.25 s at 48 kHz |
+| The loudness gate says the user stopped | `VoiceListener.buffersToStop`: 12 quiet buffers | **1.2 s**, not the quarter second the code assumed: the microphone's buffers are 100 ms each, not 21 ms (`quiet=1200` in every line) |
 | The pause that ends the turn, counted from the gate | `VoiceText.pauseToEndTurn`, times the Settings pause (0.7, 1, 1.5) | 0.7 s, 1.5 s after a comma or a word like "and" |
-| The mind's first words | `VoiceBrain`, measured in `voice-call.md` | Sonnet 0.4 to 0.9 s; 3.6 to 3.8 s with a tool call; a fresh process's first turn 2.6 s against 1.1 s warm (review) |
-| The first piece made and cushioned | `VoiceSpeaker.cushionFrames` | 200 ms of audio queued, plus making it |
+| The mind's first words | `VoiceBrain` | 0.55 to 0.75 s on six of seven plain turns; 2 to 5 s when it used a tool first (before step 3) |
+| The first piece made | `VoiceText.pieces`, the synthesizer | about 0.3 s after the first text, most of it waiting for a clause to end |
+| The first sound | `VoiceSpeaker` | about 10 ms after the piece is made |
 
-The review put a plain turn at about 1.9 s from the user stopping to the first
-sound. The pause and the mind run one after the other; that is the second the
-plan goes after first.
+A plain turn was a median 2.9 s from the user stopping to the first sound
+(seven turns): 1.9 s of it before the mind was even sent the turn. Step I
+takes a second off that; step 4 then runs the pause and the mind side by
+side.
 
 ## Order
 
@@ -32,13 +36,15 @@ of each phase, with the list under "The owner checks" for that phase.
 
 | Phase | # | Step | Size | Why here |
 | --- | --- | --- | --- | --- |
-| 2. Fast | 4 | Speculative replies | medium | The biggest win, about 1.9 s to 1.2 s; needs 1, done |
+| 2. Fast | I | The gate counts time, not buffers | small | 1.2 s of every reply, measured; before 4, which starts at the gate's close |
+| | 4 | Speculative replies | medium | The pause and the mind side by side; needs 1, done |
 | | 5 | Barge-in and the stop gate | small to medium | Needed A and B, done: stopping on words leans on the echo test |
 | 3. Smart | D | Recorded turns, replayed | medium | Smart Turn can only be judged on real turns |
 | | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
 | | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
 | 4. Polish | F | What the voice says and what stops it | small | Dashes spoken, "got it" stops the voice, a false wake |
 | | G | The card at rest, and its cost | small | Needs the owner's answer on the empty state |
+| | H | Scroll back through the call | medium | Asked for by the owner in the first call |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
 Sonnet stays the default model throughout (step 4 makes its speed matter
@@ -93,6 +99,50 @@ over and reporting a failed send later. It takes the paste wait off the
 turn, but "Sent" would then mean "being sent", and the words before the
 tool now cover the wait. Decide only once the timing lines (`text`, `tool`,
 `waited`, `sound`) show a tool turn still slow.
+
+## I. The gate counts time, not buffers
+
+**The problem, measured.** The gate opens after `buffersToStart` (4) loud
+buffers and closes after `buffersToStop` (12) quiet ones, written when a
+buffer was thought to be 1,024 frames, about 21 ms. The microphone's tap
+delivers 100 ms buffers whatever size is asked for (every reply's timing
+line in the first call says `quiet=1200`, and a loud run began 0.400 s
+before the gate opened in the echo lines). So the gate takes 0.4 s to open
+and 1.2 s to close: a turn ends 1.9 s after the user stops, not 0.95 s, and
+the voice talks on for 0.4 s after the user starts over it.
+
+**The fix.**
+
+- The gate's two lengths are times: about 0.1 s of sound to open, 0.25 s of
+  quiet to close (named constants in seconds, first values).
+- A 100 ms buffer is too coarse to count them in. The loudness is measured
+  in windows of about 20 ms inside each buffer and the gate steps once a
+  window, so it is right whatever length the device hands over. It still
+  hears of the audio a buffer at a time, so a close is noticed 0.25 to
+  0.35 s after the sound stopped.
+- A short window's loudness moves more than a long one's. A key click must
+  not open the gate and the dip between two syllables must not close it:
+  the pure gate is in `VoiceText` with tests for a click, a cough, a word
+  with a stop in it, and steady speech.
+- Everything that was written in buffers follows: the timing line's
+  `quiet`, the echo rule's margin (`openingMarginBuffers`), the run's start,
+  the tail grace, and each comment and doc sentence that says "a quarter
+  second" or "85 ms".
+
+**What it changes for the user.** A reply comes about a second sooner. And
+a pause in the middle of a thought ends the turn after about 0.95 s (1.75 s
+after "and", "so" or a comma), where it was 1.9 s (2.7 s) by accident: more
+turns will be cut short until step 6. The Settings pause (0.7, 1, 1.5 times)
+is the user's way to lengthen it. Say so in `voice-call.md`, and write the
+decision down: the pause is what the design always said, and the extra
+second was a bug that happened to be forgiving.
+
+Touches: `VoiceListener.swift` (the gate), `VoiceAudio.swift` (loudness by
+window), `VoiceText.swift` and `VoiceTextTests.swift` (the pure gate),
+`voice-call.md`, `../../docs/decisions.md`.
+
+Proof: the tests, and in a call every reply's `quiet=` near 250 to 350 and
+its `total=` about a second less than the same kind of turn before.
 
 ## 4. Speculative replies
 
@@ -169,15 +219,42 @@ and how often words came with the gate shut (`wordsBeforeGate`).
   Mac's speakers, not headphones, since that is where echo lives.
 - **A shorter confirm.** 0.8 s was set before the recogniser's lag was
   measured; use the "gate to first words" of the "timing: turn" line to set it.
-- **The stop gate.** 12 buffers (0.25 s) to 8 (about 0.17 s) now, written
-  in milliseconds rather than buffers, since a buffer's length follows the
-  device's rate. It moves the speculative start (step 4) earlier, but flaps
-  more between words: watch the abort count. Step 6's speech detector then
-  replaces the loudness gate's stop altogether.
+- **The stop gate** is step I. Step 6's speech detector then replaces the
+  loudness gate's stop altogether.
+- **A quiet user in the gap before a send.** A send waits for its
+  announcement and half a second more (`voice-call.md`), but over the voice
+  the gate needs -32 dBFS, so a quiet "no, stop" pauses nothing and is heard
+  only when the turn ends, after the send has gone. "Words stop it without
+  the gate" above closes this: check it does.
 
 Touches: `VoiceListener.swift` (thresholds, `buffersToStop` as time),
 `VoiceCall.swift` (`talkingChanged`, `confirmBargeIn`, `wordsArrived`),
 `VoiceSpeaker.swift` and `VoiceAudio.swift` (ducking).
+
+## H. Scroll back through the call
+
+Asked for by the owner in the first call (2026-12-11): they tried to scroll
+up in the card to reread what the voice had said, and couldn't.
+
+- The card grows upwards (it sits in the bottom-left corner and already
+  grows that way) into a list of the call's turns, newest at the bottom,
+  the user's in grey as now, and scrolls. Opened by scrolling up over the
+  words or by a control in the row; closed by scrolling back to the bottom,
+  Escape, or a new turn after a while of not scrolling.
+- What it shows is the call's record (`VoiceCall.record`), which
+  `search_this_call` already reads: this call, and the one before when this
+  one carries on from it. Nothing of a call is written to disk, and this
+  doesn't change that: the history ends with the call (or 30 minutes after,
+  with the kept mind).
+- A reply that was cut off shows what was heard, as the record keeps it.
+- The panel never takes the keyboard (`voice-call.md`), so scrolling is by
+  the pointer and the trackpad; say what VoiceOver gets.
+- Decide with the owner before building: how tall it may grow, whether text
+  can be selected and copied, and whether it stays open while the voice
+  speaks.
+
+Touches: `VoiceCallCard.swift`, `VoiceCall.swift` (the record to the card's
+model), `voice-call.md`, `../../DESIGN.md`.
 
 ## D. Recorded turns, replayed
 
@@ -198,6 +275,16 @@ real turns. Two parts:
   text file beside the recording, the pauses that were mid-thought. The
   program then counts cut-offs and the time from the last word to the turn
   end, for the fixed pause and (step 6) for Smart Turn.
+
+**The echo rule waits for this.** The first call measured what the
+recogniser's results carry (the `echo-result:` lines): a volatile result's
+range starts where the last final one ended, often many seconds earlier, and
+runs to the audio fed so far; only a final result's range is the words' own
+(start within 50 ms of the loud run in each case seen). So the cautious rule
+of 2026-12-11 always falls back to the tail test, and can only do better by
+judging a turn's words again when their final result arrives. Build that
+here, against recordings with the voice's echo in them, not by guesswork;
+no word was dropped as echo in that call, so nothing is lost by waiting.
 
 Also move the pure parts of the card's model (`merged`, `paced`, the
 heard-so-far split) into `VoiceText` with tests.

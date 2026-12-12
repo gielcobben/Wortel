@@ -1253,6 +1253,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   most of the call so the card wouldn't change height, it was the space that
   looked reserved. Ringing and missed are the same two parts: what happened in
   the large text, Decline and Accept (or Close and Call Back) in the row.
+- **2026-12-11. The voice card's finished turn goes away.** It stayed and
+  dimmed to a third after 6 s; the owner asked for it to go. It leaves 4 s
+  after its last word (6 s over two rows) the way an older turn leaves for a
+  new one, so the card has one way of clearing, and never while the mind
+  thinks about it. The words laid out are those shown so far, so a row comes
+  with its first word. The levels are an observable of their own, so 30
+  updates a second redraw the meter and not the card. Reduce Motion means
+  fades only; VoiceOver gets one group, the words as a value it does not
+  announce (the voice speaks them), and an announcement per event.
 - **2026-12-11. Wortel is always in the menu bar, as its mark.** The item was
   there only while a session waited ("absent, not greyed"), so nothing of
   Wortel could be reached from another app the rest of the day. The owner

@@ -487,8 +487,29 @@ talking. For Claude Code, the whole last message is read from its transcript
   in a place already shown with a quicker, fainter fade and blur and no
   rise. Matched by place, as at first, one word put in early made the whole
   sentence come in again. The window grows at once and shrinks once the
-  card's animation has landed. After 6 s with nothing said and nobody
-  talking, and while asleep, the words step back to a third. The row's
+  card's animation has landed. A finished turn goes away 4 s after its
+  last word has come in (6 s when it fills more than two rows), the way an
+  older turn goes when a new one comes, and the words area is then empty
+  until the next turn (`VoiceCallModel.settleTurn`). Only a turn of the call
+  goes, and only while the call listens or sleeps: a failure's text, a
+  ringing or missed call's text and the user's turn while the mind thinks
+  all stay. Before, it stayed and dimmed to a third after 6 s. After 6 s of
+  quiet, and asleep, only the row's label comes forward. A row is made when
+  its first word comes in: the text laid out holds only the words shown so
+  far (`CaptionLine`); laid out whole, a batch of words made its row up to
+  0.6 s before its words. The levels are an observable of their own
+  (`VoiceLevels`) that only the meter reads, the meter's timeline is
+  stopped while it listens to silence, and the words' timeline stops when
+  the last word has landed: in the off-screen harness (indicative only) the
+  card at rest went from 5% of a core to 0%, and a level update now
+  redraws the meter alone (the card's body ran 348 times in 10 s before, 3
+  after). With Reduce Motion words only fade, turns cross-fade, and
+  nothing slides or scales. To VoiceOver the card is one group: the words
+  are one element whose value is the text and which is not announced (the
+  voice says it aloud already), the row's label and each button are read,
+  and an incoming call, a call waiting, a missed call, a failed call,
+  falling asleep and waking are announced once each. Read from the
+  accessibility tree, not heard with VoiceOver (2026-12-11). The row's
   small meter is the only sign of listening: a ribbon of the last ten
   seconds of sound, and before it a wave that came forward when the call
   was quiet, were tried and taken out. The end button is a small red pill.

@@ -43,7 +43,7 @@ of each phase, with the list under "The owner checks" for that phase.
 | | E | A device change mid-call | medium | Headphones in or out stops the engine and nothing restarts it |
 | | 6 | Smart Turn | medium | Fewer cut-offs, and fewer speculations thrown away |
 | 4. Polish | F | What the voice says and what stops it | small | Dashes spoken, "got it" stops the voice, a false wake |
-| | G | The card at rest, and its cost | small | Needs the owner's answer on the empty state |
+| | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
 | | H | Scroll back through the call | medium | Asked for by the owner in the first call |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
@@ -368,28 +368,23 @@ The owner checks: say "got it" and "okay okay" over a long reply (it carries
 on); asleep, say "I told Claude to wake up" mid-sentence (it stays asleep)
 and "hey Claude" (it wakes).
 
-## G. The card at rest, and its cost
+## G. The card at rest: what is left
 
-- **A finished turn goes away.** Today it stays and dims to 32% after 6 s. A
-  few seconds after a turn ends (longer for a long one) it slides up and out
-  as an older turn does. Live Captions on the Mac hides itself when there is
-  nothing to show.
+Built on 2026-12-11 (see `voice-call.md`): a finished turn goes away, a row
+is made with its first word, the levels have their own model, Reduce Motion
+and VoiceOver. Left:
+
 - **The empty state.** Empty, the card is two thirds blank and five small
   dots are the only sign it listens. What stands there is the owner's call
   (see the questions).
-- **The user's words wrap before they arrive.** The layout makes the new row
-  at once and the paced words follow up to half a second later. Add each word
-  to the text at its own time.
-- **Cost.** The card alone took 17% of a core with the 30-a-second meter
-  updates and 6% without, in the off-screen harness (indicative only): the
-  updates re-evaluate the whole card. Give the levels a small model of their
-  own that only the meter reads. Asleep, recognition runs without pause; feed
-  it only while there is sound.
-- **VoiceOver and Reduce Motion.** Not yet looked at. The live text should be
-  announced (`announcementRequested`), and with Reduce Motion words fade in
-  without the blur and the slide.
-
----
+- **Asleep, recognition runs without pause.** Feed it only while there is
+  sound.
+- **Heard with VoiceOver.** The tree and the announcements were read and
+  posted in the harness, never heard; whether VoiceOver speaks an
+  announcement posted from a panel that is never key is unknown.
+- **The kept mind's prompt cache goes cold.** A call picked up again after
+  some minutes pays a slow first turn; a warm-up there would cost a turn on
+  the subscription each time. Not measured.
 
 ## 7. Parked: a voice per session, and a receptionist
 

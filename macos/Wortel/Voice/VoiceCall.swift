@@ -762,6 +762,8 @@ final class VoiceCall {
         listener.keepsWordsFromAfar = { [weak self] words in
             VoiceText.asksToStop(VoiceText.words(words)) || self?.state == .sleeping
         }
+        // Faint words (`VoiceText.FaintWords`) are kept only while asleep.
+        listener.keepsFaintWords = { [weak self] in self?.state == .sleeping }
         // A turn of fillers alone waits for more words only while the call
         // listens with no reply under way: over a reply it is a backchannel.
         listener.mayHoldFillers = { [weak self] in

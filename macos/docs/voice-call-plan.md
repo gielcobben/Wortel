@@ -1003,3 +1003,8 @@ line before the voices and the receptionist depend on it.
   Silero ourselves and decide on Kokoro separately?
 - Step 7: names for the voices, or sessions only? The receptionist's
   shortcut. Haiku for it.
+- Short Dutch replies that Parakeet writes as English (2026-12-13):
+  telling it the call's language changes nothing (FluidAudio's hint is
+  the script alone; 131 stretches read the same). Worth trying to read a
+  short reply with the user's last turn before it, at the cost of a
+  longer read and of words that turn may lend it, or leave it?

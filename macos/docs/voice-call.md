@@ -3216,6 +3216,94 @@ more.
   ±4 dB, which the median of five absorbs to about ±2. Its quiet floor
   can't be read: voice processing hands silence over as zeros.
 
+## Faint words (2026-12-13)
+
+In the owner's two Dutch calls of 2026-12-13, with Parakeet hearing,
+Parakeet wrote words under the voice with the gate shut: fillers ("yeah",
+"mm-hmm", "okay") from the voice's echo and the room in the first, and in
+the second whole made-up English phrases of three to eleven words, read
+out of the Dutch voice's echo. Each lot became a turn with no gate
+opening, and finals of them would have stopped the voice: in the first
+call one did. Nemotron and Whisper, read on the same stretches, wrote
+nothing there. Level told them apart: in the first call all of
+Parakeet's words under the voice with the gate shut were at -45 dBFS or
+under (the loudest 20 ms window, from 0.5 s before to 0.25 s after them),
+8 dB or more under the gate's opening level, and none of the owner's
+roughly 330 words was under -37, the owner's own level -17 to -20. In the
+second the made-up phrases sat higher, -40 to -49, all of it the echo's
+own loudness: under the voice the gate already takes nothing under -32
+for the user.
+
+**The rule** (`VoiceText.FaintWords`, `VoiceListener.isFromAfar`): words
+that come with the gate shut, whose loudest window from
+`UserLevel.wordsSlack` before them to `wordsSlackAfter` after is at or
+under the gate's opening level as it stands less 8 dB, are faint: nobody's
+at the Mac. They join no turn, start none, hold no pause or reply and
+stop no voice; the turn's timing line counts them (`faint N`), the events
+mark each lot (`level faint peak= highest= user= voice=on|off words=
+from= to=`), and the log says `level: faint words with the gate shut
+dropped` with the same numbers, never the words. For every recogniser,
+over the voice or not, and whether `gateKnowsTheUser` acts or not. The
+line:
+
+| | Voice quiet | Over the voice |
+| --- | --- | --- |
+| The user's level not known yet | -50 (the fixed -42, less 8) | -40 (-32, less 8) |
+| Known, -20 | -45 (-37, less 8) | -40 |
+| Known, loud (-10) | -38 (the ceiling -30, less 8) | -38 |
+
+Over the voice means the words come while it plays and their sound
+(with the slack) wasn't over before it began, as the from-afar test
+reads it. While asleep faint words are kept, as the wake rule alone
+judges them (`keepsFaintWords`).
+
+**Why the from-afar test skips the voice, and why this one doesn't.**
+The from-afar test (above) asks whether words were someone else's, as
+loud as a person across the room, by whether their sound would have
+opened the gate at the user's level; while the voice plays its echo is
+in those windows and would set the level the words are judged by, so it
+judges only words whose sound was over before the voice began. That
+still holds. The faint test asks the other way round: whether there was
+any sound near the words at all. The echo can only make a window
+louder, so over the voice it keeps more, never less: it can't drop the
+user's words for the echo's sake. And it reads the loudest window, not
+the gate's 0.1 s, so one window of the user's speech near the words
+keeps them.
+
+**The 8 dB, from the nine recordings** (the seven of 2026-12-12 and the
+two of 2026-12-13, replayed with Parakeet, every result with the gate
+shut marked with its loudest window; a result is "near the user" when
+its range is within 1 s of the gate being open):
+- Away from the user's speech: with the voice quiet 90 results, 58 of
+  them faint; over the voice 424, 314 faint. Most of the rest over the
+  voice, -39 to -22, are the voice's own words heard back, which the
+  call's echo test drops and the replay can't run.
+- Near the user's speech: 245 results, 21 of them faint (-45 to -64),
+  every one read before or after the user's turn, not inside it. The
+  nearest to the line on the user's side was a soft start read 0.4 s
+  before the gate opened, at -44: over the line (-50 then, the level not
+  yet known; -45 once known at -20, so 1 dB). A guess, and the next read of the same stretch takes in the
+  louder words after it, so only a final whose whole range is faint is
+  lost.
+- With the rule acting, every turn of the user's in the nine stays a
+  turn of the user's (88 and 10, as without it). Their word counts move
+  both ways between two replays of the same call (Parakeet's reads
+  aren't the same twice: one recording 269 words then 309, another 361
+  then 287), so the replay can't count a word or two; read privately,
+  the results dropped within half a second of a user's turn were all
+  fillers before or after it, or over the voice at -42 to -67 inside a
+  long one.
+
+**Not known.** The owner's echo was quiet (-59 to -67 dBFS at the 90th
+percentile in the first Dutch call): built-in speakers at the owner's
+volume, with voice processing on. On loud speakers, or a microphone
+nearer them, the echo sits higher, and words made of it can be louder
+than the line: there the echo rules hold as before (the raised gate over
+the voice, the echo test on what the voice said, `ungatedStop`'s stricter
+test for words with the gate shut), and this one adds nothing. A user
+who speaks very softly, more than 25 dB under their own level, has
+those words dropped; none of the owner's were.
+
 ## Hearing: two recognisers, and a language per session (2026-12-12)
 
 The owner speaks Dutch in some sessions and English in others, and
@@ -3793,8 +3881,32 @@ taken (a mark's doubt, and a word read away for one read), and they cost
 some of that back: 72 and 13, turns ending 1.17 s after (2.81 s at the
 90th, from 2.05). At most 13 of them began within a second of a read
 taken away, so most of the rise is words no longer doubted for their
-mark. 0.4 was chosen with the marks counted; it has not been chosen
-again without them.
+mark.
+
+**The floor, chosen again (2026-12-13)**, with faint words dropped
+("Faint words", above) and marks no longer counted, on the seven
+recordings and the owner's two Dutch calls, one replay at a time:
+
+| Nine recordings | Before (floor 0.4) | Faint words, floor 0.4 | Faint words, no floor |
+| --- | --- | --- | --- |
+| Turns with no sound of the user's: over the voice, in quiet | 81, 6 | 42, 5 | 60, 9 |
+| Of those over the voice, not a nod (a reply the call would cut short) | 32 | 16 | 22 |
+| Stops over the voice with the gate shut | 8 | 5 | 10 |
+| Turns of the user's (their words) | 98 (2943) | 98 (2850) | 99 (2833) |
+| Their end after the last sound, median: English, Dutch | 1.19, 1.85 s | 1.17, 1.18 s | 1.84, 1.87 s |
+| Short real turns lost (55, each read whole) | 0 | 0 | 0 |
+
+The floor stays at 0.4. Without it the made-up words come back (18 more
+turns over the voice, 4 in quiet, 5 more stops with the gate shut) and
+a guess of a word or two holds the pause open, the user's turns ending
+0.7 s later; and it costs no short real turn: each of the 55 read
+whole once, from 0.3 s before its sound to 0.3 s after, as a final reads
+it, with marks not counted (the 4 lost above were heard through the
+listener with marks counted). Word counts move both ways
+between two replays of the same call, so the words column says nothing
+finer than that every turn is still there. The stops with the gate shut
+include the user's own, quiet under the voice; a replay can't tell
+them apart.
 
 **Language.** Parakeet tells which of its languages is spoken itself. The
 `Language` FluidAudio takes only says which script its words may be
@@ -3804,7 +3916,15 @@ and Slovak each other's letters. So a call in any Latin-script language
 tells it "en", the plain Latin script; Russian, Ukrainian and Bulgarian
 get their own, Greek its own (`VoiceText.parakeetScript`). The call's
 language says which script, which voice speaks and what the mind is
-told; the language heard is the model's. The language row and the
+told; the language heard is the model's. Measured (2026-12-13) after
+the owner's Dutch call, where Parakeet wrote three short Dutch replies
+as English that it read as Dutch with the turn around them: 131
+stretches (every turn of the user's in the nine recordings, 43 of them
+from the two Dutch calls with their short pieces cut alone, 88 English)
+read with no hint, "en" and "nl" came out the same, word for word, all
+131. Telling it the call's language can't make a short reply Dutch;
+only more of the user's own Dutch around it could, which is not tried.
+The language row and the
 card's circle list its 25, with the row's note saying so: "What it
 speaks. It hears any of these, as you speak them."
 

@@ -179,6 +179,10 @@ final class VoiceListener {
     /// anything while the call is asleep, which only the wake rule judges
     /// (`VoiceCall`). Nil keeps none.
     var keepsWordsFromAfar: ((String) -> Bool)?
+    /// Whether faint words (`VoiceText.FaintWords`) are still to be kept:
+    /// while the call is asleep, where only the wake rule judges. Nil
+    /// keeps none.
+    var keepsFaintWords: (() -> Bool)?
     /// Whether a turn of fillers alone may wait for more words
     /// (`VoiceText.onlyFillers`): while the call listens and no reply is
     /// playing or giving way. Over a reply a filler is a backchannel and
@@ -187,6 +191,7 @@ final class VoiceListener {
     /// The last words with the gate shut whose level was marked, so a guess
     /// revised in place isn't marked again.
     private var lastFarMark: (start: Double, end: Double, words: Int, kept: Bool)?
+    private var lastFaintMark: (start: Double, end: Double, words: Int)?
     private var detectorBase: Double = 0
     /// The model `prepare` loads: the app's own, unless the replay of a
     /// recording gives one (`scripts/replay-voice-turns.swift`), or nil for
@@ -921,41 +926,68 @@ final class VoiceListener {
         VoiceAudio.log.notice("level: a sound \(acted ? "kept out" : "would have been kept out", privacy: .public), loudest \(peak, privacy: .public) dBFS, the user's level \(user, privacy: .public) dBFS, margin \(margin, privacy: .public) dB (over the voice: \(overVoice ? "yes" : "no", privacy: .public))")
     }
 
-    /// Words heard with the gate shut and the voice quiet (or come while it
-    /// plays, for sound that was over before it began: the other voice's
-    /// last word in that call came 0.6 s into a reply), once the user's
-    /// level is known: their level against it, marked for a recording (each
-    /// stretch's words once a count), and whether they are someone else's:
-    /// the windows from where the result's audio began to where it ends
-    /// would not have opened the gate at the user's opening level
-    /// (`VoiceText.Levels.wouldOpen`), the gate's own test. Judged by their
-    /// loudest window instead, the other voice's word at 264 s of the
-    /// owner's second call (one window at -32, its loudest 0.1 s under
-    /// -34) was let in after the gate had kept its sound out, and made a
-    /// turn. A guess's range is its whole stretch, so a stretch
-    /// with any of the user's own speech in it is never far; and the
-    /// windows are read from `UserLevel.wordsSlack` before the range,
-    /// as recognition places a final's words late, to
-    /// `UserLevel.wordsSlackAfter` after it. Only when the
-    /// kept windows reach back to its start; words that ask the voice to
-    /// stop, and words while asleep, are kept (`keepsWordsFromAfar`).
+    /// Words heard with the gate shut, judged by how loud their sound was.
+    ///
+    /// Faint, for every recogniser and whether the voice plays or not
+    /// (`VoiceText.FaintWords`): their loudest window, from
+    /// `UserLevel.wordsSlack` before the result's range (recognition
+    /// places a final's words late) to `UserLevel.wordsSlackAfter` after
+    /// it, at or under the gate's opening level less 8 dB. They are
+    /// nobody's at the Mac and are dropped, whatever `gateKnowsTheUser`
+    /// says; only while asleep, where the wake rule alone judges, are they
+    /// kept (`keepsFaintWords`). A guess's range is its whole stretch, so a
+    /// stretch with any of the user's own speech in it is never faint.
+    ///
+    /// Then, with the voice quiet (or come while it plays, for sound that
+    /// was over before it began: the other voice's last word in that call
+    /// came 0.6 s into a reply) and the user's level known, whether they
+    /// are someone else's: the same windows would not have opened the
+    /// gate at the user's opening level (`VoiceText.Levels.wouldOpen`),
+    /// the gate's own test. Judged by their loudest window instead, the
+    /// other voice's word at 264 s of the owner's second call (one window
+    /// at -32, its loudest 0.1 s under -34) was let in after the gate had
+    /// kept its sound out, and made a turn. Not while the voice plays: its
+    /// echo is in the windows then, and would set the level the words are
+    /// judged by. Words that ask the voice to stop, and words while
+    /// asleep, are kept (`keepsWordsFromAfar`), and they are only dropped
+    /// while `gateKnowsTheUser`; otherwise marked as what it would do.
+    ///
+    /// Only when the kept windows reach back to the range's start.
     private func isFromAfar(_ text: String, start: Double, end: Double) -> Bool {
+        guard !text.isEmpty, !talking else { return false }
         let from = start - VoiceText.UserLevel.wordsSlack, through = end + VoiceText.UserLevel.wordsSlackAfter
-        // While the voice plays, only words whose sound was over before it
-        // began: the windows of any later are the voice's echo's.
-        let beforeVoice = voiceAudibleAudio.map { through <= $0 } ?? false
-        guard !text.isEmpty, !talking, !voiceAudible || beforeVoice, let user = userLevel.level,
-              let floor = userLevel.floor else { return false }
-        let found = loudness.withLock { levels -> (VoiceText.Loudness, Bool)? in
+        let floor = userLevel.floor
+        let found = loudness.withLock { levels -> (VoiceText.Loudness, Bool?)? in
             guard levels.reaches(back: from), let level = levels.around(from: from, through: through) else { return nil }
-            return (level, levels.wouldOpen(from: from, through: through, floor: floor))
+            return (level, floor.map { levels.wouldOpen(from: from, through: through, floor: $0) })
         }
         guard let (level, opens) = found else { return false }
+        let count = VoiceText.words(text).count
+        // Over the voice: words come while it plays and their sound wasn't
+        // over before it began.
+        let beforeVoice = voiceAudibleAudio.map { through <= $0 } ?? false
+        let overVoice = voiceAudible && !beforeVoice
+        if VoiceText.FaintWords.isFaint(peak: level.peak, userLevel: userLevel.level, overVoice: overVoice),
+           !(keepsFaintWords?() ?? false) {
+            if lastFaintMark.map({ $0.start != start || $0.end != end || $0.words != count }) ?? true {
+                lastFaintMark = (start, end, count)
+                let highest = Int(VoiceText.FaintWords.highest(userLevel: userLevel.level, overVoice: overVoice).rounded())
+                let peak = Int(level.peak.rounded()), voice = overVoice ? "on" : "off"
+                let user = userLevel.level.map { String(Int($0.rounded())) } ?? "-"
+                mark(String(format: "level faint peak=%d highest=%d user=%@ voice=%@ words=%d from=%.3f to=%.3f", peak, highest,
+                            user, voice, count, start, end))
+                VoiceAudio.log.notice("level: faint words with the gate shut dropped, peak \(peak, privacy: .public) dBFS, faint at \(highest, privacy: .public) dBFS or under, the user's level \(user, privacy: .public) dBFS, over the voice \(voice, privacy: .public) (\(count, privacy: .public) words)")
+            }
+            timing.faint += 1
+            return true
+        }
+        // While the voice plays, only words whose sound was over before it
+        // began: the windows of any later are the voice's echo's.
+        guard !voiceAudible || beforeVoice, let user = userLevel.level, let opens else { return false }
         let far = !opens
         // What it would do, and whether it does (`gateKnowsTheUser`).
         let wouldKeep = far && !(keepsWordsFromAfar?(text) ?? false)
         let kept = wouldKeep && Self.gateKnowsTheUser
-        let count = VoiceText.words(text).count
         if lastFarMark.map({ $0.start != start || $0.end != end || $0.words != count || $0.kept != wouldKeep }) ?? true {
             lastFarMark = (start, end, count, wouldKeep)
             let margin = Int(VoiceText.UserLevel.margin)
@@ -966,6 +998,7 @@ final class VoiceListener {
                 VoiceAudio.log.notice("level: words with the gate shut \(kept ? "kept out" : "would have been kept out", privacy: .public), peak \(Int(level.peak.rounded()), privacy: .public) dBFS, the user's level \(Int(user.rounded()), privacy: .public) dBFS, margin \(margin, privacy: .public) dB (\(count, privacy: .public) words)")
             }
         }
+        if kept { timing.keptFromAfar += 1 }
         return kept
     }
 
@@ -1018,6 +1051,9 @@ final class VoiceListener {
         /// Results kept out as someone else's, far under the user's level
         /// (`isFromAfar`).
         var keptFromAfar = 0
+        /// Results dropped as faint: nobody's at the Mac
+        /// (`VoiceText.FaintWords`).
+        var faint = 0
         /// How much audio had been fed since the gate's close when the last
         /// result that added words to the turn came, and how many such
         /// results started the pause again (`VoiceText.pauseAfterWords`).
@@ -1061,7 +1097,7 @@ final class VoiceListener {
             if let stopped = stoppedAt {
                 parts.append("pause to turn end \(VoiceListener.ms(Date().timeIntervalSince(stopped)))")
             }
-            parts.append("late results dropped \(lateDropped), trimmed \(trimmed), echo drops \(echoDrops), from afar \(keptFromAfar)")
+            parts.append("late results dropped \(lateDropped), trimmed \(trimmed), echo drops \(echoDrops), from afar \(keptFromAfar), faint \(faint)")
             parts.append("last words \(lastWordsAfterClose.map(VoiceListener.ms) ?? "-") after the close, pause restarted \(restarted)")
             if let wait = catchUp {
                 parts.append("catch-up waited \(VoiceListener.ms(wait.waited)) (\(wait.end.rawValue)\(wait.queued ? ", queued" : ""))")
@@ -1299,10 +1335,7 @@ final class VoiceListener {
         // Someone else's words, far under the user's level: not this turn's,
         // and no turn of their own (2026-12-12: words from across the room,
         // heard with the gate shut, went into the owner's turn).
-        if isFromAfar(full, start: start, end: end) {
-            timing.keptFromAfar += 1
-            return
-        }
+        if isFromAfar(full, start: start, end: end) { return }
         if !full.isEmpty { wordResults += 1 }
         // Nothing of this turn's own yet, but perhaps a guess of the stretch
         // this result ends.

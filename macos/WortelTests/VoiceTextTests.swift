@@ -1082,6 +1082,37 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(user.floor, VoiceText.UserLevel.ceiling)
     }
 
+    /// Faint words: at or under the gate's opening level as it stands,
+    /// less 8 dB, the user's level known or not, the voice playing or not.
+    func testFaintWords() {
+        typealias Faint = VoiceText.FaintWords
+        // Not known yet, the voice quiet: the fixed opening level, -42,
+        // less 8.
+        XCTAssertEqual(Faint.highest(userLevel: nil, overVoice: false), -50)
+        XCTAssertTrue(Faint.isFaint(peak: -50, userLevel: nil, overVoice: false))
+        XCTAssertFalse(Faint.isFaint(peak: -49, userLevel: nil, overVoice: false))
+        // Known at -20: the gate opens from -37, so faint at -45 or under.
+        XCTAssertEqual(Faint.highest(userLevel: -20, overVoice: false), -45)
+        XCTAssertTrue(Faint.isFaint(peak: -45, userLevel: -20, overVoice: false))
+        XCTAssertFalse(Faint.isFaint(peak: -44, userLevel: -20, overVoice: false))
+        // The user's softest words with the gate shut, 3 dB under where it
+        // opens, are never faint.
+        XCTAssertFalse(Faint.isFaint(peak: -40, userLevel: -20, overVoice: false))
+        // A loud user: the opening level stops at its ceiling, -30. A
+        // quiet one: it never goes under the fixed -42.
+        XCTAssertEqual(Faint.highest(userLevel: -8, overVoice: false), -38)
+        XCTAssertEqual(Faint.highest(userLevel: -30, overVoice: false), -50)
+        // Over the voice the gate opens from -32, known or not: faint at
+        // -40 or under, so the echo's own loudness is.
+        XCTAssertEqual(Faint.highest(userLevel: nil, overVoice: true), -40)
+        XCTAssertEqual(Faint.highest(userLevel: -20, overVoice: true), -40)
+        XCTAssertTrue(Faint.isFaint(peak: -41, userLevel: -20, overVoice: true))
+        XCTAssertFalse(Faint.isFaint(peak: -41, userLevel: -20, overVoice: false))
+        XCTAssertFalse(Faint.isFaint(peak: -33, userLevel: -20, overVoice: true))
+        // A loud user's opening level is above the voice's.
+        XCTAssertEqual(Faint.highest(userLevel: -8, overVoice: true), -38)
+    }
+
     /// The card opens, and stays, whole on its screen: clear of the Dock
     /// and the menu bar, moved the least that does it.
     func testTheCardIsFittedIntoView() {

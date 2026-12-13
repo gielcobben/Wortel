@@ -454,6 +454,9 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     // The pause the listener reads (`VoiceSettings.pause`), in memory only.
     UserDefaults.standard.register(defaults: [VoiceSettings.Key.pause: pause])
     let listener = VoiceListener()
+    // Faint words are kept while the call was asleep (or muted: either way
+    // the call ignores the turn unless it holds the wake phrase).
+    listener.keepsFaintWords = { events.quietAt(replaySeconds()) }
     // Smart Turn only with --smart: a program has no bundled model.
     listener.turnDetectorModel = smartModel
     // --results: what the call is told of the words, and Parakeet's results.
@@ -519,7 +522,8 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         } else if event.hasPrefix("smart p=") {
             judgements.append(Judgement(close: at, heardAt: at, probability: value("p").flatMap(Int.init),
                                         took: value("ms").flatMap(Int.init), heard: value("heard").flatMap(Double.init)))
-        } else if event.hasPrefix("level kept sound") || event.hasPrefix("level words") || event.hasPrefix("level user") {
+        } else if event.hasPrefix("level kept sound") || event.hasPrefix("level words") || event.hasPrefix("level user")
+                    || event.hasPrefix("level faint") {
             notes.append((at, event))
         } else if event.hasPrefix("smart pause") || event.hasPrefix("smart turn") {
             // The policy's pause for the pause judged at `at`; it ends a turn

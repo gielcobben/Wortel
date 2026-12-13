@@ -5440,3 +5440,24 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   A mute with nothing in hand, and the moon, are as before. Kept small:
   the owner plans to split mute (the mic only) from a pause later, and
   this doesn't build toward that.
+- **2026-12-13. Faint words with the gate shut are nobody's, for every
+  recogniser.** In the owner's Dutch calls Parakeet wrote fillers, and
+  whole made-up English phrases, out of the voice's echo and the room;
+  turns of them, with no gate opening, stopped the voice. Words that come
+  with the gate shut whose loudest window is at or under the gate's
+  opening level less 8 dB (-45 with the user at -20, -50 before their
+  level is known, -40 over the voice) are now dropped: no turn, no held
+  pause or reply, no stop, counted in fixed words. The from-afar test
+  still skips the voice, as its echo would set the level; this one reads
+  the loudest window, which the echo can only raise, so over the voice
+  it keeps more, never less. In the nine recordings' replay it took
+  turns of no sound of the user's from 81 over the voice and 6 in quiet
+  to 42 and 5, and no turn of the user's was lost. Measured on the
+  owner's quiet echo (-59 to -67 dBFS); on loud speakers the echo can
+  sit above the line, and the echo rules stand alone there. Parakeet's
+  floor was chosen again with it in place and stays 0.4: no floor brought
+  back 22 of those turns and 5 stops, and cost the user's turns 0.7 s;
+  the floor costs no short real turn. Telling Parakeet the call's
+  language instead of the Latin script changed no word in 131 stretches,
+  so short Dutch replies it writes as English stay so.
+  `macos/docs/voice-call.md`, "Faint words" and "Parakeet".

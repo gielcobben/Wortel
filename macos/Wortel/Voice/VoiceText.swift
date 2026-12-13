@@ -2591,6 +2591,54 @@ enum VoiceText {
 
     }
 
+    /// Words heard with the gate shut whose sound sits far under the
+    /// user's speech: nobody's at the Mac, whatever a recogniser made of
+    /// it. They open no turn, join none, hold no reply and stop no voice
+    /// (`VoiceListener.isFromAfar`), for every recogniser, and they are
+    /// dropped whether `gateKnowsTheUser` acts or not. 2026-12-13:
+    /// Parakeet wrote fillers and whole made-up English phrases under a
+    /// Dutch call's voice, from its echo and the room; turns of them with
+    /// no gate opening stopped the voice. Nemotron and Whisper wrote
+    /// nothing there.
+    ///
+    /// "Far under" is the gate's own opening level as it stands, less
+    /// `under`: with the voice quiet `Gate.talkingLevel`, or the user's
+    /// level less `UserLevel.margin` once known (as the gate takes it,
+    /// never under -42 or over -30); over the voice the higher of that and
+    /// `Gate.talkingLevelOverVoice`. It is judged on the loudest 20 ms
+    /// window from `UserLevel.wordsSlack` before the words to
+    /// `wordsSlackAfter` after them (`Levels.around`), not the gate's test,
+    /// so words with any of the user's speech near them are never faint.
+    /// While the voice plays, its echo is in those windows and can only
+    /// make the words look louder: it keeps more, never less
+    /// (`docs/voice-call.md`, "Faint words").
+    enum FaintWords {
+        /// From nine recorded calls of the owner's, replayed with Parakeet
+        /// (`docs/voice-call.md`, "Faint words"): in the first Dutch call
+        /// every word made of the echo or the room was 8 dB or more under
+        /// the opening level and none of the owner's ~330 words under -37;
+        /// in the second the made-up phrases over the voice were -40 to
+        /// -49, the echo's own loudness, under the -32 the gate needs over
+        /// the voice. No result of the user's inside a turn of theirs, in
+        /// all nine, was faint.
+        static let under: Float = 8
+
+        /// The gate's opening level, as `Gate.step` takes it.
+        static func opening(userLevel: Float?, overVoice: Bool) -> Float {
+            let quiet = userLevel.map { max(Gate.talkingLevel, min(UserLevel.ceiling, $0 - UserLevel.margin)) } ?? Gate.talkingLevel
+            return overVoice ? max(Gate.talkingLevelOverVoice, quiet) : quiet
+        }
+
+        /// The loudest window at or below which words are faint.
+        static func highest(userLevel: Float?, overVoice: Bool) -> Float {
+            opening(userLevel: userLevel, overVoice: overVoice) - under
+        }
+
+        static func isFaint(peak: Float, userLevel: Float?, overVoice: Bool) -> Bool {
+            peak <= highest(userLevel: userLevel, overVoice: overVoice)
+        }
+    }
+
     // MARK: - Tools and withdrawn turns
 
     /// A tool of the mind's either only reads (harmless whenever it runs) or
@@ -4049,7 +4097,13 @@ extension VoiceText {
     }
 
     /// How sure Parakeet must be of one of a short read's words for it to
-    /// count (`parakeetHeard`).
+    /// count (`parakeetHeard`). Chosen again on 2026-12-13, with faint
+    /// words dropped (`FaintWords`) and marks no longer counted: in the
+    /// nine recordings' replay no floor made 18 more turns of no sound of
+    /// the user's over the voice, 4 more in quiet and 5 more stops with
+    /// the gate shut, and ended the user's turns about 0.7 s later
+    /// (median); the 55 short real turns, each read whole, lose none at
+    /// 0.4 (`docs/voice-call.md`, "Parakeet").
     static let parakeetLeastSure: Double = 0.4
 
     /// The language Parakeet is told, as FluidAudio's `Language` names it.

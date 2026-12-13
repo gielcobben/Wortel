@@ -355,6 +355,8 @@ voice"). With the log open (`log stream --level debug --predicate
 9. The same by hand, if wanted: `defaults write com.gielcobben.Wortel
    VoiceCallSpeakingEngine supertonic-3` (and `VoiceCallSpeakingVoice.supertonic-3
    M1`) shows in Settings as chosen; the download is still its button.
+   That id is for a Mac that shares its data folder with Debug builds;
+   otherwise a Debug build's is `com.gielcobben.Wortel.dev`.
 10. Worth writing down: N from step 4, any `couldn't make a piece` line
     (Apple's voice says that piece), and whether a reply ever mixed voices.
 

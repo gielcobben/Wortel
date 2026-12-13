@@ -884,7 +884,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   is back. Before, a report woke it to say so, as the moon's sleep still
   does ("Call back" below).
   `call_back_when_done` hangs up the same way, and Wortel rings when the
-  session reports ("Call back"). `read_claude_code_session` reads back
+  session reports ("Call back"). If the mind's process stops while the
+  call is muted or asleep, the card shows it and the call stays quiet; the
+  first turn after waking says it (2026-12-12 review: it was said at once,
+  and woke or unmuted the call). `read_claude_code_session` reads back
   through the whole conversation in the session's Claude Code (the user's
   messages and its replies, not its tool calls, up to the transcript's last
   32 MB): the messages matching a query, or the latest. Measured 2026-12-11
@@ -1505,7 +1508,9 @@ size, licence line and link), the chosen one in UserDefaults
 (`VoiceCallSpeakingVoice.supertonic-3`, F1 unless set; Apple's stay
 `VoiceSettings.voice(for:)`, one per language), and the model's state:
 not downloaded, downloading with a fraction, preparing, ready, or failed
-with a reason. From the command line:
+with a reason. From the command line, with the Debug build's bundle id:
+`com.gielcobben.Wortel.dev`, or `com.gielcobben.Wortel` on a Mac that
+shares its data folder with Debug builds (`docs/building.md`), as below:
 
 ```sh
 defaults write com.gielcobben.Wortel VoiceCallSpeakingEngine supertonic-3
@@ -1681,7 +1686,10 @@ real gate and turn end. Debug builds only, as the call is.
   Support/Wortel Dev` for a Debug build on its own folder, `.../Wortel` on a
   Mac whose Debug builds share the usual one), in `voice-recordings/`, as
   `<date>-<time>.caf` (`2026-12-11-143012.caf`, `-2` after it for a second
-  in the same second) and `<date>-<time>-events.txt` beside it. Never in
+  in the same second) and `<date>-<time>-events.txt` beside it. A disk
+  that refuses a write ends that file's writing, logged, and the call goes
+  on: the events file used the old `FileHandle.write`, which takes the app
+  down on a full disk, until 2026-12-12. Never in
   the repository, never in a temp folder, never sent anywhere, and no
   telemetry. Removed once 30 days have passed since it was last written, at
   the start of every call (`VoiceRecorder.sweep`, `../../docs/decisions.md`):
@@ -2679,7 +2687,11 @@ began); `finalize(through:)`; results as `VoiceRecognised` (final or
 guess, text, start and end in the fed audio); `stop()`. `VoiceText.Heard`,
 the pause, echo and stop rules read only those, so another recogniser,
 Apple's or not (NVIDIA's Nemotron is step 2 in `voice-call-plan.md`),
-conforms the same way and changes none of them. The seam changed nothing
+conforms the same way and changes none of them. If Apple's results loop
+ends with an error (not a stop of the call's own), it is logged,
+`recognition: ended with an error (domain code)`: it ended in silence
+until a review of 2026-12-12. The call doesn't yet say so or start
+recognition again. The seam changed nothing
 in what the built-in recogniser hears: the owner's five recordings of
 2026-12-12 (63 turns), replayed with the old code twice and with the
 seam, had 60 and 62 turns end within 0.3 s of their counterpart (57 and
@@ -2863,7 +2875,10 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   hangs up once that is spoken. The microphone is off while it waits. One
   callback per request, for the call's session; it is used up by its ring
   and runs out after two hours, or when Wortel quits (`VoiceCallback`, in
-  memory only).
+  memory only). A report that comes while the goodbye is still being said
+  rings once the call has ended (`CallbackRoute.queue`): it used to go
+  into that call, which hung up before telling it (2026-12-12 review).
+  Talking over the goodbye keeps the call, and the report is told in it.
 - **What rings.** The session's next report, the same ones a call hears
   (`SessionManager.raiseReported`): a finished turn, a question or an
   approval, an error. A plain command finishing doesn't.

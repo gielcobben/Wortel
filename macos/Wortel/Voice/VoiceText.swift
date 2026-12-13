@@ -3136,7 +3136,9 @@ enum VoiceText {
         /// A call with this session is on already: it hears the report, as
         /// any call does, and the callback is done.
         case intoCall
-        /// Another session's call is ringing: this one rings after it.
+        /// Another session's call is ringing: this one rings after it. Or
+        /// the call with this session is saying goodbye to call back: it
+        /// rings once that call has ended.
         case queue
         /// On a call with another session: the voice says so, and the card
         /// offers End & Answer.
@@ -3147,10 +3149,14 @@ enum VoiceText {
         case ring
     }
 
+    /// `goodbyeToCallBack`: the call with this session is saying the
+    /// goodbye of `call_back_when_done`, and hangs up once it is said. The
+    /// report used to go into that call, which hung up before telling it,
+    /// and it was lost (2026-12-12 review).
     static func callbackRoute(armed: Bool, callWithThisSession: Bool, ringing: Bool,
-                              onAnotherCall: Bool, mayNotRing: Bool) -> CallbackRoute {
+                              onAnotherCall: Bool, mayNotRing: Bool, goodbyeToCallBack: Bool = false) -> CallbackRoute {
         guard armed else { return .ignore }
-        if callWithThisSession { return .intoCall }
+        if callWithThisSession { return goodbyeToCallBack ? .queue : .intoCall }
         if ringing { return .queue }
         if onAnotherCall { return .waiting }
         return mayNotRing ? .missed : .ring

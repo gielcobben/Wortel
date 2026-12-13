@@ -89,6 +89,9 @@ final class VoiceCallback {
     /// "Call me back" called off: the user talked over the goodbye, and the
     /// call stays open. Nothing rings for `session` when it later ends.
     func disarm(_ session: Session) {
+        // A report queued while the goodbye was said is heard in the call
+        // that goes on instead (`VoiceCall.reported`).
+        queue.removeAll { $0.session === session }
         guard armed.removeValue(forKey: session.id) != nil else { return }
         VoiceAudio.log.notice("callback: disarmed, the hang-up was called off")
     }
@@ -128,7 +131,8 @@ final class VoiceCallback {
             callWithThisSession: call?.sessionIs(session) == true,
             ringing: call?.state == .ringing,
             onAnotherCall: call != nil,
-            mayNotRing: isArmed && mayNotRing())
+            mayNotRing: isArmed && mayNotRing(),
+            goodbyeToCallBack: call?.hangsUpToCallBack == true)
         guard route != .ignore else { return }
         armed[session.id] = nil
         let incoming = VoiceIncoming(session: session, sessionName: session.name, kind: kind, body: body)
@@ -206,7 +210,12 @@ final class VoiceCallback {
     /// waiting, which is then a missed call.
     func ended(_ call: VoiceCall, waiting: VoiceIncoming?) {
         if let waiting, waiting.session != nil { missed = waiting }
-        guard call === ringing else { return }
+        guard call === ringing else {
+            // A report that came while this call said goodbye to call back
+            // (`CallbackRoute.queue`) rings now.
+            if ringing == nil { ringNext() }
+            return
+        }
         VoiceAudio.log.notice("callback: declined")
         ringing = nil
         stopRing()

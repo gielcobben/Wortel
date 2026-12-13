@@ -157,10 +157,12 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             case .wake: "Wake Voice Call"
             case .mute, .sleep: "Put Voice Call to Sleep"
             }
-            let sleep = ClosureMenuItem(title: sleepTitle) {
-                call.toggleSleep()
-            }
-            sleep.isEnabled = call.state != .starting
+            // Starting, an item with no action, which the menu greys: it
+            // enables items itself, so `isEnabled` was set back and the item
+            // could be clicked to no effect (2026-12-12 review).
+            let sleep = call.state != .starting
+                ? ClosureMenuItem(title: sleepTitle) { call.toggleSleep() }
+                : NSMenuItem(title: sleepTitle, action: nil, keyEquivalent: "")
             menu.addItem(sleep)
             // Debug's recording of this call, for replaying its turns
             // (`VoiceRecorder`): off at every call's start, never stored.

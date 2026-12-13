@@ -2593,6 +2593,10 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(route(other: true), .waiting)
         XCTAssertEqual(route(mayNot: true), .missed)
         XCTAssertEqual(route(other: true, mayNot: true), .waiting)
+        // Saying goodbye to call back, the call would hang up before telling
+        // it: it rings after (2026-12-12 review).
+        XCTAssertEqual(VoiceText.callbackRoute(armed: true, callWithThisSession: true, ringing: false, onAnotherCall: true,
+                                               mayNotRing: false, goodbyeToCallBack: true), .queue)
     }
 
     func testACallbackRunsOutAfterTwoHours() {

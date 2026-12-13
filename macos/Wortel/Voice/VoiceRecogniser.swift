@@ -213,7 +213,16 @@ final class AppleRecogniser: VoiceRecogniser {
                 default:
                     break
                 }
-            } catch {}
+            } catch is CancellationError {
+            } catch {
+                // Recognition ended on its own: the call hears nothing more
+                // from here. It went unlogged (2026-12-12 review); the
+                // error's domain and code say which, with no words in them.
+                let error = error as NSError
+                if !Task.isCancelled {
+                    VoiceAudio.log.error("recognition: ended with an error (\(error.domain, privacy: .public) \(error.code, privacy: .public)), nothing more is heard")
+                }
+            }
         }
         return (supported, format)
     }

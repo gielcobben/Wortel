@@ -159,7 +159,13 @@ every one a glob matches.
   as version 2 and drops the `originHash` when it resolves without
   `-onlyUsePackageVersionsFromResolvedFile`; FluidAudio's pin was added to the
   version 3 file by hand instead (2026-12-12), and a resolve with the flag
-  then took it unchanged.
+  then took it unchanged. Checked again in review the same day: an
+  unsigned universal Release build with the flag, from that file, left its
+  contents as they were, every package checked out at its pin, and the
+  app with no FluidAudio or Smart Turn file or symbol and no CoreML
+  linked. So the `originHash` the hand edit kept didn't stop a build with
+  the flag from using the pins as written; a resolve without the flag may
+  rewrite the file and drop it.
 - `.swiftlint.yml` runs bug rules only (no style rule), held with the
   compiler's warnings and Periphery's unused code by `../scripts/check.sh`
   (`docs/quality.md`). For the app itself, "verify" still means building and

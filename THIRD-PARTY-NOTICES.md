@@ -2408,7 +2408,7 @@ Supertone's Supertonic 3, run through FluidAudio by FluidInference
 `a4a2679591e9c9c2fa73c417f60c5cdc1930bdfb`), under the Apache License 2.0
 (full text [below](#apache-license-20)). FluidAudio publishes no NOTICE file
 of its own. A Debug build links it with the parts it brings: fastcluster
-(BSD-2-Clause, below), FluidInference's `text-processing-rs` v0.3.0
+(BSD-2-Clause, below), FluidInference's `text-processing-rs` v0.3.4
 (Apache-2.0, with Apache-2.0 and MIT parts) and a resource bundle of LuxTTS
 pronunciation data, which Wortel doesn't use and FluidAudio lists as derived
 from eSpeak NG (GPL-3.0-or-later) and FrequencyWords (CC-BY-SA-4.0). A

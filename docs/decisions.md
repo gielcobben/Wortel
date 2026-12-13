@@ -1757,6 +1757,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the loudness gate was planned with it and is not built: the gate's close
   asks the model well enough to judge it.
 
+- **2026-12-12. A report that comes while a voice call says goodbye to
+  call back rings after the call has ended.** It went into the call, which
+  hung up before telling it, and it was lost (found in review). Ringing
+  after is the callback the user asked for; keeping the call open for it
+  would have broken the goodbye. Talking over the goodbye keeps the call,
+  and the report is told in it instead.
 - **2026-12-12. A short "okay" after the voice asked something is an
   answer, and the note after a withdrawn message says the next one is
   new.** In the owner's fifth call "okay" after a question was answered

@@ -148,6 +148,9 @@ final class VoiceCall {
     /// Talking over it calls it off.
     private enum AfterSpeaking { case hangUp, callBack, sleep }
     private var afterSpeaking: AfterSpeaking?
+    /// Saying the goodbye of `call_back_when_done`: a report for this
+    /// session rings once the call has ended (`VoiceText.callbackRoute`).
+    var hangsUpToCallBack: Bool { afterSpeaking == .callBack }
     /// The record's line for it, taken out if it is called off.
     private var afterSpeakingEntry: VoiceText.CallEntry?
     /// Woken in the middle of a turn, by a wake phrase heard as it was said:
@@ -710,6 +713,16 @@ final class VoiceCall {
             if self.speculation != nil {
                 VoiceAudio.log.notice("speculation: the mind answered it with an error")
                 return self.abandonSpeculation(.error)
+            }
+            // Muted or asleep, it is shown and not said, and the call stays
+            // quiet: it said it aloud and set the call listening, which
+            // woke or unmuted it with no wake phrase (2026-12-12 review).
+            // The next turn after waking meets it again (a stopped process
+            // answers every turn so: `VoiceBrain.send`) and says it then.
+            if let quiet = self.quiet {
+                VoiceAudio.log.notice("mind: an error while \(quiet == .muted ? "muted" : "asleep", privacy: .public), shown, not said")
+                self.panel.status("Claude ran into a problem", detail: message, for: 6)
+                return
             }
             self.logReply("error")
             self.panel.status("Claude ran into a problem", detail: message, for: 6)
@@ -1554,6 +1567,9 @@ final class VoiceCall {
             return
         }
         Task { await refreshActivity() }
+        // The held turn is over, told or not: its answer no longer stops
+        // the same message being told (2026-12-12 review: it stayed set).
+        if kind == .failed || (kind == .turnDone && !VoiceSettings.announcesTurns) { heldAnswerTold = nil }
         if kind == .turnDone, !VoiceSettings.announcesTurns { return }
         if kind == .turnDone {
             // A turn whose answer was told while its background agents ran:
@@ -1845,7 +1861,12 @@ final class VoiceCall {
             return "Nothing was said, and the call is listening again. Write nothing more in this reply."
         case VoiceBrain.readSessionTool:
             let query = input["query"] as? String ?? ""
-            let last = (input["last"] as? Int) ?? (input["last"] as? Double).map { Int($0) } ?? (query.isEmpty ? 6 : 8)
+            // `Int(_:)` of a Double traps past Int's range and on NaN: the
+            // number is the model's, so one it can't be is the default
+            // (2026-12-12 review). The rule keeps it to 1 to 50.
+            let last = (input["last"] as? Int)
+                ?? (input["last"] as? Double).flatMap { Int(exactly: $0.rounded(.towardZero)) }
+                ?? (query.isEmpty ? 6 : 8)
             let shown = showActivity(.reading, turn: turn)
             defer { if shown { panel.activityDone() } }
             return await readSession(query: query, last: last)

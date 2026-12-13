@@ -832,7 +832,11 @@ final class VoiceRecorder: @unchecked Sendable {
             0.000 setup \(setup) bits=\(bits)\(bits == 32 ? " float" : "")
 
             """
-        events.write(Data(header.utf8))
+        // The throwing write: the old `write(_:)` raises an exception no
+        // `catch` can take when the disk is full, and the app goes down
+        // (2026-12-12 review; the disk had filled that day). A failure here
+        // shows at the first line written on `queue`, which drops the file.
+        try? events.write(contentsOf: Data(header.utf8))
         wake.setEventHandler { [weak self] in self?.drain() }
         wake.activate()
         // A quit leaves a closed file too: the call isn't ended at a quit,
@@ -915,7 +919,15 @@ final class VoiceRecorder: @unchecked Sendable {
     }
 
     private func write(_ line: String) {
-        events?.write(Data(line.utf8))
+        guard let events else { return }
+        do {
+            try events.write(contentsOf: Data(line.utf8))
+        } catch {
+            // The disk refused: no more events, the audio goes on as it can.
+            VoiceAudio.log.error("recording: writing the events failed, the rest are not written")
+            try? events.close()
+            self.events = nil
+        }
     }
 
     /// Everything in the ring to the file. On `queue`.

@@ -231,6 +231,11 @@ struct VoiceCallCore: Equatable {
     private(set) var callBackSetAside = false
     /// Among the updates waiting: news of the call's own session.
     private(set) var newsPending = false
+    /// Unmuted while the turn kept at the mute was still ending: hearing
+    /// again once it has ended, so its last words are in it and what was
+    /// said to the room meanwhile is not (`VoiceText.keptTurnEndHearsAgain`).
+    /// Every way into a quiet sets it back, so a second mute can't keep it.
+    private(set) var hearsAgainAtKeptTurnEnd = false
     private var nextReply = 1
 
     /// Ringing: a call-back Wortel rings (`VoiceCallback`); otherwise the
@@ -405,6 +410,13 @@ struct VoiceCallCore: Equatable {
         case .turn(let turn):
             self.turn(turn, now, &out)
         case .keptTurnEnded:
+            guard isLive else { break }
+            if VoiceText.keptTurnEndHearsAgain(unmutedWhileEnding: hearsAgainAtKeptTurnEnd,
+                                               mutingNow: mutedForReply != nil) {
+                out.append(.ears(.forget))
+                heard = nil
+            }
+            hearsAgainAtKeptTurnEnd = false
             // Not sent after all (no words, echo, fillers, a nod), or never
             // handed on: muted as any mute.
             if mutedForReply == .awaitingTurn { goQuiet(.muted, now, &out) }
@@ -499,6 +511,7 @@ struct VoiceCallCore: Equatable {
         // goodbye calls it off.
         if afterSpeaking?.action == .sleep { dropAfterSpeaking(&out) }
         mutedForReply = .awaitingTurn
+        hearsAgainAtKeptTurnEnd = false
         deadlines.keptTurn = now + Self.keptTurnLimit
         out.append(.ears(.endTurnNow))
     }
@@ -513,6 +526,7 @@ struct VoiceCallCore: Equatable {
             return end(.callBack, &out)
         }
         mutedForReply = nil
+        hearsAgainAtKeptTurnEnd = false
         dropAfterSpeaking(&out)
         if let reply {
             if reply.speculative {
@@ -539,8 +553,10 @@ struct VoiceCallCore: Equatable {
             // call-back) still happens: only the mute is called off.
             mutedForReply = nil
             // Unless the turn is still ending, what was said meanwhile is
-            // dropped (0b5134f2).
-            if muted != .awaitingTurn {
+            // dropped (0b5134f2); still ending, once it has.
+            if muted == .awaitingTurn {
+                hearsAgainAtKeptTurnEnd = true
+            } else {
                 out.append(.ears(.forget))
                 heard = nil
             }
@@ -626,21 +642,18 @@ struct VoiceCallCore: Equatable {
         guard isLive else { return }
         heard = nil
         var answersMute = false
-        switch mutedForReply {
+        switch keptTurn(late: turn.late) {
         case nil:
             break
-        case .awaitingTurn?:
+        case true?:
             answersMute = true
-        case .replying(let lateMayJoin)?:
+        case false?:
             // Only the kept turn's late words are the call's; a turn said
             // meanwhile is nobody's, and the late words after it aren't
             // either.
-            guard turn.late, lateMayJoin else {
-                mutedForReply = .replying(lateMayJoin: false)
-                cutInThisTurn = false
-                return
-            }
-            answersMute = true
+            mutedForReply = .replying(lateMayJoin: false)
+            cutInThisTurn = false
+            return
         }
         let message = judge(turn, answersMute: answersMute, now, &out)
         cutInThisTurn = false
@@ -650,6 +663,24 @@ struct VoiceCallCore: Equatable {
         } else if answersMute, mutedForReply == .awaitingTurn {
             goQuiet(.muted, now, &out)
         }
+    }
+
+    /// Muted for a reply, whether a turn that ends is the call's: the one in
+    /// hand at the mute, or its late words handed on again while its reply
+    /// is under way (`lateMayJoin`). Nil when not muted for one. The call
+    /// asks this too (`VoiceCall.turnEnded`): one rule.
+    func keptTurn(late: Bool) -> Bool? {
+        switch mutedForReply {
+        case nil: nil
+        case .awaitingTurn?: true
+        case .replying(let lateMayJoin)?: late && lateMayJoin
+        }
+    }
+
+    /// Muted or asleep by the phase, not counting a mute for a reply.
+    var quietPhase: VoiceText.Quiet? {
+        if case .quiet(let quiet) = phase { return quiet }
+        return nil
     }
 
     /// What a turn that ended asks of the mind, if anything, with what it
@@ -1096,6 +1127,7 @@ struct VoiceCallCore: Equatable {
         phase = .ended(how)
         reply = nil
         mutedForReply = nil
+        hearsAgainAtKeptTurnEnd = false
         afterSpeaking = nil
         // A call-back the mind armed stays, in place of the one it set
         // aside (`VoiceCallback.ended`).
@@ -1213,11 +1245,7 @@ struct VoiceCallCore: Equatable {
             hearing = true
         case .turn(let turn):
             hearing = true
-            switch before.mutedForReply {
-            case .awaitingTurn?: keptTurn = true
-            case .replying(let lateMayJoin)?: keptTurn = turn.late && lateMayJoin
-            case nil: break
-            }
+            keptTurn = before.keptTurn(late: turn.late) ?? false
         case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .speculate,
              .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError, .mindGone, .voiceAudible,
              .voicePlayed, .voiceFinished, .breakPoint, .update, .connected, .startFailed, .deadline:
@@ -1248,6 +1276,148 @@ struct VoiceCallCore: Equatable {
             if sent { found.append(.quietHeardByMind) }
         }
         return found
+    }
+}
+
+// MARK: What the call does on the core's word
+
+extension VoiceCallCore {
+    /// How the call came back from a mute or a sleep.
+    enum Back: String, Equatable, CaseIterable { case click, voice, update }
+
+    /// One thing the call does on the core's word, for the part of the call
+    /// the core decides (`docs/voice-call.md`, "The call's core"): the quiet
+    /// (mute, sleep, muted for a reply with its kept turn) and the hang-up or
+    /// mute a reply asks for, with the call-back it arms. Each is done by one
+    /// function of `VoiceCall`'s (`perform`), and nothing else there does it.
+    enum Call: Equatable {
+        /// Muted with words in hand: the turn ends now (`.ears(.endTurnNow)`),
+        /// a speculation on it is thrown away, the card shows the mute.
+        case muteForReply
+        /// Unmuted while the kept turn's reply goes on: hearing again, from
+        /// now when `forget`, else from the kept turn's end (`hearAgain`).
+        case unmuteDuringReply(forget: Bool)
+        /// Muted or asleep at once: the reply in progress stopped and the
+        /// mind told, the turn in hand dropped, the card quiet. `noted`: a
+        /// mute the reply asked for, whose line the record has already.
+        case goQuiet(VoiceText.Quiet, noted: Bool)
+        /// The moon while muted: the same quiet, the sleeping look.
+        case muteBecomesSleep
+        /// Back from `from`. By a click, the voice says "I'm here." when
+        /// `saysHere`; by voice, the turn says the rest (`turnEnded`).
+        case comeBack(from: VoiceText.Quiet, how: Back, saysHere: Bool)
+        /// The kept turn ended after an unmute: what was said since goes.
+        case hearAgain
+        /// A reply asked for a hang-up (`callBack`) or a mute once spoken.
+        case owe(AfterSpeaking.Action)
+        /// That reply ended another way: called off, and the record loses
+        /// its line. `talkedOver`: by the user, which the card says.
+        case callOff(AfterSpeaking.Action, talkedOver: Bool)
+        case armCallBack, disarmCallBack
+        /// The call ends with the call-back armed, `by` how.
+        case hangUpForCallBack(by: EndedBy)
+    }
+
+    /// One event's work for the call: what it does on the core's word, and
+    /// the effects it still decides and does itself, which the core only
+    /// shadows.
+    struct Step: Equatable {
+        var calls: [Call] = []
+        var shadowed: [Effect] = []
+    }
+
+    /// The step for `event`, which took the core from `before` to `after`
+    /// with `effects`. Pure: a transition of the quiet or of the owed
+    /// action becomes its call, and so do the effects only those
+    /// transitions make; every other effect is the call's own.
+    static func step(before: VoiceCallCore, event: Event, effects: [Effect], after: VoiceCallCore) -> Step {
+        var step = Step()
+        let ended: Bool = if case .ended = after.phase { true } else { false }
+        let was = before.quietPhase, now = after.quietPhase
+        let kind = event.kind
+        let hearing: Set<EventKind> = [.gate, .words, .turn]
+        var covered = [Bool](repeating: false, count: effects.count)
+        func cover(_ match: (Effect) -> Bool) {
+            for (index, effect) in effects.enumerated() where match(effect) { covered[index] = true }
+        }
+
+        // The owed action called off, unless carried out (the call ended,
+        // or went quiet at its reply's end) or moved to the error line said
+        // in its reply's place (`mindFailed`).
+        var owed: Call?
+        if before.afterSpeaking != after.afterSpeaking {
+            if let old = before.afterSpeaking {
+                let carriedOut = ended || (kind == .voiceFinished && now != nil)
+                let moved = after.afterSpeaking?.action == old.action && (kind == .mindError || kind == .mindGone)
+                if !carriedOut, !moved { step.calls.append(.callOff(old.action, talkedOver: hearing.contains(kind))) }
+            }
+            if let new = after.afterSpeaking, new.action != before.afterSpeaking?.action || kind == .mindTool {
+                owed = .owe(new.action)
+            }
+        }
+
+        let endedBy: EndedBy = switch kind {
+        case .press, .toggle: .pressForCallBack
+        case .mindError, .mindGone: .mutedError
+        default: .tool
+        }
+        var muteForReply = false
+        for (index, effect) in effects.enumerated() {
+            switch effect {
+            case .callback(let on):
+                step.calls.append(on ? .armCallBack : .disarmCallBack)
+            case .end(.callBack):
+                step.calls.append(.hangUpForCallBack(by: endedBy))
+            case .ears(.endTurnNow):
+                step.calls.append(.muteForReply)
+                muteForReply = true
+            case .ears(.forget):
+                // With the transition it belongs to, below, or alone.
+                break
+            default:
+                continue
+            }
+            covered[index] = true
+        }
+        if muteForReply {
+            // The speculation on the kept turn, thrown away.
+            cover { $0 == .mind(.withdraw) || $0 == .voice(.discard) }
+        }
+
+        let forgets = effects.contains(.ears(.forget))
+        var transition = false
+        if !ended {
+            if was == nil, let now {
+                step.calls.append(.goQuiet(now, noted: kind == .voiceFinished && before.afterSpeaking?.action == .sleep))
+                transition = true
+                cover {
+                    [.voice(.stop), .voice(.discard), .mind(.interrupt), .mind(.withdraw), .mind(.turnDropped)]
+                        .contains($0)
+                }
+            } else if was == .muted, now == .asleep {
+                step.calls.append(.muteBecomesSleep)
+            } else if let was, now == nil {
+                let how: Back = switch kind {
+                case .words, .turn: .voice
+                case .update: .update
+                default: .click
+                }
+                let here = effects.contains { if case .voice(.announce(.here, _)) = $0 { true } else { false } }
+                step.calls.append(.comeBack(from: was, how: how, saysHere: how == .click && here))
+                transition = true
+                if how == .click {
+                    cover { if case .voice(.announce(.here, _)) = $0 { true } else { false } }
+                }
+            } else if was == nil, now == nil, before.mutedForReply != nil, after.mutedForReply == nil,
+                      kind == .press || kind == .toggle {
+                step.calls.append(.unmuteDuringReply(forget: forgets))
+                transition = true
+            }
+        }
+        if forgets, !transition, !ended { step.calls.append(.hearAgain) }
+        if let owed { step.calls.append(owed) }
+        step.shadowed = zip(effects, covered).filter { !$0.1 }.map(\.0)
+        return step
     }
 }
 #endif

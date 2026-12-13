@@ -28,6 +28,10 @@ final class VoiceCallCoreTests: XCTestCase {
         var effects: [Effect] = []
         var problems: [Core.Invariant] = []
         var armed = false
+        /// What the call does for the last event (`Core.step`), and every
+        /// forbidden pair or misattributed effect so far.
+        var step = Core.Step()
+        var forbidden: [String] = []
 
         init(ringing: Bool = false, callBackArmed: Bool = false) {
             core = Core(ringing: ringing, callBackArmed: callBackArmed)
@@ -41,6 +45,11 @@ final class VoiceCallCoreTests: XCTestCase {
             problems += core.violations() + Core.violations(before: before, event: event, effects: effects)
             for case .callback(let on) in effects { armed = on }
             if armed, !ended, core.afterSpeaking?.action != .callBack { problems.append(.callBackArmedWithoutGoodbye) }
+            step = Core.step(before: before, event: event, effects: effects, after: core)
+            if let wrong = VoiceCallCoreTests.forbidden(before: before, event: event, effects: effects, after: core)
+                ?? VoiceCallCoreTests.misattributed(step, effects) {
+                forbidden.append(wrong)
+            }
             return effects
         }
 
@@ -56,6 +65,13 @@ final class VoiceCallCoreTests: XCTestCase {
             on(.gate(open: true))
             on(.words(Words(inHand: words)))
             on(.gate(open: false))
+        }
+
+        /// A copy, `change`d.
+        func with(_ change: (inout Call) -> Void) -> Call {
+            var copy = self
+            change(&copy)
+            return copy
         }
 
         var id: Int { core.reply?.id ?? -1 }
@@ -138,6 +154,194 @@ final class VoiceCallCoreTests: XCTestCase {
         let id = call.id
         call.on(.mindDone(reply: id))
         call.on(.voiceFinished(reply: id, nodAnswers: nodAnswers))
+    }
+
+    // MARK: - What the call does on the core's word
+
+    /// Who does an effect, now that the core decides the quiet: the call on
+    /// the core's word (`Core.Call`), the call by its own judgement (the
+    /// core shadows it), or the call on the core's word only as part of a
+    /// quiet step (going quiet, muting for a reply, back by a click).
+    /// Exhaustive: a new kind of effect doesn't compile until it is placed.
+    enum Performer { case core, call, quietStep }
+
+    static func performer(_ effect: Effect) -> Performer {
+        switch effect {
+        case .send, .count: return .call
+        case .callback: return .core
+        case .end(let how):
+            switch how {
+            case .callBack: return .core
+            case .hungUp, .tool, .failed, .missed, .replaced: return .call
+            }
+        case .ears(let order):
+            switch order {
+            case .endTurnNow, .forget: return .core
+            case .discard, .cut, .carryOn: return .call
+            }
+        case .mind(let order):
+            switch order {
+            case .interrupt, .withdraw, .turnDropped: return .quietStep
+            case .dropReply, .cancel, .brokeIn: return .call
+            }
+        case .voice(let order):
+            switch order {
+            case .stop, .discard, .announce: return .quietStep
+            case .beginReply, .finishReply, .hold, .release, .duck, .resume, .stopQuietly, .cut, .carryOn,
+                 .considerBreakingIn: return .call
+            }
+        }
+    }
+
+    /// An effect the step gives to the wrong doer: done twice (by a call and
+    /// by the call's own code), or by nobody.
+    static func misattributed(_ step: Core.Step, _ effects: [Effect]) -> String? {
+        var shadowed = step.shadowed
+        let quiet = step.calls.contains { if case .goQuiet = $0 { true } else { false } }
+        let muting = step.calls.contains(.muteForReply)
+        let clicked = step.calls.contains { if case .comeBack(_, .click, _) = $0 { true } else { false } }
+        for effect in effects {
+            let covered: Bool = switch performer(effect) {
+            case .core: true
+            case .call: false
+            case .quietStep:
+                switch effect {
+                case .voice(.announce(.here, _)): clicked
+                case .voice(.announce): false
+                case .mind(.withdraw), .voice(.discard): quiet || muting
+                default: quiet
+                }
+            }
+            if let index = shadowed.firstIndex(of: effect) {
+                if covered { return "\(Sim.describe(effect)) done by a call and by the call's own code" }
+                shadowed.remove(at: index)
+            } else if !covered {
+                return "\(Sim.describe(effect)) done by nobody"
+            }
+        }
+        return shadowed.isEmpty ? nil : "a shadowed effect the core never made"
+    }
+
+    /// The pairs that must never happen, whatever the event: the voice told
+    /// to play while muted with no reply owed; the listener told to forget
+    /// while the turn kept at a mute is still ending (its last words); a
+    /// call-back disarmed by anything but its named events (talked over or
+    /// taken back, another tool of the mind's, the reply's watchdog).
+    static func forbidden(before: Core, event: Event, effects: [Effect], after: Core) -> String? {
+        if after.quietPhase == .muted {
+            // Told to play and not stopped after (a turn sent to a mind that
+            // has stopped begins its reply and fails at once).
+            let plays = effects.lastIndex { effect in
+                switch effect {
+                case .voice(.beginReply), .voice(.announce), .voice(.release), .voice(.resume): true
+                default: false
+                }
+            }
+            let stops = effects.lastIndex { $0 == .voice(.stop) || $0 == .voice(.discard) }
+            if let plays, stops.map({ $0 < plays }) ?? true { return "the voice told to play while muted" }
+        }
+        if before.mutedForReply == .awaitingTurn, after.mutedForReply == nil, after.quietPhase == nil,
+           effects.contains(.ears(.forget)) {
+            return "forgot while the kept turn was ending"
+        }
+        if effects.contains(.callback(armed: false)) {
+            switch event {
+            case .words, .turn, .mindTool, .deadline(.reply): break
+            default: return "the call-back disarmed by \(Sim.describe(event))"
+            }
+        }
+        return nil
+    }
+
+    /// One step for each thing the core now decides, with what the call
+    /// does on its word and what it still does itself.
+    func testEachQuietStepIsOneCall() {
+        typealias C = Core.Call
+        func check(_ name: String, _ call: Call, _ event: Event, _ calls: [C], shadowed: [Effect]? = nil,
+                   line: UInt = #line) {
+            var call = call
+            call.on(event)
+            XCTAssertEqual(call.step.calls, calls, name, line: line)
+            if let shadowed { XCTAssertEqual(call.step.shadowed, shadowed, name, line: line) }
+            XCTAssertEqual(call.forbidden, [], name, line: line)
+        }
+        check("mute", Self.listening(), .press(.mic), [.goQuiet(.muted, noted: false)], shadowed: [])
+        check("mute over the reply", Self.speaking(), .press(.mic), [.goQuiet(.muted, noted: false)], shadowed: [])
+        check("the moon", Self.thinking(), .press(.moon), [.goQuiet(.asleep, noted: false)], shadowed: [])
+        check("the moon while muted", Self.muted(), .press(.moon), [.muteBecomesSleep], shadowed: [])
+        check("unmuted by a click", Self.muted(), .press(.mic), [.comeBack(from: .muted, how: .click, saysHere: false)],
+              shadowed: [])
+        check("woken by a click", Self.asleep(), .toggle, [.comeBack(from: .asleep, how: .click, saysHere: true)],
+              shadowed: [])
+        check("woken by the phrase", Self.asleep(), .words(Words(inHand: 2, wakes: true)),
+              [.comeBack(from: .asleep, how: .voice, saysHere: false)])
+        var phrase = Self.asleep()
+        phrase.on(.gate(open: true))
+        check("woken by the phrase at the turn's end", phrase, .turn(Turn(words: 4, wakes: true)),
+              [.comeBack(from: .asleep, how: .voice, saysHere: false)], shadowed: [
+                .voice(.beginReply(1)), .send(.wakeTurn, reply: 1)])
+        check("woken by an update", Self.asleep(), .update(news: true),
+              [.comeBack(from: .asleep, how: .update, saysHere: false)])
+        check("an update held while muted", Self.muted(), .update(news: true), [], shadowed: [])
+        check("muted with words in hand", Self.listening().with { $0.hear(4) }, .press(.mic), [.muteForReply],
+              shadowed: [])
+        check("unmuted while the kept turn ends", Self.awaitingTurn(), .press(.mic),
+              [.unmuteDuringReply(forget: false)], shadowed: [])
+        check("the kept turn ends after the unmute", Self.awaitingTurn().with { $0.on(.press(.mic)) }, .keptTurnEnded,
+              [.hearAgain], shadowed: [])
+        check("unmuted during the kept turn's reply", Self.mutedReplySpeaking(), .press(.mic),
+              [.unmuteDuringReply(forget: true)], shadowed: [])
+        check("the kept turn not answered", Self.awaitingTurn(), .turn(Turn(words: 0)),
+              [.goQuiet(.muted, noted: false)], shadowed: [])
+        var lost = Self.awaitingTurn()
+        lost.fire(.keptTurn)
+        XCTAssertEqual(lost.step.calls, [.goQuiet(.muted, noted: false)])
+        XCTAssertEqual(lost.step.shadowed, [.count(.keptTurnLost)])
+        let thinking = Self.thinking()
+        check("the call-back asked for", thinking, .mindTool(.callBack, reply: thinking.id), [.armCallBack, .owe(.callBack)],
+              shadowed: [])
+        check("the mute asked for", thinking, .mindTool(.sleep, reply: thinking.id), [.owe(.sleep)], shadowed: [])
+        var goodbye = Self.speaking()
+        goodbye.on(.mindTool(.callBack, reply: goodbye.id))
+        check("the goodbye talked over", goodbye.with { $0.on(.gate(open: true)) },
+              .words(Words(inHand: 3, takesTurn: true)),
+              [.callOff(.callBack, talkedOver: true), .disarmCallBack], shadowed: [.voice(.stop), .mind(.interrupt)])
+        check("a press during the goodbye", goodbye, .press(.mic), [.hangUpForCallBack(by: .pressForCallBack)],
+              shadowed: [.voice(.stop)])
+        check("the goodbye spoken", goodbye.with { $0.on(.mindDone(reply: $0.id)) },
+              .voiceFinished(reply: goodbye.id, nodAnswers: false), [.hangUpForCallBack(by: .tool)], shadowed: [])
+        var rest = Self.speaking()
+        rest.on(.mindTool(.sleep, reply: rest.id))
+        rest.on(.mindDone(reply: rest.id))
+        check("the mute asked for, carried out", rest, .voiceFinished(reply: rest.id, nodAnswers: false),
+              [.goQuiet(.muted, noted: true)], shadowed: [])
+        check("the mute asked for, called off by the moon", rest, .press(.moon),
+              [.callOff(.sleep, talkedOver: false), .goQuiet(.asleep, noted: false)], shadowed: [])
+        check("the kept turn's reply fails", Self.mutedReplySpeaking(), .mindError(reply: Self.mutedReplySpeaking().id),
+              [.goQuiet(.muted, noted: false)], shadowed: [])
+        var promised = Self.mutedReplySpeaking()
+        promised.on(.mindTool(.callBack, reply: promised.id))
+        check("the kept turn's goodbye fails", promised, .mindError(reply: promised.id),
+              [.hangUpForCallBack(by: .mutedError)], shadowed: [.voice(.stop)])
+        check("a turn while listening is the call's own", Self.listening(), .turn(Turn(words: 3)), [],
+              shadowed: [.voice(.beginReply(1)), .send(.turn(mutedNote: false, trailedOff: false), reply: 1)])
+    }
+
+    /// Every kind of effect has its doer, in some step the core makes.
+    func testEveryKindOfEffectIsPlaced() {
+        var seen: Set<String> = []
+        for seed in UInt64(1)...3000 {
+            let run = Sim.run(Sim.script(seed: seed), kinds: true)
+            XCTAssertNil(run.failure, "seed \(seed)")
+            seen.formUnion(run.effectKinds)
+        }
+        for kind in ["send", "count", "callback", "end(callBack)", "end", "ears(endTurnNow)", "ears(forget)",
+                     "ears(discard)", "ears(cut)", "ears(carryOn)", "mind(interrupt)", "mind(withdraw)",
+                     "mind(turnDropped)", "mind(dropReply)", "mind(cancel)", "voice(stop)", "voice(discard)",
+                     "voice(announce)", "voice(beginReply)", "voice(finishReply)", "voice(hold)", "voice(release)",
+                     "voice(duck)", "voice(resume)", "voice(cut)", "voice(carryOn)"] {
+            XCTAssertTrue(seen.contains(kind), kind)
+        }
     }
 
     func testFixturesAreInTheirStates() {
@@ -729,6 +933,30 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
+    /// Unmuted while the kept turn ends: hearing again once it has ended,
+    /// so what was said to the room meanwhile goes. A second mute before
+    /// then is muted again, and the end of the first turn forgets nothing
+    /// (the call kept the unmute's flag through a second mute).
+    func testTheUnmuteWhileTheKeptTurnEndsHearsAgainOnceItHas() {
+        var call = Self.awaitingTurn()
+        call.on(.press(.mic))
+        XCTAssertTrue(call.core.hearsAgainAtKeptTurnEnd)
+        XCTAssertFalse(call.did(.ears(.forget)))
+        call.on(.keptTurnEnded)
+        XCTAssertTrue(call.did(.ears(.forget)))
+        XCTAssertFalse(call.core.hearsAgainAtKeptTurnEnd)
+        for again: Event in [.press(.mic), .press(.moon)] {
+            var call = Self.awaitingTurn()
+            call.on(.press(.mic))
+            call.on(.words(Words(inHand: 3)))
+            call.on(again)
+            XCTAssertFalse(call.core.hearsAgainAtKeptTurnEnd, "\(again)")
+            call.on(.keptTurnEnded)
+            XCTAssertEqual(call.step.calls.contains(.hearAgain), false, "\(again)")
+            XCTAssertEqual(call.problems, [], "\(again)")
+        }
+    }
+
     /// `end` and `fail` left `muting` set.
     func testEndAndFailClearTheMutedReply() {
         for event: Event in [.hangUp, .device(.failed), .cardReplaced, .mindTool(.endCall, reply: 0)] {
@@ -1293,6 +1521,9 @@ final class VoiceCallCoreTests: XCTestCase {
             /// The call-back from before the call went with no news told
             /// and no call-back of the mind's in its place.
             case callBackLost(after: String)
+            /// A pair that must never happen, or an effect done twice or by
+            /// nobody (`forbidden`, `misattributed`).
+            case forbidden(String, after: String)
 
             /// What must stay the same while shrinking.
             var kind: String {
@@ -1301,6 +1532,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .stuck(let phase): "stuck \(phase)"
                 case .livelock: "livelock"
                 case .callBackLost: "call-back lost"
+                case .forbidden(let what, _): "forbidden \(what)"
                 }
             }
 
@@ -1310,6 +1542,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .stuck(let state): "not at rest after the world went quiet: \(state)"
                 case .livelock: "more than 5000 events"
                 case .callBackLost(let after): "the call-back from before went untold after \(after)"
+                case .forbidden(let what, let after): "\(what) after \(after)"
                 }
             }
         }
@@ -1324,6 +1557,8 @@ final class VoiceCallCoreTests: XCTestCase {
             var end: String = ""
             /// How often each situation worth reaching was reached.
             var reached: [String: Int] = [:]
+            /// The kinds of effect made (`Sim.kind`), when asked for.
+            var effectKinds: Set<String> = []
         }
 
         struct Stats: CustomStringConvertible {
@@ -1378,6 +1613,7 @@ final class VoiceCallCoreTests: XCTestCase {
             var voice: Voice?
             var run = Run()
             var tracing = false
+            var collectingKinds = false
 
             init(_ script: Script) {
                 // A third of the calls the owner starts are on a session
@@ -1497,6 +1733,13 @@ final class VoiceCallCoreTests: XCTestCase {
                 if let first = problems.first, run.failure == nil {
                     run.failure = .violation(first, after: Sim.describe(event))
                 }
+                let step = Core.step(before: before, event: event, effects: effects, after: core)
+                if run.failure == nil,
+                   let wrong = VoiceCallCoreTests.forbidden(before: before, event: event, effects: effects, after: core)
+                    ?? VoiceCallCoreTests.misattributed(step, effects) {
+                    run.failure = .forbidden(wrong, after: Sim.describe(event))
+                }
+                if collectingKinds { for effect in effects { run.effectKinds.insert(Sim.kind(effect)) } }
                 if before.callBackFromBefore, !core.callBackFromBefore {
                     let told = effects.contains { if case .send(.update, _) = $0 { true } else { false } }
                     if told {
@@ -1695,9 +1938,10 @@ final class VoiceCallCoreTests: XCTestCase {
             }
         }
 
-        static func run(_ script: Script, trace: Bool = false) -> Run {
+        static func run(_ script: Script, trace: Bool = false, kinds: Bool = false) -> Run {
             var world = World(script)
             world.tracing = trace
+            world.collectingKinds = kinds
             if script.ringing {
                 world.schedule(.ringRanOut, in: 30)
             } else {
@@ -1819,6 +2063,23 @@ final class VoiceCallCoreTests: XCTestCase {
             case .deadline(let deadline): return "deadline(\(deadline))"
             default:
                 return "\(event)"
+            }
+        }
+
+        /// An effect's kind, without its ids.
+        static func kind(_ effect: Effect) -> String {
+            switch effect {
+            case .send: "send"
+            case .count: "count"
+            case .callback: "callback"
+            case .end(.callBack): "end(callBack)"
+            case .end: "end"
+            case .ears(let order): "ears(\(order))"
+            case .mind(let order): "mind(\(order))"
+            case .voice(.beginReply): "voice(beginReply)"
+            case .voice(.finishReply): "voice(finishReply)"
+            case .voice(.announce): "voice(announce)"
+            case .voice(let order): "voice(\(order))"
             }
         }
 

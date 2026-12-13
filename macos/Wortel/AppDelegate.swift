@@ -2332,6 +2332,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         controller.show()
     }
 
+    /// Settings with `tab` in front: the voice call card's Voice Settings….
+    func showSettings(tab: SettingsTab) {
+        showSettings(nil)
+        settingsWindow?.show(tab: tab)
+    }
+
     // MARK: - The welcome
 
     /// Help ▸ Welcome to Wortel: the welcome again, over the app. It changes

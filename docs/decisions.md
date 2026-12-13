@@ -1268,14 +1268,31 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   stop rules, which read only its results' text and times.
 - **2026-12-12. A session's language for a voice call is kept in the
   app's defaults, by session id, not in `sessions.json`.** One dictionary
-  (`VoiceCallSessionLanguages`), set from the mic's menu on the call's
-  card. The call is a Debug-only prototype: a field in the session file
+  (`VoiceCallSessionLanguages`), set from the call's menu on the card
+  (the mic's, until the language pull-down below). The call is a Debug-only prototype: a field in the session file
   would be read and written by every build, and saved away by an older
   one (`docs/incidents.md`), for a feature that never ships. An entry
   goes when it is next written and its session is neither open nor
   archived. The voice is kept per language (`VoiceCallVoices`), not per
   session: a Dutch voice chosen once is the Dutch voice everywhere, which
   is what a person who speaks two languages to it wants.
+- **2026-12-12. A voice call's language is a pull-down on its card, and
+  the mic is only mute again.** The language and the voice were in a menu
+  opened by a right-click or a held press on the card's mic, and the owner,
+  after using it: nobody will find it. The language is the one fact about
+  the call a person who speaks Dutch in one session and English in another
+  needs at a glance, so it is shown, as its code ("EN", "NL") in a capsule
+  of the row's own before the mic, and a press opens the call's menu: the
+  language (Other Languages for those fetched when chosen), the voice,
+  Record This Call and Voice Settings…. That is all: what is decided once
+  (the recogniser, the speaking engine, the downloads) stays in Settings,
+  reached from the menu, and mute, sleep and End are buttons already. The
+  code, not the name: one width whatever the language, and room left for
+  the row's label at 420pt. In the status row it read as part of the
+  label or moved with it, and a globe didn't say which language. A
+  right-click on the card still opens the same menu, as a convenience;
+  the pull-down is the way to it. The row gives way in one order: the
+  session's name, then the label a word at a time, never a word cut.
 - **2026-12-12. A voice call's mute is its sleep with a look of its own,
   and a button of its own.** The owner asked for a mute button beside the
   moon, to talk to someone in the room mid-call without the voice picking

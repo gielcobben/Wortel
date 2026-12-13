@@ -25,10 +25,11 @@ final class VoiceCallCard {
     var onSleep: (() -> Void)?
     /// The mic: muted, or unmuted (`VoiceCall.press`).
     var onMute: (() -> Void)?
-    /// The mic's menu, opened by a right-click, a Control-click or a press
-    /// held on it: the call's language and voice (`VoiceCall.micMenu`).
-    /// Nil, or a nil menu, while there is no call to change.
-    var micMenu: (() -> NSMenu?)?
+    /// The call's menu (`VoiceCall.callMenu`): its language and voice, and
+    /// a few things changed while talking. Opened by the row's language
+    /// pull-down, or a right-click anywhere on the card. Nil, or a nil
+    /// menu, while there is no call to change.
+    var callMenu: (() -> NSMenu?)?
     /// A call waiting: End & Answer, and Later.
     var onSwitch: (() -> Void)?
     var onLater: (() -> Void)?
@@ -106,7 +107,7 @@ final class VoiceCallCard {
         model.onClose = { [weak self] in self?.onClose?() }
         model.onSleep = { [weak self] in self?.onSleep?() }
         model.onMute = { [weak self] in self?.onMute?() }
-        model.micMenu = { [weak self] in self?.micMenu?() }
+        model.callMenu = { [weak self] in self?.callMenu?() }
         model.onSwitch = { [weak self] in self?.onSwitch?() }
         model.onAccept = { [weak self] in self?.onAccept?() }
         model.onCallBack = { [weak self] in self?.onCallBack?() }
@@ -140,6 +141,7 @@ final class VoiceCallCard {
         panel.isReleasedWhenClosed = false
         panel.contentView = host
         panel.onScroll = { [weak self] in self?.scrolled($0) ?? false }
+        panel.onContextMenu = { [weak self] in self?.contextMenu($0) ?? false }
         model.pointerOnCard = { [weak self] in self?.pointerOnCard() ?? false }
         restingHeight = size.height
         self.host = host
@@ -1112,6 +1114,30 @@ final class VoiceCallCard {
         announce(on ? "Recording this call" : "Recording stopped", priority: .medium)
     }
 
+    /// The call's language on the row's pull-down (`VoiceText.languageBadge`):
+    /// what it says, the language's full name for its tooltip and
+    /// VoiceOver, and whether the call is on its way to it (a language
+    /// chosen and not taken yet), which it shows from the moment it is
+    /// chosen, so the control never goes back and forth.
+    func language(badge: String, name: String, switching: Bool) {
+        let language = VoiceCallModel.Language(badge: badge, name: name, switching: switching)
+        if model.language != language { model.language = language }
+    }
+
+    /// A right-click or a Control-click on the card, not on its pull-down,
+    /// which opens its own: the same menu, at the pointer. A convenience
+    /// for a hand that reaches for it there, as the mic's hidden menu was
+    /// (2026-12-12); the pull-down is the way to it that can be seen.
+    private func contextMenu(_ event: NSEvent) -> Bool {
+        guard let host, model.phase == .call, model.language != nil, !model.docked else { return false }
+        let local = host.convert(event.locationInWindow, from: nil)
+        guard host.bounds.insetBy(dx: CardHostingView.margin, dy: CardHostingView.margin).contains(local),
+              !(host.hitTest(event.locationInWindow) is CardPullDownView),
+              let menu = callMenu?() else { return false }
+        NSMenu.popUpContextMenu(menu, with: event, for: host)
+        return true
+    }
+
     /// Back to the state, once it has been up long enough to read.
     func activityDone() {
         let token = activityToken
@@ -1368,9 +1394,14 @@ private final class CardPanel: NSPanel {
     /// A scroll over the card, before the view under the pointer has it:
     /// true when it is the card's (`VoiceCallCard.scrolled`).
     var onScroll: ((NSEvent) -> Bool)?
+    /// A right-click or a Control-click on the card: true when the card
+    /// opened its menu for it (`VoiceCallCard.contextMenu`).
+    var onContextMenu: ((NSEvent) -> Bool)?
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .scrollWheel, onScroll?(event) == true { return }
+        if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)),
+           onContextMenu?(event) == true { return }
         super.sendEvent(event)
     }
 }
@@ -1444,6 +1475,16 @@ final class VoiceCallModel {
     var activity: Activity?
     /// The call is being recorded (`VoiceCallCard.recording`).
     var recording = false
+    /// The call's language, on the row's pull-down (`VoiceCallCard.language`).
+    var language: Language?
+    struct Language: Equatable {
+        /// What the control says: "EN", "NL", "EN-CA" (`VoiceText.languageBadge`).
+        var badge: String
+        /// "Dutch (Netherlands)": its tooltip, and its value to VoiceOver.
+        var name: String
+        /// Chosen, and taken by the call at the next pause.
+        var switching: Bool
+    }
 
     /// Each of the voice's tools that takes a moment, while it runs. Hanging
     /// up, sleep and a callback have their own status.
@@ -1674,7 +1715,7 @@ final class VoiceCallModel {
     var onClose: (() -> Void)?
     var onSleep: (() -> Void)?
     var onMute: (() -> Void)?
-    @ObservationIgnored var micMenu: (() -> NSMenu?)?
+    @ObservationIgnored var callMenu: (() -> NSMenu?)?
     var onSwitch: (() -> Void)?
     var onLater: (() -> Void)?
     var onAccept: (() -> Void)?
@@ -1947,6 +1988,7 @@ struct VoiceCallCardView: View {
             .animation(moving(Self.settle), value: model.state)
             .animation(moving(Self.settle), value: model.activity)
             .animation(moving(Self.settle), value: model.recording)
+            .animation(moving(Self.settle), value: model.language)
             .animation(moving(Self.settle), value: model.waiting)
             .animation(moving(Self.morph), value: model.phase)
             .animation(moving(Self.settle), value: model.caller)
@@ -2248,33 +2290,42 @@ struct VoiceCallCardView: View {
                     .accessibilityHidden(true)
             }
             // The label and the session's name, with no gap of the row's
-            // own when the name is left out.
-            HStack(spacing: 0) {
-                Text(label.text)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(model.quiet ? .primary : .secondary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .help(label.detail ?? "")
-                    .layoutPriority(1)
-                    // The label and which session it is with, as one thing.
-                    .accessibilityLabel(spokenLabel(showsTitle && !title.isEmpty ? "\(label.text), \(title)" : label.text))
-                    // A status that does something when clicked (a held
-                    // turn: sent now), and only then a tap: the tooltip
-                    // says so, and a drag on the label moves the card as
-                    // before.
-                    .gesture(model.status != nil && model.statusClick != nil && model.waiting == nil && model.activity == nil
-                             ? TapGesture().onEnded { model.statusClick?() } : nil)
+            // own when the name is left out, giving way in that order: the
+            // name first, then the label a word at a time (`RowLabelFit`).
+            RowLabelFit {
+                // Every form of the label, longest first (`VoiceText.labelForms`):
+                // with the language pull-down at 420, the muted label is
+                // "Muted", its whole text the tooltip.
+                ForEach(Array(VoiceText.labelForms(label.text).enumerated()), id: \.offset) { index, form in
+                    Text(form)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(model.quiet ? .primary : .secondary)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                        .help(index == 0 ? label.detail ?? "" : [label.text, label.detail].compactMap(\.self).joined(separator: ". "))
+                        // A status that does something when clicked (a held
+                        // turn: sent now), and only then a tap: the tooltip
+                        // says so, and a drag on the label moves the card as
+                        // before.
+                        .gesture(model.status != nil && model.statusClick != nil && model.waiting == nil && model.activity == nil
+                                 ? TapGesture().onEnded { model.statusClick?() } : nil)
+                }
+                // Whole, or cut short with room for a few letters and the
+                // ellipsis, or left out with its gap: squeezed by a long
+                // label and the three buttons at 420, it was drawn as a
+                // stray letter or two (rendered 2026-12-12). VoiceOver
+                // reads it with the label.
                 if showsTitle {
-                    // Whole, or cut short with room for a few letters and the
-                    // ellipsis, or left out with its gap: squeezed by a long
-                    // label and the three buttons at 420, it was drawn as a
-                    // stray letter or two (rendered 2026-12-12). VoiceOver
-                    // reads it with the label.
                     CardSessionName(title: title)
-                        .accessibilityHidden(true)
+                } else {
+                    // No name, and no gap for one.
+                    Color.clear.frame(width: 0, height: 0)
                 }
             }
+            // The label and which session it is with, as one thing, read
+            // whole whatever form of it shows.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenLabel(showsTitle && !title.isEmpty ? "\(label.text), \(title)" : label.text))
             .layoutPriority(1)
             // At least the row's own gap either side: 16pt to the buttons.
             // It was 24 with two buttons; with the mic as well, the muted
@@ -2362,9 +2413,17 @@ struct VoiceCallCardView: View {
                 // Nothing to mute or put to sleep once the call has failed
                 // or ended. The mic first, so the red pill is the moon's
                 // neighbour, not the mute's: a call was ended by a click
-                // meant for the button beside it (2026-12-12).
-                QuietButtonView(button: .mic, quiet: model.quietLook, action: { model.onMute?() },
-                                menu: { model.micMenu?() })
+                // meant for the button beside it (2026-12-12). Before the
+                // mic, the call's language, a pull-down with the call's
+                // menu: it was a right-click or a held press on the mic,
+                // which nobody would find (the owner, 2026-12-12).
+                // Not while the call starts: its menu has nothing to change
+                // yet, and "Preparing speech recognition…" needs the room.
+                if let language = model.language, model.state != .starting {
+                    LanguagePullDown(language: language, menu: { model.callMenu?() })
+                        .transition(.opacity)
+                }
+                QuietButtonView(button: .mic, quiet: model.quietLook, action: { model.onMute?() })
                     .transition(.opacity)
                 QuietButtonView(button: .moon, quiet: model.quietLook, action: { model.onSleep?() })
                     .transition(.opacity)
@@ -3087,6 +3146,50 @@ private struct TitleFit: Layout {
     }
 }
 
+/// The row's label and the session's name after it (the last subview),
+/// giving way in order: the name first, cut short and then left out
+/// (`TitleFit`), then the label, a form at a time (the other subviews,
+/// longest first: `VoiceText.labelForms`). The name never comes back
+/// beside a label cut short: "Muted docs" read as one phrase. A form not
+/// in use is placed out of sight, and to VoiceOver the whole is one
+/// label (`VoiceCallCardView.row`).
+private struct RowLabelFit: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (form, name) = choose(proposal.width, subviews)
+        let size = subviews[form].sizeThatFits(.unspecified)
+        let width = proposal.width.map { min($0, size.width) } ?? size.width
+        return CGSize(width: width + name, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (form, name) = choose(bounds.width, subviews)
+        let width = min(bounds.width - name, subviews[form].sizeThatFits(.unspecified).width)
+        for index in subviews.indices.dropLast() where index != form {
+            subviews[index].place(at: CGPoint(x: bounds.minX - 10_000, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        }
+        subviews[form].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                             proposal: ProposedViewSize(width: width, height: bounds.height))
+        subviews[subviews.count - 1].place(at: CGPoint(x: bounds.minX + width, y: bounds.midY), anchor: .leading,
+                                           proposal: ProposedViewSize(width: name, height: bounds.height))
+    }
+
+    /// Which form shows in `width`, and the name's width after it.
+    private func choose(_ width: CGFloat?, _ subviews: Subviews) -> (form: Int, name: CGFloat) {
+        let forms = subviews.count - 1
+        guard forms > 0 else { return (0, 0) }
+        let whole = subviews[0].sizeThatFits(.unspecified).width
+        guard let width else {
+            return (0, subviews[forms].sizeThatFits(.unspecified).width)
+        }
+        if whole <= width {
+            let name = subviews[forms].sizeThatFits(ProposedViewSize(width: width - whole, height: nil)).width
+            return (0, min(name, width - whole))
+        }
+        let fits = (0..<forms).first { subviews[$0].sizeThatFits(.unspecified).width <= width }
+        return (fits ?? forms - 1, 0)
+    }
+}
+
 /// Beside the red pill: the mic that mutes the call, and the moon that
 /// puts it to sleep. Each is lit, on a stronger fill, while it is the one
 /// in effect (`VoiceText.isLit`); a click undoes it, and either wakes a
@@ -3097,19 +3200,17 @@ private struct QuietButtonView: View {
     let button: VoiceText.QuietButton
     let quiet: VoiceText.Quiet?
     let action: () -> Void
-    /// The button's menu, if it has one (the mic's: `VoiceCall.micMenu`).
-    var menu: (() -> NSMenu?)? = nil
     @State private var hovering = false
-    @State private var anchor = MicMenuAnchor()
 
     var body: some View {
         let lit = VoiceText.isLit(button, quiet: quiet)
         let label = VoiceText.quietButtonLabel(button, quiet: quiet)
-        let control = Button {
-            // A press held long enough to open the menu isn't a click too.
-            guard !anchor.heldOpen else { return }
-            action()
-        } label: {
+        // A plain button again: a click is a mute and nothing else. The
+        // mic held its menu from ea666563 to 2026-12-12, a right-click or a
+        // press held half a second, timed beside the button; the menu is
+        // the language pull-down's now (`LanguagePullDown`), and nothing
+        // here waits on a press.
+        Button(action: action) {
             // Filled either way (2026-12-11: the outline read as thin).
             Image(systemName: VoiceText.quietButtonSymbol(button, quiet: quiet))
                 .font(.system(size: 11, weight: .medium))
@@ -3123,135 +3224,153 @@ private struct QuietButtonView: View {
         .onHover { hovering = $0 }
         .help(label)
         .accessibilityLabel(label)
-        if let menu {
-            control
-                .overlay(MenuCatcher(anchor: anchor, menu: menu))
-                .accessibilityAction(named: "Language and Voice") { anchor.pop(menu(), held: false) }
-        } else {
-            control
-        }
     }
 }
 
-/// Where a button's menu opens, and whether a press held on the button
-/// opened it, so the button's own click at its release does nothing
-/// (`QuietButtonView`).
+/// The call's language, before the mic: its code in a capsule of the
+/// row's own (the mic's fill, the End pill's 44pt width, 26pt high), with
+/// a pull-down's chevron, and the call's menu under it on a press
+/// (`VoiceCall.callMenu`): the language, the voice, recording, Voice
+/// Settings. Lit while its menu is open, as a control with a menu is
+/// (`DESIGN.md`, A control). The capsule is drawn here; the press, the
+/// pointer and VoiceOver are an AppKit view's over it (`CardPullDownView`),
+/// as a menu opens on the press, not its release, and the card's drag
+/// must never have it.
 @available(macOS 26.0, *)
-@MainActor
-private final class MicMenuAnchor {
-    weak var view: NSView?
-    private(set) var heldOpen = false
-    /// The press being timed (`MenuCatcher.timePress`), by its event's
-    /// time, so the same press isn't timed twice.
-    var timing: (pressed: TimeInterval, work: DispatchWorkItem)?
-    /// What took the press's release while it was being timed.
-    var watch: Any?
-
-    /// Opens `menu` under the button, and holds back the button's click if
-    /// a held press opened it: the menu takes the release, and a release
-    /// sent outside the button lets SwiftUI's press go without a click.
-    func pop(_ menu: NSMenu?, held: Bool) {
-        guard let menu, let view else { return }
-        heldOpen = held
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.height + 4), in: view)
-        guard held else { return }
-        if let window = view.window,
-           let release = NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
-                                            modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                                            clickCount: 1, pressure: 0) {
-            window.sendEvent(release)
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.heldOpen = false }
-    }
-
-    func cancelTiming() {
-        timing?.work.cancel()
-        timing = nil
-        if let watch { NSEvent.removeMonitor(watch) }
-        watch = nil
-    }
-}
-
-/// Over a button with a menu: takes a right-click and a Control-click,
-/// which open the menu as a context menu does, and times a plain press,
-/// which it leaves to the button: held `MenuCatcher.hold` without moving
-/// off the button, it opens the menu, as a held press does on the
-/// system's buttons that have one. A plain click is the button's, at its
-/// release, as before.
-@available(macOS 26.0, *)
-private struct MenuCatcher: NSViewRepresentable {
-    let anchor: MicMenuAnchor
+private struct LanguagePullDown: View {
+    let language: VoiceCallModel.Language
     let menu: () -> NSMenu?
+    @State private var hovering = false
+    @State private var open = false
 
-    /// How long a press is held before the menu opens.
-    static let hold: TimeInterval = 0.5
+    /// The End pill's width: the row's two ends of buttons match.
+    static let width: CGFloat = 44
 
-    func makeNSView(context: Context) -> CatcherView {
-        let view = CatcherView()
-        view.anchor = anchor
-        view.makeMenu = menu
-        anchor.view = view
+    var body: some View {
+        HStack(spacing: 2) {
+            Text(language.badge)
+                .font(.system(size: 11, weight: .semibold))
+                .contentTransition(.opacity)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 7, weight: .bold))
+                .opacity(0.8)
+        }
+        .foregroundStyle(open ? Color.primary : Color.secondary)
+        .fixedSize()
+        .padding(.horizontal, 8)
+        .frame(minWidth: Self.width, minHeight: 26)
+        .background(Capsule().fill(Color.primary.opacity(open ? 0.14 : (hovering ? 0.08 : 0.06))))
+        .accessibilityHidden(true)
+        .overlay {
+            PullDownCatcher(value: language.name,
+                            help: language.switching ? "Switching to \(language.name)" : "Language: \(language.name)",
+                            menu: menu, onHover: { hovering = $0 }, onOpen: { open = $0 })
+        }
+    }
+}
+
+/// The pull-down's AppKit side (`CardPullDownView`).
+@available(macOS 26.0, *)
+private struct PullDownCatcher: NSViewRepresentable {
+    let value: String
+    let help: String
+    let menu: () -> NSMenu?
+    let onHover: (Bool) -> Void
+    let onOpen: (Bool) -> Void
+
+    func makeNSView(context: Context) -> CardPullDownView {
+        let view = CardPullDownView()
+        updateNSView(view, context: context)
         return view
     }
 
-    func updateNSView(_ view: CatcherView, context: Context) {
-        view.anchor = anchor
+    func updateNSView(_ view: CardPullDownView, context: Context) {
         view.makeMenu = menu
-        anchor.view = view
+        view.onHover = onHover
+        view.onOpen = onOpen
+        if view.accessibilityValue() as? String != value { view.setAccessibilityValue(value) }
+        if view.toolTip != help {
+            view.toolTip = help
+            view.setAccessibilityHelp(help)
+        }
+    }
+}
+
+/// Over the language pull-down: the press, which opens the call's menu at
+/// once (a menu opens on the press, and a drag along it to an item and a
+/// release there chooses, as on any Mac pull-down), the pointer for the
+/// capsule's hover, and the control VoiceOver reads: a pop-up button
+/// named Language whose value is the language's full name. Being an
+/// AppKit view, a press on it never reaches the card's drag.
+///
+/// The menu opens under the control, its left edge on the control's, or
+/// over it where the screen has no room below: the card's own place is
+/// the bottom of the screen, and a menu pushed up by AppKit there covers
+/// the control it came from.
+@available(macOS 26.0, *)
+final class CardPullDownView: NSView {
+    var makeMenu: (() -> NSMenu?)?
+    var onHover: ((Bool) -> Void)?
+    var onOpen: ((Bool) -> Void)?
+    /// Between the control and its menu.
+    static let gap: CGFloat = 4
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.popUpButton)
+        setAccessibilityLabel("Language")
     }
 
-    static func dismantleNSView(_ view: CatcherView, coordinator: ()) {
-        view.anchor?.cancelTiming()
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func mouseDown(with event: NSEvent) { open() }
+    override func rightMouseDown(with event: NSEvent) { open() }
+    override func keyDown(with event: NSEvent) {
+        if [" ", "\r"].contains(event.charactersIgnoringModifiers ?? "") || event.keyCode == 125 { open() } else { super.keyDown(with: event) }
+    }
+    override func accessibilityPerformPress() -> Bool { open() }
+    override func accessibilityPerformShowMenu() -> Bool { open() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+
+    /// Where the menu's top-left corner goes, in this view: under it, or
+    /// over it when a menu `height` tall has no room below on `visible`
+    /// (the screen's, without the Dock) from `frame` (this view's, on
+    /// screen). Unflipped, as the view is.
+    static func menuOrigin(height: CGFloat, frame: NSRect, visible: NSRect) -> NSPoint {
+        if frame.minY - gap - height >= visible.minY { return NSPoint(x: 0, y: -gap) }
+        return NSPoint(x: 0, y: frame.height + gap + height)
     }
 
-    final class CatcherView: NSView {
-        var anchor: MicMenuAnchor?
-        var makeMenu: (() -> NSMenu?)?
-
-        /// Itself only for the clicks that open the menu; for everything
-        /// else nothing, so the button below gets it.
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            guard let event = NSApp.currentEvent, super.hitTest(point) != nil else { return nil }
-            switch event.type {
-            case .rightMouseDown: return self
-            case .leftMouseDown where event.modifierFlags.contains(.control): return self
-            case .leftMouseDown:
-                timePress(event)
-                return nil
-            default: return nil
-            }
+    @discardableResult
+    func open() -> Bool {
+        guard let menu = makeMenu?() else { return false }
+        var at = NSPoint(x: 0, y: -Self.gap)
+        if let window, let visible = window.screen?.visibleFrame {
+            let frame = window.convertToScreen(convert(bounds, to: nil))
+            at = Self.menuOrigin(height: menu.size.height, frame: frame, visible: visible)
         }
-
-        override func rightMouseDown(with event: NSEvent) { open(event) }
-        override func mouseDown(with event: NSEvent) { open(event) }
-
-        private func open(_ event: NSEvent) {
-            guard let menu = makeMenu?() else { return }
-            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        onOpen?(true)
+        // Returns when the menu has closed, its item chosen or not.
+        menu.popUp(positioning: nil, at: at, in: self)
+        onOpen?(false)
+        // The pointer may have left while the menu had it, unseen.
+        if let window {
+            onHover?(bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
         }
-
-        /// A plain press: the menu opens if it is still held, on the
-        /// button, `MenuCatcher.hold` later. Its release or a drag off the
-        /// button before then is the button's alone.
-        private func timePress(_ event: NSEvent) {
-            guard let anchor, anchor.timing?.pressed != event.timestamp else { return }
-            anchor.cancelTiming()
-            let work = DispatchWorkItem { [weak self, weak anchor] in
-                guard let self, let anchor else { return }
-                anchor.cancelTiming()
-                guard NSEvent.pressedMouseButtons & 1 != 0, let window = self.window else { return }
-                let at = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-                guard self.bounds.contains(at) else { return }
-                anchor.pop(self.makeMenu?(), held: true)
-            }
-            anchor.timing = (event.timestamp, work)
-            anchor.watch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak anchor] release in
-                anchor?.cancelTiming()
-                return release
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + MenuCatcher.hold, execute: work)
-        }
+        return true
     }
 }
 

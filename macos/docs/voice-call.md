@@ -21,10 +21,10 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation or Nemotron, "Hearing" and "Nemotron", below), Nemotron's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's mic ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation or Nemotron, "Hearing" and "Nemotron", below), Nemotron's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
-| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the mute, sleep and hang-up buttons |
+| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the call's language as a pull-down with the call's menu, then the mute, sleep and hang-up buttons |
 
 Claude Code's results come in through `SessionManager.raiseReported`, the one
 funnel for what an agent reports, and are told as their gist when nobody is
@@ -1100,7 +1100,8 @@ talking. For Claude Code, the whole last message is read from its transcript
 - Asleep, the card dims, a moon stands in for the meter, and a moon button
   beside the red pill puts the voice to sleep at once (stopping what it was
   saying or about to say) or wakes it (`VoiceCall.press`). A call
-  that failed or ended has no moon button, nor a mic. A wake
+  that failed or ended has no moon button, nor a mic, nor the language
+  pull-down. A wake
   phrase wakes the call the moment it is recognized, not when the turn ends;
   a turn that was only the phrase is answered "I'm here." on this Mac, with
   no call to the mind, and one with more is answered by the mind as usual.
@@ -1166,6 +1167,20 @@ talking. For Claude Code, the whole last message is read from its transcript
   The gap before the buttons is at least 16pt (it was 24). The name is
   one view throughout, so coming back it slides along the row as before:
   chosen among views, it flew in from the card's corner.
+  Since the language pull-down (2026-12-12, "The card's language
+  pull-down", below) the row gives way in a fixed order (`RowLabelFit`):
+  the name first, cut short and then left out; then the label, its first
+  sentence ("Muted" of "Muted. Say “Hey Claude” to unmute"), then a word
+  fewer at a time with an ellipsis, never after a word like "to"
+  (`VoiceText.labelForms`, tested). A word is never cut, and the name
+  never comes back beside a label cut short ("Muted docs" read as one
+  phrase). A label cut short has its whole text in its tooltip, and
+  VoiceOver always reads it whole. At 420 with the pull-down, rendered
+  off screen 2026-12-12 with every status in the code (a Portuguese
+  switch as the longest language): every label fits whole but the muted and
+  sleeping ones, which are "Muted" and "Sleeping"; at 560 those fit
+  whole too. "Preparing speech recognition…" has the room it had, as
+  the pull-down isn't there while the call starts.
 - Each of the voice's tools that takes a moment shows in the row's label
   while it runs, in place of the state, with a symbol: "Sending to Claude
   Code" (a paper plane), "Typing for Claude Code" (a keyboard, a draft),
@@ -1497,8 +1512,8 @@ couldn't be set up), Try Again and Remove. The Voice row under it lists
 Supertonic's ten voices, named Female 1 to 5 and Male 1 to 5 (the model's
 F1 to M5 presets have no names), one voice for every language, as a
 person sounds the same in each; for a language Supertonic hasn't got it
-lists Apple's and says Apple's voice speaks it. The card's microphone
-menu follows the same engine: Supertonic's voices when the call has it,
+lists Apple's and says Apple's voice speaks it. The call's menu (the
+card's language pull-down) follows the same engine: Supertonic's voices when the call has it,
 Apple's otherwise. Drawn off screen in every state, light and dark, and
 looked at (2026-12-12); not clicked.
 
@@ -1702,7 +1717,7 @@ real gate and turn end. Debug builds only, as the call is.
     without it was heard by speech recognition), and
     `buffers seconds=` (the first buffer's length);
   - `recogniser speech|dictation language=` when the language was changed
-    mid-call from the mic's menu ("Hearing", below), at the buffer the
+    mid-call from the card's language pull-down ("Hearing", below), at the buffer the
     new recogniser heard first;
   - `gate open run= voice=on|off` (the sound began `run` before) and
     `gate close quiet=` (the quiet began `quiet` before), at the gate's own
@@ -2790,20 +2805,75 @@ system prompt ("This call is set to Dutch: speak it"), and a call that
 carries on with a kept mind is told again in its first note, so the
 first reply is in the call's language.
 
-**The mic's menu.** A right-click, a Control-click, or a press held half
-a second on the card's mic opens a menu (`VoiceCall.micMenu`): Language,
-every language a recogniser on this Mac has installed, each once and
-none of them named by recogniser, the one in use ticked; then Voice,
-the voices installed for that language, best first. A plain click
-mutes as before, at its release: the press is timed beside the button
-(`MicMenuAnchor`, `MenuCatcher` in `VoiceCallCard.swift`), which takes
-only the right-click and the Control-click itself and leaves every
-other click to the button; a held press that opened the menu sends the
-button a release outside it, so it doesn't mute too. VoiceOver has it as
-the mic's action "Language and Voice". There is no menu while the call
-rings, starts, failed or ended. Chosen there, a voice is that
-language's from then on, in every session, and this call's from its
-next piece; a language is this session's from then on.
+**The card's language pull-down** (2026-12-12, the owner after a call:
+"the language menu hidden behind right-clicking the microphone button is a
+bad place for it, nobody will find it"). The call's language is a control
+of its own on the card's row, before the mic: the language's code in a
+capsule of the row's own, the mic's fill and the End pill's 44pt width,
+26pt high, with a pull-down's chevron (`LanguagePullDown`). "EN", "NL":
+the one fact a person who speaks Dutch in one session and English in
+another wants at a glance, and one width whatever the language. The
+region after it only when the menu offers that language in two regions
+("EN-CA" beside "EN-US"); a code that isn't two letters ("yue") is the
+language's short name when that is short ("Cantonese")
+(`VoiceText.languageBadge`, tested). Its tooltip is the full name
+("Language: Dutch (Netherlands)"), and to VoiceOver it is a pop-up
+button named Language whose value is that name, pressed to open the
+menu. A press opens the menu at once, on the press as a Mac menu does,
+under the control with its left edge on the control's, or over it when
+the screen has no room below, which is the case on the card's own place
+at the bottom of the screen (`CardPullDownView.menuOrigin`); lit while
+it is open. The press is an AppKit view's over the drawn capsule
+(`CardPullDownView`), so it never reaches the card's drag, and the
+card's edges are well clear of it.
+
+What the menu has (`VoiceCall.callMenu`): Language, every language a
+recogniser on this Mac has installed, each once and none of them named
+by recogniser, the one in use ticked; Other Languages, a submenu of those
+Apple's recognisers can fetch, "Downloaded when chosen" (chosen, the card
+says "Downloading Dutch…" and the call goes on as it was meanwhile);
+Voice, the voices installed for that language, best first, or the
+chosen engine's; Record This Call, ticked while it records, greyed while
+muted or asleep, as the menu bar item's is; and Voice Settings…, which
+brings Wortel forward with Settings on its Voice tab. What is decided
+once stays in Settings and is reached from there: the recogniser,
+the speaking engine and its download, Nemotron's download, the pause.
+Mute, sleep and End are the card's buttons and are not repeated. Chosen
+there, a voice is that language's from then on, in every session, and
+this call's from its next piece; a language is this session's from then
+on.
+
+When it is there: in a call, awake, muted or asleep (a language changed
+while muted stays muted, "A language changed mid-call" below). Not while
+the call rings, starts, failed or ended, nor while another call waits
+(Later and End & Answer have the row). While it starts the menu has
+nothing to change yet, and "Preparing speech recognition…" needs the
+room; it comes in with the call's first state, already saying the
+session's language, which the call knows from its first moment (the
+session's own, or the Settings default). During a switch it says the
+language the call is going to from the moment it is chosen, while the
+label says "Switching to Dutch…", and goes back only if the switch
+fails ("Couldn't switch to Dutch"): it never flickers between the two.
+
+The mic is only mute again: a plain button. From ea666563 to this change
+a right-click, a Control-click or a press held half a second on it
+opened this menu, timed beside the button (`MicMenuAnchor`,
+`MenuCatcher`), and VoiceOver had it as the mic's action "Language and
+Voice"; all of that is gone. A right-click or a Control-click anywhere
+on the card (not in its clear margin) still opens the same menu, at the
+pointer (`CardPanel.onContextMenu`), for the hand that reaches for it
+there; the pull-down is the way to it that can be seen. The mic acts on
+its release, as every button on the Mac does, and as it did before it
+had a menu; nothing on it waits on a press any more.
+
+Placements tried in off-screen renders and turned down (2026-12-12): the
+language's name in the capsule ("English", "Dutch"), which reads well
+but is twice as wide, differs from language to language and leaves the
+muted label less room; a borderless pull-down at the start of the
+status row, which read as part of the label and pushed the state along;
+one after the label, which moved every time the label changed (Listening,
+Thinking, Speaking); and a globe glyph, which says there is a language
+without saying which.
 
 **A language changed mid-call** (`VoiceCall.chooseLanguage`). Its
 recogniser is made ready at once (`VoiceListener.prepareNext`, the
@@ -2916,7 +2986,7 @@ of a second once Core ML has set it up, within the call's first second.
 Not ready: the call hears with Apple's, the start's detail says "until Nemotron is
 downloaded", and the card "Nemotron isn't ready yet". It hears only once
 its model is ready (`VoiceRecogniserKind.usableLocales`), so the session
-language rules (`VoiceRecognition.choose`) and the mic's menu count it
+language rules (`VoiceRecognition.choose`) and the call's menu count it
 then and not before; a language it hears and the one preferred doesn't
 goes, in order, to speech recognition, dictation, then Nemotron.
 

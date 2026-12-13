@@ -3358,6 +3358,59 @@ extension VoiceText {
         return all.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
     }
 
+    /// What the card's language pull-down says (`VoiceCallCard.language`):
+    /// the language's two-letter code, "EN" or "NL", which reads at a glance
+    /// at the row's 12pt and stays one width from language to language.
+    /// The region after it only when `offered` (the menu's languages) has
+    /// the same language in another region too, "EN-CA" beside "EN-US",
+    /// or the two would look the same. A code that isn't two letters
+    /// ("yue", "fil") means little to most people, so the language's short
+    /// name stands in for it when that is short ("Cantonese"), and the
+    /// code otherwise. The full name is the control's tooltip and its
+    /// value to VoiceOver.
+    static func languageBadge(_ identifier: String, among offered: [String], shortName: (String) -> String) -> String {
+        let key = localeKey(identifier)
+        let code = languageCode(key)
+        guard code.count == 2 else {
+            let name = shortName(key)
+            return name.count <= 10 && !name.isEmpty ? name : code.uppercased()
+        }
+        let region = key.split(separator: "_").dropFirst().last.map(String.init)
+        let others = offered.map(localeKey).filter { languageCode($0) == code && $0 != key }
+        guard let region, !others.isEmpty else { return code.uppercased() }
+        return "\(code.uppercased())-\(region.uppercased())"
+    }
+
+    /// The row's label, longest first, for the card to show the first that
+    /// fits (`VoiceCallCardView`): whole, then its first sentence ("Muted"
+    /// of "Muted. Say “Hey Claude” to unmute"), then a word fewer at a time
+    /// with an ellipsis, down to one word. Never a word cut in two, as the
+    /// text's own truncation does.
+    static func labelForms(_ text: String) -> [String] {
+        var forms = [text]
+        func add(_ form: String) {
+            let form = form.trimmingCharacters(in: .whitespaces)
+            if !form.isEmpty, !forms.contains(form) { forms.append(form) }
+        }
+        var base = text
+        if let stop = text.range(of: ". ") {
+            base = String(text[..<stop.lowerBound])
+            add(base)
+        }
+        // Its own ellipsis ("Switching to Dutch…") is the one it keeps.
+        var words = base.replacingOccurrences(of: "\u{2026}", with: "").split(separator: " ").map(String.init)
+        while words.count > 1 {
+            words.removeLast()
+            // Not after a word that only leads on ("to…", "for…").
+            var kept = words
+            while kept.count > 1, let last = kept.last, ["to", "for", "with", "the", "a", "of", "and"].contains(last.lowercased()) {
+                kept.removeLast()
+            }
+            add(kept.joined(separator: " ") + "\u{2026}")
+        }
+        return forms
+    }
+
     /// The sessions' languages (`VoiceSettings.sessionLanguages`, by
     /// session id) with `id` set to `language` (nil: back to the default),
     /// and every entry of a session not in `known` gone, when `known` is

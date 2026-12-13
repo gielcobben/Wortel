@@ -90,6 +90,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
     }
 
+    /// With `tab` in front, as a click on it would put it.
+    func show(tab: SettingsTab) {
+        state.show(tab)
+        show()
+    }
+
     func windowWillClose(_ notification: Notification) {
         // A command still being typed is saved before the window goes. Said
         // outright: ending the field's editing does it too, but only if the

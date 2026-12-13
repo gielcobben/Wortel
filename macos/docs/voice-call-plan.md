@@ -43,7 +43,7 @@ of each phase, with the list under "The owner checks" for that phase.
 | | 6 | Smart Turn: judge it on recorded turns, then turn it on | small | Built and watching (2026-12-12); deciding waits for the owner's recorded turns. Silero VAD not built |
 | 4. Polish | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
 | | H | Scroll back: a real trackpad, the record, Copy | small | Built; needs the owner's hand |
-| 5. Languages | 1 | A second recogniser (dictation), Settings in Hearing and Speaking, a language per session, the mic's menu, Dutch in what the app says | large | Built 2026-12-12 (`voice-call.md`, "Hearing"); the owner's checks below |
+| 5. Languages | 1 | A second recogniser (dictation), Settings in Hearing and Speaking, a language per session, the call's menu (the card's language pull-down since 2026-12-12), Dutch in what the app says | large | Built 2026-12-12 (`voice-call.md`, "Hearing"); the owner's checks below |
 | | 2 | NVIDIA's Nemotron through FluidAudio, as a third recogniser behind the same seam | large | Built 2026-12-12 (`voice-call.md`, "Nemotron"), proved on the owner's recordings through the replay, never in a call; the owner's checks below |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
@@ -338,13 +338,13 @@ voice"). With the log open (`log stream --level debug --predicate
 4. Start a call: `voice: supertonic-3 loaded in N ms` within the first
    second, and the first reply after that line is in the new voice. Its
    first audio comes as quickly as Apple's did.
-5. In English, then Dutch (the card's microphone menu, Language): the
+5. In English, then Dutch (the card's language pull-down): the
    voice switches language between replies and stays Supertonic. A reply
    of several sentences has no long gaps and no clipped first sounds ("f",
    "h", "s"). Times, versions and numbers are read right ("at 9:30",
    "version 0.18.7", "1234 lines"); listen for English words in a Dutch
    sentence.
-6. The microphone menu's Voice list shows Female 1 to Male 5 with the
+6. The language pull-down's Voice list shows Female 1 to Male 5 with the
    Settings voice checked. Pick Male 1 mid-reply: the next piece is in it
    (`now voice M1`), and Settings shows Male 1 afterwards.
 7. Cut in halfway through a long reply, then ask what you heard last: it
@@ -367,10 +367,9 @@ voice"). With the log open (`log stream --level debug --predicate
 1. Settings, Voice: three boxes, Hearing, Speaking and Thinking. Pick
    Dictation, then Speech recognition again with the language on Dutch:
    the language falls to English at once, shown in its row.
-2. In a session, start a call and right-click the mic (or hold it down
-   half a second): a menu of Language and Voice. A plain click still
-   mutes, as quickly as before, and a held press that opened the menu
-   does not mute too.
+2. In a session, start a call and click the language pull-down before
+   the mic (it was a right-click on the mic until 2026-12-12; see "After
+   the language pull-down" below): a menu of Language and Voice.
 3. Choose Dutch mid-call while it is quiet: within about a second the
    card says "Hearing Dutch", and the next reply is Dutch,
    in the Dutch voice. Chosen while you talk or it speaks, it waits for
@@ -383,9 +382,46 @@ voice"). With the log open (`log stream --level debug --predicate
    "dat is het" is sent at once; "Ik wil dat je naar de" waits for more.
 6. Mute, choose another language while muted, unmute: still one call, now
    in the other language.
-7. With VoiceOver on the mic: its actions include "Language and Voice".
+7. With VoiceOver: the language pull-down is a pop-up button named
+   Language, its value the call's language.
 8. Record This Call in a Dutch call: the events file's first line says
    `language=nl_NL recogniser=dictation`; send it with the log.
+
+**After the language pull-down** (built 2026-12-12, drawn off screen in
+every state, light and dark, at 420 and 560; nothing clicked for real;
+`voice-call.md`, "The card's language pull-down"). In the order to try
+them:
+
+1. Start a call: while it says "Preparing speech recognition…" there is
+   no pull-down; with the call's first state it comes in before the mic,
+   saying the session's language ("EN", "NL"), and nothing else in the
+   row moves.
+2. Click it once: the menu opens on the press, under it, or over it with
+   the card on its place at the bottom of the screen; the capsule stays
+   lit while the menu is open. Press, drag to a language and let go:
+   that chooses it, as on any Mac pull-down. The card never moves.
+3. Choose Dutch: the control says "NL" at once, the label "Switching to
+   Dutch…", then "Hearing Dutch", and the control doesn't flicker on the
+   way. Choose it while muted: the call stays muted and the control says
+   "NL"; unmute, and it hears Dutch.
+4. Other Languages: a language not on the Mac (French, say): the card
+   says "Downloading French…", the call goes on meanwhile, then switches.
+   Worth noting how long the download took.
+5. The mic: a plain click mutes and unmutes, as quickly as any button;
+   a press held on it does nothing more; a right-click on it opens the
+   card's menu at the pointer, not a menu of the mic's.
+6. Right-click anywhere else on the card: the same menu, at the pointer.
+7. Record This Call from the menu: ticked, the red dot in the row; greyed
+   while muted or asleep. Voice Settings…: Wortel comes forward with
+   Settings on its Voice tab, also when another app was in front.
+8. Drag the card by its background right beside the pull-down, and by
+   the label: it moves as before. Make it wider and narrower by its sides:
+   at 420 muted, the label is "Muted" with no session name, and the whole
+   text is its tooltip.
+9. With English (Canada) and English (United States) both installed, the
+   control says "EN-CA" or "EN-US".
+10. VoiceOver: the pull-down reads "Language, English (United States),
+    pop up button", and VO-Space opens the menu.
 
 **After languages, step 2: Nemotron** (built 2026-12-12, proved on the
 owner's recordings through the replay, never with a microphone;
@@ -413,7 +449,7 @@ owner's recordings through the replay, never with a microphone;
    log's `nemotron: ... a word given back N s after its end, median` line
    says whether it kept up: well under a second is; over one, it ran on
    the CPU, and the call was late (`voice-call.md`, "On a Mac short of disk").
-5. Dutch from the mic's menu: still Nemotron (it hears Dutch), "Hearing
+5. Dutch from the card's language pull-down: still Nemotron (it hears Dutch), "Hearing
    Dutch" within about a second of a quiet moment. Then the Dutch checks
    of step 1 (stop, wake, "dat is het"), which were proved with dictation's
    writing of them, not Nemotron's.

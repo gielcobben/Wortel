@@ -51,6 +51,8 @@ struct PendingClose {
 enum TrashChangesQuestion {
     static let trash = "Move to Trash"
     static let keep = "Keep Worktree"
+    /// The banner when the question had to bring a hidden window back.
+    static let waiting = "Wants to close. Its worktree has uncommitted files, and Wortel is asking what to do with them."
 
     static func title(session: String) -> String {
         "Move the worktree of \u{201c}\(session)\u{201d} to the Trash?"

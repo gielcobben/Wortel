@@ -572,6 +572,11 @@ targets:
       # Whether a press on a titlebar tab drags the tab or the whole window.
       # Wrong, the tabs still draw and select and the window moves instead.
       - path: Wortel/UI/WindowMovability.swift
+      # What a hidden main window counts as (the last one closed hides):
+      # whether a question brings it back, what a Dock click does during the
+      # welcome, and whether an emptied window goes. Wrong, a question waits
+      # where nobody can see it, or Wortel runs on with no window at all.
+      - path: Wortel/UI/HiddenWindow.swift
       - path: Wortel/Browser/BrowserAddress.swift
       # Which change on disk reloads a page shown from a file. Wrong, it
       # either never reloads (a watch that went deaf after a save) or reloads

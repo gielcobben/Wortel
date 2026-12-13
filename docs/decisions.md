@@ -2609,6 +2609,36 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   argument `2`, which does the same from outside. The Dock can make
   Wortel active a moment before the reopen event arrives, so "in front"
   is active and active for over half a second: an estimate, not measured.
+- **2026-12-12. A hidden window is not a window anyone can see.** Since
+  closing the last window hides it (2026-12-11), "is there a main window"
+  and "can the person see one" are different questions, and five places
+  asked the first meaning the second (`HiddenWindow`, tested). A question
+  that wants an answer brings its hidden window back, ordered in without
+  making Wortel active, so nothing takes the keyboard: the Trash question
+  and the "still running" one of a `wortel close`, a lost keeper, an
+  archive problem. The two about a session also raise attention on it
+  ("needs you"), taken down once answered. Treating the hidden window as no
+  window was the other choice and was turned down: its answers were made
+  for a moment that no longer comes. For the Trash question it is keep,
+  which is safe, but the person never hears that the agent's close came to
+  nothing; for "still running" it is close at once, which stops a dev
+  server nobody agreed to stop. Before, the close waited for ever, since
+  the hour a turn is given doesn't run while a question is up, and nothing
+  said so. AppKit already orders a hidden window in for a sheet (measured
+  in a scratch program, on a locked screen, 2026-12-12), so the window did
+  come back, unannounced; the attention is what is new. A page's own
+  dialogs in a browser tab of a hidden window get their default answer, as
+  a page in no window does: nobody asked. Also: closing the last window in
+  native full screen leaves full screen first and then hides, so no empty
+  Space is left behind (not seen: full screen can't be entered on a locked
+  screen, which is all this was tried on). ⌘W with every window hidden
+  beeps before it looks at tabs, as the 2026-12-11 entry says, where before
+  it closed a page or a split out of sight. A Dock click during the first
+  launch's welcome brings the welcome forward and leaves the main window
+  held behind it. And a window emptied in the same turn as another stays
+  when it turns out to be the last, on its empty page, as the one window
+  does when its last session closes: both used to close, and Wortel ran on
+  with no window for the Dock to bring back.
 
 ## Sidebar
 

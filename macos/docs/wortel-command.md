@@ -275,7 +275,9 @@ the folder anyway. The skill Wortel installs tells Claude Code to.
 Nothing happens at once. When the agent's turn ends, the session closes and
 its worktree goes to the Trash, with its branch if Wortel made it and nothing
 on it is unique. Where closing the row keeps a worktree with uncommitted or
-untracked files, this one asks you, straight away, on the session's window:
+untracked files, this one asks you, straight away, on the session's window
+(if you closed the window, it comes back with the question, and the session
+is marked as needing you):
 **Move to Trash** takes them with it (they are in the Trash if you want them
 back), **Keep Worktree** archives the session as a click does. A worktree
 another tool made, one that's locked, or one another session is in is never

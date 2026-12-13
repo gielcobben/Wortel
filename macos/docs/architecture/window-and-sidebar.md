@@ -169,8 +169,22 @@ would draw the session you are in.
   sessions with it, and a click on the Dock icon shows it again as it was
   (`applicationShouldHandleReopen`). ⌘Q quits. Hidden, it isn't counted as
   another window: closing the one shown then hides that too. With nothing
-  shown, ⌘W and ⇧⌘W beep. Until 2026-12-11 the app quit there, the sessions
-  living on in the keeper.
+  shown, ⌘W and ⇧⌘W beep, before ⌘W looks at any tab. In native full screen
+  it leaves full screen first and hides once out
+  (`MainWindowController.onLeftFullScreen`), so no empty Space is left. Until
+  2026-12-11 the app quit there, the sessions living on in the keeper.
+- **A hidden window is not one anyone can see** (`HiddenWindow`, tested;
+  `docs/decisions.md`, 2026-12-12). A main window that exists may be hidden,
+  so whatever means "can the person see it" asks `HiddenWindow.state`:
+  shown, minimised (still yours, in the Dock) or hidden. A sheet that wants
+  an answer brings a hidden window back first, ordered in without making
+  Wortel active (`AppDelegate.readyForSheet`), and a question about a
+  session (`wortel close`'s two) raises attention on it as well
+  (`SessionManager.raiseQuestion`), taken down once answered. A page's
+  dialog in a browser tab of a hidden window gets its default answer. A
+  window emptied in the same turn as another (`onWindowEmptied`) asks
+  again, a turn later, whether another window is left, and stays on its
+  empty page if not.
 - **Saved** in `windows.json` beside `sessions.json`, in the order opened:
   each window's id, frame and front session. Each session carries its
   `windowID`. An older build drops that field, so the next launch puts
@@ -197,7 +211,10 @@ would draw the session you are in.
   with argument `2` if that symbol is gone). "Already in front" is active
   and last made active over half a second ago (`lastBecameActive`), since
   the Dock can activate Wortel just before the reopen event comes. From
-  another app, or with one window, the click does what it always did.
+  another app, or with one window, the click does what it always did. With
+  every window hidden it brings them back as they were, and during a first
+  launch's welcome it brings the welcome forward and leaves the main window
+  held (`HiddenWindow.reopen`).
 - **A declared, empty folder** is drawn in the first window only
   (`sidebarGroups(in:)`); a folder with sessions is drawn in each window that
   has some.

@@ -970,9 +970,12 @@ extension BrowserPage: WKNavigationDelegate, WKUIDelegate {
         return true
     }
 
-    /// A page that wants another app says which, and waits for a yes.
+    /// A page that wants another app says which, and waits for a yes. Not
+    /// from a window hidden by closing it last: nobody asked, and the
+    /// question would bring the window back for a page nobody is reading.
     private func askToOpen(_ url: URL, over window: NSWindow?) {
-        guard let window, let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return }
+        guard let window, HiddenWindow.state(of: window) != .hidden,
+              let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return }
         let name = FileManager.default.displayName(atPath: app.path)
         let alert = NSAlert()
         alert.messageText = "Open \u{201c}\(name)\u{201d}?"
@@ -1124,8 +1127,12 @@ extension BrowserPage: WKNavigationDelegate, WKUIDelegate {
     private func present(_ alert: NSAlert, in webView: WKWebView,
                          completion: @escaping (NSApplication.ModalResponse) -> Void) {
         // Not on screen: the default answer, rather than an app-modal dialog
-        // that would stop every terminal for a page nobody can see.
-        guard let window = webView.window else { return completion(.alertSecondButtonReturn) }
+        // that would stop every terminal for a page nobody can see. A window
+        // hidden by closing it last is one nobody can see too, and a sheet
+        // would bring it back unasked.
+        guard let window = webView.window, HiddenWindow.state(of: window) != .hidden else {
+            return completion(.alertSecondButtonReturn)
+        }
         alert.beginSheetModal(for: window, completionHandler: completion)
     }
 }

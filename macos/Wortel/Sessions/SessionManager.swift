@@ -4303,6 +4303,29 @@ final class SessionManager {
         }
     }
 
+    /// The questions `raiseQuestion` raised, by what they said, to take down
+    /// once answered.
+    @ObservationIgnored private var raisedQuestions: [Session.ID: String] = [:]
+
+    /// A question about `session` went up on a window that had been hidden
+    /// (its last window was closed, so the app kept running out of sight):
+    /// raised as a program's question is, so a banner, the dot and the menu
+    /// bar say it waits (`HiddenWindow.Question.bringBack`, 2026-12-12).
+    /// Before, `wortel close` waited on it for ever, since the hour it gives
+    /// a turn doesn't run while a question is up.
+    func raiseQuestion(_ session: Session, body: String) {
+        raisedQuestions[session.id] = body
+        raiseAttention(session, kind: .needsInput, title: session.name, body: body, source: "question")
+    }
+
+    /// The question was answered: what `raiseQuestion` raised goes, unless
+    /// the program has raised something of its own since.
+    func questionAnswered(_ session: Session) {
+        guard let body = raisedQuestions.removeValue(forKey: session.id),
+              session.attention == .needsInput, attentionContent[session.id]?.body == body else { return }
+        clearAttention(session)
+    }
+
     /// Look again soon. One check pending per session.
     private func scheduleCloseCheck(_ session: Session, after delay: TimeInterval = 2) {
         let id = session.id

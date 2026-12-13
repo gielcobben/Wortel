@@ -40,10 +40,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// What every session is still running. Sampled slowly in the background,
     /// and read synchronously by the close sheet.
     private let processes = ProcessMonitor()
-    /// The waiting sessions in the menu bar, while there are any.
+    /// Wortel's item in the menu bar, always there: the waiting sessions,
+    /// and Show Wortel for a window that was closed, so hidden.
     private var menuBarItem: MenuBarItem?
-    /// The preview windows. Accessories to the main windows: they close with
-    /// the last of them, so quitting stays what it has always been.
+    /// The preview windows. Accessories to the main windows: they close when
+    /// the last of them is closed (so hidden), rather than stand alone as a
+    /// terminal's pages with no terminal.
     private lazy var previewWindows = PreviewWindows(highlighter: DiffHighlighter.shared)
     /// Files previewed as tabs, the default way a file opens (see PreviewTabs);
     /// a window is one click away from any of them.
@@ -148,8 +150,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             // sidebar is still that drag's source, and closing it there
             // takes the source down under AppKit's drag.
             DispatchQueue.main.async {
-                guard let self, self.manager.sessions(in: home).isEmpty else { return }
-                self.controller(for: home)?.window.close()
+                guard let self, self.manager.sessions(in: home).isEmpty,
+                      let controller = self.controller(for: home) else { return }
+                // Asked again here, not taken from when it emptied: two
+                // windows emptied in one turn were each told the other was
+                // open, and both went, leaving Wortel running with no window
+                // at all. The second stays, on its empty page, as the one
+                // window does when its last session closes.
+                let others = self.controllers.filter { $0 !== controller }.count
+                switch HiddenWindow.emptied(otherWindows: others) {
+                case .close:
+                    controller.window.close()
+                case .stay:
+                    controller.gitPanel.focus(session: nil)
+                    controller.fileTree.focus(session: nil)
+                    self.manager.saveNow()
+                }
             }
         }
         let first = addController(for: manager.windows[0])
@@ -170,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // Closing the last session leaves the window up on an empty page with
         // Open Folder on it, rather than quitting: the last ⇧⌘W was usually
         // the end of a task, not of the day. ⌘W on that page closes the
-        // window, and the app with it.
+        // window, which hides it (`hideLastWindow`); the app keeps running.
         manager.onAllClosed = { [weak self] in
             self?.gitPanel.focus(session: nil)
             self?.fileTree.focus(session: nil)
@@ -189,7 +205,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return self.confirmTrashChanges(session, changes: changes, completion: completion)
         }
         manager.onArchiveProblem = { [weak self] title, detail in
-            guard let window = self?.window else { return }
+            guard let self, let window = self.window else { return }
+            // A worktree kept or not trashed, often after a `wortel close`
+            // while the window was hidden: it comes back to say so.
+            self.readyForSheet(window)
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = title
@@ -919,15 +938,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// quit: alone they would be a terminal's pages with no terminal. A
     /// voice call goes on as it was, awake and listening, its card on
     /// screen as it is: closing the window to keep talking is the point.
+    ///
+    /// In native full screen it leaves full screen first and hides once
+    /// out: ordered out there, it leaves its Space behind with nothing in it
+    /// to close (2026-12-12; AppKit as the review read it, not seen, since
+    /// full screen can't be entered on the locked screen this was tried on).
+    /// It comes back as a window, not in full screen.
     private func hideLastWindow(_ controller: MainWindowController) {
-        controller.window.orderOut(nil)
         previewWindows.closeAll()
+        let window = controller.window
+        guard window.styleMask.contains(.fullScreen) else { return window.orderOut(nil) }
+        // A second ⌘W while it is on its way out: toggling again would take
+        // it back into full screen.
+        guard controller.onLeftFullScreen == nil else { return }
+        // Out of full screen, or failing to get out: hidden either way.
+        controller.onLeftFullScreen = { [weak window] in window?.orderOut(nil) }
+        window.toggleFullScreen(nil)
     }
 
     /// Whether a main window is on screen (or in the Dock): with none, the
     /// shortcuts that close what is in front have nothing in front.
     private var showsMainWindow: Bool {
-        controllers.contains { $0.window.isVisible || $0.window.isMiniaturized }
+        controllers.contains { HiddenWindow.state(of: $0.window) != .hidden }
     }
 
     private func windowClosed(_ controller: MainWindowController) {
@@ -937,11 +969,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // it ended, and a source released before then is a dangling one.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { withExtendedLifetime(controller) {} }
         guard !controllers.isEmpty else {
-            // Previews are accessories: without this, closing the last window
-            // would leave a preview standing, which both keeps the app alive
-            // (the last window hasn't closed) and leaves a terminal with no
-            // terminal in it. Settings too: left open, it would be the last
-            // window, and the app would stay up with nothing in it.
+            // The last main window really gone, not hidden: nothing closes it
+            // since it hides instead (`hideLastWindow`, `onWindowEmptied`),
+            // so this is a safety net. Previews are accessories: alone, they
+            // would be a terminal's pages with no terminal in it. Settings
+            // and the welcome go too: with no main window for the Dock to
+            // bring back, they would be all there is of the app.
             previewWindows.closeAll()
             settingsWindow?.close()
             welcomeWindow?.close(fading: false)
@@ -1369,25 +1402,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// more of its windows open, shows them side by side (`DockOverview`), so
     /// the one behind is a click away. That click did nothing before. From
     /// another app the click only brings Wortel forward, as it always did.
+    /// The last window closed, so hidden (`hideLastWindow`), comes back as it
+    /// was. At a first launch the welcome comes forward, and the main window
+    /// it holds back stays held (`HiddenWindow.reopen`).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // The last window was closed, so hidden (`hideLastWindow`): back as
-        // it was. Not `flag`, which a voice call's floating card makes true.
-        let hidden = controllers.filter { !$0.window.isVisible && !$0.window.isMiniaturized }
-        if !showsMainWindow, let front = hidden.first(where: { $0 === active }) ?? hidden.first {
-            hidden.filter { $0 !== front }.forEach { $0.window.orderFront(nil) }
-            front.window.makeKeyAndOrderFront(nil)
-            return false
-        }
-        let open = controllers.filter { $0.window.isVisible && !$0.window.isMiniaturized }
-        guard open.count >= 2 else { return true }
         // The Dock may make Wortel active a moment before this arrives, so
         // "active" alone can't tell the two clicks apart: in front for longer
         // than the click itself takes is what says it already was.
         let wasInFront = NSApp.isActive
             && lastBecameActive.map { Date().timeIntervalSince($0) > 0.5 } ?? true
-        guard wasInFront else { return true }
-        DockOverview.show()
-        return false
+        // The windows' own states, not `flag`, which a voice call's floating
+        // card makes true.
+        switch HiddenWindow.reopen(holdingForWelcome: holdsMainWindow && welcomeWindow != nil,
+                                   windows: controllers.map { HiddenWindow.state(of: $0.window) },
+                                   wasInFront: wasInFront) {
+        case .welcome:
+            welcomeWindow?.bringForward()
+            return false
+        case .showHidden:
+            let front = active ?? controllers[0]
+            controllers.filter { $0 !== front }.forEach { $0.window.orderFront(nil) }
+            front.window.makeKeyAndOrderFront(nil)
+            return false
+        case .overview:
+            DockOverview.show()
+            return false
+        case .system:
+            return true
+        }
     }
     /// When Wortel last came to the front, for the Dock click above.
     private var lastBecameActive: Date?
@@ -1470,16 +1512,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         alert.informativeText = lines.joined(separator: "\n\n")
         alert.addButton(withTitle: "OK")
         guard let window else { return }
+        // Hidden by closing it last: back, with this on it. Silent is what
+        // this alert exists to end.
+        readyForSheet(window)
         alert.beginSheetModal(for: window)
     }
 
     // MARK: - Close confirmation
 
+    /// `window`, ready for a sheet: one hidden by closing it last comes back
+    /// first, ordered in without making Wortel active, so nothing takes the
+    /// keyboard, as the `wortel` command never does (2026-12-12). AppKit
+    /// orders a hidden parent in for a sheet by itself (measured in a
+    /// scratch program, 2026-12-12); this says so rather than lean on it.
+    /// Returns whether it had to: a question about a session then raises
+    /// attention too, since nobody was looking at that window.
+    @discardableResult
+    private func readyForSheet(_ window: NSWindow) -> Bool {
+        guard HiddenWindow.question(on: HiddenWindow.state(of: window)) == .bringBack else { return false }
+        window.orderFront(nil)
+        return true
+    }
+
     /// `wortel close` on a worktree with uncommitted files: may they go to
     /// the Trash with it? A sheet on the session's own window, which waits
-    /// there for you: nothing is brought forward, as the CLI never steals
-    /// focus, and the close waits for the answer. With no window to ask on,
-    /// the answer is keep. Returns how to take it down unanswered.
+    /// there for you: nothing is made active, as the CLI never steals
+    /// focus, and the close waits for the answer. A window hidden by closing
+    /// it last comes back with it, and the session raises attention, so the
+    /// question is never one nobody can see. With no window at all, the
+    /// answer is keep. Returns how to take it down unanswered.
     ///
     /// Return keeps. The sheet arrives unasked, on a window you may be
     /// typing in, so trashing files takes a click: Move to Trash has no key.
@@ -1489,6 +1550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             completion(false)
             return nil
         }
+        let broughtBack = readyForSheet(window)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = TrashChangesQuestion.title(session: session.name)
@@ -1497,9 +1559,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         trash.keyEquivalent = ""
         trash.hasDestructiveAction = true
         alert.addButton(withTitle: TrashChangesQuestion.keep).keyEquivalent = "\r"
-        alert.beginSheetModal(for: window) { response in
+        alert.beginSheetModal(for: window) { [weak self] response in
+            self?.manager.questionAnswered(session)
             completion(response == .alertFirstButtonReturn)
         }
+        if broughtBack { manager.raiseQuestion(session, body: TrashChangesQuestion.waiting) }
         return { [weak window, weak alert] in
             guard let window, let sheet = alert?.window, window.sheets.contains(sheet) else { return }
             window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
@@ -1514,12 +1578,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// Sheets a warning when closing a session that still has a running
     /// process. `completion(true)` proceeds with the close. Falls back to
-    /// closing immediately if there's no window to sheet onto.
+    /// closing immediately if there's no window to sheet onto, which since
+    /// the last window hides (2026-12-11) is never: a hidden one comes back
+    /// with the question, and the session raises attention. Only `wortel
+    /// close` asks while it is hidden, about a server the session still
+    /// runs, and stopping that unasked is what the question is for.
     private func confirmClose(_ session: Session, completion: @escaping (Bool) -> Void) {
         guard let window = sessionWindow(session) else {
             completion(true)
             return
         }
+        let broughtBack = readyForSheet(window)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Close “\(session.name)”?"
@@ -1536,8 +1605,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             ?? "A process is still running in this session. Closing it will terminate the process."
         alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { response in
+        alert.beginSheetModal(for: window) { [weak self] response in
+            self?.manager.questionAnswered(session)
             completion(response == .alertFirstButtonReturn)
+        }
+        if broughtBack {
+            manager.raiseQuestion(session, body: "Wants to close. Something it started is still running, "
+                + "and Wortel is asking before it stops.")
         }
     }
 
@@ -1548,6 +1622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             completion(true)
             return
         }
+        readyForSheet(window)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Close \(batch.count) Sessions?"
@@ -1873,6 +1948,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             key.performClose(sender)
             return
         }
+        // Every window closed, so hidden: nothing is in front to close, not a
+        // tab either (a page or a split closed out of sight).
+        guard showsMainWindow else { return NSSound.beep() }
         // ⌘W closes what's in front of the area you're in (the one you last
         // clicked, typed, picked a tab or ⌘]-ed into): a terminal, a browser,
         // a file, a pane. Only the session's own terminal in front of the
@@ -1881,8 +1959,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             gitPanel.requestClose(tab)
             return
         }
-        // Every window closed, so hidden: nothing is in front to close.
-        guard showsMainWindow else { return NSSound.beep() }
         // The empty page after the last session closed: ⌘W is the window's,
         // which hides it.
         if manager.sessions.isEmpty {
@@ -2709,8 +2785,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         manager.setReminder(session, at: ReminderTime.date(for: ReminderTime.Preset.allCases[item.tag], now: Date()))
     }
 
+    /// The window first, as the other session commands do: with every
+    /// window closed (so hidden) the menu still offers this, and the sheet
+    /// would otherwise bring the window back by itself, unasked for.
     @objc func remindSessionCustom(_ sender: Any?) {
         guard let session = manager.selected else { return }
+        focusMainWindow()
         ReminderDialog.present(on: window, initial: session.remindAt) { [manager] date in
             manager.setReminder(session, at: date)
         }

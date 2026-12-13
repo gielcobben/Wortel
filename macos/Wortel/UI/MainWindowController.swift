@@ -33,6 +33,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     /// laid out: the moment a window held back at a first launch comes on
     /// screen, so the terminal is made at the window's real size.
     var onWillShowSession: (MainWindowController) -> Void = { _ in }
+    /// Run once, when the window has left native full screen or failed to:
+    /// closing the last window in full screen hides it only once it is out
+    /// (`AppDelegate.hideLastWindow`).
+    var onLeftFullScreen: (() -> Void)?
 
     init(home: SessionWindow, runtime: GhosttyRuntime, manager: SessionManager,
          processes: ProcessMonitor, previewTabs: PreviewTabs) {
@@ -163,6 +167,16 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) { onBecameKey(self) }
 
     func windowWillClose(_ notification: Notification) { onClose(self) }
+
+    func windowDidExitFullScreen(_ notification: Notification) { leftFullScreen() }
+
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { leftFullScreen() }
+
+    private func leftFullScreen() {
+        let then = onLeftFullScreen
+        onLeftFullScreen = nil
+        then?()
+    }
 
     func windowDidMove(_ notification: Notification) { frameChanged() }
 

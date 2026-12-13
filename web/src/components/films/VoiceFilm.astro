@@ -1,0 +1,51 @@
+---
+// The voice film: a call with a session. The window is the canvas's, at work
+// in Landing page hero with Claude Code, and the call's card floats over it
+// near the bottom, as the app's floats over every window (components/voice/
+// Card.astro). Cause on the card, effect in the window: you ask, the voice
+// answers and types it into the session, you talk over it and mute it, and
+// when you are back it tells you the agent is done. scripts/voice.ts plays
+// it; the words are VOICE_FILM in data/site.ts.
+//
+// /voice shows it, at the top. One to a page: the script finds it by name.
+import Stage from '../Stage.astro';
+import Window from '../Window.astro';
+import Card from '../voice/Card.astro';
+import Sidebar from '../../app/gen/Sidebar.astro';
+import Terminal from '../../app/gen/Terminal.astro';
+import { VOICE_FILM } from '../../data/site';
+interface Props {
+  eager?: boolean;
+  photo?: string;
+  at?: string;
+  zoom?: number;
+}
+const { eager = false, photo = 'lake', at = '30% 55%', zoom = 1.4 } = Astro.props;
+const chapters = VOICE_FILM.chapters;
+---
+<Stage film="voice" chapters={[...chapters]} photo={photo} at={at} zoom={zoom} fold eager={eager}>
+  <Window data-narrow>
+    <div class="flex min-h-0 self-stretch w-[234px] min-w-[180px] shrink" data-side><Sidebar /></div>
+    <div class="w-px shrink-0 self-stretch bg-sidebar-border" data-side></div>
+    <div data-end class="flex min-h-0 self-stretch min-w-[80px] flex-1"><Terminal /></div>
+    <div slot="over" class="vf-card"><Card look="listening" label="Listening" words="" /></div>
+  </Window>
+  <div class="keys glass" data-keys="call" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>T</kbd></div>
+</Stage>
+
+<script>
+  import { initVoice } from '../../scripts/voice';
+  initVoice();
+</script>
+
+<style>
+  /* The card sits at the bottom right, 16 in from the side and 16 above
+     Claude Code's prompt box, where a person leaves it while the agent
+     works: the agent prints from the top down, and the turn the film plays
+     ends above it. It is the window's to clip. On a phone, where the
+     terminal wraps every line, it stands over Claude Code's header instead,
+     as wide as the window allows. */
+  .vf-card { position: absolute; z-index: 25; bottom: 96px; right: 16px; width: min(420px, calc(100% - 32px)); }
+  .vf-card :global(.vcard) { width: 100%; }
+  @media (max-width: 760px) { .vf-card { bottom: auto; top: 56px; } }
+</style>

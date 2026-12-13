@@ -106,6 +106,12 @@ const PAGES: { path: string; changefreq: string; priority: string; sources: stri
     sources: ['src/data/site.ts', 'src/pages/mark-up.astro', 'src/components/FeaturePage.astro', 'src/components/markup', 'src/components/films', 'src/scripts/markup.ts', 'src/scripts/surfaces.ts', 'src/scripts/plan.ts'],
   },
   {
+    path: '/voice',
+    changefreq: 'monthly',
+    priority: '0.7',
+    sources: ['src/data/site.ts', 'src/pages/voice.astro', 'src/components/FeaturePage.astro', 'src/components/voice', 'src/components/films', 'src/scripts/voice.ts'],
+  },
+  {
     // The docs' front page: it lists every page, so it moves when one does.
     path: '/docs',
     changefreq: 'monthly',

@@ -564,8 +564,164 @@ export const LAYOUTS_PAGE: FeaturePage = {
   ],
 };
 
+// ---- /voice ---------------------------------------------------------------
+// A call with a session: you talk, a voice answers, and what needs the code
+// goes to the agent. What it does is macos/docs/voice-call.md on the voice
+// branch, and docs/decisions.md from 2026-12-11; nothing here says more than
+// they do. The card on this page is drawn from VoiceCallCard.swift's own
+// numbers (components/voice/Card.astro), as the canvas has no frame of it yet.
+
+/** What the card says in the film at the top of /voice (scripts/voice.ts),
+ *  chapter by chapter: what you say, what the voice says, and what it types
+ *  into the session. The session is the canvas's Landing page hero. */
+export const VOICE_FILM = {
+  chapters: ['Ask', 'Hand over', 'Talk over it', 'Hear back'],
+  session: 'Landing page hero',
+  ask: {
+    you: 'The download button on the hero looks flat next to the window. Can we make it the accent colour?',
+    voice: 'Sure. I’ll ask Claude Code to make it the accent colour.',
+  },
+  send: {
+    typed: 'Make the hero’s download button the accent colour. It looks flat next to the window.',
+    voice: 'Sent. It’s reading the hero first.',
+  },
+  over: {
+    voice: 'While it works: the lead under the button runs to four lines on a phone, so once this lands it might be worth',
+    you: 'Okay, hold on.',
+  },
+  back: {
+    you: 'Hey Claude, I’m back.',
+    voice: 'Claude Code is done. The button uses the accent colour now, in light and dark.',
+    claude: 'The download button now uses the accent colour, with its hover a step darker. Checked in light and dark.',
+    worked: 'Worked for 52s',
+  },
+} as const;
+
+/** The card's moments on /voice, each a tile (components/voice/Moments.astro):
+ *  the label over it, and the card as it is then. */
+export const VOICE_TILES = {
+  talk: [
+    { cap: 'A thought left hanging', you: 'So the button, I think it should be more like', label: 'Waiting for you to go on', look: 'listening' },
+    { cap: 'Talk over it', you: 'Wait, not the green one.', label: 'Listening', look: 'listening' },
+    { cap: 'Hold on', you: 'Okay, hold on.', label: 'Muted. Say “Hey Claude” to unmute', look: 'muted' },
+  ],
+  news: [
+    { cap: 'News, when there is a gap', voice: 'Claude Code is done. The button uses the accent colour now, in light and dark.', label: 'Speaking', look: 'speaking' },
+    { cap: 'Or a call back', voice: 'Landing page hero is done, and has a question about the hover.', label: 'Incoming call', look: 'incoming' },
+  ],
+} as const;
+
+/** How a call is put together, for the drawing on /voice
+ *  (components/voice/Flow.astro), top to bottom: what you say is heard on
+ *  the Mac, goes to Claude as text, and Claude's answer is spoken on the Mac
+ *  or typed into the session. */
+export const VOICE_FLOW = {
+  you: { title: 'You', kind: 'mic', rows: [['Say', 'what you want']] },
+  hear: { title: 'Hearing', kind: 'on this Mac', rows: [['With', 'Apple or Nemotron'], ['Keeps', 'the sound']] },
+  think: { title: 'Claude', kind: 'your subscription', rows: [['Through', 'claude'], ['Gets', 'your words']] },
+  agent: { title: 'Claude Code', kind: 'on this Mac', rows: [['Gets', 'what it types'], ['Tells', 'what it did']] },
+  speak: { title: 'Speaking', kind: 'on this Mac', rows: [['With', 'Apple or Supertonic'], ['To', 'your speakers']] },
+  out: 'as text',
+} as const;
+
+export const VOICE_PAGE: FeaturePage = {
+  path: '/voice',
+  beta: true,
+  name: 'Voice',
+  blurb: 'Call a session and talk. A voice answers, hands the work to the agent, and tells you how it went.',
+  /** 45 chars. */
+  title: 'Voice in Wortel: talk to your coding agent',
+  /** 151 chars. */
+  description:
+    'Call a Wortel session and talk. A voice answers out loud, types what needs the code into Claude Code for you, and tells you when the agent is done.',
+  heading: 'Talk to your agent',
+  tone: 'It talks back',
+  lead: 'Start a call with a session, `⌃⌘T`, and say what you want. A voice answers out loud, types what needs the code into the agent for you, and tells you how it went.',
+  docs: ['What it can do', '#reference'],
+  parts: [
+    {
+      id: 'talk',
+      title: 'Talk the way you talk',
+      tone: 'It waits, and it stops',
+      body: 'Think out loud: a sentence left hanging is waited for, and “that’s it” sends it. Talk over the voice and it quietens at once, then stops for you. Say “hold on” to talk to someone in the room, and “Hey Claude” when you are back.',
+      facts: [
+        ['A pause that fits', 'A turn ends a second after you stop. Settings has a shorter and a longer pause.'],
+        ['Short answers', 'One or two sentences, and nothing at all when nothing needs saying.'],
+        ['Its own language', 'A session can be heard in a language of its own, picked from the mic’s menu on the card.'],
+      ],
+    },
+    {
+      id: 'news',
+      title: 'It tells you how it went',
+      tone: 'Or rings you when it is done',
+      body: 'The call hears what the agent reports. When Claude Code finishes or needs you, the voice says so, at the end of its own sentence if it is talking. Ask it to call you back, and it hangs up and rings when the session is done.',
+      facts: [
+        ['It checks', 'Ask how it is going, and the voice reads the session to tell you.'],
+        ['It drafts with you', 'It can write a prompt in the agent’s box with you, and leave Return to you.'],
+        ['It remembers', 'A call with the same session within half an hour carries on from the last one.'],
+      ],
+    },
+    {
+      id: 'card',
+      title: 'Out of the way, within reach',
+      tone: 'A card above every app',
+      body: 'The call is a small card that floats over every app and every Space, full screen too, and never takes the keyboard. Drag it anywhere and it snaps to a corner. Scroll up over it to read back through the call.',
+      facts: [
+        ['The moon', 'Puts the call to sleep in the phone in the window’s titlebar. It wakes by itself when the agent reports.'],
+        ['The mic', 'Mutes the call where the card is. What the agent reports waits until you are back.'],
+        ['Close the window', 'The call goes on with Wortel’s window closed, the card still in view.'],
+      ],
+    },
+    {
+      id: 'private',
+      title: 'Hears and speaks on your Mac',
+      tone: 'Thinks with your own Claude',
+      body: 'Speech recognition and the voice run on your Mac. What you say goes to Claude as text, through the `claude` command on your own subscription, as it would if you typed it. Wortel itself sends nothing.',
+      facts: [
+        ['Hearing', 'Apple’s speech recognition or dictation, or NVIDIA’s Nemotron, a download of 621 MB.'],
+        ['Speaking', 'Apple’s voices, or Supertonic 3, a download with a far more natural voice.'],
+        ['Thinking', 'Claude Sonnet, or Haiku for speed and Opus for depth, picked in Settings.'],
+      ],
+    },
+  ],
+  reference: [
+    {
+      id: 'reference',
+      title: 'In a call',
+      blocks: [
+        {
+          table: {
+            head: ['To', 'Do'],
+            rows: [
+              ['Start a call with the session you are in, or end it', '`⌃⌘T`'],
+              ['Send what you said now', 'Say “that’s it”'],
+              ['Mute the call', 'The mic on the card, or say “hold on”'],
+              ['Unmute it, or wake it', 'Say “Hey Claude”, or click the mic or the moon'],
+              ['Hear back later', 'Say “call me back” and hang up'],
+              ['Read back through the call', 'Scroll up over the card'],
+            ],
+          },
+        },
+        { p: 'A call also starts from the phone in the window’s titlebar, and from Wortel in the menu bar. Settings has a Voice tab of its own: how it hears, how it speaks, and which Claude thinks.' },
+      ],
+    },
+    {
+      id: 'beta',
+      title: 'In beta',
+      blocks: [
+        { p: 'Voice is new, and changes from one build to the next. It needs macOS 26 or later, and Claude Code installed and signed in, as the voice thinks through it. It is made for calls with Claude Code sessions.' },
+        { p: 'Nothing of a call is written down. The conversation is kept in memory for half an hour, so the next call can carry on, and is gone when Wortel quits.' },
+      ],
+    },
+  ],
+  more: [
+    { name: 'Documentation', blurb: 'Every shortcut and command, and the parts worth knowing exactly.', href: '/docs' },
+    { name: 'Everything around the terminal', blurb: 'Worktrees, the command palette, a browser, and sessions that outlive the app.', href: '/#more' },
+  ],
+};
+
 /** Every feature page, in the order another page lists them. */
-export const FEATURE_PAGES: FeaturePage[] = [LAYOUTS_PAGE, MARKUP_PAGE];
+export const FEATURE_PAGES: FeaturePage[] = [LAYOUTS_PAGE, MARKUP_PAGE, VOICE_PAGE];
 
 // ==========================================================================
 // /learn: Wortel in the order you will need it.

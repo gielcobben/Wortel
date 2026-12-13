@@ -1,0 +1,68 @@
+---
+// A call, drawn as a flow (site.css, a flow), top to bottom: what you say is
+// heard on the Mac, leaves it as text for Claude on your own subscription,
+// and Claude's answer is spoken on the Mac or typed into the session.
+// What is on the Mac and what is not is each node's kind. While it is on
+// screen, words travel the wires (scripts/wires.ts draws them port to port).
+// The words are VOICE_FLOW in data/site.ts.
+import { VOICE_FLOW as F } from '../../data/site';
+const node = (k: 'you' | 'hear' | 'think' | 'agent' | 'speak') => F[k];
+---
+<figure class="flow vflow" data-vflow data-reveal data-nosnippet>
+  <svg class="wires" aria-hidden="true">
+    <path data-from="you-out" data-to="hear" pathLength="1" />
+    <path data-from="hear-out" data-to="think" pathLength="1" />
+    <path data-from="think-out" data-to="agent" pathLength="1" />
+    <path data-from="think-out2" data-to="speak" pathLength="1" />
+  </svg>
+  <div class="packets" aria-hidden="true">
+    <i class="packet" data-on="hear" style="--t:2.4s"></i>
+    <i class="packet" data-on="think" style="--t:2.4s;--d:0.8s"></i>
+    <i class="packet" data-on="agent" style="--t:2.4s;--d:1.6s"></i>
+    <i class="packet" data-on="speak" style="--t:2.4s;--d:1.6s"></i>
+  </div>
+  {(['you', 'hear', 'think'] as const).map((k) => (
+    <div class:list={['node', 'v-' + k]}>
+      {k !== 'you' && <i class="port" data-port={k} aria-hidden="true"></i>}
+      <header><span class="title">{node(k).title}</span><span class="end kind">{node(k).kind}</span></header>
+      <dl>{node(k).rows.map(([t, d]) => <><dt>{t}</dt><dd>{d}</dd></>)}</dl>
+      <i class="port out" data-port={`${k}-out`} aria-hidden="true"></i>
+      {k === 'think' && <i class="port out two" data-port="think-out2" aria-hidden="true"></i>}
+      {k === 'hear' && <span class="tag out-tag">{F.out}</span>}
+    </div>
+  ))}
+  <div class="pair">
+    {(['agent', 'speak'] as const).map((k) => (
+      <div class:list={['node', 'v-' + k]}>
+        <i class="port" data-port={k} aria-hidden="true"></i>
+        <header><span class="title">{node(k).title}</span><span class="end kind">{node(k).kind}</span></header>
+        <dl>{node(k).rows.map(([t, d]) => <><dt>{t}</dt><dd>{d}</dd></>)}</dl>
+      </div>
+    ))}
+  </div>
+</figure>
+
+<script>
+  import { wires } from '../../scripts/wires';
+  document.querySelectorAll<HTMLElement>('[data-vflow]').forEach((root) => wires(root));
+</script>
+
+<style>
+  .vflow { margin: 0; padding: 48px; display: flex; flex-direction: column; align-items: center; gap: 64px; }
+  .vflow > .node { width: min(320px, 100%); }
+  /* A port out of a node: the two out of Claude leave from either side of
+     its middle, one to each of the pair. Ports are drawn over the node's
+     bottom edge (site.css). */
+  .v-think .port.out { left: 40%; }
+  .v-think .port.out.two { left: 60%; }
+  /* What leaves the Mac, said on the wire it leaves by. */
+  .vflow .node .out-tag { position: absolute; left: calc(50% + 16px); top: calc(100% + 20px); }
+  .pair { width: 100%; max-width: 688px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; }
+  @media (max-width: 640px) {
+    .vflow { padding: 32px 16px; gap: 56px; }
+    .pair { gap: 16px; }
+    .pair .node dl { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* The picture does not move when it arrives; it fades in whole. */
+  :global(.js) .vflow[data-reveal] { translate: none; filter: none; }
+</style>

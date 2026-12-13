@@ -5549,3 +5549,13 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   it was told or not, so an answer held by a mute was lost.
   `macos/docs/voice-call.md`, "Edge cases, as a real call has
   them".
+- **2026-12-13. Calling off the mind's call-back puts back the one from
+  before the call.** A call-back armed before the owner started the call
+  is set aside when the mind arms its own (`call_back_when_done`). If
+  that one is then called off (the owner talks over the goodbye, or
+  another reply begins before it is said), the one from before is armed
+  again, unless the call told the news since or it has run out. Before,
+  calling it off disarmed every call-back for the session while the agent
+  still worked, so nothing rang when it finished: the same loss the rule
+  above exists to prevent. `macos/docs/voice-call.md`, "Edge cases, as a
+  real call has them".

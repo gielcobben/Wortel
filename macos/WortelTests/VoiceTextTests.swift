@@ -2859,6 +2859,65 @@ final class VoiceTextTests: XCTestCase {
                                                mayNotRing: false, goodbyeToCallBack: true), .queue)
     }
 
+    // A call-back and the call with its session (owner, 2026-12-13):
+    // `VoiceCallback.told`, `ended` and `disarm` decide by these.
+
+    private static let beforeCall = Date(timeIntervalSince1970: 1_000)
+    private static let newsCame = Date(timeIntervalSince1970: 1_060)
+    private static let mindArmed = Date(timeIntervalSince1970: 1_120)
+
+    /// Armed before the call, the agent still working: nothing came, it
+    /// stays, and rings at the session's next report.
+    func testACallBackFromBeforeStaysWhileTheAgentStillWorks() {
+        XCTAssertEqual(VoiceText.callBackAtEnd(armedSince: Self.beforeCall, untoldNewsAt: nil), .stays)
+    }
+
+    /// Armed before the call, the news told in it: used up, nothing armed
+    /// at the end.
+    func testTheNewsToldInTheCallUsesUpTheCallBackFromBefore() {
+        XCTAssertTrue(VoiceText.callBackUsedUp(armedSince: Self.beforeCall, newsQueuedAt: Self.newsCame))
+        XCTAssertEqual(VoiceText.callBackAtEnd(armedSince: nil, untoldNewsAt: nil), .nothing)
+    }
+
+    /// Armed before the call, the news came and was never told (a mute
+    /// held it, the call hung up first): it rings with that news.
+    func testNewsUntoldAtTheEndRingsTheCallBackFromBefore() {
+        XCTAssertEqual(VoiceText.callBackAtEnd(armedSince: Self.beforeCall, untoldNewsAt: Self.newsCame), .ringsWithNews)
+    }
+
+    /// The mind armed its own after news it then never told: its own waits
+    /// for the next report (it was armed for work after that news).
+    func testTheMindsOwnArmedAfterTheNewsStays() {
+        XCTAssertFalse(VoiceText.callBackUsedUp(armedSince: Self.mindArmed, newsQueuedAt: Self.newsCame))
+        XCTAssertEqual(VoiceText.callBackAtEnd(armedSince: Self.mindArmed, untoldNewsAt: Self.newsCame), .stays)
+    }
+
+    /// Nothing armed and news untold: nothing rings.
+    func testNoCallBackRingsNothingAtTheEnd() {
+        XCTAssertEqual(VoiceText.callBackAtEnd(armedSince: nil, untoldNewsAt: Self.newsCame), .nothing)
+    }
+
+    /// The mind's own call-back, armed over one from before, called off by
+    /// the owner talking over the goodbye: the one from before comes back
+    /// (decided 2026-12-13), not "nothing rings" while the agent works.
+    func testCallingOffTheMindsCallBackPutsTheOneFromBeforeBack() {
+        XCTAssertTrue(VoiceText.callBackPutBack(setAsideSince: Self.beforeCall, now: Self.mindArmed))
+    }
+
+    /// The news told since: the one set aside was used up with it
+    /// (`told` drops it by `callBackUsedUp`), so nothing comes back.
+    func testCallingOffAfterTheNewsWasToldPutsNothingBack() {
+        XCTAssertTrue(VoiceText.callBackUsedUp(armedSince: Self.beforeCall, newsQueuedAt: Self.newsCame))
+        XCTAssertFalse(VoiceText.callBackPutBack(setAsideSince: nil, now: Self.mindArmed))
+    }
+
+    /// None set aside, or one that has run out: nothing is armed after.
+    func testCallingOffWithNothingLiveSetAsidePutsNothingBack() {
+        XCTAssertFalse(VoiceText.callBackPutBack(setAsideSince: nil, now: Self.mindArmed))
+        XCTAssertFalse(VoiceText.callBackPutBack(setAsideSince: Self.beforeCall,
+                                                 now: Self.beforeCall.addingTimeInterval(VoiceText.callbackLasts)))
+    }
+
     func testACallbackRunsOutAfterTwoHours() {
         let armed = Date(timeIntervalSince1970: 0)
         XCTAssertTrue(VoiceText.callbackArmed(since: armed, now: armed.addingTimeInterval(7_199)))

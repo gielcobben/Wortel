@@ -831,8 +831,10 @@ final class VoiceListener {
         timeEndOfTurn()
     }
 
-    func stop() {
-        stopRecording()
+    /// `keepingRecording`: the call closes the recording itself, once the
+    /// core's last lines are in it (`VoiceCall.finishShadow`).
+    func stop(keepingRecording: Bool = false) {
+        if !keepingRecording { stopRecording() }
         endTimer?.cancel()
         wholeCheck?.cancel()
         stopCatchingUp()

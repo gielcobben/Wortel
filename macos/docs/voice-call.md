@@ -4327,6 +4327,14 @@ hang-up or mute owed, whether a reply is open, a speculation, the updates
 held and the call-back armed (`VoiceCallCore.differences`). The core's own
 deadlines fire from one timer of the shadow's that does nothing else.
 
+Every way of ending is fed too: `end(by:)` and `fail(_:by:)` take a
+`VoiceCallCore.EndedBy`, each either an event for the core fed there (the
+card's button, the menu bar's End and Decline, ⌃⌘T, End & Answer, a ring
+run out, a start that failed) or the end of an event fed already (a tool,
+a press or the mind's error during a call-back's goodbye, the device
+failing). Before 2026-12-13 the menu bar's two ended the call unseen, and
+the finish logged `differs phase core=listening call=ended`.
+
 A difference counts once it has lasted a second: the core decides at once
 what the call decides after a timer of its own (a sound's judgement, an
 update's look again), and the two can be a moment apart on the way to the
@@ -4348,7 +4356,9 @@ never a word of the call; each kind once a call, then counted:
   isn't wired for), `mind-without-reply` or `voice-without-reply` (an event
   of the mind's or the voice's with no reply of the core's to belong to).
 - `core: summary events=<n> differs=[...] breaks=[...] odd=[...]`: at the
-  call's end, each kind with its count.
+  call's end, each kind with its count. The recording closes after it, so
+  a recorded call's events end with it (until 2026-12-13 the recorder was
+  gone first, and the last comparison and summary were only in the log).
 
 ```sh
 log show --last 2h --info --predicate \
@@ -4360,14 +4370,17 @@ log show --last 2h --info --predicate \
 - `phase core=listening call=thinking after=deadline-reply` (or `speaking`):
   the mind or the voice went quiet for 30 s (S4, S5). The core is the one
   that is right.
-- `call-back core=no call=yes after=connected`: a call to a
-  session whose call-back from an earlier call is still armed. Starting a
-  call doesn't use the call-back up (`VoiceCallback.calling`), so it rings
-  after this call too; whether it should is a question, not yet asked.
-- Not known yet, and worth a look if it shows: `updates core=1 call=0` with
+- Not expected, and worth a look if it shows: `updates core=1 call=0` with
   `phase core=listening call=thinking`. The core holds updates while it
   takes a turn to be in hand (words came and no turn ended), and a turn the
-  listener drops without ending would hold them in the core only.
+  listener drops without ending would hold them in the core only. A
+  recogniser restart (`hearingEnded`) feeds nothing, and was checked not
+  to drop the turn (`voice-call-states.md`, section 7); after a
+  `recognition ended` mark, this pair would say it does.
+
+A call-back armed before the call no longer differs: the owner decided it
+stays until the call tells the news (75ff1bff, "Call back" below), and
+the core models it (`callBackFromBefore`).
 
 **Tested and not.** The comparison, the bookkeeping, the table and the
 adapter (its order, timers and odd moments) are tested
@@ -4388,7 +4401,12 @@ call. In that call, each of these should end with a summary saying
    press mute during the goodbye: the call ends at once.
 7. Change the output (headphones in or out) while it speaks.
 8. Have the agent finish a turn while the voice talks, and while muted.
-9. Hang up from the card.
+9. Hang up from the card; on another call, from the menu bar's End Voice
+   Call.
+10. With a call-back armed from an earlier call, start a call to that
+    session, ask it to call back, and talk over the goodbye: the call goes
+    on, and `callback: ... the call-back from before is back` is in the
+    log.
 
 ## What was measured
 
@@ -4575,6 +4593,20 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   - another session's call waiting, told in the call, uses nothing up;
   - a call-back's ring answered is its own path, unchanged: the ring used
     the call-back up.
+  - the mind arms its own (`call_back_when_done`) and the owner talks over
+    the goodbye, or another reply begins before it is said: the mind's is
+    called off, and the one from before is armed again, unless the news
+    was told since or it ran out (decided 2026-12-13,
+    `VoiceText.callBackPutBack`; `VoiceCallback.disarm`). Before, calling
+    it off disarmed every call-back for the session while the agent still
+    worked, and nothing rang;
+  - with "Say when the agent finishes" off, a finished turn is never
+    queued in the call (questions, approvals and errors still are): the
+    news can't be told, so the call-back from before stays, and rings the
+    moment the owner hangs up if the agent finished during the call
+    (`VoiceCallback.ended`). Written down, not changed (2026-12-13).
+  The rules are pure and tested (`VoiceText.callBackUsedUp`,
+  `callBackAtEnd`, `callBackPutBack`).
   Before, starting the call left the call-back armed and the first report
   routed into the call used it up when it came, told or not: an answer
   held by a mute and never told was lost. The core models it (`VoiceCallCore.callBackFromBefore`, an

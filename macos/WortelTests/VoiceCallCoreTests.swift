@@ -1047,6 +1047,88 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertTrue(call.core.callBackFromBefore)
     }
 
+    /// The mind arms its own call-back over the one from before, and the
+    /// owner talks over the goodbye: the one from before is armed again
+    /// (decided 2026-12-13), not lost with the mind's.
+    func testCallingOffTheMindsCallBackPutsBackTheOneFromBefore() {
+        var call = Call(callBackArmed: true)
+        call.on(.connected)
+        call.hear(3)
+        call.on(.turn(Turn(words: 3)))
+        call.on(.mindText(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        call.on(.mindTool(.callBack, reply: call.id))
+        XCTAssertFalse(call.core.callBackFromBefore)
+        XCTAssertTrue(call.core.callBackSetAside)
+        call.on(.mindDone(reply: call.id))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 3, takesTurn: true)))
+        XCTAssertTrue(call.did(.callback(armed: false)))
+        XCTAssertTrue(call.core.callBackFromBefore)
+        XCTAssertFalse(call.core.callBackSetAside)
+        XCTAssertTrue(call.core.view(callBackArmed: call.armed).callBackArmed)
+        call.on(.hangUp)
+        XCTAssertTrue(call.core.callBackFromBefore)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// The news came during the goodbye and the owner talked over it: the
+    /// one from before is back, and then used up as the news is told.
+    func testThePutBackCallBackIsUsedUpByTheNewsToldAfter() {
+        var call = Call(callBackArmed: true)
+        call.on(.connected)
+        call.hear(3)
+        call.on(.turn(Turn(words: 3)))
+        call.on(.mindText(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.update(news: true))
+        XCTAssertNil(call.sent, "held over the goodbye")
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 3, takesTurn: true)))
+        XCTAssertTrue(call.core.callBackFromBefore, "put back")
+        call.on(.gate(open: false))
+        call.on(.turn(Turn(words: 3)))
+        call.on(.mindText(reply: call.id))
+        call.on(.mindDone(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        call.on(.voiceFinished(reply: call.id, nodAnswers: false))
+        // Told once words may no longer come.
+        if call.core.deadlines.updateRetry != nil { call.fire(.updateRetry) }
+        XCTAssertEqual(call.sent, .update)
+        XCTAssertFalse(call.core.callBackFromBefore, "used up by the news told")
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// The mind's call-back with none from before: called off, nothing is
+    /// armed, as ever.
+    func testCallingOffWithNoneFromBeforeLeavesNone() {
+        var call = Self.speaking()
+        call.on(.mindTool(.callBack, reply: call.id))
+        XCTAssertFalse(call.core.callBackSetAside)
+        call.on(.mindDone(reply: call.id))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 3, takesTurn: true)))
+        XCTAssertFalse(call.core.callBackFromBefore)
+        XCTAssertFalse(call.core.view(callBackArmed: call.armed).callBackArmed)
+    }
+
+    /// Words heard while a reply is held take it back as the call judges
+    /// them, on the words without the voice's echo
+    /// (`VoiceText.takesTurnBack`): words in hand that were all echo don't
+    /// (2026-12-13 review: the core took any words in hand).
+    func testOnlyWordsTheCallTakesBackTakeAHeldReplyBack() {
+        var held = Self.thinking()
+        held.on(.gate(open: true))
+        var echo = held
+        echo.on(.words(Words(inHand: 2, takesBack: false)))
+        XCTAssertEqual(echo.phase, .thinking)
+        XCTAssertFalse(echo.did(.mind(.dropReply)))
+        held.on(.words(Words(inHand: 2, takesBack: true)))
+        XCTAssertEqual(held.phase, .listening)
+        XCTAssertTrue(held.did(.mind(.dropReply)))
+    }
+
     func testRandomSequences() {
         let environment = ProcessInfo.processInfo.environment
         if let one = environment["VOICE_CORE_SEED"].flatMap(UInt64.init) {
@@ -1383,6 +1465,16 @@ final class VoiceCallCoreTests: XCTestCase {
                     if told {
                         run.reached["call-back from before used up", default: 0] += 1
                     } else if !effects.contains(.callback(armed: true)), run.failure == nil {
+                        run.failure = .callBackLost(after: Sim.describe(event))
+                    }
+                }
+                // The mind's own called off puts the one it set aside back,
+                // unless the news is told in the same event, which uses it up.
+                if before.callBackSetAside, effects.contains(.callback(armed: false)) {
+                    let told = effects.contains { if case .send(.update, _) = $0 { true } else { false } }
+                    if core.callBackFromBefore || told {
+                        run.reached["call-back from before put back", default: 0] += 1
+                    } else if run.failure == nil {
                         run.failure = .callBackLost(after: Sim.describe(event))
                     }
                 }

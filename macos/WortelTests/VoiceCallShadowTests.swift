@@ -127,16 +127,56 @@ final class VoiceCallShadowTests: XCTestCase {
         return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
     }
 
-    /// Each site is fed from exactly one place in `VoiceCall.swift`, so the
-    /// table is the wiring.
+    /// Each site is fed from exactly one place in `VoiceCall.swift`, or is
+    /// the site of one way of ending (`EndedBy`, fed by `end` and `fail`
+    /// themselves), so the table is the wiring.
     func testEachSiteIsWiredOnceInVoiceCall() throws {
         let source = try Self.source("Wortel/Voice/VoiceCall.swift")
+        XCTAssertEqual(source.components(separatedBy: "if let fed = by.fed { shadow.feed(fed.event, from: fed.site) }").count - 1,
+                       2, "end and fail each feed their way of ending")
         for site in Core.Site.allCases {
             let name = String(describing: site)
             let uses = source.components(separatedBy: "from: .\(name))").count - 1
                 + source.components(separatedBy: "open(.\(name))").count - 1
+                + Core.EndedBy.allCases.filter { $0.fed?.site == site }.count
             XCTAssertEqual(uses, 1, "\(name)")
         }
+    }
+
+    /// Each way of ending that is an event feeds one its site may feed, and
+    /// one that ends the call.
+    func testEachWayOfEndingFeedsAnEndingEventFromItsSite() {
+        for by in Core.EndedBy.allCases {
+            guard let fed = by.fed else { continue }
+            XCTAssertTrue(fed.site.kinds.contains(fed.event.kind), "\(by)")
+            XCTAssertTrue(fed.event.kind.ends, "\(by)")
+        }
+    }
+
+    /// Every place in the app that ends a call says how, as an `EndedBy`
+    /// (the menu bar's End and Decline were once missed: 2026-12-13
+    /// review), and every way of ending is used.
+    func testEveryCallerOfEndSaysHowItEnded() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Wortel")
+        let pattern = try NSRegularExpression(
+            pattern: #"(?:\bend\((?:keepingWaiting: [a-z]+, )?|\bfail\([^\n]*?|hangUpKeepingCallBack\()by: ([^)\n]+)\)"#)
+        var used: Set<String> = []
+        var callers = 0
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
+        for case let url as URL in files where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                let argument = String(text[Range(match.range(at: 1), in: text)!])
+                // Passed on (`hangUpKeepingCallBack`), or the declaration.
+                if argument == "by" || argument.hasSuffix(".EndedBy") { continue }
+                callers += 1
+                XCTAssertTrue(argument.hasPrefix("."), "\(url.lastPathComponent): by: \(argument)")
+                used.insert(String(argument.dropFirst()))
+            }
+        }
+        XCTAssertEqual(used, Set(Core.EndedBy.allCases.map { String(describing: $0) }))
+        XCTAssertGreaterThanOrEqual(callers, Core.EndedBy.allCases.count + 1)
     }
 
     /// `voice-call-states.md` lists every site with its function and kinds.
@@ -249,5 +289,27 @@ final class VoiceCallShadowTests: XCTestCase {
         XCTAssertEqual(lines, [])
         shadow.close(slot, .press(.mic))
         XCTAssertTrue(lines.last?.hasPrefix("core: summary events=2 ") == true, "\(lines)")
+    }
+
+    /// The recording closes after the core's last lines are in it, the
+    /// finish put off by a handler or not (2026-12-13 review: the summary
+    /// was marked after the recorder had gone).
+    func testTheRecordingClosesAfterTheSummary() {
+        for inHandler in [false, true] {
+            lines = []
+            let shadow = shadow()
+            var closed: [Int] = []
+            shadow.feed(.connected, from: .connect)
+            let slot = inHandler ? shadow.open(.press) : nil
+            callView.phase = .ended
+            shadow.finish { closed.append(self.lines.count) }
+            if let slot {
+                XCTAssertEqual(closed, [], "not before the handler's events")
+                shadow.close(slot, .press(.mic))
+            }
+            XCTAssertEqual(closed.count, 1, "inHandler=\(inHandler)")
+            XCTAssertEqual(closed.first, lines.count, "after every line, inHandler=\(inHandler)")
+            XCTAssertTrue(lines.last?.hasPrefix("core: summary ") == true)
+        }
     }
 }

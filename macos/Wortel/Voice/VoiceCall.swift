@@ -33,8 +33,7 @@ final class VoiceCall {
         if let call = current {
             // Ringing: ⌃⌘T answers, as the card's green button does.
             if call.state == .ringing { return call.answer() }
-            call.shadow.feed(.hangUp, from: .toggleCommand)
-            call.end(by: "the Start Voice Call command")
+            call.end(by: .command)
             return
         }
         guard let session else { return NSSound.beep() }
@@ -343,16 +342,14 @@ final class VoiceCall {
         shadow = VoiceCallShadow(ringing: ringing, callingBack: incoming != nil,
                                  callBackArmed: !ringing && incoming == nil && VoiceCallback.shared.isArmed(session))
         panel.onClose = { [weak self] in
-            self?.shadow.feed(.hangUp, from: .cardClosed)
-            self?.end(by: "the card's button")
+            self?.end(by: .cardButton)
         }
         // Another card opening takes this one's place (`VoiceCallCard.open`):
         // never while this call goes on, as every way to a new card waits
         // for no call to be going; were one to, this call ends with its
         // card rather than going on without one.
         panel.onReplaced = { [weak self] in
-            self?.shadow.feed(.cardReplaced, from: .cardReplaced)
-            self?.end(by: "another card opening")
+            self?.end(by: .cardReplaced)
         }
         panel.onSleep = { [weak self] in self?.press(.moon) }
         panel.onMute = { [weak self] in self?.press(.mic) }
@@ -422,8 +419,7 @@ final class VoiceCall {
             do {
                 try await begin()
             } catch {
-                shadow.feed(.startFailed, from: .startFailed)
-                fail(error.localizedDescription, by: "a start that failed")
+                fail(error.localizedDescription, by: .startFailed)
             }
         }
     }
@@ -591,8 +587,7 @@ final class VoiceCall {
         do {
             try connect()
         } catch {
-            shadow.feed(.startFailed, from: .answerFailed)
-            fail(error.localizedDescription, by: "an answer that failed")
+            fail(error.localizedDescription, by: .answerFailed)
         }
     }
 
@@ -602,14 +597,17 @@ final class VoiceCall {
     /// `by` is who ended it, fixed words for the log: on 2026-12-12 a call
     /// ended under the owner in the middle of a sentence, and the log
     /// could say only that a click had done it, not on what.
-    func end(keepingWaiting: Bool = true, by: StaticString = "the call itself") {
-        // End & Answer on a call waiting (`VoiceCallback.switchTo`).
-        if !keepingWaiting { shadow.feed(.hangUp, from: .endAndAnswer) }
+    ///
+    /// Every way of ending is an event for the core or the end of one it
+    /// was fed (`VoiceCallCore.EndedBy`), fed here, so no caller can be
+    /// missed.
+    func end(keepingWaiting: Bool = true, by: VoiceCallCore.EndedBy) {
+        if let fed = by.fed { shadow.feed(fed.event, from: fed.site) }
         // Ended already by a failure, its card still saying why: closing
         // the card is what is left.
         guard state != .ended else { return panel.close() }
-        VoiceAudio.log.notice("call: ended by \(by.description, privacy: .public), \(self.state.rawValue, privacy: .public)")
-        endedBy = endedBy ?? by.description
+        VoiceAudio.log.notice("call: ended by \(by.rawValue, privacy: .public), \(self.state.rawValue, privacy: .public)")
+        endedBy = endedBy ?? by.rawValue
         state = .ended
         muting = false
         keptTurnPending = false
@@ -623,13 +621,13 @@ final class VoiceCall {
         speaker?.stop()
         speaker?.endCall()
         settled()
-        listener.stop()
+        finishShadow()
+        listener.stop(keepingRecording: true)
         audio.stop()
         hangUpTone()
         if !keepCard { panel.close() }
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: keepingWaiting ? waiting : nil)
-        shadow.finish()
         writeScorecard()
     }
 
@@ -705,17 +703,17 @@ final class VoiceCall {
     /// A ring that ran out: the call ends, and its card is handed on, to
     /// stay as the missed call (`VoiceCallback`).
     func endKeepingCard() -> VoiceCallCard {
-        shadow.feed(.ringRanOut, from: .ringMissed)
         keepCard = true
-        end(by: "the ring running out")
+        end(by: .ringRanOut)
         return panel
     }
 
-    private func fail(_ message: String, by: StaticString) {
+    private func fail(_ message: String, by: VoiceCallCore.EndedBy) {
+        if let fed = by.fed { shadow.feed(fed.event, from: fed.site) }
         // Ringing, there is no call to say it in: a missed call.
         if state == .ringing {
             VoiceAudio.log.error("callback: the ring's call couldn't start: \(message, privacy: .public)")
-            endedBy = by.description
+            endedBy = by.rawValue
             return VoiceCallback.shared.ringMissed(self)
         }
         panel.show(state: .ended)
@@ -729,14 +727,15 @@ final class VoiceCall {
         speaker?.stop()
         speaker?.endCall()
         settled()
-        listener.stop()
+        // The core's last comparison sees the call ended.
+        state = .ended
+        finishShadow()
+        listener.stop(keepingRecording: true)
         audio.stop()
         hangUpTone()
-        state = .ended
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: waiting)
-        shadow.finish()
-        endedBy = endedBy ?? by.description
+        endedBy = endedBy ?? by.rawValue
         writeScorecard()
     }
 
@@ -802,7 +801,7 @@ final class VoiceCall {
             statusBeforeSwitch = nil
             VoiceAudio.log.notice("audio: the call carries on \(self.state.rawValue, privacy: .public)")
         case .failed:
-            fail("The microphone or speakers changed and the call could not carry on.", by: "a device change that failed")
+            fail("The microphone or speakers changed and the call could not carry on.", by: .deviceFailed)
         }
     }
 
@@ -923,7 +922,7 @@ final class VoiceCall {
             defer { self.shadow.close(shadowSlot, gone ? .mindGone : .mindError(reply: self.shadow.mindID)) }
             self.listener.mark("mind error")
             // Ringing, there is no call to say it in: a missed call (`fail`).
-            if self.state == .ringing { return self.fail(message, by: "an error while ringing") }
+            if self.state == .ringing { return self.fail(message, by: .ringingError) }
             // A speculation's error is not said: nothing of it was to be
             // heard yet, and its turn is sent again when it ends, which says
             // the error then if it is still there (a stopped process always
@@ -940,7 +939,7 @@ final class VoiceCall {
                 // promised, as after a press during its goodbye.
                 VoiceAudio.log.notice("mind: an error while muted for a reply that asked for a call-back, hung up, the call-back kept")
                 self.panel.status("Claude ran into a problem", detail: message, for: 6)
-                return self.hangUpKeepingCallBack(by: "an error while muted for a reply")
+                return self.hangUpKeepingCallBack(by: .mutedError)
             }
             if self.muting {
                 VoiceAudio.log.notice("mind: an error while muted for a reply, shown, not said, muted now")
@@ -1167,6 +1166,7 @@ final class VoiceCall {
         // stretch: only the user's are shown and acted on.
         let words = listener.withoutEcho(words)
         shadowWords?.takesTurn = VoiceText.takesTurn(words)
+        shadowWords?.takesBack = VoiceText.takesTurnBack(words, replyHeard: false)
         // The piece playing as the words came, if no sound opened the gate.
         if soundBeganOver == nil { soundBeganOver = speaker.pieceInPlay }
         // Asleep: only a wake phrase matters, and it is looked for when the
@@ -1602,7 +1602,9 @@ final class VoiceCall {
         dropAfterSpeaking()
     }
 
-    /// Forget the pending hang-up or sleep, and what it set up.
+    /// Forget the pending hang-up or sleep, and what it set up: the
+    /// call-back it armed is disarmed, and one from before the call that
+    /// it took the place of is armed again (`VoiceCallback.disarm`).
     private func dropAfterSpeaking() {
         guard let action = afterSpeaking else { return }
         afterSpeaking = nil
@@ -2222,7 +2224,7 @@ final class VoiceCall {
             dropAfterSpeaking()
             record.append(.init(at: Date(), who: .voice, text: "(ended the call)"))
             VoiceAudio.log.notice("tools: \(VoiceBrain.endTool, privacy: .public), hung up at once")
-            end(by: "a tool")
+            end(by: .tool)
             return "The call has ended."
         case VoiceBrain.callBackTool:
             guard let session else { return "The session has closed, so there is nothing to call back about." }
@@ -2447,7 +2449,7 @@ final class VoiceCall {
 
     /// Ends the call now with the call-back armed, as the goodbye that
     /// asked for it would have.
-    private func hangUpKeepingCallBack(by: StaticString) {
+    private func hangUpKeepingCallBack(by: VoiceCallCore.EndedBy) {
         afterSpeaking = nil
         afterSpeakingEntry = nil
         end(by: by)
@@ -2460,7 +2462,7 @@ final class VoiceCall {
         if VoiceText.pressHangsUpForCallBack(step, callBackOwed: afterSpeaking == .callBack) {
             VoiceAudio.log.notice("tools: \(step == .mute ? "muted" : "put to sleep", privacy: .public) during the call-back's goodbye, hung up now, the call-back kept")
             listener.mark("callback hung up by=\(step == .mute ? "mute" : "sleep")")
-            return hangUpKeepingCallBack(by: "a press during the call-back's goodbye")
+            return hangUpKeepingCallBack(by: .pressForCallBack)
         }
         switch step {
         case .mute:
@@ -2685,7 +2687,7 @@ final class VoiceCall {
         switch action {
         case .callBack:
             VoiceAudio.log.notice("tools: hung up")
-            end(by: "a tool")
+            end(by: .tool)
         case .sleep:
             // A break asked for out loud ("hold on", "mute", "give me a
             // minute") looks muted: the card stays, the mic lit
@@ -2938,6 +2940,14 @@ final class VoiceCall {
         shadow.callView = { [weak self] in self?.shadowView() ?? .init(phase: .ended) }
         shadow.log = { line in VoiceAudio.log.notice("\(line, privacy: .public)") }
         shadow.mark = { line in listener.mark(line) }
+    }
+
+    /// The core's last comparison and summary, then the recording closes:
+    /// its lines go into the recording's events. Ended inside a handler,
+    /// the finish waits for the handler's events (`VoiceCallShadow.finish`),
+    /// and the recording for the finish; `listener.stop` leaves it open.
+    private func finishShadow() {
+        shadow.finish { [listener] in listener.stopRecording() }
     }
 
     /// The call's own state as the core says its own

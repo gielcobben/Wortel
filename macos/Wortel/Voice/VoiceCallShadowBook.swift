@@ -126,9 +126,12 @@ extension VoiceCallCore {
     /// function (or the closure's owner) they are in. Each is wired once
     /// (`VoiceCallShadowTests` reads `VoiceCall.swift` to check), and
     /// `voice-call-states.md` lists them. Deadlines are fed by the
-    /// shadow's own timer, from no site.
+    /// shadow's own timer, from no site. The ways of ending are fed by
+    /// `end(by:)` and `fail(_:by:)` themselves, from the site their
+    /// `EndedBy` names.
     enum Site: String, CaseIterable {
         case toggleCommand = "VoiceCall.toggle"
+        case menuBar = "MenuBarItem (End, Decline)"
         case answer = "answer"
         case answerFailed = "answer (connect threw)"
         case cardClosed = "init (panel.onClose)"
@@ -161,7 +164,7 @@ extension VoiceCallCore {
         /// stopped (`VoiceBrain.stoppedMessage`).
         var kinds: Set<EventKind> {
             switch self {
-            case .toggleCommand, .cardClosed, .endAndAnswer: [.hangUp]
+            case .toggleCommand, .menuBar, .cardClosed, .endAndAnswer: [.hangUp]
             case .answer: [.answer]
             case .answerFailed, .startFailed: [.startFailed]
             case .cardReplaced: [.cardReplaced]
@@ -185,6 +188,49 @@ extension VoiceCallCore {
             case .update: [.update]
             case .press: [.press]
             case .toggleSleep: [.toggle]
+            }
+        }
+    }
+
+    /// Who or what ended the call (`VoiceCall.end(by:)`, `fail(_:by:)`),
+    /// in fixed words for the log: each way of ending is decided here to be
+    /// an event for the core, or the end of one it was fed already, so a
+    /// new caller can't end the call without the core hearing of it (the
+    /// menu bar's End and Decline once did: 2026-12-13 review).
+    enum EndedBy: String, CaseIterable {
+        case cardButton = "the card's button"
+        case menuBar = "the menu bar"
+        case command = "the Start Voice Call command"
+        case cardReplaced = "another card opening"
+        case endAndAnswer = "End & Answer"
+        case ringRanOut = "the ring running out"
+        case startFailed = "a start that failed"
+        case answerFailed = "an answer that failed"
+        case tool = "a tool"
+        case pressForCallBack = "a press during the call-back's goodbye"
+        case mutedError = "an error while muted for a reply"
+        case ringingError = "an error while ringing"
+        case deviceFailed = "a device change that failed"
+
+        /// The core's event for an end the call learns of there, and the
+        /// site it is fed from; nil for an end that follows an event the
+        /// core was fed already: the mind's end-call tool or its
+        /// call-back's goodbye finishing (`mindTool`, `voiceFinished`), a
+        /// press during that goodbye (`press`), the mind's error
+        /// (`mindError`; ringing, the ring then ends as a ring running
+        /// out), the device's failure (`device-failed`). The core not
+        /// ended by those is a difference at the finish.
+        var fed: (event: Event, site: Site)? {
+            switch self {
+            case .cardButton: (.hangUp, .cardClosed)
+            case .menuBar: (.hangUp, .menuBar)
+            case .command: (.hangUp, .toggleCommand)
+            case .cardReplaced: (.cardReplaced, .cardReplaced)
+            case .endAndAnswer: (.hangUp, .endAndAnswer)
+            case .ringRanOut: (.ringRanOut, .ringMissed)
+            case .startFailed: (.startFailed, .startFailed)
+            case .answerFailed: (.startFailed, .answerFailed)
+            case .tool, .pressForCallBack, .mutedError, .ringingError, .deviceFailed: nil
             }
         }
     }

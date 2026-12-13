@@ -3544,6 +3544,49 @@ enum VoiceText {
         return mayNotRing ? .missed : .ring
     }
 
+    /// A call with the session told the mind its news, the first of it
+    /// queued at `newsQueuedAt` (`VoiceCallback.told`): a call-back armed
+    /// before then is used up, as the call said what it would have rung
+    /// for (owner, 2026-12-13). One armed after it, the mind's own, stays.
+    static func callBackUsedUp(armedSince: Date, newsQueuedAt: Date) -> Bool {
+        armedSince <= newsQueuedAt
+    }
+
+    /// What a call's end does with its session's call-back
+    /// (`VoiceCallback.ended`).
+    enum CallBackAtEnd: Equatable {
+        /// None is armed: used up by news the call told, or never armed.
+        case nothing
+        /// It stays armed and rings at the session's next report: the
+        /// agent still works, or it is the mind's own, armed after the
+        /// news that came.
+        case stays
+        /// News came into the call and wasn't told (held by a mute, the
+        /// call hung up first), and the call-back was armed before it: it
+        /// rings with that news once the end is over.
+        case ringsWithNews
+    }
+
+    /// `armedSince`: the call-back still armed as the call ends, if any.
+    /// `untoldNewsAt`: when the session's news came into the call, if it
+    /// did and the call never told it (`VoiceCallback.told` clears it).
+    static func callBackAtEnd(armedSince: Date?, untoldNewsAt: Date?) -> CallBackAtEnd {
+        guard let armedSince else { return .nothing }
+        guard let untoldNewsAt, armedSince <= untoldNewsAt else { return .stays }
+        return .ringsWithNews
+    }
+
+    /// The goodbye's call-back called off (the user talked over it, or
+    /// another reply began: `VoiceCall.dropAfterSpeaking`): the call-back
+    /// it took the place of, one armed before the call, is put back, if
+    /// the call hasn't told the news since (`told` drops it then, by
+    /// `callBackUsedUp`) and it hasn't run out (decided 2026-12-13). With
+    /// none set aside, nothing is armed after it, as before.
+    static func callBackPutBack(setAsideSince: Date?, now: Date) -> Bool {
+        guard let setAsideSince else { return false }
+        return callbackArmed(since: setAsideSince, now: now)
+    }
+
     /// How long a callback waits for its session, and how long a ring goes
     /// unanswered before it is a missed call.
     static let callbackLasts: TimeInterval = 2 * 3600

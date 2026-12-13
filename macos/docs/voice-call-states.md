@@ -387,20 +387,30 @@ the shadow's timer, from no site. `VoiceCallShadowTests` checks this table
 against the code: each site is fed from one place in `VoiceCall.swift`,
 and listed here with its kinds.
 
+Every way of ending is a `VoiceCallCore.EndedBy`, which `end(by:)` and
+`fail(_:by:)` take instead of free words: each is an event fed there from
+its site (the rows below marked *by `end`*), or the end of an event the
+core was fed already (a tool, a press during the call-back's goodbye, the
+mind's error, the device's failure), which a core not ended shows as a
+difference at the finish. A new caller can't end the call without
+choosing one; the test reads every caller of `end(by:)` in the app (the
+menu bar's End and Decline were missed until 2026-12-13).
+
 | Site (`VoiceCall`) | Core event | What it carries |
 | --- | --- | --- |
-| `VoiceCall.toggle` | `hang-up` | ⌃⌘T or the titlebar on a call going (ringing, it answers: `answer`) |
+| `VoiceCall.toggle` | `hang-up` | ⌃⌘T or the titlebar on a call going (ringing, it answers: `answer`); by `end` |
+| `MenuBarItem (End, Decline)` | `hang-up` | the menu bar's End Voice Call and Decline Voice Call; by `end` |
 | `answer` | `answer` | |
-| `answer (connect threw)` | `start-failed` | |
-| `start (begin threw)` | `start-failed` | |
-| `init (panel.onClose)` | `hang-up` | the card's button, Decline too |
-| `init (panel.onReplaced)` | `card-replaced` | |
-| `end (keepingWaiting: false)` | `hang-up` | End & Answer (`VoiceCallback.switchTo`) |
-| `endKeepingCard` | `ring-ran-out` | a ring missed (`VoiceCallback.ringMissed`) |
+| `answer (connect threw)` | `start-failed` | by `fail` |
+| `start (begin threw)` | `start-failed` | by `fail` |
+| `init (panel.onClose)` | `hang-up` | the card's button, Decline too; by `end` |
+| `init (panel.onReplaced)` | `card-replaced` | by `end` |
+| `end (keepingWaiting: false)` | `hang-up` | End & Answer (`VoiceCallback.switchTo`); by `end` |
+| `endKeepingCard` | `ring-ran-out` | a ring missed (`VoiceCallback.ringMissed`), a ring's call that couldn't start too; by `end` |
 | `connect` | `connected` | |
 | `audioSwitched` | `device` | began, microphone back, cut again, done, failed |
 | `talkingChanged` | `gate` | open or shut |
-| `wordsArrived` | `words` | the turn in hand's word count; echo, takes the turn, a wake, keeps the speculation, an ungated stop, as the handler judged them. Words still undecided as echo feed nothing |
+| `wordsArrived` | `words` | the turn in hand's word count; echo, takes the turn, takes a held reply back (`takesTurnBack` on the words without the echo), a wake, keeps the speculation, an ungated stop, as the handler judged them. Words still undecided as echo feed nothing |
 | `turnEnded` | `turn` | words without the echo, echo, fillers alone, takes the turn, late, wakes, words after the wake, matches the speculation, trailed off |
 | `speculate` | `speculate` | fed only once the call's own start rule passed |
 | `keptTurnEnded` | `kept-turn-ended` | |
@@ -423,3 +433,13 @@ for the user to go on, the mind idle, the speaker's first chunk, audible
 flag and settle, the language, and the call's own timers (a sound's
 judgement, the pause after a duck, a speculation's limit, an update's look
 again), which the core keeps as deadlines of its own.
+
+Hearing ended (`hearingEnded`, a recogniser stopping and another started
+in its place) feeds nothing, checked 2026-12-13: the listener keeps the
+turn in hand across the restart (only a mute, a sleep, echo and the
+turn's own end empty it), so the call holds updates and speculation on
+it exactly as the core holds them on `heard`, and its end comes through
+`turnEnded` as any turn's does. Were a restart ever to lose the turn
+without ending it, the call would deliver an update the core still holds:
+`updates core=1 call=0`, with `phase core=listening call=thinking`. That
+pair after a `recognition ended` mark is that, not the core being wrong.

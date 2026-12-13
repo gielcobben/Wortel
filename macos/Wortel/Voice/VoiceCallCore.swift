@@ -216,6 +216,11 @@ struct VoiceCallCore: Equatable {
     /// of `news`, sent to the mind). Untold at the end, it stays, and
     /// rings with it. The mind's own call-back takes its place.
     private(set) var callBackFromBefore: Bool
+    /// The mind armed its own call-back over the one from before: called
+    /// off (talked over, or another reply begun), the one from before is
+    /// put back, unless the news was told since (2026-12-13,
+    /// `VoiceText.callBackPutBack`).
+    private(set) var callBackSetAside = false
     /// Among the updates waiting: news of the call's own session.
     private(set) var newsPending = false
     private var nextReply = 1
@@ -274,12 +279,27 @@ struct VoiceCallCore: Equatable {
         var inHand: Int
         var echo = false
         var takesTurn = false
+        /// They take back a reply held before any of it was heard
+        /// (`VoiceText.takesTurnBack`, judged on the words without the
+        /// voice's echo, as the call does); by default, any words in hand.
+        var takesBack: Bool
         /// A final with a wake phrase.
         var wakes = false
         /// A speculation may go on with them (`speculationStep` keeps it).
         var keepsSpeculation = true
         /// Over the voice with the gate shut, they pass `ungatedStop`.
         var stopsUngated = false
+
+        init(inHand: Int, echo: Bool = false, takesTurn: Bool = false, takesBack: Bool? = nil, wakes: Bool = false,
+             keepsSpeculation: Bool = true, stopsUngated: Bool = false) {
+            self.inHand = inHand
+            self.echo = echo
+            self.takesTurn = takesTurn
+            self.takesBack = takesBack ?? (inHand > 0)
+            self.wakes = wakes
+            self.keepsSpeculation = keepsSpeculation
+            self.stopsUngated = stopsUngated
+        }
     }
 
     enum Tool: Equatable { case endCall, callBack, sleep, stayQuiet, other }
@@ -583,7 +603,7 @@ struct VoiceCallCore: Equatable {
         }
         if reply.isHeld {
             // Any words take back a reply nobody has heard yet.
-            if words.inHand > 0 { takeBack(&out) }
+            if words.takesBack { takeBack(&out) }
             return
         }
         guard words.takesTurn else { return }
@@ -793,7 +813,11 @@ struct VoiceCallCore: Equatable {
         guard let after = afterSpeaking else { return }
         afterSpeaking = nil
         switch after.action {
-        case .callBack: out.append(.callback(armed: false))
+        case .callBack:
+            out.append(.callback(armed: false))
+            // The call-back from before, set aside for this one, is back.
+            if callBackSetAside { callBackFromBefore = true }
+            callBackSetAside = false
         case .sleep: break
         }
     }
@@ -809,6 +833,7 @@ struct VoiceCallCore: Equatable {
             end(.tool, &out)
         case .callBack:
             dropAfterSpeaking(&out)
+            callBackSetAside = callBackFromBefore
             callBackFromBefore = false
             afterSpeaking = AfterSpeaking(action: .callBack, reply: id)
             out.append(.callback(armed: true))
@@ -1037,7 +1062,10 @@ struct VoiceCallCore: Equatable {
         pendingUpdates = 0
         // The session's news told: the call-back from before is used up.
         // Not to a mind that is gone: the call says it stopped instead.
-        if newsPending, mindAlive { callBackFromBefore = false }
+        if newsPending, mindAlive {
+            callBackFromBefore = false
+            callBackSetAside = false
+        }
         newsPending = false
         beginMindReply(.update, now, &out)
     }
@@ -1049,6 +1077,9 @@ struct VoiceCallCore: Equatable {
         reply = nil
         mutedForReply = nil
         afterSpeaking = nil
+        // A call-back the mind armed stays, in place of the one it set
+        // aside (`VoiceCallback.ended`).
+        callBackSetAside = false
         pendingUpdates = 0
         newsPending = false
         heard = nil

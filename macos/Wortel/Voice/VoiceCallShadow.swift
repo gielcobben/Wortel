@@ -108,9 +108,11 @@ final class VoiceCallShadow {
     var mindAlive: Bool { core.mindAlive }
 
     /// The call has ended: one last comparison, told at once, and the
-    /// summary. Inside a handler, once its events are in.
-    func finish() {
-        guard !finished else { return }
+    /// summary, then `then` (the recording closing). Inside a handler,
+    /// once its events are in.
+    func finish(then: (() -> Void)? = nil) {
+        if let then { afterFinish.append(then) }
+        guard !finished else { return runAfterFinish() }
         guard depth == 0 else {
             ending = true
             return
@@ -123,6 +125,15 @@ final class VoiceCallShadow {
             for line in book.ended(found, after: lastEvent) { say(line) }
         }
         say(book.summary)
+        runAfterFinish()
+    }
+
+    private var afterFinish: [() -> Void] = []
+
+    private func runAfterFinish() {
+        let work = afterFinish
+        afterFinish = []
+        for item in work { item() }
     }
 
     // MARK: Feeding

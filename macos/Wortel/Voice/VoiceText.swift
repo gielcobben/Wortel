@@ -3431,12 +3431,11 @@ extension VoiceText {
     /// (`VoiceCall`): each in English and Dutch. Everything else the voice
     /// says is the mind's, which answers in the call's language; what the
     /// card shows stays in English, as the rest of the app is.
-    enum OwnLine { case listening, here, stopped }
+    enum OwnLine { case here, stopped }
 
     static func ownLine(_ line: OwnLine, language: String) -> String {
         let dutch = languageCode(language) == "nl"
         switch line {
-        case .listening: return dutch ? "Ik luister." : "I'm listening."
         case .here: return dutch ? "Ik ben er." : "I'm here."
         case .stopped:
             return dutch ? "Het claude proces achter het gesprek is gestopt. Hang op en bel opnieuw."

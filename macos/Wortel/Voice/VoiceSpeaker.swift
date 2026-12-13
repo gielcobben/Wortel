@@ -310,7 +310,7 @@ final class VoiceSpeaker {
         finishIfDone()
     }
 
-    /// A short line said outside any reply, like "I'm listening."
+    /// A short line said outside any reply, like "I'm here."
     func announce(_ line: String) {
         beginReply()
         isOwnLine = true

@@ -1314,6 +1314,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
+- **2026-12-12. A voice call opens without a word.** It said "I'm
+  listening." as the microphone came on. The owner, after a day of calls:
+  the call should just open quietly and be ready. The card says Listening
+  and names the voice, which is the same news without the wait, and a
+  person who starts talking at once is no longer talking over a line. A
+  call that Wortel rings back still says why it called first.
 - **2026-12-12. The skill tells an agent about voice calls, in a Debug
   build.** The owner asked for it from a call: the session should know a
   request was spoken and may be misheard, and that they may be away from

@@ -414,8 +414,8 @@ final class VoiceCall {
         return brain
     }
 
-    /// The microphone on, and the call begun: "I'm listening", or, calling
-    /// back, what happened, said first.
+    /// The microphone on, and the call begun, without a word: the card says
+    /// it listens. Calling back, what happened is said first.
     private func connect() throws {
         let listener = self.listener
         audio.onMicBuffer = { buffer, levels in listener.hear(buffer, levels: levels) }
@@ -437,8 +437,6 @@ final class VoiceCall {
                 guard state != .ended else { return }
                 queueUpdate(text)
             }
-        } else {
-            speaker?.announce(VoiceText.ownLine(.listening, language: language))
         }
     }
 

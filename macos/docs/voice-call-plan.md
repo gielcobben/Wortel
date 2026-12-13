@@ -388,7 +388,7 @@ voice"). With the log open (`log stream --level debug --predicate
    the end of that and then switches. If Dutch dictation isn't on the Mac
    the card says "Downloading Dutch…" first.
 4. End the call and start another in that session: it hears Dutch from
-   the start, and says "Ik luister." Another session still hears English.
+   the start, without a word said. Another session still hears English.
 5. In the Dutch call: "Stop." while it speaks stops it; "Hoi Claude" or
    "Claude, word wakker" wakes it from a sleep; a held turn closed with
    "dat is het" is sent at once; "Ik wil dat je naar de" waits for more.

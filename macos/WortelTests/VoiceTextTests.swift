@@ -2786,10 +2786,9 @@ final class VoiceTextTests: XCTestCase {
 
     /// What Wortel says itself has a Dutch form, with no dash in either.
     func testOwnLinesInDutch() {
-        XCTAssertEqual(VoiceText.ownLine(.listening, language: "nl_NL"), "Ik luister.")
         XCTAssertEqual(VoiceText.ownLine(.here, language: "nl"), "Ik ben er.")
         XCTAssertEqual(VoiceText.ownLine(.here, language: "en_CA"), "I'm here.")
-        for line in [VoiceText.OwnLine.listening, .here, .stopped] {
+        for line in [VoiceText.OwnLine.here, .stopped] {
             for language in ["en_US", "nl_NL"] {
                 let text = VoiceText.ownLine(line, language: language)
                 XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}") || text.contains(" - "), text)

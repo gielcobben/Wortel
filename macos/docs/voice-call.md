@@ -311,7 +311,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   with a stop word, gate shut (words=N voice=on|off)`, to see whether a
   real "stop" is lost there. A stopped send is refused as
   any withdrawn turn's (the tool's cancel window is 0.7 s after its words
-  played, so the words must come in that time). Not over "I'm listening",
+  played, so the words must come in that time). Not over
   "I'm here" or an error said aloud (`VoiceSpeaker.isOwnLine`): only over
   a reply of the mind's. Talked over, such a line stops, and the mind is
   told nothing: it never said it. Before 2026-12-11 the mind was told it
@@ -2928,8 +2928,10 @@ leaves the call as it was. The events file marks the change.
 
 **Dutch in what the app says.** The mind answers in the call's language;
 what Wortel says itself, without the mind, is in it too
-(`VoiceText.ownLine`): "Ik luister." at the start, "Ik ben er." on
-waking, and the line for a mind that stopped. What the card shows stays
+(`VoiceText.ownLine`): "Ik ben er." on waking, and the line for a mind
+that stopped. (A call said "I'm listening." or "Ik luister." as it
+started until 2026-12-12; the owner asked for a call that opens quietly,
+and the card already says it listens.) What the card shows stays
 in English, as the rest of the app does, and so do the notes to the mind,
 which it reads and never says. Dictation's Dutch, generated speech fed
 through the listener (2026-12-12), set the word lists:

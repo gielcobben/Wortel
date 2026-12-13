@@ -589,9 +589,12 @@ owner's recordings through the replay, never with a microphone;
    the CPU, and the call was late (`voice-call.md`, "On a Mac short of disk").
 5. Dutch from the card's language pull-down: still Nemotron (it hears Dutch), "Hearing
 
-   The same line ends `decoding took N% of the audio's time`: about 20
-   here. Over 50 twice running and the call goes back to speech
-   recognition, the card saying "Nemotron fell behind".
+   The same line says `decoding took N% of the audio's time` (about 20
+   here, 44 to 48 with builds running) and ends with the audio waiting
+   after a step: about a tenth of a second when it keeps up. Only more
+   than 2 s waiting at every step for 5 s sends the call back to speech
+   recognition, the card saying "Nemotron fell behind". A call on a Mac
+   busy with a build stays with Nemotron.
 4a. The first words after the hand-over: start a call, wait for "Hearing
    with Nemotron", then at once a short command ("hang up", "stop"). Twice
    on 2026-12-12 that first command came out as another word; the new

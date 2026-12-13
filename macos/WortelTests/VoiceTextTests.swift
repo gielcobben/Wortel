@@ -3091,6 +3091,48 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.runsTooSlowly(took: 1, audio: 0))
     }
 
+    /// In a call a recogniser has fallen behind only when more than two
+    /// seconds of audio have waited at every step for five seconds: a model
+    /// at half the audio's time, or a stall it catches up from, never is;
+    /// one slower than the audio is, within seconds.
+    func testARecogniserFallsBehindOnlyWhenItsWordsStayLate() {
+        // Keeping up: a step's worth waiting, whatever its share.
+        var watch = VoiceText.LagWatch()
+        for step in 0..<600 { XCTAssertFalse(watch.note(lag: 0.12, at: Double(step) * 0.1)) }
+        // A stall of 3 s, then caught up at half the audio's time.
+        var stalled = VoiceText.LagWatch()
+        let lags = [0.1, 3.0, 1.5, 0.75, 0.4, 0.2, 0.1]
+        var now = 0.0
+        for lag in lags {
+            XCTAssertFalse(stalled.note(lag: lag, at: now))
+            now += max(0.1, lag * 0.5)
+        }
+        XCTAssertNil(stalled.overSince)
+        // Over the line, but back under it before five seconds: not behind.
+        var under = VoiceText.LagWatch()
+        XCTAssertFalse(under.note(lag: 2.5, at: 0))
+        XCTAssertFalse(under.note(lag: 2.5, at: 4.9))
+        XCTAssertFalse(under.note(lag: 1.0, at: 5.0))
+        XCTAssertFalse(under.note(lag: 2.5, at: 5.1))
+        XCTAssertFalse(under.note(lag: 2.5, at: 10.0))
+        XCTAssertTrue(under.note(lag: 2.5, at: 10.1))
+        // Slower than the audio: the backlog grows by (1 - 1/r) a second.
+        for ratio in [1.2, 2.0] {
+            var slow = VoiceText.LagWatch()
+            var backlog = 0.1, clock = 0.0, endedAt: Double?
+            while clock < 60, endedAt == nil {
+                let step = max(0.1, backlog * ratio)
+                clock += step
+                backlog = step
+                if slow.note(lag: backlog, at: clock) { endedAt = clock }
+            }
+            let bound = VoiceText.behindLag / (1 - 1 / ratio) + VoiceText.behindFor
+            XCTAssertNotNil(endedAt, "ratio \(ratio)")
+            // Checked at the end of a step, so up to one step later.
+            XCTAssertLessThanOrEqual(endedAt ?? 99, bound + backlog, "ratio \(ratio)")
+        }
+    }
+
     /// A recogniser taking over is given the last second, but nothing of
     /// the sound before the last quiet.
     func testTheLeadInOfARecogniserTakingOver() {

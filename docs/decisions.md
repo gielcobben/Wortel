@@ -5317,7 +5317,23 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   call, the card saying so. Half, because on this Mac the CPU alone runs
   Nemotron at a third of real time and keeps up; a check of the decode
   rather than of free disk space, because speed is what the call needs and
-  a full disk is only one way to lose it.
+  a full disk is only one way to lose it. (In a call, replaced the same
+  day by the lag check below; the ready check takes a slow result again.)
+- **2026-12-12. A recogniser falls behind in a call when its words are
+  late, not when it is slower than half the audio.** The ratio check ended
+  Nemotron twice in one evening of the owner's calls on a Mac busy with
+  builds: three 5 s checks at 52 to 63%, while the call as a whole ran at
+  44 to 48% and words came back half a second after they were said. It was
+  keeping up, and the fall back to speech recognition made those calls
+  worse. Now it is the audio waiting after each step: more than 2 s at
+  every step for 5 s ends it. A model at 45 to 65% of the audio's time
+  never does over a whole call; one slower than the audio does within
+  about 21 s at 1.2 times and 11 s at twice (harness, 2026-12-12). A ratio
+  near real time was the other way: it says nothing about a backlog that
+  is caught up from, and still ends a call on a busy minute. The ready
+  check keeps its half, being made once at a quiet moment, but a slow
+  result is taken again, up to three times two seconds apart, before the
+  model is marked slow.
 - **2026-12-12. Choosing a recogniser leaves the Settings language alone
   when it hears that language in any region.** Only the very locale used
   to count, so on a Mac in English (Canada), or English with the

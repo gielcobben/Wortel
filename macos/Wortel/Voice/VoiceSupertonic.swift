@@ -243,22 +243,30 @@ enum VoiceSupertonicModel {
     /// The first load after a download: Core ML compiles the model for
     /// this Mac (7 s measured, kept by the system), and a sentence is made,
     /// timed, to see that it speaks, and quickly enough: marked ready when
-    /// it took no more than half as long as the sound it made, else marked
-    /// slow and said so (`VoiceText.runsTooSlowly`), as Nemotron's is.
+    /// it took no more than half as long as the sound it made, else made
+    /// again, up to `VoiceText.readyCheckTries` in all, and marked slow and
+    /// said so only when every one was (`VoiceText.runsTooSlowly`), as
+    /// Nemotron's is.
     /// Returns the time taken and the sound's length.
     @discardableResult
     static func prepare() async throws -> (took: Double, sound: Double) {
         _ = configured
         let (manager, style) = try await load(voice: defaultVoice, ready: false)
         defer { Task { await manager.cleanup() } }
-        let began = Date()
-        let samples = try await manager.synthesize(text: checkSentence, language: "en", style: style).samples
-        let took = Date().timeIntervalSince(began)
         let rate = Double(Supertonic3Constants.sampleRate)
-        guard !VoiceSamples.tightened(samples, rate: rate).isEmpty else { throw Failure.silent }
-        let sound = Double(samples.count) / rate
+        var took = Double.infinity, sound = 0.0
+        for attempt in 1...VoiceText.readyCheckTries {
+            if attempt > 1 { try await Task.sleep(for: .seconds(VoiceText.readyCheckPause)) }
+            let began = Date()
+            let samples = try await manager.synthesize(text: checkSentence, language: "en", style: style).samples
+            took = min(took, Date().timeIntervalSince(began))
+            guard !VoiceSamples.tightened(samples, rate: rate).isEmpty else { throw Failure.silent }
+            sound = Double(samples.count) / rate
+            let slow = VoiceText.runsTooSlowly(took: took, audio: sound)
+            VoiceAudio.log.notice("voice: supertonic made \(Int((sound * 1000).rounded()), privacy: .public) ms of sound in \(Int((took * 1000).rounded()), privacy: .public) ms\(slow ? ", too slow" : "", privacy: .public) (check \(attempt, privacy: .public))")
+            if !slow { break }
+        }
         let slow = VoiceText.runsTooSlowly(took: took, audio: sound)
-        VoiceAudio.log.notice("voice: supertonic made \(Int((sound * 1000).rounded()), privacy: .public) ms of sound in \(Int((took * 1000).rounded()), privacy: .public) ms\(slow ? ", too slow" : "", privacy: .public)")
         try VoiceModels.write(slow ? .slow : .ready, at: readyMark, revision: revision)
         if slow { throw Failure.slow }
         return (took, sound)

@@ -1634,7 +1634,10 @@ of 3.15 GB. It lives in the data folder, `voice-models/supertonic-3`
 (resuming a `.partial`, refetching a file whose size is wrong); then
 Wortel loads them and makes a sentence, timed, and only if it has sound
 and took no more than half as long as the sound (`VoiceText.runsTooSlowly`)
-does it write `wortel-ready` with the revision in it; slower, the mark
+does it write `wortel-ready` with the revision in it. A slow sentence is
+made again, two seconds later, up to three in all (`VoiceText.readyCheckTries`),
+and the fastest counts: a build running beside it can make one slow. Slower
+every time, the mark
 says so (`VoiceModels.Mark`), the engine isn't used, and the row says it
 runs too slowly on this Mac right now, which a nearly full disk can
 cause, with Try Again (2026-12-12; measured: the sentence's 3.3 s of sound
@@ -3360,21 +3363,43 @@ Supertonic's, "Supertonic 3", above). Remove puts it in the Trash.
 The mark means it works at speed: after loading, it decodes 2 s of
 silence, timed. On this Mac that took 158 to 161 ms on the Neural Engine
 and 528 to 539 ms on the CPU alone. If it takes more than half the
-audio's length (`VoiceText.runsTooSlowly`), the mark says slow instead,
+audio's length (`VoiceText.runsTooSlowly`) three times running, two
+seconds apart (`VoiceText.readyCheckTries`; one slow check on a Mac busy
+with a build is taken again), the mark says slow instead,
 the row says "It runs too slowly on this Mac right now, which a nearly
 full disk can cause. Free some space, then try again." with Try Again
 and Remove, and no call is handed to it. Supertonic's mark is written the
 same way, after a timed sentence (`VoiceSupertonicModel.prepare`).
 
-**Falling behind in a call.** Every 5 s of audio it has decoded, the time
-that took is checked the same way; two checks in a row over half and the
-recogniser ends as fallen behind. The call then goes back to the
-recogniser it would otherwise use, through the same path as any end of
-hearing ("Hearing again", above), without trying Nemotron again in that
-call, and the card's hearing line says "Nemotron fell behind". Tried in a
-harness by slowing each decoding step by 150 ms: it ended 10.6 s in, at
-105% of the audio's time; at its own speed it kept up at 20% (Neural
-Engine) and 33% (CPU alone). The card's path was not seen in a call.
+**Falling behind in a call.** What the person feels is how late the
+words are, so that is what is checked: after each decoding step, how much
+audio is waiting in the feed for the next (`VoiceText.LagWatch`). A model
+that keeps up leaves about a step's worth, whatever share of the audio's
+time it takes; one slower than the audio leaves more at every step,
+without end. More than 2 s waiting at every step for 5 s
+(`VoiceText.behindLag`, `behindFor`) and the recogniser ends as fallen
+behind. The call then goes back to the recogniser it would otherwise use,
+through the same path as any end of hearing ("Hearing again", above),
+without trying Nemotron again in that call, and the card's hearing line
+says "Nemotron fell behind". The stop line ends with the audio waiting
+after a step (median, 90th, most).
+
+Until 2026-12-12 it checked the decoding time instead, every 5 s of audio,
+and ended at two checks in a row over half the audio's time. That ended
+Nemotron twice in one evening of the owner's calls on a Mac busy with
+builds and replays: 2,766, 2,615 and 3,164 ms per 5 s, while the call's own
+line said decoding took 44 to 48% of the audio's time overall and each
+word came back 0.51 s after its end (median, 0.59 s at the 90th). It was
+keeping up; the calls got worse after the fall back to speech recognition.
+In the harness (the app's recogniser, a recording fed in real time, each
+step made to take a set share of the audio's time): made to take 65%, a
+whole 489 s call (70% overall, with the finals), and 45%, a whole 247 s
+call (52%), it never ended, with at most 0.40 and 0.20 s waiting after a
+step; the old check would have ended both. At 1.2 times the audio's time
+it ended 21.4 s into the call, at twice 11.4 s, with 3.0 and 5.4 s
+waiting by then. A model that never returns from a step
+isn't caught: the check comes at a step's end. The card's path was not
+seen in a call.
 
 **A call with it.** Nemotron is chosen, and its model is ready: the call
 starts at once with the recogniser it would otherwise use, loads Nemotron

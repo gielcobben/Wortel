@@ -3671,8 +3671,9 @@ extension VoiceText {
     /// Whether a model runs too slowly to use: it took `took` seconds over
     /// `audio` seconds of sound (heard, or made), more than
     /// `modelSlowRatio` of it. Its check when it is made ready
-    /// (`VoiceNemotronModel.prepare`, `VoiceSupertonicModel.prepare`), and
-    /// Nemotron's every few seconds of a call (`NemotronRecogniser`).
+    /// (`VoiceNemotronModel.prepare`, `VoiceSupertonicModel.prepare`),
+    /// taken again when it says slow (`readyCheckTries`). Not in a call:
+    /// there the question is how late the words are (`LagWatch`).
     static func runsTooSlowly(took: Double, audio: Double) -> Bool {
         audio > 0 && took > audio * modelSlowRatio
     }
@@ -3685,9 +3686,62 @@ extension VoiceText {
     /// same work took about 25 times the CPU it takes now, and Nemotron's
     /// results came seconds late; that state wasn't measured as a ratio
     /// and can't be made again on purpose. Half is clear of all that keeps
-    /// up, and well short of falling behind, which a model at it would
-    /// soon do on a busy Mac.
+    /// up, for a check made once on a quiet moment. In a call it isn't
+    /// falling behind: on 2026-12-12 Nemotron decoded at 44 to 48% of the
+    /// audio's time on a Mac loaded by builds, gave each word back 0.51 s
+    /// after its end (median, 0.59 s at the 90th), and kept up, and the
+    /// in-call check that used this ratio ended it twice in one evening.
     static let modelSlowRatio = 0.5
+
+    /// How many times a ready check that says slow is made in all, a pause
+    /// of `readyCheckPause` between, before the model is marked slow: a
+    /// build or a replay running beside it made one check slow that the
+    /// next wasn't (2026-12-12). The fastest is kept.
+    static let readyCheckTries = 3
+    static let readyCheckPause: TimeInterval = 2
+
+    /// Whether a recogniser in a call has fallen behind
+    /// (`NemotronRecogniser`): how late its words are, which is what the
+    /// person hears. After each step it is told the audio waiting to be
+    /// given it (`note(lag:at:)`, seconds of audio, at seconds of the
+    /// clock). A model that keeps up has about a step's worth waiting,
+    /// whatever its share of the audio's time: Nemotron at 45 to 65% of
+    /// it, a tenth of a second. One slower than the audio has more waiting
+    /// at every step than the one before, without end. So it has fallen
+    /// behind once more than `behindLag` has been waiting at every step
+    /// for `behindFor`: a moment the Mac stalls (a second or two) is caught
+    /// up within it, and the words came late only then. Checked at the end
+    /// of each step, so a step that runs long ends it at its end, never
+    /// during it: a model that never returns is not caught here.
+    struct LagWatch {
+        /// Since when (the clock's seconds) every step has had more than
+        /// `behindLag` waiting; nil when the last had less.
+        private(set) var overSince: Double?
+
+        /// True once it has fallen behind.
+        mutating func note(lag: Double, at now: Double) -> Bool {
+            guard lag > VoiceText.behindLag else {
+                overSince = nil
+                return false
+            }
+            let since = overSince ?? now
+            overSince = since
+            return now - since >= VoiceText.behindFor
+        }
+    }
+
+    /// Two seconds of audio waiting: the words on the card and the turn's
+    /// end come two seconds late, which the person feels; a step of a
+    /// model that keeps up leaves a tenth.
+    static let behindLag: Double = 2
+    /// Five seconds of it: longer than a stall of the Mac that it catches
+    /// up from (a model at half the audio's time works off a 2 s backlog
+    /// in 1 s, and is under `behindLag` from the next step). A model
+    /// slower than the audio, r its time over the audio's, has `behindLag`
+    /// waiting after about `behindLag` / (1 - 1 / r) seconds, and is ended
+    /// `behindFor` after, at the end of the step then under way: about 17
+    /// s and a step into a call at 1.2 times, 9 s and a step at twice.
+    static let behindFor: Double = 5
 
     // MARK: - Taking over
 

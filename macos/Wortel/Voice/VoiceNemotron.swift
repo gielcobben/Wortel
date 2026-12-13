@@ -74,16 +74,16 @@ final class NemotronRecogniser: VoiceRecogniser {
     private var finals = (asked: 0, own: 0)
     /// Samples dropped by `forget`.
     private var forgotten = 0
-    /// Whether it keeps up, checked as it goes: the time the model took
-    /// over the audio it was given, every `checkEvery` seconds of it
-    /// (`VoiceText.runsTooSlowly`), and how many such stretches in a row
-    /// were too slow. Two, and it has fallen behind: it ends, and the call
-    /// hears with another (`VoiceCall.hearingEnded`).
-    private var work: (took: Double, heard: Int) = (0, 0)
-    private var slowChecks = 0
-    /// The same over the whole of it, for its line at the stop.
+    /// Whether it keeps up, checked after every step: how much audio is
+    /// waiting in the feed once the model has decoded what it was given
+    /// (`VoiceText.LagWatch`). More than two seconds at every step for five
+    /// seconds, and it has fallen behind: it ends, and the call hears with
+    /// another (`VoiceCall.hearingEnded`).
+    private var lagWatch = VoiceText.LagWatch()
+    private var lags: [Double] = []
+    /// The time the model took over the audio it was given, for its line at
+    /// the stop.
     private var worked: (took: Double, heard: Int) = (0, 0)
-    static let checkEvery = 5.0
     /// `onEnded`'s words when it couldn't keep up.
     static let fellBehind = "fell behind"
     /// The last recogniser's line, for the replay to print.
@@ -182,7 +182,7 @@ final class NemotronRecogniser: VoiceRecogniser {
                 do {
                     try await manager.appendAudio(buffer)
                     given += fresh
-                    work.heard += fresh
+                    worked.heard += fresh
                 } catch {
                     return end("audio not taken")
                 }
@@ -198,9 +198,14 @@ final class NemotronRecogniser: VoiceRecogniser {
             } catch {
                 return end("decoding failed")
             }
-            work.took += Date().timeIntervalSince(decoding)
+            worked.took += Date().timeIntervalSince(decoding)
             if stopped { break }
-            if keptUp() == false { return end(Self.fellBehind) }
+            let lag = feed.waiting / Self.rate
+            lags.append(lag)
+            if lagWatch.note(lag: lag, at: Date().timeIntervalSinceReferenceDate) {
+                VoiceAudio.log.notice("nemotron: \(VoiceListener.ms(lag), privacy: .public) of audio waiting at every step for \(Int(VoiceText.behindFor), privacy: .public) s")
+                return end(Self.fellBehind)
+            }
             let new = await manager.consumeTokenTimings()
             take(new)
             for token in new where token.token.contains(where: { $0.isLetter || $0.isNumber }) {
@@ -243,7 +248,7 @@ final class NemotronRecogniser: VoiceRecogniser {
         if forgetAt == nil, let span = span() {
             hand(isFinal: true, text: text, span: span)
         }
-        work.took += Date().timeIntervalSince(began)
+        worked.took += Date().timeIntervalSince(began)
         let took = Int((Date().timeIntervalSince(began) * 1000).rounded())
         finishing.append(Double(took))
         if why == "own" { finals.own += 1 } else { finals.asked += 1 }
@@ -252,37 +257,22 @@ final class NemotronRecogniser: VoiceRecogniser {
         answer(through: given, error: nil)
     }
 
-    /// Whether it kept up over the last `checkEvery` seconds of audio
-    /// given it, once that much has come; nil until then. False the second
-    /// time in a row it didn't: one slow stretch can be a busy moment.
-    private func keptUp() -> Bool? {
-        let heard = Double(work.heard) / Self.rate
-        guard heard >= Self.checkEvery else { return nil }
-        let slow = VoiceText.runsTooSlowly(took: work.took, audio: heard)
-        if slow {
-            let took = Int((work.took * 1000).rounded())
-            VoiceAudio.log.notice("nemotron: \(took, privacy: .public) ms decoding \(Int(heard), privacy: .public) s of audio, too slow")
-        }
-        worked = (worked.took + work.took, worked.heard + work.heard)
-        work = (0, 0)
-        slowChecks = slow ? slowChecks + 1 : 0
-        return slowChecks < 2
-    }
-
     /// "N finals asked for, N of its own, finishing a stretch median N ms,
     /// max N ms; a word given back N s after its end, median, N s at the
     /// 90th, N s at most; N s forgotten; decoding took N% of the audio's
-    /// time." The last is its pace: over 50% (`VoiceText.runsTooSlowly`)
-    /// in two checks running, and it ends as fallen behind (`keptUp`).
+    /// time; audio waiting after a step N s, median, N s at the 90th, N s
+    /// at most." The last is what ends it as fallen behind
+    /// (`VoiceText.LagWatch`).
     private func summarise() -> String {
         func at(_ values: [Double], _ part: Double) -> Double {
             let sorted = values.sorted()
             return sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * part))]
         }
-        return String(format: "%d finals asked for, %d of its own, finishing a stretch median %.0f ms, max %.0f ms; a word given back %.2f s after its end, median, %.2f s at the 90th, %.2f s at most; %.2f s forgotten; decoding took %.0f%% of the audio's time",
+        return String(format: "%d finals asked for, %d of its own, finishing a stretch median %.0f ms, max %.0f ms; a word given back %.2f s after its end, median, %.2f s at the 90th, %.2f s at most; %.2f s forgotten; decoding took %.0f%% of the audio's time; audio waiting after a step %.2f s, median, %.2f s at the 90th, %.2f s at most",
                       finals.asked, finals.own, at(finishing, 0.5), finishing.max() ?? 0, at(behind, 0.5), at(behind, 0.9), behind.max() ?? 0,
                       Double(forgotten) / Self.rate,
-                      worked.heard > 0 ? worked.took / (Double(worked.heard) / Self.rate) * 100 : 0)
+                      worked.heard > 0 ? worked.took / (Double(worked.heard) / Self.rate) * 100 : 0,
+                      at(lags, 0.5), at(lags, 0.9), lags.max() ?? 0)
     }
 
     private func newStretch() {
@@ -363,6 +353,9 @@ final class NemotronRecogniser: VoiceRecogniser {
                 }
             }
         }
+
+        /// Main: how many samples are waiting for the next take.
+        var waiting: Double { Double(held.withLock { $0.samples.count }) }
 
         /// Main: everything added since the last take, into `samples`,
         /// whose earlier contents go and whose room the feed takes over.
@@ -451,21 +444,29 @@ enum VoiceNemotronModel {
     /// this Mac's Neural Engine (7 s measured, once; kept by the system),
     /// and silence is decoded, half a second to warm it, then `checkSeconds`
     /// timed. Marked ready when it took no more than half that time, else
-    /// marked slow and said so (`VoiceText.runsTooSlowly`): a Mac whose
-    /// Neural Engine Core ML won't use (a full disk did that) runs it on the
-    /// CPU, where it falls seconds behind a call. Returns the time taken.
+    /// timed again, up to `VoiceText.readyCheckTries` in all, and marked
+    /// slow and said so only when every one was (`VoiceText.runsTooSlowly`):
+    /// a Mac whose Neural Engine Core ML won't use (a full disk did that)
+    /// runs it on the CPU, where it falls seconds behind a call. Returns
+    /// the fastest time taken.
     @discardableResult
     static func prepare() async throws -> Double {
         _ = configured
         let manager = try await load(language: .en, ready: false)
         defer { Task { await manager.cleanup() } }
         try await decodeSilence(manager, seconds: 0.5)
-        try await manager.reset()
-        let began = Date()
-        try await decodeSilence(manager, seconds: checkSeconds)
-        let took = Date().timeIntervalSince(began)
+        var took = Double.infinity
+        for attempt in 1...VoiceText.readyCheckTries {
+            if attempt > 1 { try await Task.sleep(for: .seconds(VoiceText.readyCheckPause)) }
+            try await manager.reset()
+            let began = Date()
+            try await decodeSilence(manager, seconds: checkSeconds)
+            took = min(took, Date().timeIntervalSince(began))
+            let slow = VoiceText.runsTooSlowly(took: took, audio: checkSeconds)
+            VoiceAudio.log.notice("nemotron: \(Int(checkSeconds), privacy: .public) s of silence decoded in \(Int((took * 1000).rounded()), privacy: .public) ms\(slow ? ", too slow" : "", privacy: .public) (check \(attempt, privacy: .public))")
+            if !slow { break }
+        }
         let slow = VoiceText.runsTooSlowly(took: took, audio: checkSeconds)
-        VoiceAudio.log.notice("nemotron: \(Int(checkSeconds), privacy: .public) s of silence decoded in \(Int((took * 1000).rounded()), privacy: .public) ms\(slow ? ", too slow" : "", privacy: .public)")
         try VoiceModels.write(slow ? .slow : .ready, at: readyMark, revision: revision)
         if slow { throw Failure.slow }
         return took

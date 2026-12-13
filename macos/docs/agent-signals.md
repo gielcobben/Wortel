@@ -155,14 +155,25 @@ failed". The script, `sh` with `head` and `mv` only, exits at once without
 `WORTEL_SESSION_ID` or for a nested `claude -p` (`CLAUDE_CODE_ENTRYPOINT`
 `sdk-cli`, which the voice call's own mind is, its environment also stripped
 of `WORTEL_SESSION_ID`); otherwise it copies at most 1 MB of its input into
-`agent-hooks/` and renames it to `stop-<session>-<CLAUDE_PID>-<its pid>.json`.
+`agent-hooks/` and renames it to `stop-<session>-<CLAUDE_PID>.json`, one
+name per Claude Code process, which its next Stop replaces: with no inbox
+reading (the installed app, sharing this Mac's data folder, has none, and
+shells a Debug build made live on in the keeper) a file per Stop kept every
+answer's text on disk until the next Debug launch (2026-12-13 review).
 It prints nothing and always exits 0, also with the folder missing. Measured
 over 100 runs on a captured input: 9.5 ms median, 12.6 ms at worst, of which
 an empty `sh` is 4.7 ms. The app watches the folder (a file-system event
 source, no timer), believes a record only from a live Claude Code whose
-environment carries that session's id and which has its own process file,
-decodes `last_assistant_message` and the running `background_tasks`, deletes
-every record once read, and sweeps those older than its launch unread.
+environment carries that session's id, which has its own process file, and
+which is the session's own Claude Code, the one nearest its shell
+(`AgentLiveness.locate`; a `claude` started from inside it or a teammate's
+carries the same id and entrypoint). That is by pid, not by the record's
+`session_id`, which a `/clear` or `/resume` changes under the same process.
+It decodes `last_assistant_message`, trimmed and cut to 6000 characters as
+the transcript's last message is so the two compare equal, and the running
+`background_tasks`; renames each record aside before reading it, so a Stop
+replacing it meanwhile is a new file, deletes it once read, and sweeps those
+older than its launch unread.
 
 Measured with a stand-in plugin on 2.1.346 (2026-12-12): `Stop` fires when
 the answer is written, also while background work runs, and again when
@@ -177,8 +188,16 @@ nothing at start and is listed in `/plugin` (inline) and `/hooks`.
 
 What it drives is the voice call's and the callback's news alone: OSC 7501
 stays the only authority on busy, needs-you and done, and the sidebar, dots
-and notifications don't read it. A shell opened before the hook was installed
-has no hook: its sessions keep the reports' looks and the transcript watch.
+and notifications don't read it. It only makes that news sooner: the
+reports' looks and the transcript watch go on beside it, for every session
+with a call on or a callback armed, and each answer is taken once, from
+whichever comes first (the call by its message, `heldAnswerTold`; the
+callback is used up when it rings). A record cut at 1 MB, refused, or never
+written then costs a moment, not the answer. Before 2026-12-13 a session
+whose Claude Code had given one record stopped being looked at, and one
+record lost lost that answer. The hook's messages matched the transcript's
+last message in 15 of 15 Stops whose transcript was still there (the other
+3 were gone), so a message is not told twice.
 
 **A person's own `CLAUDE_CODE_PLUGIN_DIRS`.** Not kept, and not added to. The
 app inherits nothing of it: `InheritedEnvironment` scrubs every `CLAUDE_CODE_`
@@ -189,13 +208,13 @@ folder (the installed app's, a test copy's), whose hook would then run in
 every shell here; a person's own setting lives in their rc files, which the
 scrub can't touch. An `export CLAUDE_CODE_PLUGIN_DIRS=...` there is run by
 the login shell after Wortel set the variable, so it wins: that session's
-Claude Code has no Wortel hook, and the voice call falls back to hearing the
-transcript. The log says so: `callback: hearing the transcript of N
-sessions, no hook record from this one's Claude Code`. A record that reaches
+Claude Code has no Wortel hook, and the voice call has the transcript alone.
+The log says so: `callback: hearing the transcript of N sessions, no hook
+record from this one's Claude Code` (`with hook records` once one came). A record that reaches
 the folder and is dropped says why at debug level (`hooks: a record
 refused, ...`: made before this launch, its process carries no Wortel
-session or another one's, it is not a Claude Code with a process file, not
-a Stop Wortel can read, its session is gone, or its session is not running
+session or another one's, it is not a Claude Code with a process file, it
+is not the session's own Claude Code, not a Stop Wortel can read, its session is gone, or its session is not running
 Claude Code by Wortel's marker, as when `claude` runs under a relay or was
 typed after `clear;` on one line). **Open, for the phase that reaches
 everyone:** add Wortel's folder from the shell integration, after the rc

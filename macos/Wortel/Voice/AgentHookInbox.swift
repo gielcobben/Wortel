@@ -9,10 +9,16 @@ import Foundation
 /// and whose Claude Code is the process that wrote it: the pid in its name
 /// is alive, carries this session's `WORTEL_SESSION_ID` in its environment
 /// (`ProcessTable.sessionTag`, set at exec, so nothing can claim another
-/// session's), and has Claude Code's own process file. Only the fields used
-/// are decoded; every record is deleted once read, believed or not. Records
-/// left from before this launch are swept unread: they are the state of a
-/// turn long told, never news.
+/// session's), has Claude Code's own process file, and is the session's own
+/// Claude Code, nearest its shell (`AgentHooks.isOwnClaude`). Only the
+/// fields used are decoded; every record is renamed aside, then read and
+/// deleted, believed or not. Records left from before this launch are swept
+/// unread: they are the state of a turn long told, never news.
+///
+/// The hook only makes news sooner: the transcript is heard as well
+/// (`VoiceCallback.watchTranscripts`), and the call and the callback each
+/// take an answer once, from whichever comes first. A record lost (cut at
+/// 1 MB, refused, never written) then costs a moment, not the answer.
 @available(macOS 26.0, *)
 @MainActor
 final class AgentHookInbox {
@@ -23,9 +29,9 @@ final class AgentHookInbox {
     private weak var manager: SessionManager?
     private var reading = false
     private var readAgain = false
-    /// The Claude Code process each session's hook records came from: a
-    /// session with one uses the hook, and the transcript is not looked
-    /// in for the same news (`usesHook`).
+    /// The Claude Code process each session's hook records came from, for
+    /// the log: a session heard by its transcript says whether its Claude
+    /// Code has given a hook record (`usesHook`).
     private var hookedPID: [Session.ID: pid_t] = [:]
 
     func start(manager: SessionManager, folder: URL = AgentHooks.recordsFolder) {
@@ -80,7 +86,11 @@ final class AgentHookInbox {
                 for name in ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() {
                     // A part being written, or anything else: not a record.
                     guard let parsed = AgentHooks.parseName(name) else { continue }
-                    let url = folder.appendingPathComponent(name)
+                    // Renamed aside first: the hook overwrites a record by
+                    // its name at its next Stop, and that one, landing
+                    // between the read and the delete, would go unread.
+                    let url = folder.appendingPathComponent(AgentHooks.takenPrefix + name)
+                    guard rename(folder.appendingPathComponent(name).path, url.path) == 0 else { continue }
                     let made = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
                     let data = try? Data(contentsOf: url)
                     try? fm.removeItem(at: url)
@@ -114,6 +124,9 @@ final class AgentHookInbox {
             return refuse(.noSession)
         }
         guard session.runningAgent == "claude" else { return refuse(.otherAgent) }
+        let located = AgentLiveness.locate(agent: "claude", shellPID: session.runningShellPID,
+                                           table: GhosttyRuntime.recentProcessTable())
+        guard AgentHooks.isOwnClaude(pid: record.pid, located: located) else { return refuse(.notOwnClaude) }
         guard let stop = record.stop else { return refuse(.unreadable) }
         hookedPID[session.id] = record.pid
         VoiceAudio.log.notice("hooks: an answer written, \(stop.running, privacy: .public) background pieces running, message \(stop.message == nil ? "none" : "read", privacy: .public)")

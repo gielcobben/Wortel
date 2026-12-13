@@ -47,14 +47,44 @@ final class AgentHooksTests: XCTestCase {
         XCTAssertNil(AgentHooks.decodeStop(stopInput().prefix(40)))
     }
 
+    /// A long answer (the hook gives up to 1 MB) is cut as the transcript's
+    /// last message is, so the two are the same text and the call tells it
+    /// once: by the hook while work runs, then not again at the turn's end
+    /// or when the transcript shows it.
+    func testALongAnswerIsCutAsTheTranscriptsIs() throws {
+        let long = String(repeating: "word ", count: 3000) + "end"
+        let hook = try XCTUnwrap(AgentHooks.decodeStop(stopInput(message: long, tasks: [subagent]))?.message)
+        XCTAssertEqual(hook, VoiceText.cut(long))
+        XCTAssertLessThan(hook.count, long.count)
+        let line = try JSONSerialization.data(withJSONObject: [
+            "type": "assistant",
+            "message": ["role": "assistant", "content": [["type": "text", "text": long]]],
+        ] as [String: Any])
+        let transcript = try XCTUnwrap(VoiceText.lastClaudeMessage(line + Data("\n".utf8)))
+        XCTAssertEqual(hook, transcript)
+        // Told by the hook, then neither the transcript nor the turn's end
+        // tells it again.
+        XCTAssertTrue(VoiceText.tellsHookAnswer(running: 1, message: hook, told: nil))
+        XCTAssertFalse(VoiceText.tellsAnswerFound(endedAt: Date(), agents: 1, callSince: Date().addingTimeInterval(-60),
+                                                  message: transcript, told: hook))
+        XCTAssertFalse(VoiceText.turnDoneUpdate(message: transcript, toldWhileHeld: hook).contains("Its last message"))
+        // The other way round: found in the transcript first, the hook's is
+        // not told again.
+        XCTAssertFalse(VoiceText.tellsHookAnswer(running: 1, message: hook, told: transcript))
+    }
+
     func testARecordNamesItsSessionAndProcess() {
-        let parsed = AgentHooks.parseName("stop-\(session.uuidString)-4242-777.json")
+        let parsed = AgentHooks.parseName("stop-\(session.uuidString)-4242.json")
         XCTAssertEqual(parsed?.session, session)
         XCTAssertEqual(parsed?.pid, 4242)
         XCTAssertNil(AgentHooks.parseName(".part-777"))
-        XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)-4242.json"))
-        XCTAssertNil(AgentHooks.parseName("stop-not-a-session-4242-777.json"))
-        XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)--1-777.json"))
+        XCTAssertNil(AgentHooks.parseName(".taken-stop-\(session.uuidString)-4242.json"))
+        // The name an earlier build's hook gave, one per Stop: not read.
+        XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)-4242-777.json"))
+        XCTAssertNil(AgentHooks.parseName("stop-not-a-session-4242.json"))
+        XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)--1.json"))
+        XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)-0.json"))
+        XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)x4242.json"))
         // Believed only from this session's own Claude Code, and each
         // refusal says which check failed.
         let launch = Date()
@@ -71,9 +101,30 @@ final class AgentHooksTests: XCTestCase {
         XCTAssertEqual(refusal(tag: session, isClaude: false), .notClaude)
         XCTAssertEqual(refusal(tag: session, stop: nil), .unreadable)
         _ = stop
-        for why in [AgentHooks.Refusal.old, .notTagged, .otherSession, .notClaude, .unreadable, .noSession, .otherAgent] {
+        for why in [AgentHooks.Refusal.old, .notTagged, .otherSession, .notClaude, .notOwnClaude, .unreadable, .noSession, .otherAgent] {
             XCTAssertFalse(why.rawValue.contains("\u{2014}") || why.rawValue.contains("\u{2013}"))
         }
+    }
+
+    /// Only the session's own Claude Code, the one nearest its shell, is
+    /// believed: a `claude` started from inside it, or a teammate's,
+    /// carries the same session id and entrypoint but is another process.
+    /// After a `/clear` or `/resume` it is the same process, still believed.
+    func testOnlyTheSessionsOwnClaudeCodeIsBelieved() {
+        XCTAssertTrue(AgentHooks.isOwnClaude(pid: 4242, located: .running(4242)))
+        XCTAssertFalse(AgentHooks.isOwnClaude(pid: 5151, located: .running(4242)))
+        XCTAssertFalse(AgentHooks.isOwnClaude(pid: 4242, located: .gone))
+        // A process table that can't be read claims nothing.
+        XCTAssertTrue(AgentHooks.isOwnClaude(pid: 4242, located: .unknown))
+        // In a table: the shell, its Claude Code, and a `claude` that one
+        // started. Both have process files; the nearest is the session's.
+        func entry(_ pid: pid_t, _ ppid: pid_t, _ name: String) -> ProcessEntry {
+            ProcessEntry(pid: pid, ppid: ppid, pgid: pid, uid: 501, name: name, startedAt: Date())
+        }
+        let table = [entry(100, 1, "zsh"), entry(4242, 100, "claude"), entry(4300, 4242, "zsh"), entry(5151, 4300, "claude")]
+        let located = AgentLiveness.locate(agent: "claude", shellPID: 100, table: table, isTheAgent: { _ in true })
+        XCTAssertTrue(AgentHooks.isOwnClaude(pid: 4242, located: located))
+        XCTAssertFalse(AgentHooks.isOwnClaude(pid: 5151, located: located))
     }
 
     func testARecordFromBeforeLaunchIsNotNews() throws {
@@ -81,12 +132,13 @@ final class AgentHooksTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let old = dir.appendingPathComponent("stop-\(session.uuidString)-4242-1.json")
+        let old = dir.appendingPathComponent("stop-\(session.uuidString)-4241.json")
         let part = dir.appendingPathComponent(".part-2")
-        let new = dir.appendingPathComponent("stop-\(session.uuidString)-4242-3.json")
+        let taken = dir.appendingPathComponent(".taken-stop-\(session.uuidString)-4240.json")
+        let new = dir.appendingPathComponent("stop-\(session.uuidString)-4242.json")
         let other = dir.appendingPathComponent("notes.txt")
-        for url in [old, part, new, other] { try Data("{}".utf8).write(to: url) }
-        for url in [old, part, other] {
+        for url in [old, part, taken, new, other] { try Data("{}".utf8).write(to: url) }
+        for url in [old, part, taken, other] {
             try FileManager.default.setAttributes([.modificationDate: launch.addingTimeInterval(-60)], ofItemAtPath: url.path)
         }
         try FileManager.default.setAttributes([.modificationDate: launch.addingTimeInterval(1)], ofItemAtPath: new.path)
@@ -128,7 +180,7 @@ final class AgentHooksTests: XCTestCase {
         let script = dir.appendingPathComponent("plugin/hooks/stop.sh")
         let input = stopInput(tasks: [subagent])
 
-        func run(_ environment: [String: String]) throws -> (status: Int32, output: Data) {
+        func run(_ environment: [String: String], feeding: Data? = nil) throws -> (status: Int32, output: Data) {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             process.arguments = [script.path]
@@ -138,7 +190,7 @@ final class AgentHooksTests: XCTestCase {
             process.standardOutput = stdout
             process.standardError = stdout
             try process.run()
-            stdin.fileHandleForWriting.write(input)
+            stdin.fileHandleForWriting.write(feeding ?? input)
             try stdin.fileHandleForWriting.close()
             process.waitUntilExit()
             return (process.terminationStatus, stdout.fileHandleForReading.readDataToEndOfFile())
@@ -151,6 +203,17 @@ final class AgentHooksTests: XCTestCase {
         XCTAssertEqual(names.count, 1)
         XCTAssertEqual(AgentHooks.parseName(names[0])?.pid, 4242)
         XCTAssertEqual(try Data(contentsOf: records.appendingPathComponent(names[0])), input)
+
+        // The next Stop of the same Claude Code, with nothing reading the
+        // folder (the installed app has no inbox): the record is replaced,
+        // never a second one.
+        let later = stopInput(message: "Later.")
+        result = try run(mine, feeding: later)
+        XCTAssertEqual(result.status, 0)
+        names = try FileManager.default.contentsOfDirectory(atPath: records.path)
+        XCTAssertEqual(names.count, 1)
+        XCTAssertEqual(try Data(contentsOf: records.appendingPathComponent(names[0])), later)
+        result = try run(mine)
 
         // A nested `claude -p`, a shell outside Wortel: nothing.
         var nested = mine

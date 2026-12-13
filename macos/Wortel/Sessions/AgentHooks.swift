@@ -32,8 +32,16 @@ enum AgentHooks {
     /// Claude Code's variable for extra plugin folders, `:`-separated.
     static let pluginDirsVariable = "CLAUDE_CODE_PLUGIN_DIRS"
     static let pluginName = "wortel"
-    /// A record's file name: `stop-<Wortel session>-<Claude pid>-<shell pid>.json`.
+    /// A record's file name: `stop-<Wortel session>-<Claude pid>.json`, one
+    /// for each Claude Code process, which its next Stop overwrites. Nothing
+    /// piles up while no inbox reads them: shells a Debug build made live on
+    /// in the keeper with the hook, and the installed app, which shares this
+    /// Mac's data folder, has no inbox; a file per Stop kept every answer's
+    /// text on disk until the next Debug launch (2026-12-13 review).
     static let recordPrefix = "stop-"
+    /// What the inbox renames a record to before reading it, so a Stop
+    /// that overwrites it meanwhile is a new file, never deleted unread.
+    static let takenPrefix = ".taken-"
     /// The most of the hook's input a record keeps: a longer one is cut,
     /// fails to parse and is dropped.
     static let recordLimit = 1 << 20
@@ -98,7 +106,7 @@ enum AgentHooks {
         [ -d "$d" ] || exit 0
         t="$d/.part-$$"
         head -c \(recordLimit) > "$t" || { rm -f "$t"; exit 0; }
-        mv -f "$t" "$d/\(recordPrefix)$WORTEL_SESSION_ID-$CLAUDE_PID-$$.json" || rm -f "$t"
+        mv -f "$t" "$d/\(recordPrefix)$WORTEL_SESSION_ID-$CLAUDE_PID.json" || rm -f "$t"
         exit 0
 
         """
@@ -172,10 +180,10 @@ enum AgentHooks {
     static func parseName(_ name: String) -> (session: UUID, pid: pid_t)? {
         guard name.hasPrefix(recordPrefix), name.hasSuffix(".json") else { return nil }
         let body = name.dropFirst(recordPrefix.count).dropLast(".json".count)
-        // A UUID is 36 characters, then -<pid>-<shell pid>.
-        guard body.count > 37, let session = UUID(uuidString: String(body.prefix(36))) else { return nil }
-        let rest = body.dropFirst(37).split(separator: "-", omittingEmptySubsequences: false)
-        guard rest.count == 2, let pid = pid_t(rest[0]), pid > 0, Int(rest[1]) != nil else { return nil }
+        // A UUID is 36 characters, then -<pid>.
+        guard body.count > 37, body.dropFirst(36).first == "-",
+              let session = UUID(uuidString: String(body.prefix(36))),
+              let pid = pid_t(body.dropFirst(37)), pid > 0 else { return nil }
         return (session, pid)
     }
 
@@ -189,18 +197,23 @@ enum AgentHooks {
     static func decodeStop(_ data: Data) -> Stop? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               (object["hook_event_name"] as? String) == "Stop" else { return nil }
-        let message = (object["last_assistant_message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Trimmed and cut as the transcript's last message is
+        // (`VoiceText.lastClaudeMessage`): the call tells the same answer
+        // once by comparing the two, and a message of up to 1 MB told
+        // whole would never equal the cut one, so it was told twice.
+        let message = (object["last_assistant_message"] as? String)
+            .map { VoiceText.cut($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         let running = (object["background_tasks"] as? [[String: Any]] ?? [])
             .filter { ($0["status"] as? String) == "running" }.count
         return Stop(message: message?.isEmpty == false ? message : nil, running: running)
     }
 
     /// Records left from before this launch, deleted unread, and parts a
-    /// killed hook left half written.
+    /// killed hook or a killed read left behind.
     static func sweep(folder: URL, before: Date) {
         let fm = FileManager.default
         let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in names where name.hasPrefix(recordPrefix) || name.hasPrefix(".part-") {
+        for name in names where name.hasPrefix(recordPrefix) || name.hasPrefix(".part-") || name.hasPrefix(takenPrefix) {
             let url = folder.appendingPathComponent(name)
             let made = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
             if !isNews(madeAt: made, launchedAt: before) { try? fm.removeItem(at: url) }
@@ -214,6 +227,7 @@ enum AgentHooks {
         case notTagged = "its process carries no Wortel session"
         case otherSession = "its process belongs to another session"
         case notClaude = "its process is not a Claude Code with a process file"
+        case notOwnClaude = "its process is not the session's own Claude Code"
         case unreadable = "not a Stop Wortel can read"
         case noSession = "its session is gone"
         case otherAgent = "its session is not running Claude Code"
@@ -229,6 +243,23 @@ enum AgentHooks {
         guard isClaude else { return .notClaude }
         guard stop != nil else { return .unreadable }
         return nil
+    }
+
+    /// Whether the record's process is the session's own Claude Code: the
+    /// one nearest its shell with a process file (`AgentLiveness.locate`),
+    /// not a `claude` started from inside it or a teammate's, which inherit
+    /// the session's id and Claude Code's `cli` entrypoint. By pid, not by
+    /// the record's `session_id`: a `/clear` or `/resume` changes the
+    /// conversation and keeps the process, and the session learns its new
+    /// conversation only at a turn's edge, as the Stop comes. A process
+    /// table that can't be read claims nothing; the checks made off main
+    /// stand.
+    static func isOwnClaude(pid: pid_t, located: AgentLiveness.Located) -> Bool {
+        switch located {
+        case .running(let own): own == pid
+        case .gone: false
+        case .unknown: true
+        }
     }
 
     /// Whether a record is news: made since this launch. One left from

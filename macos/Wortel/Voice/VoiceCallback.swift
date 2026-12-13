@@ -111,18 +111,14 @@ final class VoiceCallback {
         if let manager { self.manager = manager }
         armed[session.id] = Armed(session: session, since: Date())
         VoiceAudio.log.notice("callback: armed")
-        #if DEBUG
-        if AgentHookInbox.shared.usesHook(session) {
-            // The hook told of every answer; one a moment before counts.
-            if let stop = lastStop[session.id], let manager,
-               VoiceText.callbackAnswered(armedSince: armed[session.id]!.since, turnEndedAt: stop.at, held: false, heldSince: nil) {
-                VoiceAudio.log.notice("callback: an answer the hook told of a moment before")
-                reported(session, kind: .turnDone, body: stop.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "",
-                         manager: manager)
-            }
-            return
+        // An answer the hook told of a moment before counts; the look below
+        // then finds the callback used up.
+        if let stop = lastStop[session.id], let manager,
+           VoiceText.callbackAnswered(armedSince: armed[session.id]!.since, turnEndedAt: stop.at, held: false, heldSince: nil) {
+            VoiceAudio.log.notice("callback: an answer the hook told of a moment before")
+            reported(session, kind: .turnDone, body: stop.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "",
+                     manager: manager)
         }
-        #endif
         look(session, retry: false)
         watchTranscripts()
     }
@@ -163,9 +159,6 @@ final class VoiceCallback {
         self.manager = manager
         let call = VoiceCall.current.flatMap { $0.state == .ended || $0.state == .ringing ? nil : $0 }
         guard armed[session.id] != nil || call?.sessionIs(session) == true else { return }
-        #if DEBUG
-        if AgentHookInbox.shared.usesHook(session) { return watchTranscripts() }
-        #endif
         look(session, retry: true)
         // The agent may have just started, or moved to another
         // conversation: the transcript to hear follows it.
@@ -186,11 +179,12 @@ final class VoiceCallback {
             if let session = entry.session { wanted[session.id] = session }
         }
         if let session = call?.session { wanted[session.id] = session }
+        // Heard also when its Claude Code has the hook: the hook is only
+        // sooner, and a record lost (cut, refused, never written) would
+        // otherwise lose the answer. Each answer is taken once, from
+        // whichever comes first (`VoiceCall.heldAnswerTold`, the callback
+        // used up).
         wanted = wanted.filter { $0.value.runningAgent == "claude" }
-        #if DEBUG
-        // A session whose Claude Code has the hook is told by it.
-        wanted = wanted.filter { !AgentHookInbox.shared.usesHook($0.value) }
-        #endif
         for id in Array(watches.keys) where wanted[id] == nil {
             watches.removeValue(forKey: id)?.cancel()
         }
@@ -216,10 +210,7 @@ final class VoiceCallback {
     private func hear(_ session: Session, at url: URL?) {
         let id = session.id
         let call = VoiceCall.current.flatMap { $0.state == .ended || $0.state == .ringing ? nil : $0 }
-        var wanted = (armed[id] != nil || call?.sessionIs(session) == true) && session.runningAgent == "claude"
-        #if DEBUG
-        if AgentHookInbox.shared.usesHook(session) { wanted = false }
-        #endif
+        let wanted = (armed[id] != nil || call?.sessionIs(session) == true) && session.runningAgent == "claude"
         guard wanted, let url else {
             watches.removeValue(forKey: id)?.cancel()
             return
@@ -236,7 +227,8 @@ final class VoiceCallback {
         })
         // Said, so a hook that never answered (an rc file's own
         // CLAUDE_CODE_PLUGIN_DIRS, a shell opened before the hook) shows.
-        VoiceAudio.log.notice("callback: hearing the transcript of \(self.watches.count, privacy: .public) sessions, no hook record from this one's Claude Code")
+        let hooked = AgentHookInbox.shared.usesHook(session)
+        VoiceAudio.log.notice("callback: hearing the transcript of \(self.watches.count, privacy: .public) sessions, \(hooked ? "with hook records" : "no hook record", privacy: .public) from this one's Claude Code")
     }
 
     /// The answer has landed while work it started goes on: a held `done`

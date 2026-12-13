@@ -650,8 +650,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   conversation, agents are left, and the session reads busy with nothing
   held, `<session_state>` and `check_agent` say it has answered
   (`VoiceText.ClaudeActivity.ended`, `heldAnswerState`) and give its last
-  message. The update when it answers still comes only by the `done`
-  path, so in such a turn the voice is not told the moment it answers.
+  message. The voice is told the moment it answers, once: from the
+  transcript (`VoiceCall.answeredInTranscript`, heard by
+  `VoiceTranscriptWatch`) and, in a Debug build, sooner from Claude Code's
+  Stop hook (`VoiceCall.answeredByHook`), whichever comes first.
 - Timing, once a turn, to the `voice-call` log category ("timing:" lines): gate
   to first words, how far the recogniser runs behind the audio (what was fed
   less the end of each result: for `SpeechTranscriber` a guess's end is the
@@ -3684,9 +3686,10 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   while background work still runs (`VoiceCall.answeredByHook`,
   `VoiceText.tellsHookAnswer`, `heldAnswerTold`), and with none says
   nothing, since Claude Code's `done` comes within milliseconds and tells
-  it. A session whose Claude Code has given a hook record in this run of it
-  (`AgentHookInbox.usesHook`) skips the transcript looks and watch; the
-  last answer is kept, so a callback armed a moment after it still rings.
+  it. The transcript looks and watch go on beside it, so a record lost
+  (cut, refused, never written) costs a moment and not the answer; each
+  answer is taken once, from whichever comes first. The last answer is
+  kept, so a callback armed a moment after it still rings.
   Logged as `hooks: an answer written, N background pieces running` and
   `callback: an answer the hook told of`. It rings as for a finished turn when the
   turn ended after the arming (the transcript's `turn_duration` line;

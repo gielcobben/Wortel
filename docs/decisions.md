@@ -1332,6 +1332,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   7501 staying the authority on busy, needs-you and done; a nested
   `claude -p`, the voice's own mind included, leaves nothing. The
   transcript watch stays as the fallback for shells without it.
+  2026-12-13, after a review: the hook only makes news sooner. The
+  transcript is heard beside it while a call is on or a callback armed,
+  and each answer is taken once, so a record lost no longer loses the
+  answer (narrower, re-enabling the watch on a refusal, was weighed: it
+  missed a record never written). "The session's own Claude Code" is by
+  pid, the one nearest its shell, not by the record's conversation id,
+  which `/clear` and `/resume` change. A record is one file per Claude
+  Code process, replaced at each Stop, so nothing piles up while the
+  installed app, which has no inbox, runs.
 - **2026-12-12. A voice call and an armed callback hear the transcript
   being written.** A turn that never had words ends with no report at
   all, and a live call missed one at 23:42. While a call is on with a

@@ -5402,3 +5402,28 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   code, no sound file. No ready tone on a call Wortel rang or that opens
   with what happened: its first words say the same.
   `macos/docs/voice-call.md`, "Two tones: ready and hang-up".
+
+
+**2026-12-13. Smart Turn makes a pause it is sure of longer, and never ends a turn sooner.** On the owner's 15 recordings of 2026-12-12 (369 pauses, 155 turn ends), Smart Turn's own policy (0.5 s on "complete", 3 s on "not complete") would have cut off 25 turns where today's word rule cut off 20, and answered 24 finished turns 2.3 s later. Waiting on every "not complete" kept more but cost every false one; the model's "complete" can't be trusted to end a turn sooner (it heard 10 of the 20 cut-offs complete). So the call waits 1.5 s instead of 0.7 only where the model is sure (p under 0.2) and answered in time: 13 cut-offs, 17 finished turns answered 0.8 s later, none sooner. With no answer the word rule decides exactly as before. `macos/docs/voice-call.md`, "Smart Turn decides the unsure pauses".
+- **2026-12-13. A voice call can hear with NVIDIA's Parakeet, a fourth
+  recogniser, read again from the turn's first sound every quarter
+  second.** In the research on the owner's recordings it got as many
+  short turns exactly right as any (18 of 19), and it hears the same 25
+  languages as Nemotron, telling them apart itself. It doesn't stream, so
+  the stretch is read whole every 0.25 s, with FluidAudio's window reuse
+  keeping a read under 0.1 s past 15 s; FluidAudio's sliding window was
+  not used. The same download row, ready check, keep-up rule and
+  hand-over as Nemotron's (483.3 MB, CC BY 4.0, credited in
+  `THIRD-PARTY-NOTICES.md`). The call's language only tells it the
+  script, Latin for every Latin-script language, as the hint for French,
+  Czech and Slovak would take words out. Two costs, measured in the
+  replay (`macos/docs/voice-call.md`, "Parakeet"): read again, a shown
+  word can change, which every rule acting on a guess already allows
+  for; and over the voice's echo and in quiet it writes a word or two at
+  a time, so a read of one or two words none surer than 0.4 is no words.
+  On 55 short real turns that drops 4, all heard wrong anyway; in the
+  replay it took turns with no sound of the user's from 220 to 57. Still
+  open: it hears much more under the voice than Nemotron (words that
+  would stop the voice 26 times in the seven recordings, Nemotron 3), and
+  how much of that the call's echo test removes is known only from a
+  call. It is a choice, not the default.

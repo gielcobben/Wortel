@@ -3928,10 +3928,10 @@ extension VoiceText {
         return (start, end)
     }
 
-    /// How long Nemotron goes past its last word, heard and decoded,
-    /// before it makes a final of its own (`nemotronMakesFinal`). Apple's
-    /// recognisers end a stretch by themselves after a pause; Nemotron
-    /// never does, and its stretch would run until the next turn's end,
+    /// How long Nemotron or Parakeet goes past its last word, heard and
+    /// decoded, before it makes a final of its own (`makesOwnFinal`).
+    /// Apple's recognisers end a stretch by themselves after a pause;
+    /// Nemotron and Parakeet never do, and its stretch would run until the next turn's end,
     /// carrying words the call dropped (echo, someone across the room) at
     /// its start. Longer than the pauses a turn ends on (`longTurnPause`
     /// from the close, itself `Gate.closeAfter` after the sound), so a
@@ -3939,26 +3939,127 @@ extension VoiceText {
     /// (`smartTurnHoldWait`) may get one meanwhile: it only ends the
     /// stretch, the words after it start the next, and the turn takes both
     /// (`Heard`).
-    static let nemotronFinalGap: Double = 3.0
+    static let ownFinalGap: Double = 3.0
 
-    /// The sample of what Nemotron has been given that is `seconds` into
+    /// The sample of what Nemotron or Parakeet has been given that is `seconds` into
     /// the call's fed audio, when its first buffer began at `base`. Nil
     /// while nothing has been given (no `base` yet): nothing of it is
     /// before any point, so there is nothing to finish or forget, and
     /// everything to come is after. A missing base counted as 0 made a
     /// mute or a finalize before the first buffer of a recogniser that
     /// took over late cut the call's whole age out of the audio to come.
-    static func nemotronSample(_ seconds: Double, base: Double?, rate: Double = 16_000) -> Int? {
+    static func recogniserSample(_ seconds: Double, base: Double?, rate: Double = 16_000) -> Int? {
         guard let base else { return nil }
         return Int(((seconds - base) * rate).rounded(.down))
     }
 
-    /// Whether Nemotron's stretch is over on its own: words in it, and
-    /// `nemotronFinalGap` decoded since the last ended (`decodedThrough`,
-    /// in its own seconds: the audio given it less what it holds back).
-    static func nemotronMakesFinal(lastWordEnd: Double?, decodedThrough: Double) -> Bool {
+    /// Whether Nemotron's or Parakeet's stretch is over on its own: words
+    /// in it, and `ownFinalGap` decoded since the last ended
+    /// (`decodedThrough`, in its own seconds: the audio given it less what
+    /// it holds back, or the audio its last pass read).
+    static func makesOwnFinal(lastWordEnd: Double?, decodedThrough: Double) -> Bool {
         guard let lastWordEnd else { return false }
-        return decodedThrough - lastWordEnd >= nemotronFinalGap
+        return decodedThrough - lastWordEnd >= ownFinalGap
+    }
+
+    // MARK: - Parakeet
+
+    /// The 25 languages Parakeet hears (its model card): the same as
+    /// Nemotron's, with the same regions for the card's menu. It hears
+    /// whichever of them is spoken, in any call (`parakeetScript`).
+    static let parakeetLanguages = nemotronLanguages
+
+    /// One token of Parakeet's, in the seconds of the audio its pass read:
+    /// where it lies and how sure the model was of it (0 to 1).
+    struct ParakeetToken: Equatable {
+        let text: String
+        let start: Double
+        let end: Double
+        let confidence: Double
+    }
+
+    /// One word of a pass: its text with its punctuation, where it lies,
+    /// and how sure the model was of its least sure token.
+    struct ParakeetWord: Equatable {
+        var text: String
+        let start: Double
+        var end: Double
+        var confidence: Double
+    }
+
+    /// A pass's tokens made into words. A token that begins with a space
+    /// (or SentencePiece's "\u{2581}") begins a word, as does the first; the
+    /// others join the word before. A word ends where its last letter or
+    /// digit does: a punctuation token's end runs to the end of the audio
+    /// read, so "Yeah." ended seconds after the word did. A word with no
+    /// letter or digit (a lone mark) is left out.
+    static func parakeetWords(_ tokens: [ParakeetToken]) -> [ParakeetWord] {
+        func hasLetters(_ text: String) -> Bool { text.contains { $0.isLetter || $0.isNumber } }
+        var words: [ParakeetWord] = []
+        for token in tokens {
+            let begins = words.isEmpty || token.text.hasPrefix(" ") || token.text.hasPrefix("\u{2581}")
+            let text = begins ? token.text.trimmingCharacters(in: CharacterSet(charactersIn: " \u{2581}")) : token.text
+            if begins {
+                words.append(ParakeetWord(text: text, start: token.start, end: token.end, confidence: token.confidence))
+                continue
+            }
+            words[words.count - 1].text += text
+            words[words.count - 1].confidence = min(words[words.count - 1].confidence, token.confidence)
+            if hasLetters(text) { words[words.count - 1].end = token.end }
+        }
+        return words.filter { hasLetters($0.text) }
+    }
+
+    /// What a read heard, less a guess at sound: a read of one or two
+    /// words none of which the model is surer of than `parakeetLeastSure`
+    /// is no words. Over the voice's echo, and in a quiet room, it wrote a
+    /// word or two at a time ("yeah", "okay", "mm") that the next reads
+    /// took away again; shown, each began or kept up a turn, and one that
+    /// stood could stop the voice or be sent as the user's "yes"
+    /// (`docs/voice-call.md`, "Parakeet").
+    static func parakeetHeard(_ words: [ParakeetWord]) -> [ParakeetWord] {
+        guard (1...2).contains(words.count), words.allSatisfy({ $0.confidence < parakeetLeastSure }) else { return words }
+        return []
+    }
+
+    /// How sure Parakeet must be of one of a short read's words for it to
+    /// count (`parakeetHeard`).
+    static let parakeetLeastSure: Double = 0.4
+
+    /// The language Parakeet is told, as FluidAudio's `Language` names it.
+    /// That hint only says which script its words may be written in, and
+    /// every Latin-script language's is the same, but for three that also
+    /// take out words: French blocks English function words, Czech and
+    /// Slovak each other's letters. So a call in any Latin-script language
+    /// tells it "en", the plain Latin script (the hint every measurement
+    /// gave it), and a Dutch or English aside in a French call is heard;
+    /// Russian, Ukrainian and Bulgarian get their own (Cyrillic), Greek its
+    /// own. The call's language says which script, which voice speaks and
+    /// what the mind is told; which language is heard is the model's.
+    static func parakeetScript(_ language: String) -> String {
+        switch languageCode(language) {
+        case "ru", "uk", "bg": languageCode(language)
+        case "el": "el"
+        default: "en"
+        }
+    }
+
+    /// How often Parakeet reads the turn again, from its first sound: each
+    /// read gives every word so far, and a word showed 0.04 s after its
+    /// end (median) at this step on the owner's calls, settling 0.07 s
+    /// after (`docs/voice-call.md`, "Parakeet").
+    static let parakeetStep: Double = 0.25
+
+    /// How much audio Parakeet keeps when a read found no words: the second
+    /// before now, so a word just begun is read whole next time, and the
+    /// quiet before a turn isn't read again and again. Once a read has
+    /// words, its stretch is kept whole until its final.
+    static let parakeetKeepsBeforeWords: Double = 1.0
+
+    /// How many samples to drop from the front of a stretch of `count`
+    /// that a read found no words in, keeping `parakeetKeepsBeforeWords`.
+    static func parakeetDrop(count: Int, hasWords: Bool, rate: Double = 16_000) -> Int {
+        hasWords ? 0 : max(0, count - Int(parakeetKeepsBeforeWords * rate))
     }
 }
 

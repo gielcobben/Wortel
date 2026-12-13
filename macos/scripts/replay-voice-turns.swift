@@ -11,8 +11,9 @@
 //
 //   scripts/replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>]
 //                                 [--pause short|normal|long] [--words] [--smart]
-//                                 [--recogniser speech|dictation|nemotron]
+//                                 [--recogniser speech|dictation|nemotron|parakeet]
 //                                 [--language <id>] [--models <folder>] [--rules]
+//                                 [--results <file>]
 //
 // The recordings are in the app's data folder, in `voice-recordings/`:
 // `~/Library/Application Support/Wortel Dev/voice-recordings/` for a Debug
@@ -53,7 +54,21 @@
 // app's own, loaded from `--models <folder>` (the folder FluidAudio keeps
 // `nemotron-labs-unified-asr/coreml` in) or else from the app's data folder
 // once Settings has made it ready. Its first load on a Mac compiles the
-// model for the Neural Engine, which takes minutes.
+// model for the Neural Engine, which takes minutes. --recogniser parakeet
+// hears it with Parakeet (`ParakeetRecogniser`) the same way, `--models`
+// then being the folder its files are in (`parakeet-tdt-0.6b-v3`).
+//
+// --results <file>: a line for every change of the turn's words, as the
+// call is told of them (`words`): where in the recording, final or guess,
+// how many words, whether the voice was audible (the events file) and the
+// gate open, and what the call would do with them over the voice
+// (`VoiceCall.wordsArrived`, less its echo test, which needs what the
+// voice said: "nod", "stops (gate open)", or `VoiceText.ungatedStop`'s
+// verdict), then the words. With Parakeet, a line too for every result it
+// hands on (`parakeet`): final or guess, its start and end, its words,
+// the least and the mean of its words' confidence, voice, gate, text. For
+// finding what each recogniser makes of the voice's echo; the file holds
+// what was said, so it stays beside the recording.
 //
 // With --words, a turn whose words looked whole before it ended
 // (`VoiceListener.onProbablyFinished`) says what a speculation on them
@@ -441,6 +456,24 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     let listener = VoiceListener()
     // Smart Turn only with --smart: a program has no bundled model.
     listener.turnDetectorModel = smartModel
+    // --results: what the call is told of the words, and Parakeet's results.
+    var results: [String] = []
+    if resultsFile != nil {
+        ParakeetRecogniser.watch = { result, heard in
+            let least = heard.map(\.confidence).min() ?? 0
+            let mean = heard.isEmpty ? 0 : heard.map(\.confidence).reduce(0, +) / Double(heard.count)
+            let at = replaySeconds()
+            let row: [String] = [String(format: "%.2f", at), "parakeet", result.isFinal ? "final" : "guess",
+                                 String(format: "%.2f", result.start), String(format: "%.2f", result.end), "\(heard.count)",
+                                 String(format: "%.3f", least), String(format: "%.3f", mean),
+                                 events.voiceAudible(at: result.end) ? "voice" : "-", listener.isTalking ? "open" : "shut",
+                                 result.text]
+            results.append(row.joined(separator: "\t"))
+        }
+    }
+    defer {
+        if let resultsFile { try? results.joined(separator: "\n").appending("\n").write(to: resultsFile, atomically: true, encoding: .utf8) }
+    }
     var changes: [GateChange] = []
     var turns: [TurnEnd] = []
     var texts: [String] = []
@@ -517,6 +550,28 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         if talking { speculation?.gateOpened = true }
     }
     listener.onWords = { words in
+        // --results: what the call would make of the words over the voice
+        // (`VoiceCall.wordsArrived`), less its echo test: a replay has no
+        // record of what the voice said.
+        if resultsFile != nil {
+            let at = replaySeconds()
+            let voice = events.voiceAudible(at: at)
+            let open = listener.isTalking
+            let final = listener.latestWordsFinal
+            var verdict = "-"
+            if voice {
+                if !VoiceText.takesTurn(words) {
+                    verdict = "nod"
+                } else if open {
+                    verdict = "stops (gate open)"
+                } else {
+                    verdict = VoiceText.ungatedStop(words, said: "", final: final).rawValue
+                }
+            }
+            let row: [String] = [String(format: "%.2f", at), "words", final ? "final" : "guess", "\(VoiceText.words(words).count)",
+                                 voice ? "voice" : "-", open ? "open" : "shut", verdict, words]
+            results.append(row.joined(separator: "\t"))
+        }
         guard let spec = speculation else { return }
         if case .abort(let why) = VoiceText.speculationStep(.words(words), spoken: spec.words, gateOpenedSince: spec.gateOpened) {
             outcomes.append("thrown, \(why.rawValue)")
@@ -767,6 +822,8 @@ func replaySeconds() -> Double {
 }
 /// --click-held: seconds after the waiting line shows that it is clicked.
 nonisolated(unsafe) var clickHeldAfter: Double?
+/// --results: where the words and Parakeet's results are written.
+nonisolated(unsafe) var resultsFile: URL?
 
 // MARK: - Main
 
@@ -777,6 +834,7 @@ enum ReplayVoiceTurns {
         var arguments = Array(CommandLine.arguments.dropFirst())
         var gateOnlyMode = false, words = false, smart = false, rules = false
         var marksURL: URL?, pause: String?, recogniserName: String?, languageName: String?
+        var modelsPath: String?, resultsPath: String?
         var recording: URL?
         while !arguments.isEmpty {
             let argument = arguments.removeFirst()
@@ -791,12 +849,15 @@ enum ReplayVoiceTurns {
                 clickHeldAfter = value
             case "--recogniser":
                 guard let value = arguments.first, VoiceRecogniserKind(rawValue: value) != nil else {
-                    fail("--recogniser is speech, dictation or nemotron.")
+                    fail("--recogniser is speech, dictation, nemotron or parakeet.")
                 }
                 recogniserName = arguments.removeFirst()
             case "--models":
-                guard !arguments.isEmpty else { fail("--models needs the folder Nemotron's model is in.") }
-                VoiceNemotronModel.rootOverride = URL(fileURLWithPath: arguments.removeFirst())
+                guard !arguments.isEmpty else { fail("--models needs the folder the model is in.") }
+                modelsPath = arguments.removeFirst()
+            case "--results":
+                guard !arguments.isEmpty else { fail("--results needs a file.") }
+                resultsPath = arguments.removeFirst()
             case "--language":
                 guard !arguments.isEmpty else { fail("--language needs a language, such as nl-NL.") }
                 languageName = arguments.removeFirst()
@@ -809,7 +870,7 @@ enum ReplayVoiceTurns {
                 }
                 pause = arguments.removeFirst()
             case "-h", "--help":
-                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation|nemotron] [--language <id>] [--models <folder>] [--rules] [--click-held <seconds>]")
+                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation|nemotron|parakeet] [--language <id>] [--models <folder>] [--rules] [--click-held <seconds>] [--results <file>]")
                 exit(0)
             default:
                 guard recording == nil, !argument.hasPrefix("-") else { fail("Unknown argument: \(argument)") }
@@ -828,6 +889,14 @@ enum ReplayVoiceTurns {
         let marks = marksURL.map(readMarks)
         let recogniser = VoiceRecogniserKind(rawValue: recogniserName ?? events.recogniser) ?? .speech
         let language = languageName ?? events.language
+        if let modelsPath {
+            if recogniser == .parakeet {
+                VoiceParakeetModel.folderOverride = URL(fileURLWithPath: modelsPath)
+            } else {
+                VoiceNemotronModel.rootOverride = URL(fileURLWithPath: modelsPath)
+            }
+        }
+        resultsFile = resultsPath.map { URL(fileURLWithPath: $0) }
         print("\(recording.lastPathComponent): \(seconds(length)) s at \(Int(rate)) Hz, \(seconds(events.bufferSeconds)) s buffers, pause \(pauseName) (\(scale)), \(gateOnlyMode ? "gate only" : "\(recogniser.name.lowercased()), \(language)").\n")
         // The model the wrapper compiled (`SmartTurn.mlmodelc`).
         var smartModel: URL?
@@ -852,6 +921,7 @@ enum ReplayVoiceTurns {
         }
         report(result, events: events, length: length, marks: marks, rules: rules)
         if let summary = NemotronRecogniser.lastSummary { print("\nNemotron: " + summary + ".") }
+        if let summary = ParakeetRecogniser.lastSummary { print("\nParakeet: " + summary + ".") }
         exit(0)
     }
 }

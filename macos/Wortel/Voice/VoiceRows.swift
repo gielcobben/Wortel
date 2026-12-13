@@ -17,10 +17,10 @@ import SwiftUI
 /// chosen on the call card's microphone (`VoiceCall.chooseLanguage`), and
 /// that may be one only another recogniser hears.
 ///
-/// Nemotron is a download (`VoiceNemotron`): choosing it fetches nothing.
-/// The row under the Recogniser, while it is chosen, shows its size and
-/// licence and a Download button, then how far it is (`VoiceModelRow`, the
-/// same row as Supertonic's).
+/// Nemotron and Parakeet are downloads (`VoiceModelDownload`): choosing
+/// one fetches nothing. The row under the Recogniser, while one is chosen,
+/// shows its size and licence and a Download button, then how far it is
+/// (`VoiceModelRow`, the same row as Supertonic's).
 @available(macOS 26.0, *)
 struct VoiceRows: View {
     @AppStorage(VoiceSettings.Key.model) private var model = VoiceSettings.defaultModel
@@ -39,7 +39,6 @@ struct VoiceRows: View {
     /// language menu offers the Mac's own language meanwhile.
     @State private var supported: [VoiceRecogniserKind: [String]] = [:]
     @State private var installed: [VoiceRecogniserKind: Set<String>] = [:]
-    private var nemotron: VoiceNemotron { VoiceNemotron.shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -50,14 +49,14 @@ struct VoiceRows: View {
                         MenuRow.Choice(title: option.name, isOn: option == kind) { choose(option) }
                     }
                 }
-                // Nemotron's model: what it costs, then getting it, then
-                // having it, as Supertonic's under Engine.
-                if kind == .nemotron {
+                // A downloaded recogniser's model: what it costs, then
+                // getting it, then having it, as Supertonic's under Engine.
+                if let download = VoiceModelDownload.of(kind) {
                     Hairline()
-                    VoiceModelRow(nemotron: nemotron)
+                    VoiceModelRow(recogniser: kind, download: download)
                 }
                 Hairline()
-                MenuRow(title: "Language", note: "What it listens for, and speaks.", value: localeValue) {
+                MenuRow(title: "Language", note: languageNote, value: localeValue) {
                     localeChoices
                 }
                 Hairline()
@@ -132,7 +131,7 @@ struct VoiceRows: View {
     /// (`VoiceText.settingsLocale`).
     private func choose(_ option: VoiceRecogniserKind) {
         recogniser = option.rawValue
-        if option != .nemotron { nemotron.cancelDownload() }
+        for other in VoiceRecogniserKind.allCases where other != option { VoiceModelDownload.of(other)?.cancelDownload() }
         let kept = VoiceText.settingsLocale(locale, supported: supported[option] ?? [], mac: Locale.current.identifier)
         if kept != locale { locale = kept }
     }
@@ -238,7 +237,13 @@ struct VoiceRows: View {
     /// The Mac's language as this recogniser hears it, if it does.
     private var macLocale: String? {
         list.isEmpty ? Locale.current.identifier
-            : VoiceText.heardAs(Locale.current.identifier, in: list, anyRegion: kind == .nemotron)
+            : VoiceText.heardAs(Locale.current.identifier, in: list, anyRegion: kind.isDownloaded)
+    }
+
+    /// Parakeet hears whichever of its languages is spoken: the one chosen
+    /// says what the voice speaks (`VoiceText.parakeetScript`).
+    private var languageNote: String {
+        kind == .parakeet ? "What it speaks. It hears any of these, as you speak them." : "What it listens for, and speaks."
     }
 
     private var localeValue: String {
@@ -256,9 +261,9 @@ struct VoiceRows: View {
                 locale = ""
             })
         }
-        // Nemotron's languages all come with its one model, shown in its
-        // own row: none is fetched at a call.
-        let here = kind == .nemotron ? Set(list.map(VoiceText.localeKey)) : installed[kind] ?? []
+        // A downloaded recogniser's languages all come with its one model,
+        // shown in its own row: none is fetched at a call.
+        let here = kind.isDownloaded ? Set(list.map(VoiceText.localeKey)) : installed[kind] ?? []
         let sorted = list.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
         let onMac = sorted.filter { here.contains(VoiceText.localeKey($0)) }
         let toFetch = sorted.filter { !here.contains(VoiceText.localeKey($0)) }
@@ -297,7 +302,8 @@ struct VoiceRows: View {
 }
 
 /// A model the call downloads, under the row that chose it while it is the
-/// one chosen: Supertonic 3's under Engine, Nemotron's under Recogniser.
+/// one chosen: Supertonic 3's under Engine, Nemotron's or Parakeet's under
+/// Recogniser.
 /// Its size and licence before anything is fetched, and Download; then how
 /// far it is, with Cancel; Preparing while Core ML sets it up for this Mac;
 /// then Remove, which puts it in the Trash. A failure says why in the
@@ -324,10 +330,14 @@ struct VoiceModelRow: View {
                   download: { speaking.download() }, cancel: { speaking.cancelDownload() }, remove: { speaking.remove() })
     }
 
-    init(nemotron: VoiceNemotron) {
-        self.init(name: "Nemotron", state: nemotron.state, bytes: VoiceNemotronModel.downloadBytes,
-                  licence: "NVIDIA\u{2019}s [licence](\(VoiceNemotronModel.licence.absoluteString)) allows any use.",
-                  download: { nemotron.download() }, cancel: { nemotron.cancelDownload() }, remove: { nemotron.remove() })
+    init(recogniser kind: VoiceRecogniserKind, download: VoiceModelDownload) {
+        let link = download.model.licence.absoluteString
+        // Nemotron's licence allows any use; Parakeet's (CC BY 4.0) any
+        // use that credits NVIDIA, which THIRD-PARTY-NOTICES.md does.
+        let licence = kind == .parakeet ? "NVIDIA\u{2019}s [licence](\(link)) allows any use, with credit."
+            : "NVIDIA\u{2019}s [licence](\(link)) allows any use."
+        self.init(name: kind.name, state: download.state, bytes: download.model.downloadBytes, licence: licence,
+                  download: { download.download() }, cancel: { download.cancelDownload() }, remove: { download.remove() })
     }
 
     init(name: String, state: VoiceSpeaking.State, bytes: Int64, licence: String,
@@ -484,6 +494,7 @@ extension VoiceRecogniserKind {
         case .speech: "Quick, and best with technical words. No Dutch."
         case .dictation: "More languages, Dutch among them. Weaker on technical words."
         case .nemotron: "Steady, and good with Dutch and 24 other languages. Downloaded once."
+        case .parakeet: "Hears Dutch and 24 other languages, telling them apart itself. Downloaded once."
         }
     }
 }

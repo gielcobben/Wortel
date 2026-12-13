@@ -171,12 +171,16 @@ Skills are in `../.agents/skills/` (Claude Code reads them through
   chunks, word marks and a fixed-word failure cross; the speaker's state
   is touched only on main, and a piece's end is claimed once under a lock,
   so a cancel or a timeout and the engine can't both end it.
-  The eleventh is Nemotron hearing a call (`NemotronRecogniser`): its input
-  (the ninth's) turns each buffer into floats and adds them to a feed under
-  a lock, on the microphone's thread; a loop on main takes them, gives them
-  to the model, which works in FluidAudio's actor, off main, and reads back
-  its text and token times there. Only samples go in and text and times
-  come out; the stretch's counts and every result are main's.
+  The eleventh is a downloaded recogniser hearing a call
+  (`NemotronRecogniser`, `ParakeetRecogniser`): its input (the ninth's)
+  turns each buffer into floats and adds them to a feed under a lock
+  (`VoiceSampleFeed`), on the microphone's thread; a loop on main takes
+  them, gives them to the model, which works in FluidAudio's actor, off
+  main, and reads back its text and token times there (Parakeet: a copy of
+  the turn's samples so far, read again every quarter second). Parakeet's
+  model is loaded in a detached task, holding nothing of Wortel's. Only
+  samples go in and text and times come out; the stretch, its counts and
+  every result are main's.
 - **Nothing about the user's work leaves the machine.** Wortel reports anonymous
   feature usage (`Wortel/Telemetry/`, opt-out, `docs/telemetry.md`) and that is
   the whole of it. No case in `TelemetryEvent` takes a `String`, which is what

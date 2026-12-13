@@ -30,6 +30,7 @@ and `spm.ref` for Ghostty. When a pin changes, check this file.
 | [Smart Turn](#smart-turn) | BSD-2-Clause, with Whisper's MIT | The voice call's model, `macos/Resources/SmartTurn.mlpackage`: Debug builds only, not in a release |
 | [FluidAudio and Supertonic 3](#fluidaudio-and-supertonic-3) | Apache-2.0, with BSD-2-Clause parts; the weights OpenRAIL-M | The voice call's second voice: linked into Debug builds only, not in a release; the weights are downloaded on demand, not shipped |
 | [Nemotron](#nemotron) | OpenMDW-1.1 (the weights) | The voice call's third recogniser, through FluidAudio: Debug builds only; the weights are downloaded on demand, not shipped |
+| [Parakeet](#parakeet) | CC-BY-4.0 (the weights) | The voice call's fourth recogniser, through FluidAudio: Debug builds only; the weights are downloaded on demand, not shipped |
 | [Photos on the website](#photos-on-the-website) | Unsplash License | `web/public/img`, not in the app |
 
 Full texts of the longer licences are at the end: [Apache License 2.0](#apache-license-20),
@@ -2474,6 +2475,25 @@ them, and the grant ends for anyone who sues claiming the model infringes
 a patent or copyright. It places nothing on what is transcribed with it.
 Its text is at
 https://huggingface.co/FluidInference/nemotron-labs-unified-asr-0.6b-coreml/blob/bd13ddde81d3134719c520845346b3252daf3175/LICENSE.md.
+
+## Parakeet
+
+The voice call (a Debug build's feature, not in a release) can hear with
+NVIDIA's Parakeet TDT 0.6B v3
+(https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), by NVIDIA
+Corporation, run through FluidAudio (above) from FluidInference's Core ML
+conversion (https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml,
+revision `7dd20fe6b1797d35f5e3307e8b1732d9a178edfe`). NVIDIA's model card
+says its use is governed by the Creative Commons Attribution 4.0
+International License (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/), for commercial and
+non-commercial use; the conversion's repository is tagged CC BY 4.0 too
+(its card's prose points at FluidAudio's Apache 2.0, which is the code's).
+Wortel doesn't include the weights: when the person downloads them in
+Settings, their Mac fetches them from that revision into Wortel's data
+folder. CC BY 4.0 allows any use, changes included, with credit to the
+maker and a link to the licence, which this section gives. It places
+nothing on what is transcribed with it.
 
 ## Photos on the website
 

@@ -1,15 +1,16 @@
 #!/bin/sh
 # Replays a recorded voice call's turns through the app's own turn rules:
 # builds scripts/replay-voice-turns.swift with the voice files it uses and
-# FluidAudio (Nemotron's recogniser) as a small Swift package in $TMPDIR, and
+# FluidAudio (Nemotron's and Parakeet's recognisers) as a small Swift package in $TMPDIR, and
 # runs it with these arguments. The first build fetches and compiles
 # FluidAudio (a few minutes, the network once); later ones only what changed.
 # What it does, the modes, the marks file: the header of the .swift file.
 #
 #   scripts/replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>]
 #                                 [--pause short|normal|long] [--words] [--smart]
-#                                 [--recogniser speech|dictation|nemotron]
+#                                 [--recogniser speech|dictation|nemotron|parakeet]
 #                                 [--language <id>] [--models <folder>] [--rules]
+#                                 [--results <file>]
 #
 # With --smart it also compiles the app's Smart Turn model
 # (Resources/SmartTurn.mlpackage, again only when it changed) and hands it on.
@@ -26,11 +27,17 @@ $app/Voice/VoiceAudio.swift
 $app/Voice/VoiceListener.swift
 $app/Voice/VoiceRecogniser.swift
 $app/Voice/VoiceNemotron.swift
+$app/Voice/VoiceParakeet.swift
 $app/Voice/VoiceModels.swift
 $app/Voice/VoiceTurnDetector.swift
 $app/Voice/VoiceSettings.swift
 $app/DataDirectory.swift
 $app/Sessions/AgentAnswer.swift
+$app/Sessions/AgentNames.swift
+$app/Sessions/ReportedStatus.swift
+$app/Sessions/AttentionKind.swift
+$app/Ghostty/ProgramStatus.swift
+$app/Ghostty/TerminalNotification.swift
 $app/Sessions/AgentFiles.swift"
 # FluidAudio at the app's own pin (project.yml).
 version=$(sed -n '/^  FluidAudio:/,/exactVersion/s/.*exactVersion: *//p' "$here/../project.yml")

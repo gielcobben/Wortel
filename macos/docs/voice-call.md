@@ -16,12 +16,12 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | --- | --- | --- |
 | Sound | `Wortel/Voice/VoiceAudio.swift` | `AVAudioEngine` with voice processing on the input (echo cancellation), and a player node on the same engine for the voice, so the echo canceller hears what is played. The mixer feeds the speakers in mono at the mic's rate: left to the hardware's layout, voice processing refuses to start on a multichannel device (below). Built again on a change of device ("A change of device") |
 | Ears | `Wortel/Voice/VoiceListener.swift` | Speech recognition on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
-| Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, forget what came before a point, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below). The third, NVIDIA's Nemotron, and its model's download are in `Wortel/Voice/VoiceNemotron.swift` and `VoiceNemotronDownload.swift` ("Nemotron, a third recogniser", below), and the pinned revisions of the two downloaded models, Nemotron's and Supertonic 3's, with their ready marks, in `VoiceModels.swift` |
+| Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, forget what came before a point, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below). The third, NVIDIA's Nemotron, is in `Wortel/Voice/VoiceNemotron.swift` ("Nemotron, a third recogniser", below), the fourth, NVIDIA's Parakeet, in `VoiceParakeet.swift` ("Parakeet, a fourth recogniser"), their models' download in `VoiceModelDownload.swift`, and the pinned revisions of the three downloaded models, Nemotron's, Parakeet's and Supertonic 3's, with their ready marks and what Settings needs of a recogniser's model (`VoiceDownloadedModel`), in `VoiceModels.swift`. The feed both downloaded recognisers are given the microphone's samples through (`VoiceSampleFeed`) and their keep-up check (`VoiceKeepUp`) are in `VoiceRecogniser.swift` |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation or Nemotron, "Hearing" and "Nemotron", below), Nemotron's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the call's language as a pull-down with the call's menu, then the mute, sleep and hang-up buttons |
@@ -112,7 +112,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   reach the results loop, or a final has come that leaves no stretch open;
   always that grace, even with no stretch open when it returns, as the
   finalize can publish a final for a stretch that had no guess (a lone
-  "Yes."). Not for Nemotron, whose finals are handed on before its
+  "Yes."). Not for Nemotron or Parakeet, whose finals are handed on before its
   finalize returns (`VoiceRecogniser.finalsBeforeReturn`): its turns are
   caught up at the return (they waited the grace too until the review of
   2026-12-12, "Nemotron", below). At most `VoiceText.recognitionLag` (1 s): a stuck recogniser
@@ -1695,9 +1695,9 @@ chosen while the model loads is taken when it has.
 
 **The model.** `FluidInference/supertonic-3-coreml` on Hugging Face, pinned
 to revision `2b5b939dfa1bca362c5212dcafeb8aadde90b1bc` (in
-`Wortel/Voice/VoiceModels.swift`, with Nemotron's, both set in FluidAudio
-in one assignment: two models each adding their own, from two threads at
-once, could lose one): FluidAudio's
+`Wortel/Voice/VoiceModels.swift`, with Nemotron's and Parakeet's, all set
+in FluidAudio in one assignment: two models each adding their own, from
+two threads at once, could lose one): FluidAudio's
 int6 Neural Engine variant (its default since it loses no words on 110
 character chunks, where int4 did), the shared encoder, duration predictor
 and vocoder, `tts.json`, `unicode_indexer.json` and the ten voice styles.
@@ -2012,7 +2012,16 @@ the wake phrase.
   a recogniser writes ("Hearing", below). `--recogniser nemotron` hears it
   with Nemotron ("Nemotron", below), from the model in the data folder or
   under `--models <folder>` (the folder holding
-  `nemotron-labs-unified-asr`), and says how long it took to load. Under
+  `nemotron-labs-unified-asr`), and says how long it took to load;
+  `--recogniser parakeet` the same with Parakeet ("Parakeet", below),
+  `--models` then being the folder its files are in. `--results <file>`
+  writes a line for every change of the turn's words: final or guess,
+  how many, whether the voice was audible and the gate open, and what
+  the call would do with them over the voice (`VoiceCall.wordsArrived`
+  less its echo test, which needs what the voice said), then the words;
+  with Parakeet, also each result it hands on with its words'
+  confidence. The file holds what was said, so it stays beside the
+  recording. Under
   each turn `--words` also says what a speculation on its words would
   have come to (`VoiceText.speculationStep`): `kept`, or `thrown` as
   `revised` (the words changed after the pause) or `wentOn` (the user
@@ -3329,7 +3338,8 @@ chosen engine's; Record This Call, ticked while it records, greyed while
 muted or asleep, as the menu bar item's is; and Voice Settings…, which
 brings Wortel forward with Settings on its Voice tab. What is decided
 once stays in Settings and is reached from there: the recogniser,
-the speaking engine and its download, Nemotron's download, the pause.
+the speaking engine and its download, Nemotron's and Parakeet's
+downloads, the pause.
 Mute, sleep and End are the card's buttons and are not repeated. Chosen
 there, a voice is that language's from then on, in every session, and
 this call's from its next piece; a language is this session's from then
@@ -3464,7 +3474,7 @@ Its own final: Apple's recognisers end a stretch after a pause by
 themselves; Nemotron never does, and a stretch would run on to the next
 turn's end, carrying at its start words the call had set aside (echo,
 someone across the room). So once it has decoded 3 s past its last word
-(`VoiceText.nemotronFinalGap`, longer than any pause a turn ends on) it
+(`VoiceText.ownFinalGap`, longer than any pause a turn ends on) it
 finishes the stretch itself.
 
 **Where its words are.** Its token times place a word later than the
@@ -3568,7 +3578,7 @@ seen in a call.
 
 **A call with it.** Nemotron is chosen, and its model is ready: the call
 starts at once with the recogniser it would otherwise use, loads Nemotron
-beside it (`VoiceCall.takeNemotron`), and hands it the call at the first
+beside it (`VoiceCall.takeDownloaded`), and hands it the call at the first
 moment no turn is in hand and the voice is quiet, as a change of language
 does; the card says "Hearing with Nemotron". It loads in under a tenth
 of a second once Core ML has set it up, within the call's first second.
@@ -3577,7 +3587,8 @@ downloaded", and the card "Nemotron isn't ready yet". It hears only once
 its model is ready (`VoiceRecogniserKind.usableLocales`), so the session
 language rules (`VoiceRecognition.choose`) and the call's menu count it
 then and not before; a language it hears and the one preferred doesn't
-goes, in order, to speech recognition, dictation, then Nemotron.
+goes, in order, to speech recognition, dictation, Nemotron, then
+Parakeet.
 
 **No hints.** FluidAudio can bias Nemotron towards words (vocabulary
 boosting), but only with a second model, English-only Parakeet CTC, and a
@@ -3668,6 +3679,138 @@ patents or copyright, nothing on what is transcribed. Wortel doesn't
 distribute them: each Mac fetches them from Hugging Face. FluidAudio is
 Apache-2.0, and the `NemoTextProcessing` library it links (Apache-2.0)
 is not used on this path. `THIRD-PARTY-NOTICES.md` has both.
+
+## Parakeet, a fourth recogniser (2026-12-13)
+
+NVIDIA's Parakeet TDT 0.6B v3, through FluidAudio's `AsrManager`
+(`Wortel/Voice/VoiceParakeet.swift`), behind the same seam. It hears the
+same 25 languages as Nemotron (`VoiceText.parakeetLanguages`), and in the
+research on the owner's recordings, read once per turn, it got as many
+short turns exactly right as any (18 of 19, as dictation; Nemotron 17,
+speech recognition 14; 51 of 62 clips, 2.8% of words
+wrong, against Nemotron's 56 and 1.5%). It isn't made to stream: it reads
+a stretch whole. So it is read again.
+
+**How it hears.** A loop on main (`ParakeetRecogniser.run`) takes what the
+microphone's thread put in the feed (`VoiceSampleFeed`, Nemotron's), adds
+it to the stretch, and every quarter second (`VoiceText.parakeetStep`)
+reads the stretch again from its first sound, whole, with a fresh decoder
+state and the stretch's own `BatchWindowReuseContext`, so a read past 15 s
+stays at 70 to 80 ms. Each read gives every word so far; a guess is
+handed on when the text changed. FluidAudio's `SlidingWindowAsrManager`
+is not used. A `finalize(through:)` waits for every sample through that
+point, reads the stretch once more and hands that on as the final; the
+next sample starts a new stretch. Its own final is Nemotron's: 3 s read
+past its last word (`VoiceText.ownFinalGap`). A read with no words keeps
+only the last second (`VoiceText.parakeetKeepsBeforeWords`), so quiet
+isn't read again and again and a word just begun is read whole. A
+`forget(before:)` drops what came before its point and starts afresh
+there. Reads shorter than 0.3 s are padded with silence, as the model
+needs.
+
+**Where its words are.** A word ends at its last letter or digit, not at
+the end of a punctuation token after it, which runs to the end of the
+audio read: "Yeah." read at the end of a stretch ended seconds after the
+word did (`VoiceText.parakeetWords`).
+
+**What changes after it is shown.** Read again, a word can change: in the
+research 15% of words changed after they first showed, and in the
+replays below 590 of 1,714 of Parakeet's guesses changed a word already
+shown. Every rule that acts on a guess reads it as it reads Apple's,
+whose guesses change too: a speculation is thrown away when the words
+differ (36 thrown as revised, against Nemotron's
+4 and speech recognition's 28), a stop over the voice needs the gate open or a final
+with the gate shut (`VoiceText.ungatedStop` keeps a guess waiting), the
+wake phrase is looked for in finals only, and nods and the words that
+hold a turn are judged on the turn's final text. None needed a change.
+
+**A word or two it isn't sure of is taken for sound.** Over the voice's
+echo, and in a quiet room, it wrote a word at a time ("yeah", "okay",
+"mm") that the next reads took away again: in the replays, 283
+guesses of one or two words with the voice audible and the gate shut,
+232 of them under 0.4 (their words' mean), and 245 of the 283 read
+away again. Shown, each began
+or kept up a turn, held the pause open, and one that stood could stop the
+voice or, over a question, be sent as the user's "yes". A read of one or
+two words none of which the model is surer of than 0.4
+(`VoiceText.parakeetHeard`, `parakeetLeastSure`) is now no words. What it
+costs, on the 55 short turns cut from the owner's recordings (the
+harness, each heard alone from 1 s before): 4 turns lose every word, all
+4 heard wrong anyway; the 6 one-word turns all stay. In the replay
+(below), turns with no sound of the user's went from 178 over the voice
+and 42 in quiet to 54 and 3, and turns ended 1.15 s after the last
+sound (median) instead of 1.54: those guesses had held the pause open.
+
+**Language.** Parakeet tells which of its languages is spoken itself. The
+`Language` FluidAudio takes only says which script its words may be
+written in, and every Latin-script language's is the same but for three
+that also take out words: French blocks English function words, Czech
+and Slovak each other's letters. So a call in any Latin-script language
+tells it "en", the plain Latin script; Russian, Ukrainian and Bulgarian
+get their own, Greek its own (`VoiceText.parakeetScript`). The call's
+language says which script, which voice speaks and what the mind is
+told; the language heard is the model's. The language row and the
+card's circle list its 25, with the row's note saying so: "What it
+speaks. It hears any of these, as you speak them."
+
+**The model.** FluidInference's Core ML conversion at a pinned revision
+(`VoiceModels.parakeet`), its 8-bit encoder: 483.3 MB, in the data
+folder's `voice-models/parakeet-tdt-0.6b-v3`, fetched only on the Download
+button (`VoiceModelDownload.parakeet`, the same row and states as
+Nemotron's), loaded off main in a detached task. Measured into a
+throwaway data folder (2026-12-13): fetched in 7.9 s, prepared in 13.4 s
+(Core ML setting it up for the Neural Engine, once), 2 s of silence read
+as a call reads it in 281 ms, loaded again in 0.08 s. The mark means it
+works at speed, as Nemotron's: the same half of the audio's time, the
+same three tries.
+
+**Keeping up.** The same rule as Nemotron's, the same code (`VoiceKeepUp`):
+the audio waiting in the feed after each read, more than 2 s at every
+read for 5 s and it ends, "Parakeet fell behind" on the card. In the
+replays a read took 58 to 75 ms (median, per recording), reading took 24
+to 30% of the audio's time, and at most 0.5 s of audio waited after a
+read.
+
+**A call with it** is as with Nemotron: the call starts with Apple's,
+loads Parakeet beside it (`VoiceCall.takeDownloaded`), hands it the call
+at the first quiet moment with the second before (`VoiceText.leadIn`),
+and goes back to Apple's if it ends. Nemotron and Parakeet are never each
+other's stand-in.
+
+**Measured on the owner's seven recordings** (2026-12-13, the replay as
+for Nemotron above, `--recogniser parakeet`, with `--results` saying what
+the call would do with words over the voice, one replay at a time; a
+replay has no record of what the voice said, so the echo test that drops
+the voice's own words heard back can't run, and turns over the voice
+count what the call's echo test would mostly drop):
+
+| | Nemotron | Parakeet, no floor | Parakeet |
+| --- | --- | --- | --- |
+| Turns with the user's sound (their words) | 95 (1196) | 95 (2543) | 87 (2324) |
+| Their end after the last sound, median and 90th | 1.07 s, 1.83 s | 1.54 s, 2.57 s | 1.15 s, 2.05 s |
+| Turns with no sound of the user's: over the voice, in quiet | 1, 0 | 178, 42 | 54, 3 |
+| Speculations kept, thrown as revised, thrown as the user went on | 74, 4, 12 | 44, 50, 12 | 53, 36, 6 |
+| Words over the voice that would stop it: gate open, gate shut | 1, 2 | 25, 10 | 21, 5 |
+| A word given back after its end, median per recording | 0.49 to 0.52 s | 0.22 to 0.44 s | 0.34 to 0.40 s |
+| Its share of the audio's time | 20 to 21% | 20 to 27% | 24 to 30% |
+
+The last column ran after Smart Turn began deciding the pauses it is
+sure of ("Smart Turn decides the unsure pauses", above), which only ever
+makes a pause longer; the other two before it. Parakeet hears far more
+under the voice than Nemotron does: words in sound too quiet to open the
+gate, with the voice playing, that Nemotron leaves out, and twice the
+words in the user's turns. Some are the voice's own words, which the
+call's echo test drops and the replay can't; some, read privately, are
+the owner talking over the voice. Which share is which, and so how often
+a real call with Parakeet would be cut off or start a turn from the
+voice, is not known until it is tried in a call. Speech recognition, in
+the earlier replay (Nemotron's table, above), ended turns 1.71 s after
+the last sound (median) and threw 28 speculations as revised.
+
+**Licence.** The weights are NVIDIA's, under CC BY 4.0 (its model card):
+any use, with credit and a link to the licence, which
+`THIRD-PARTY-NOTICES.md` gives. FluidInference's conversion is tagged CC
+BY 4.0 too; its card's prose names FluidAudio's Apache 2.0, the code's.
 
 ## What was measured
 

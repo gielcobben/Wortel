@@ -45,6 +45,7 @@ of each phase, with the list under "The owner checks" for that phase.
 | | H | Scroll back: a real trackpad, the record, Copy | small | Built; needs the owner's hand |
 | 5. Languages | 1 | A second recogniser (dictation), Settings in Hearing and Speaking, a language per session, the call's menu (the card's language pull-down since 2026-12-12), Dutch in what the app says | large | Built 2026-12-12 (`voice-call.md`, "Hearing"); the owner's checks below |
 | | 2 | NVIDIA's Nemotron through FluidAudio, as a third recogniser behind the same seam | large | Built 2026-12-12 (`voice-call.md`, "Nemotron"), proved on the owner's recordings through the replay, never in a call; the owner's checks below |
+| | 2b | NVIDIA's Parakeet through FluidAudio, a fourth recogniser, read again every quarter second | large | Built 2026-12-13 (`voice-call.md`, "Parakeet"), proved on the owner's recordings through the replay, never in a call; the owner's checks below |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
 Sonnet stays the default model throughout (`docs/decisions.md`,
@@ -618,8 +619,6 @@ owner's recordings through the replay, never with a microphone;
    log's `nemotron: ... a word given back N s after its end, median` line
    says whether it kept up: well under a second is; over one, it ran on
    the CPU, and the call was late (`voice-call.md`, "On a Mac short of disk").
-5. Dutch from the card's language pull-down: still Nemotron (it hears Dutch), "Hearing
-
    The same line says `decoding took N% of the audio's time` (about 20
    here, 44 to 48 with builds running) and ends with the audio waiting
    after a step: about a tenth of a second when it keeps up. Only more
@@ -648,6 +647,40 @@ owner's recordings through the replay, never with a microphone;
     after it, and whether `call: hearing started again with` followed, and
     what the card said ("Not hearing you", "Hearing you again" or "Can't
     hear you").
+
+**After languages, step 2b: Parakeet** (built 2026-12-13, proved on the
+owner's recordings through the replay, never with a microphone;
+`voice-call.md`, "Parakeet"). With the log open, as for Nemotron:
+
+1. Settings, Voice, Hearing, Recogniser: Parakeet, among four choices. A
+   "Not downloaded" row shows 483.3 MB and "NVIDIA's licence allows any
+   use, with credit." Nothing is fetched until Download.
+2. Download, then Preparing (13 s here the first time), the log's
+   `parakeet: 2 s of silence read in N ms (check 1)` (about 280 here),
+   then "Downloaded", in the data folder's
+   `voice-models/parakeet-tdt-0.6b-v3`. Choosing Nemotron meanwhile
+   cancels it.
+3. Start a call: speech recognition at once, then "Hearing with
+   Parakeet" at the first quiet moment, and a short command straight
+   after is heard right.
+4. Short answers ("yes", "no", "okay"), a long request, a pause
+   mid-thought. The words should be the best of the four, and turns end
+   about as soon as with Nemotron (1.15 s after the last sound in the
+   replay, Nemotron 1.07). At the end the log's `parakeet: N reads, ...`
+   line: a word given back about 0.35 s after its end, reading about a
+   quarter of the audio's time, under half a second waiting after a read.
+5. While it speaks, stay silent through a long reply: no turn of its own
+   from the voice's echo (a "yeah" or "okay" nobody said), and the voice
+   is never cut off. This is the one to watch: in the replay Parakeet
+   heard words under the voice that would have stopped it 26 times in
+   seven recordings, Nemotron 3, and only a call says how many of them
+   the echo test drops (`echo: dropped` and `barge-in:` lines). Then a real "yeah" over it: kept as a nod, the voice
+   carries on. Then "stop": it stops.
+6. A Dutch sentence in an English call, and the reverse: heard in the
+   language spoken, without choosing it.
+7. Mute, talk, unmute: only what came after reaches Claude.
+8. Remove: in the Trash, "Not downloaded", the next call with speech
+   recognition.
 
 ---
 

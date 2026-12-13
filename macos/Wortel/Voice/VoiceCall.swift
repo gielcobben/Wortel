@@ -470,7 +470,7 @@ final class VoiceCall {
         readyVoice = speaker.voiceName
         let voiceDetail = chosenVoice == nil ? "\(readyVoice) (\(Self.qualityName(speaker.voice)))"
             : "\(readyVoice) once it has loaded, \(speaker.voice?.name ?? "Apple's voice") until then"
-        let until = nemotronLoading ? " until Nemotron has loaded" : nemotronNotReady ? " until Nemotron is downloaded" : ""
+        let until = modelLoading.map { " until \($0.name) has loaded" } ?? modelNotReady.map { " until \($0.name) is downloaded" } ?? ""
         readyDetail = "Hearing \(VoiceRecognition.name(used.identifier)) with \(recogniserKind.inSentence)\(until), speaking with \(voiceDetail), thinking with \(mind)."
         prepared = true
         // Ringing: the rest waits for Answer (`answer`).
@@ -503,8 +503,8 @@ final class VoiceCall {
         VoiceRecorder.queue.async { VoiceRecorder.sweep() }
         try audio.start()
         guard state != .ended else { return audio.stop() }
-        if nemotronNotReady {
-            panel.status("Nemotron isn\u{2019}t ready yet", detail: "Hearing with \(recogniserKind.inSentence) until it is downloaded, in Settings, Voice.", for: 4)
+        if let notReady = modelNotReady {
+            panel.status("\(notReady.name) isn\u{2019}t ready yet", detail: "Hearing with \(recogniserKind.inSentence) until it is downloaded, in Settings, Voice.", for: 4)
         } else {
             panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
         }
@@ -2743,15 +2743,16 @@ final class VoiceCall {
     fileprivate var otherLanguages: [String] = []
     /// The languages the call's menu offers (`learnLanguages`).
     fileprivate var menuLanguages: [String] = []
-    /// Nemotron is loading for this call, to take over from the
-    /// recogniser it started with (`takeNemotron`).
-    fileprivate var nemotronLoading = false
-    /// Nemotron was chosen and its model isn't ready: the card says so as
-    /// the call connects.
-    fileprivate var nemotronNotReady = false
-    /// Nemotron fell behind in this call (`NemotronRecogniser.fellBehind`):
-    /// the rest of the call hears with another, a change of language too.
-    fileprivate var nemotronFellBehind = false
+    /// A downloaded recogniser (Nemotron, Parakeet) loading for this call,
+    /// to take over from the one it started with (`takeDownloaded`).
+    fileprivate var modelLoading: VoiceRecogniserKind?
+    /// The downloaded recogniser chosen whose model isn't ready: the card
+    /// says so as the call connects.
+    fileprivate var modelNotReady: VoiceRecogniserKind?
+    /// The downloaded recognisers that fell behind in this call
+    /// (`VoiceRecognition.fellBehind`): the rest of the call hears with
+    /// another, a change of language too.
+    fileprivate var fellBehind: Set<VoiceRecogniserKind> = []
 
     // MARK: Hearing again
 
@@ -2770,8 +2771,9 @@ final class VoiceCall {
     static let notHearingLabel = "Not hearing you"
     static let cantHearLabel = "Can\u{2019}t hear you"
 
-    /// Why hearing stopped, in the card's words: Nemotron falling behind
-    /// is said as that, anything else as recognition stopping.
+    /// Why hearing stopped, in the card's words: Nemotron or Parakeet
+    /// falling behind is said as that, anything else as recognition
+    /// stopping.
     private var hearingStopped = "Recognition stopped"
 
     private func showHearing() {
@@ -2793,8 +2795,8 @@ final class VoiceCall {
     /// within `VoiceText.hearingWorksAfter` of being started counts as the
     /// same trouble. A mute or a sleep stays as it was: they are the
     /// call's and the listener's, not the recogniser's. A language change
-    /// or Nemotron taking over meanwhile brings hearing back too, and the
-    /// one started here is dropped.
+    /// or a downloaded recogniser taking over meanwhile brings hearing back
+    /// too, and the one started here is dropped.
     fileprivate func hearingEnded(_ ended: VoiceRecogniserKind, why: String) {
         guard state != .ended else { return }
         if let since = hearingStartedAgain, Date().timeIntervalSince(since) < VoiceText.hearingWorksAfter {
@@ -2802,18 +2804,19 @@ final class VoiceCall {
         } else {
             hearingTried = []
         }
-        // Nemotron too slow on this Mac now: not tried again, in this call.
-        let fellBehind = ended == .nemotron && why == NemotronRecogniser.fellBehind
-        if fellBehind { nemotronFellBehind = true }
-        hearingStopped = fellBehind ? "Nemotron fell behind" : "Recognition stopped"
+        // Nemotron or Parakeet too slow on this Mac now: not tried again,
+        // in this call.
+        let behind = ended.isDownloaded && why == VoiceRecognition.fellBehind
+        if behind { fellBehind.insert(ended) }
+        hearingStopped = behind ? "\(ended.name) fell behind" : "Recognition stopped"
         hearing = .restarting
         showHearing()
-        Task { [weak self] in await self?.hearAgain(after: ended, again: !fellBehind) }
+        Task { [weak self] in await self?.hearAgain(after: ended, again: !behind) }
     }
 
     private func hearAgain(after ended: VoiceRecogniserKind, again: Bool) async {
         let locale = Locale(identifier: language)
-        let other = await VoiceRecognition.choose(for: locale, preferred: .speech, without: ended)
+        let other = await VoiceRecognition.choose(for: locale, preferred: .speech, without: fellBehind.union([ended]))
         let otherHears = await VoiceText.nearestLocale(language, in: other.usableLocales().map(\.identifier), region: nil) != nil
         let fallback = other != ended && otherHears ? other.rawValue : nil
         while state != .ended, hearing == .restarting {
@@ -2841,7 +2844,8 @@ final class VoiceCall {
         }
     }
 
-    /// Another recogniser took the call (a language change, Nemotron):
+    /// Another recogniser took the call (a language change, Nemotron or
+    /// Parakeet loaded):
     /// whatever ended before, the call hears again.
     private func heardByAnother() {
         guard hearing != .working else { return }
@@ -2857,18 +2861,18 @@ final class VoiceCall {
     private func prepareRecognition() async throws -> Locale {
         let locale = Locale(identifier: language)
         var kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser)
-        if kind == .nemotron {
+        if kind.isDownloaded {
             // Its model loads beside the rest of the call's start and never
-            // holds it up: the call hears with the recogniser it would
-            // otherwise use until then (`takeNemotron`).
-            takeNemotron(locale)
-            kind = await VoiceRecognition.choose(for: locale, preferred: .speech, without: .nemotron)
-        } else if VoiceSettings.recogniser == .nemotron,
-                  VoiceText.nearestLocale(locale.identifier, in: VoiceText.nemotronLanguages, region: nil) != nil {
+            // holds it up: the call hears with one of Apple's until then
+            // (`takeDownloaded`), never the other downloaded one, whose
+            // load would hold it up.
+            takeDownloaded(kind, locale)
+            kind = await VoiceRecognition.choose(for: locale, preferred: .speech, without: [.nemotron, .parakeet])
+        } else if VoiceSettings.recogniser.isDownloaded, VoiceSettings.recogniser.hearsLanguage(of: locale) {
             // Chosen and not ready: the call hears with the one it would
             // otherwise use, and says so. Nothing is fetched: the download
             // waits for its button in Settings.
-            nemotronNotReady = true
+            modelNotReady = VoiceSettings.recogniser
         }
         recogniserKind = kind
         let name = VoiceRecognition.shortName(locale.identifier)
@@ -3046,7 +3050,7 @@ extension VoiceCall {
             guard let self else { return }
             let locale = Locale(identifier: target)
             let kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser,
-                                                     without: self.nemotronFellBehind ? .nemotron : nil)
+                                                     without: self.fellBehind)
             do {
                 let (next, used) = try await self.listener.prepareNext(locale: locale, hints: self.hints(), kind: kind) {
                     [weak self] in
@@ -3083,49 +3087,49 @@ extension VoiceCall {
         }
     }
 
-    /// Nemotron for this call, chosen in Settings and its model ready:
-    /// loaded now, beside the call's start (a warm load, `docs/voice-call.md`,
-    /// "Nemotron"), and handed the call at the first moment nothing of a
-    /// turn is in hand and the voice is quiet, as a change of language is
-    /// (`chooseLanguage`). Until then the call hears with the recogniser it
-    /// would otherwise use. A language chosen meanwhile wins, and a call
+    /// Nemotron or Parakeet for this call, chosen in Settings and its model
+    /// ready: loaded now, beside the call's start (a warm load,
+    /// `docs/voice-call.md`, "Nemotron"), and handed the call at the first
+    /// moment nothing of a turn is in hand and the voice is quiet, as a
+    /// change of language is (`chooseLanguage`). Until then the call hears
+    /// with one of Apple's. A language chosen meanwhile wins, and a call
     /// that ends first stops it. If it can't load, the call goes on as it
     /// began, and the card says so.
-    fileprivate func takeNemotron(_ locale: Locale) {
-        nemotronLoading = true
+    fileprivate func takeDownloaded(_ kind: VoiceRecogniserKind, _ locale: Locale) {
+        modelLoading = kind
         let change = languageChanges
         let hints = self.hints()
         Task { [weak self, listener] in
             let began = Date()
             do {
-                let (next, used) = try await listener.prepareNext(locale: locale, hints: hints, kind: .nemotron) {}
-                VoiceAudio.log.notice("call: nemotron loaded in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public)")
+                let (next, used) = try await listener.prepareNext(locale: locale, hints: hints, kind: kind) {}
+                VoiceAudio.log.notice("call: \(kind.rawValue, privacy: .public) loaded in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public)")
                 while let self, self.languageChanges == change, self.state != .ended,
                       !(self.listener.isBetweenTurns && self.speaker?.isSpeaking == false
                         && (self.state == .listening || self.state == .sleeping)) {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
                 guard let self, self.languageChanges == change, self.state != .ended else { return next.stop() }
-                self.nemotronLoading = false
+                self.modelLoading = nil
                 guard self.listener.take(next, language: used) else {
-                    self.panel.status("Nemotron stopped",
+                    self.panel.status("\(kind.name) stopped",
                                       detail: "Hearing with \(self.recogniserKind.inSentence) for this call.", for: 4)
                     return
                 }
                 self.heardByAnother()
-                self.recogniserKind = .nemotron
+                self.recogniserKind = kind
                 // A language only it hears: the call began on one that
                 // fell back to English, so the call's language, its voice
                 // and the mind follow it now.
                 self.follow(used)
-                self.panel.status("Hearing with Nemotron", detail: VoiceRecognition.name(used.identifier), for: 2)
+                self.panel.status("Hearing with \(kind.name)", detail: VoiceRecognition.name(used.identifier), for: 2)
                 self.learnLanguages()
             } catch {
-                VoiceAudio.log.error("call: nemotron didn't load (\(VoiceNemotronModel.reason(error), privacy: .public))")
+                VoiceAudio.log.error("call: \(kind.rawValue, privacy: .public) didn't load (\(kind.model?.reason(error) ?? "error", privacy: .public))")
                 guard let self, self.state != .ended else { return }
-                self.nemotronLoading = false
+                self.modelLoading = nil
                 guard self.languageChanges == change else { return }
-                self.panel.status("Nemotron couldn\u{2019}t load",
+                self.panel.status("\(kind.name) couldn\u{2019}t load",
                                   detail: "Hearing with \(self.recogniserKind.inSentence) for this call.", for: 4)
             }
         }

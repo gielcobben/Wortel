@@ -3152,10 +3152,10 @@ final class VoiceTextTests: XCTestCase {
     /// A final of its own only once it has gone well past its last word:
     /// never within a pause a turn can end on, and never with no words.
     func testNemotronMakesAFinalOfItsOwnOnlyAfterALongQuiet() {
-        XCTAssertFalse(VoiceText.nemotronMakesFinal(lastWordEnd: nil, decodedThrough: 60))
-        XCTAssertFalse(VoiceText.nemotronMakesFinal(lastWordEnd: 10, decodedThrough: 10 + VoiceText.longTurnPause + 0.25))
-        XCTAssertTrue(VoiceText.nemotronMakesFinal(lastWordEnd: 10, decodedThrough: 10 + VoiceText.nemotronFinalGap))
-        XCTAssertGreaterThan(VoiceText.nemotronFinalGap, VoiceText.longTurnPause + VoiceText.Gate.closeAfter)
+        XCTAssertFalse(VoiceText.makesOwnFinal(lastWordEnd: nil, decodedThrough: 60))
+        XCTAssertFalse(VoiceText.makesOwnFinal(lastWordEnd: 10, decodedThrough: 10 + VoiceText.longTurnPause + 0.25))
+        XCTAssertTrue(VoiceText.makesOwnFinal(lastWordEnd: 10, decodedThrough: 10 + VoiceText.ownFinalGap))
+        XCTAssertGreaterThan(VoiceText.ownFinalGap, VoiceText.longTurnPause + VoiceText.Gate.closeAfter)
     }
 
     /// Its 25 languages are listed as Apple's recognisers list theirs, so
@@ -3205,6 +3205,68 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.runsTooSlowly(took: 0.51, audio: 1))
         XCTAssertTrue(VoiceText.runsTooSlowly(took: 2, audio: 2))
         XCTAssertFalse(VoiceText.runsTooSlowly(took: 1, audio: 0))
+    }
+
+    /// Parakeet's tokens made into words: a leading space or "\u{2581}"
+    /// begins one, the rest join it, a word ends with its last letter (a
+    /// full stop's end runs to the end of the audio), its confidence is its
+    /// least sure token's, and a lone mark is no word.
+    func testParakeetWordsFromItsTokens() {
+        func token(_ text: String, _ start: Double, _ end: Double, _ confidence: Double = 0.9) -> VoiceText.ParakeetToken {
+            VoiceText.ParakeetToken(text: text, start: start, end: end, confidence: confidence)
+        }
+        let words = VoiceText.parakeetWords([
+            token("\u{2581}Run", 0.32, 0.48), token("\u{2581}the", 0.56, 0.64), token("\u{2581}test", 0.72, 0.88, 0.6),
+            token("s", 0.88, 0.96, 0.8), token(".", 0.96, 4.8), token("\u{2581}?", 4.8, 4.8),
+        ])
+        XCTAssertEqual(words.map(\.text), ["Run", "the", "tests."])
+        XCTAssertEqual(words.last?.start, 0.72)
+        XCTAssertEqual(words.last?.end, 0.96)
+        XCTAssertEqual(words.last?.confidence, 0.6)
+        // The first token begins a word even with no space.
+        XCTAssertEqual(VoiceText.parakeetWords([token("Yeah", 0.1, 0.3), token(".", 0.3, 2.0)]).map(\.text), ["Yeah."])
+        XCTAssertEqual(VoiceText.parakeetWords([token("Yeah", 0.1, 0.3), token(".", 0.3, 2.0)]).first?.end, 0.3)
+        XCTAssertTrue(VoiceText.parakeetWords([]).isEmpty)
+        XCTAssertTrue(VoiceText.parakeetWords([token(".", 0, 1)]).isEmpty)
+    }
+
+    /// Parakeet is told the script of the call's language: plain Latin for
+    /// every Latin-script language, French, Czech and Slovak too (their own
+    /// would take out words), and Cyrillic or Greek for theirs.
+    func testParakeetIsToldTheScriptOnly() {
+        XCTAssertEqual(VoiceText.parakeetScript("en_US"), "en")
+        XCTAssertEqual(VoiceText.parakeetScript("nl_NL"), "en")
+        XCTAssertEqual(VoiceText.parakeetScript("fr_FR"), "en")
+        XCTAssertEqual(VoiceText.parakeetScript("cs_CZ"), "en")
+        XCTAssertEqual(VoiceText.parakeetScript("ru_RU"), "ru")
+        XCTAssertEqual(VoiceText.parakeetScript("uk"), "uk")
+        XCTAssertEqual(VoiceText.parakeetScript("bg_BG"), "bg")
+        XCTAssertEqual(VoiceText.parakeetScript("el_GR"), "el")
+        XCTAssertEqual(VoiceText.parakeetLanguages, VoiceText.nemotronLanguages)
+    }
+
+    /// A stretch Parakeet found no words in keeps its last second; one with
+    /// words is kept whole.
+    /// A read of a word or two Parakeet isn't sure of is taken for sound
+    /// (the voice's echo, a quiet room); a sure one, or a longer read,
+    /// stands.
+    func testParakeetTakesAnUnsureWordOrTwoForSound() {
+        func word(_ text: String, _ confidence: Double) -> VoiceText.ParakeetWord {
+            VoiceText.ParakeetWord(text: text, start: 0, end: 0.3, confidence: confidence)
+        }
+        XCTAssertEqual(VoiceText.parakeetHeard([word("Yeah.", 0.25)]), [])
+        XCTAssertEqual(VoiceText.parakeetHeard([word("Okay,", 0.3), word("so", 0.39)]), [])
+        XCTAssertEqual(VoiceText.parakeetHeard([word("Yes.", 0.68)]), [word("Yes.", 0.68)])
+        XCTAssertEqual(VoiceText.parakeetHeard([word("Okay,", 0.2), word("stop.", 0.8)]).count, 2)
+        let three = [word("I", 0.2), word("think", 0.3), word("so", 0.3)]
+        XCTAssertEqual(VoiceText.parakeetHeard(three), three)
+        XCTAssertEqual(VoiceText.parakeetHeard([]), [])
+    }
+
+    func testParakeetLetsGoOfQuietBeforeWords() {
+        XCTAssertEqual(VoiceText.parakeetDrop(count: 40_000, hasWords: false), 24_000)
+        XCTAssertEqual(VoiceText.parakeetDrop(count: 12_000, hasWords: false), 0)
+        XCTAssertEqual(VoiceText.parakeetDrop(count: 400_000, hasWords: true), 0)
     }
 
     /// In a call a recogniser has fallen behind only when more than two
@@ -3264,10 +3326,10 @@ final class VoiceTextTests: XCTestCase {
     /// through, however long the call has run. Once given, counted from
     /// where its first buffer began.
     func testNemotronSampleBeforeItsFirstBuffer() {
-        XCTAssertNil(VoiceText.nemotronSample(90, base: nil))
-        XCTAssertEqual(VoiceText.nemotronSample(90.5, base: 90), 8000)
-        XCTAssertEqual(VoiceText.nemotronSample(1, base: 0), 16000)
-        XCTAssertEqual(VoiceText.nemotronSample(89.9, base: 90), -1600)
+        XCTAssertNil(VoiceText.recogniserSample(90, base: nil))
+        XCTAssertEqual(VoiceText.recogniserSample(90.5, base: 90), 8000)
+        XCTAssertEqual(VoiceText.recogniserSample(1, base: 0), 16000)
+        XCTAssertEqual(VoiceText.recogniserSample(89.9, base: 90), -1600)
     }
 
     /// Choosing a recogniser leaves the default language alone when it

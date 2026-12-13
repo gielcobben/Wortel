@@ -11,10 +11,10 @@ import Speech
 ///
 /// What the recognisers put in `start` and `end` differs, and the
 /// listener's rules were written from the first's (`docs/voice-call.md`,
-/// "Hearing"): a guess's `start` is where its stretch began for all three
-/// (for Nemotron, its first word); a guess's `end` is the audio fed so far
+/// "Hearing"): a guess's `start` is where its stretch began (for Nemotron
+/// and Parakeet, its first word); a guess's `end` is the audio fed so far
 /// for `SpeechTranscriber`, and where its last word ends for
-/// `DictationTranscriber` (0.1 to 0.2 s before) and Nemotron.
+/// `DictationTranscriber` (0.1 to 0.2 s before), Nemotron and Parakeet.
 struct VoiceRecognised: Sendable {
     let isFinal: Bool
     let text: String
@@ -24,7 +24,7 @@ struct VoiceRecognised: Sendable {
 
 /// Which recogniser hears a call: the one chosen in Settings (Voice,
 /// Recogniser), or another when the session's language is one only it
-/// hears, or Nemotron's model isn't ready (`VoiceRecognition.choose`).
+/// hears, or the chosen one's model isn't ready (`VoiceRecognition.choose`).
 enum VoiceRecogniserKind: String, CaseIterable, Sendable {
     /// `SpeechTranscriber`: Apple's newer model, quick and good with
     /// technical words, in about 45 languages, Dutch not among them.
@@ -35,8 +35,13 @@ enum VoiceRecogniserKind: String, CaseIterable, Sendable {
     /// NVIDIA's Nemotron-Labs-Unified-ASR 0.6B through FluidAudio
     /// (`NemotronRecogniser`): 25 European languages, Dutch among them, in
     /// one model of about 620 MB that is downloaded once, when it is
-    /// chosen (`VoiceNemotron`).
+    /// chosen (`VoiceModelDownload`).
     case nemotron
+    /// NVIDIA's Parakeet TDT 0.6B v3 through FluidAudio
+    /// (`ParakeetRecogniser`): the same 25 languages, each heard as it is
+    /// spoken whatever the call's language, in one model of about 480 MB,
+    /// downloaded the same way.
+    case parakeet
 
     /// For Settings and the card's menu.
     var name: String {
@@ -44,56 +49,86 @@ enum VoiceRecogniserKind: String, CaseIterable, Sendable {
         case .speech: "Speech recognition"
         case .dictation: "Dictation"
         case .nemotron: "Nemotron"
+        case .parakeet: "Parakeet"
         }
     }
 
     /// As it reads inside a sentence: "with speech recognition", "with
     /// Nemotron".
     var inSentence: String {
-        self == .nemotron ? name : name.lowercased()
+        isDownloaded ? name : name.lowercased()
     }
 
-    /// The languages it can hear on this Mac, installed or not. Nemotron's
-    /// whether its model is down or not.
+    /// A model of its own that Settings downloads (`VoiceModelDownload`),
+    /// rather than one of Apple's, which the system fetches.
+    var isDownloaded: Bool { self == .nemotron || self == .parakeet }
+
+    /// Its model's files and checks, for one that is downloaded.
+    @available(macOS 26.0, *)
+    var model: (any VoiceDownloadedModel.Type)? {
+        switch self {
+        case .speech, .dictation: nil
+        case .nemotron: VoiceNemotronModel.self
+        case .parakeet: VoiceParakeetModel.self
+        }
+    }
+
+    /// The languages its model knows, for one that is downloaded: the 25 on
+    /// both of NVIDIA's model cards.
+    var modelLanguages: [String] {
+        switch self {
+        case .speech, .dictation: []
+        case .nemotron: VoiceText.nemotronLanguages
+        case .parakeet: VoiceText.parakeetLanguages
+        }
+    }
+
+    /// The languages it can hear on this Mac, installed or not. A
+    /// downloaded one's whether its model is down or not.
     @available(macOS 26.0, *)
     func supportedLocales() async -> [Locale] {
         switch self {
         case .speech: await SpeechTranscriber.supportedLocales
         case .dictation: await DictationTranscriber.supportedLocales
-        case .nemotron: VoiceText.nemotronLanguages.map(Locale.init(identifier:))
+        case .nemotron, .parakeet: modelLanguages.map(Locale.init(identifier:))
         }
     }
 
     /// The languages whose model is on this Mac now: no download first.
-    /// Nemotron's all of them once its model is ready, else none.
+    /// A downloaded one's all of them once its model is ready, else none.
     @available(macOS 26.0, *)
     func installedLocales() async -> [Locale] {
         switch self {
         case .speech: await SpeechTranscriber.installedLocales
         case .dictation: await DictationTranscriber.installedLocales
-        case .nemotron: VoiceNemotronModel.isReady ? await supportedLocales() : []
+        case .nemotron, .parakeet: model?.isReady == true ? await supportedLocales() : []
         }
     }
 
     /// The languages a call can hear with it now: Apple's fetch a missing
-    /// language at a call's start, so all they hear; Nemotron only once
-    /// its model is ready, so a call never waits on its download.
+    /// language at a call's start, so all they hear; a downloaded one only
+    /// once its model is ready, so a call never waits on its download.
     @available(macOS 26.0, *)
     func usableLocales() async -> [Locale] {
-        self == .nemotron ? await installedLocales() : await supportedLocales()
+        isDownloaded ? await installedLocales() : await supportedLocales()
     }
 
     /// The language it hears that is `locale` ("nl" is "nl_NL"), if any.
-    /// Nemotron's model knows no regions: `locale` itself, when it has the
-    /// language.
+    /// A downloaded one's model knows no regions: `locale` itself, when it
+    /// has the language.
     @available(macOS 26.0, *)
     func supportedLocale(equivalentTo locale: Locale) async -> Locale? {
         switch self {
         case .speech: await SpeechTranscriber.supportedLocale(equivalentTo: locale)
         case .dictation: await DictationTranscriber.supportedLocale(equivalentTo: locale)
-        case .nemotron:
-            VoiceText.nearestLocale(locale.identifier, in: VoiceText.nemotronLanguages, region: nil) == nil ? nil : locale
+        case .nemotron, .parakeet: hearsLanguage(of: locale) ? locale : nil
         }
+    }
+
+    /// Whether a downloaded one's model has `locale`'s language, in any
+    /// region.
+    func hearsLanguage(of locale: Locale) -> Bool {
+        VoiceText.nearestLocale(locale.identifier, in: modelLanguages, region: nil) != nil
     }
 }
 
@@ -164,6 +199,106 @@ final class VoiceRecogniserInput: @unchecked Sendable {
     }
 }
 
+/// What a downloaded recogniser is fed (Nemotron's, Parakeet's): the
+/// samples come in on the microphone's thread and wait here, as floats,
+/// until the recogniser's loop takes them on main. Made with room for a few
+/// seconds, so the audio thread seldom grows it; a take swaps it with
+/// the loop's own array, emptied first, so nothing is made or freed
+/// under the lock the audio thread takes. (Until 2026-12-12 a take
+/// copied it out and emptied it in place, which, the copy still
+/// holding it, made a new 256 KB array under the lock 40 times a
+/// second.)
+final class VoiceSampleFeed: @unchecked Sendable {
+    static let rate = 16_000.0
+    /// What it is fed: what Apple's recognisers take, so the call's feeder,
+    /// Smart Turn and a recording are as they always were, and a change of
+    /// recogniser mid-call needs no converter (`VoiceRecogniserInput`).
+    static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: false)!
+
+    private struct Held {
+        var samples: [Float] = []
+        var closed = false
+    }
+    private let held: OSAllocatedUnfairLock<Held>
+
+    init() {
+        var start = Held()
+        start.samples.reserveCapacity(Int(Self.rate) * 4)
+        held = OSAllocatedUnfairLock(initialState: start)
+    }
+
+    /// Audio thread: a buffer of 16-bit or float samples, one channel.
+    func add(_ buffer: AVAudioPCMBuffer) {
+        let count = Int(buffer.frameLength)
+        guard count > 0 else { return }
+        nonisolated(unsafe) let ints = buffer.int16ChannelData
+        nonisolated(unsafe) let floats = buffer.floatChannelData
+        held.withLock { held in
+            guard !held.closed else { return }
+            if let ints {
+                for index in 0..<count { held.samples.append(Float(ints[0][index]) / 32768) }
+            } else if let floats {
+                held.samples.append(contentsOf: UnsafeBufferPointer(start: floats[0], count: count))
+            }
+        }
+    }
+
+    /// Main: how many samples are waiting for the next take.
+    var waiting: Double { Double(held.withLock { $0.samples.count }) }
+
+    /// Main: everything added since the last take, into `samples`,
+    /// whose earlier contents go and whose room the feed takes over.
+    func take(into samples: inout [Float]) {
+        samples.removeAll(keepingCapacity: true)
+        if samples.capacity == 0 { samples.reserveCapacity(Int(Self.rate) * 4) }
+        // Unchecked: the closure swaps in an array of main's, which it
+        // never keeps, and doesn't escape.
+        held.withLockUnchecked { swap(&$0.samples, &samples) }
+    }
+
+    func close() {
+        held.withLock { $0.closed = true; $0.samples = [] }
+    }
+}
+
+/// Whether a downloaded recogniser keeps up with a call (Nemotron's,
+/// Parakeet's): after each step it says how much audio is waiting in its
+/// feed, and it has fallen behind once more than `VoiceText.behindLag` has
+/// waited at every step for `VoiceText.behindFor` (`VoiceText.LagWatch`):
+/// what the person feels as late words. Then it ends with
+/// `VoiceRecognition.fellBehind`, and the call hears with another
+/// (`VoiceCall.hearingEnded`). Its time over the audio's is kept for the
+/// stop line only: a model at half of it, or more, keeps up.
+@available(macOS 26.0, *)
+struct VoiceKeepUp {
+    /// Fixed words for the log: "nemotron", "parakeet".
+    let name: String
+    private var watch = VoiceText.LagWatch()
+    /// The audio waiting after each step, in seconds.
+    private(set) var lags: [Double] = []
+    private var worked: (took: Double, heard: Double) = (0, 0)
+
+    init(name: String) {
+        self.name = name
+    }
+
+    mutating func heard(_ seconds: Double) { worked.heard += seconds }
+    mutating func took(_ seconds: Double) { worked.took += seconds }
+
+    /// After a step, with `waiting` seconds of audio in the feed: true once
+    /// it has fallen behind.
+    mutating func fellBehind(waiting: Double) -> Bool {
+        lags.append(waiting)
+        guard watch.note(lag: waiting, at: Date().timeIntervalSinceReferenceDate) else { return false }
+        let name = self.name
+        VoiceAudio.log.notice("\(name, privacy: .public): \(VoiceListener.ms(waiting), privacy: .public) of audio waiting at every step for \(Int(VoiceText.behindFor), privacy: .public) s")
+        return true
+    }
+
+    /// Its time over the audio's, as a percentage.
+    var percent: Double { worked.heard > 0 ? worked.took / worked.heard * 100 : 0 }
+}
+
 /// What the call's ears need of a speech recogniser (`VoiceListener`):
 /// prepare it for a language, feed it the call's audio, ask it to finish
 /// what it has through a point (the turn's end waits on that: `catchUp`),
@@ -171,8 +306,8 @@ final class VoiceRecogniserInput: @unchecked Sendable {
 /// audio's, in seconds.
 ///
 /// Two of Apple's, through one class (`AppleRecogniser`), and NVIDIA's
-/// Nemotron (`NemotronRecogniser`), made by `VoiceRecognition.make` and
-/// chosen by `VoiceRecognition.choose`.
+/// Nemotron (`NemotronRecogniser`) and Parakeet (`ParakeetRecogniser`), made
+/// by `VoiceRecognition.make` and chosen by `VoiceRecognition.choose`.
 @available(macOS 26.0, *)
 @MainActor
 protocol VoiceRecogniser: AnyObject {
@@ -192,7 +327,8 @@ protocol VoiceRecogniser: AnyObject {
     /// (`VoiceListener.take`).
     var endedOnItsOwn: String? { get }
     /// Whether a `finalize` returns only once its finals have reached
-    /// `onResult` (Nemotron's, made on main before it returns), so the
+    /// `onResult` (Nemotron's and Parakeet's, made on main before it
+    /// returns), so the
     /// turn needn't wait for late ones (`VoiceText.finalizeGrace`).
     /// Apple's publish theirs by another way.
     var finalsBeforeReturn: Bool { get }
@@ -211,7 +347,8 @@ protocol VoiceRecogniser: AnyObject {
     /// (`VoiceListener.forgetHeard`: a mute, a sleep, or back from one).
     /// Apple's do nothing here: their stretches end on their own, and the
     /// listener drops what begins before it (`VoiceText.heardBefore`).
-    /// Nemotron's would run on across it, so it starts afresh there.
+    /// Nemotron's and Parakeet's would run on across it, so they start
+    /// afresh there.
     func forget(before seconds: Double)
     /// No more audio and no more results. A `finalize` still out returns
     /// or throws on its own.
@@ -247,8 +384,8 @@ final class AppleRecogniser: VoiceRecogniser {
             supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) ?? Locale(identifier: "en-US")
             module = SpeechTranscriber(locale: supported, transcriptionOptions: [],
                                        reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
-        case .nemotron:
-            throw VoiceCallError("Nemotron isn't one of Apple's recognisers.")
+        case .nemotron, .parakeet:
+            throw VoiceCallError("\(kind.name) isn't one of Apple's recognisers.")
         case .dictation:
             supported = await DictationTranscriber.supportedLocale(equivalentTo: locale) ?? Locale(identifier: "en-US")
             module = DictationTranscriber(locale: supported, contentHints: [], transcriptionOptions: Self.dictationTranscription,
@@ -359,18 +496,19 @@ final class AppleRecogniser: VoiceRecogniser {
 @available(macOS 26.0, *)
 enum VoiceRecognition {
     /// The recogniser for `locale`: the one chosen in Settings when it
-    /// hears the language, else the first of speech recognition, dictation
-    /// and Nemotron that does (`VoiceText.recogniser`). Nemotron hears
-    /// nothing here until its model is ready (`usableLocales`), so a call
-    /// with it chosen and not downloaded hears with the one it would
-    /// otherwise use. So a session in Dutch is heard by dictation or
-    /// Nemotron whatever Settings says, and nobody has to know which
-    /// recogniser has which language. `without` leaves one out.
+    /// hears the language, else the first of speech recognition, dictation,
+    /// Nemotron and Parakeet that does (`VoiceText.recogniser`). A
+    /// downloaded one hears nothing here until its model is ready
+    /// (`usableLocales`), so a call with it chosen and not downloaded hears
+    /// with the one it would otherwise use. So a session in Dutch is heard
+    /// by dictation, Nemotron or Parakeet whatever Settings says, and nobody
+    /// has to know which recogniser has which language. `without` leaves
+    /// some out.
     static func choose(for locale: Locale, preferred: VoiceRecogniserKind,
-                       without: VoiceRecogniserKind? = nil) async -> VoiceRecogniserKind {
+                       without: Set<VoiceRecogniserKind> = []) async -> VoiceRecogniserKind {
         let kinds = VoiceRecogniserKind.allCases
         var lists: [[String]] = []
-        for kind in kinds { lists.append(kind == without ? [] : await kind.usableLocales().map(\.identifier)) }
+        for kind in kinds { lists.append(without.contains(kind) ? [] : await kind.usableLocales().map(\.identifier)) }
         let index = VoiceText.recogniser(for: locale.identifier, preferred: kinds.firstIndex(of: preferred) ?? 0, supported: lists)
         return kinds[index]
     }
@@ -378,8 +516,16 @@ enum VoiceRecognition {
     /// A recogniser of `kind`, not yet prepared.
     @MainActor
     static func make(_ kind: VoiceRecogniserKind) -> VoiceRecogniser {
-        kind == .nemotron ? NemotronRecogniser() : AppleRecogniser(kind: kind)
+        switch kind {
+        case .speech, .dictation: AppleRecogniser(kind: kind)
+        case .nemotron: NemotronRecogniser()
+        case .parakeet: ParakeetRecogniser()
+        }
     }
+
+    /// A downloaded recogniser's `onEnded` words when it couldn't keep up
+    /// (`VoiceKeepUp`): the call hears with another for the rest of it.
+    static let fellBehind = "fell behind"
 
     /// Each recogniser's languages on this Mac now, for the card's menu.
     static func installed() async -> [[String]] {

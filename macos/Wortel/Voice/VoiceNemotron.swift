@@ -26,7 +26,8 @@ import os
 /// The loop that feeds the model and reads it back runs on main
 /// (`run`); the model's work is in its own actor, off main, and only
 /// samples go in and text and token times come back. The microphone's
-/// thread only adds samples to the feed, under its lock (`Feed`).
+/// thread only adds samples to the feed, under its lock (`VoiceSampleFeed`,
+/// Parakeet's too).
 @available(macOS 26.0, *)
 @MainActor
 final class NemotronRecogniser: VoiceRecogniser {
@@ -39,16 +40,12 @@ final class NemotronRecogniser: VoiceRecogniser {
     let finalsBeforeReturn = true
     private(set) var input: VoiceRecogniserInput?
 
-    nonisolated static let rate = 16_000.0
-    /// What it is fed: what Apple's recognisers take, so the call's feeder,
-    /// Smart Turn and a recording are as they always were, and a change of
-    /// recogniser mid-call needs no converter (`VoiceRecogniserInput`).
-    static let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: false)!
+    nonisolated static let rate = VoiceSampleFeed.rate
 
     private var manager: StreamingUnifiedAsrManager?
-    private let feed = Feed()
+    private let feed = VoiceSampleFeed()
     /// What the loop took from the feed last, kept so its room is used
-    /// again (`Feed.take`).
+    /// again (`VoiceSampleFeed.take`).
     private var taken: [Float] = []
     private var loop: Task<Void, Never>?
     private var stopped = false
@@ -76,16 +73,10 @@ final class NemotronRecogniser: VoiceRecogniser {
     private var forgotten = 0
     /// Whether it keeps up, checked after every step: how much audio is
     /// waiting in the feed once the model has decoded what it was given
-    /// (`VoiceText.LagWatch`). More than two seconds at every step for five
+    /// (`VoiceKeepUp`, `VoiceText.LagWatch`). More than two seconds at every step for five
     /// seconds, and it has fallen behind: it ends, and the call hears with
     /// another (`VoiceCall.hearingEnded`).
-    private var lagWatch = VoiceText.LagWatch()
-    private var lags: [Double] = []
-    /// The time the model took over the audio it was given, for its line at
-    /// the stop.
-    private var worked: (took: Double, heard: Int) = (0, 0)
-    /// `onEnded`'s words when it couldn't keep up.
-    static let fellBehind = "fell behind"
+    private var keepUp = VoiceKeepUp(name: "nemotron")
     /// The last recogniser's line, for the replay to print.
     static var lastSummary: String?
 
@@ -99,23 +90,23 @@ final class NemotronRecogniser: VoiceRecogniser {
         // used: `docs/voice-call.md`, "Nemotron", says why.
         manager = try await VoiceNemotronModel.load(language: language)
         let feed = self.feed
-        input = VoiceRecogniserInput(format: Self.format) { buffer in feed.add(buffer) }
+        input = VoiceRecogniserInput(format: VoiceSampleFeed.format) { buffer in feed.add(buffer) }
         loop = Task { [weak self] in await self?.run() }
-        return (locale, Self.format)
+        return (locale, VoiceSampleFeed.format)
     }
 
     func finalize(through seconds: Double) async throws {
         guard manager != nil, !stopped else { throw VoiceCallError("Nemotron has stopped.") }
         // Nothing given it yet, or already final through there (an earlier
         // finalize or a final of its own ended the stretch past it).
-        guard let through = VoiceText.nemotronSample(seconds, base: input?.base, rate: Self.rate),
+        guard let through = VoiceText.recogniserSample(seconds, base: input?.base, rate: Self.rate),
               through > stretchStart else { return }
         try await withCheckedThrowingContinuation { finalizing.append((through, $0)) }
     }
 
     func forget(before seconds: Double) {
         guard manager != nil, !stopped,
-              let cut = VoiceText.nemotronSample(seconds, base: input?.base, rate: Self.rate) else { return }
+              let cut = VoiceText.recogniserSample(seconds, base: input?.base, rate: Self.rate) else { return }
         forgetAt = max(forgetAt ?? 0, cut)
     }
 
@@ -182,7 +173,7 @@ final class NemotronRecogniser: VoiceRecogniser {
                 do {
                     try await manager.appendAudio(buffer)
                     given += fresh
-                    worked.heard += fresh
+                    keepUp.heard(Double(fresh) / Self.rate)
                 } catch {
                     return end("audio not taken")
                 }
@@ -198,14 +189,9 @@ final class NemotronRecogniser: VoiceRecogniser {
             } catch {
                 return end("decoding failed")
             }
-            worked.took += Date().timeIntervalSince(decoding)
+            keepUp.took(Date().timeIntervalSince(decoding))
             if stopped { break }
-            let lag = feed.waiting / Self.rate
-            lags.append(lag)
-            if lagWatch.note(lag: lag, at: Date().timeIntervalSinceReferenceDate) {
-                VoiceAudio.log.notice("nemotron: \(VoiceListener.ms(lag), privacy: .public) of audio waiting at every step for \(Int(VoiceText.behindFor), privacy: .public) s")
-                return end(Self.fellBehind)
-            }
+            if keepUp.fellBehind(waiting: feed.waiting / Self.rate) { return end(VoiceRecognition.fellBehind) }
             let new = await manager.consumeTokenTimings()
             take(new)
             for token in new where token.token.contains(where: { $0.isLetter || $0.isNumber }) {
@@ -217,7 +203,7 @@ final class NemotronRecogniser: VoiceRecogniser {
                 lastGuess = text
                 hand(isFinal: false, text: text, span: span)
             }
-            if VoiceText.nemotronMakesFinal(lastWordEnd: span(inStretch: true)?.end, decodedThrough: givenInStretch - held) {
+            if VoiceText.makesOwnFinal(lastWordEnd: span(inStretch: true)?.end, decodedThrough: givenInStretch - held) {
                 await finishStretch(why: "own")
                 continue
             }
@@ -248,7 +234,7 @@ final class NemotronRecogniser: VoiceRecogniser {
         if forgetAt == nil, let span = span() {
             hand(isFinal: true, text: text, span: span)
         }
-        worked.took += Date().timeIntervalSince(began)
+        keepUp.took(Date().timeIntervalSince(began))
         let took = Int((Date().timeIntervalSince(began) * 1000).rounded())
         finishing.append(Double(took))
         if why == "own" { finals.own += 1 } else { finals.asked += 1 }
@@ -262,7 +248,7 @@ final class NemotronRecogniser: VoiceRecogniser {
     /// 90th, N s at most; N s forgotten; decoding took N% of the audio's
     /// time; audio waiting after a step N s, median, N s at the 90th, N s
     /// at most." The last is what ends it as fallen behind
-    /// (`VoiceText.LagWatch`).
+    /// (`VoiceKeepUp`).
     private func summarise() -> String {
         func at(_ values: [Double], _ part: Double) -> Double {
             let sorted = values.sorted()
@@ -270,9 +256,8 @@ final class NemotronRecogniser: VoiceRecogniser {
         }
         return String(format: "%d finals asked for, %d of its own, finishing a stretch median %.0f ms, max %.0f ms; a word given back %.2f s after its end, median, %.2f s at the 90th, %.2f s at most; %.2f s forgotten; decoding took %.0f%% of the audio's time; audio waiting after a step %.2f s, median, %.2f s at the 90th, %.2f s at most",
                       finals.asked, finals.own, at(finishing, 0.5), finishing.max() ?? 0, at(behind, 0.5), at(behind, 0.9), behind.max() ?? 0,
-                      Double(forgotten) / Self.rate,
-                      worked.heard > 0 ? worked.took / (Double(worked.heard) / Self.rate) * 100 : 0,
-                      at(lags, 0.5), at(lags, 0.9), lags.max() ?? 0)
+                      Double(forgotten) / Self.rate, keepUp.percent,
+                      at(keepUp.lags, 0.5), at(keepUp.lags, 0.9), keepUp.lags.max() ?? 0)
     }
 
     private func newStretch() {
@@ -316,61 +301,6 @@ final class NemotronRecogniser: VoiceRecogniser {
         buffer.frameLength = AVAudioFrameCount(samples.count)
         return buffer
     }
-
-    /// The samples come in on the microphone's thread and wait here, as
-    /// floats, until the loop takes them on main. Made with room for a few
-    /// seconds, so the audio thread seldom grows it; a take swaps it with
-    /// the loop's own array, emptied first, so nothing is made or freed
-    /// under the lock the audio thread takes. (Until 2026-12-12 a take
-    /// copied it out and emptied it in place, which, the copy still
-    /// holding it, made a new 256 KB array under the lock 40 times a
-    /// second.)
-    final class Feed: @unchecked Sendable {
-        private struct Held {
-            var samples: [Float] = []
-            var closed = false
-        }
-        private let held: OSAllocatedUnfairLock<Held>
-
-        init() {
-            var start = Held()
-            start.samples.reserveCapacity(Int(NemotronRecogniser.rate) * 4)
-            held = OSAllocatedUnfairLock(initialState: start)
-        }
-
-        /// Audio thread: a buffer of 16-bit or float samples, one channel.
-        func add(_ buffer: AVAudioPCMBuffer) {
-            let count = Int(buffer.frameLength)
-            guard count > 0 else { return }
-            nonisolated(unsafe) let ints = buffer.int16ChannelData
-            nonisolated(unsafe) let floats = buffer.floatChannelData
-            held.withLock { held in
-                guard !held.closed else { return }
-                if let ints {
-                    for index in 0..<count { held.samples.append(Float(ints[0][index]) / 32768) }
-                } else if let floats {
-                    held.samples.append(contentsOf: UnsafeBufferPointer(start: floats[0], count: count))
-                }
-            }
-        }
-
-        /// Main: how many samples are waiting for the next take.
-        var waiting: Double { Double(held.withLock { $0.samples.count }) }
-
-        /// Main: everything added since the last take, into `samples`,
-        /// whose earlier contents go and whose room the feed takes over.
-        func take(into samples: inout [Float]) {
-            samples.removeAll(keepingCapacity: true)
-            if samples.capacity == 0 { samples.reserveCapacity(Int(NemotronRecogniser.rate) * 4) }
-            // Unchecked: the closure swaps in an array of main's, which it
-            // never keeps, and doesn't escape.
-            held.withLockUnchecked { swap(&$0.samples, &samples) }
-        }
-
-        func close() {
-            held.withLock { $0.closed = true; $0.samples = [] }
-        }
-    }
 }
 
 /// Nemotron's model: where its files live, the pin, downloading them,
@@ -379,7 +309,8 @@ final class NemotronRecogniser: VoiceRecogniser {
 /// `Wortel Dev` or a test copy has its own, and nothing goes to FluidAudio's
 /// default folder.
 @available(macOS 26.0, *)
-enum VoiceNemotronModel {
+enum VoiceNemotronModel: VoiceDownloadedModel {
+    static let logName = "nemotron"
     /// FluidInference's Core ML conversion of NVIDIA's model, and the
     /// commit of it this code was written and measured against
     /// (2026-12-12; its last change 2026-10-28), pinned with Supertonic's

@@ -3254,6 +3254,33 @@ final class VoiceTextTests: XCTestCase {
 
     /// A stretch Parakeet found no words in keeps its last second; one with
     /// words is kept whole.
+    /// A mute from the card with the user's words in hand answers them;
+    /// with none, the voice speaking or not, it is as it always was, and
+    /// so is the moon, words or not. Back from a mute or a sleep keeps
+    /// nothing.
+    func testAMuteWithWordsInHandAnswersThem() {
+        XCTAssertEqual(VoiceText.muteTurn(.mute, wordsInHand: 42), .answered)
+        XCTAssertEqual(VoiceText.muteTurn(.mute, wordsInHand: 1), .answered)
+        XCTAssertEqual(VoiceText.muteTurn(.mute, wordsInHand: 0), .dropped)
+        XCTAssertEqual(VoiceText.muteTurn(.sleep, wordsInHand: 12), .dropped)
+        XCTAssertEqual(VoiceText.muteTurn(.sleep, wordsInHand: 0), .dropped)
+        XCTAssertEqual(VoiceText.muteTurn(.unmute, wordsInHand: 5), .dropped)
+        XCTAssertEqual(VoiceText.muteTurn(.wake, wordsInHand: 5), .dropped)
+        // The mic is the only way to it: a mic press muted, never asleep.
+        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: nil), .mute)
+        // Muted for the reply, the mic unmutes and the moon puts it to
+        // sleep, which stops the reply as a sleep stops any.
+        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: .muted), .unmute)
+        XCTAssertEqual(VoiceText.quietStep(.moon, quiet: .muted), .sleep)
+        XCTAssertEqual(VoiceText.toggleStep(quiet: .muted), .unmute)
+        // The mind's note: one sentence, no dash, saying not to ask.
+        let note = VoiceText.mutedTurnNote
+        XCTAssertFalse(note.contains("\u{2014}") || note.contains("\u{2013}") || note.contains(" - "))
+        XCTAssertTrue(note.hasPrefix("(") && note.hasSuffix(".)"))
+        XCTAssertEqual(note.filter { $0 == "." }.count, 1)
+        XCTAssertTrue(note.contains("don't ask"))
+    }
+
     /// A read of a word or two Parakeet isn't sure of is taken for sound
     /// (the voice's echo, a quiet room); a sure one, or a longer read,
     /// stands.

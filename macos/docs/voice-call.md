@@ -1202,6 +1202,33 @@ talking. For Claude Code, the whole last message is read from its transcript
   (`hintsWhenTalkedTo`): talking to the room is the point. A break the
   person asks for out loud (the `sleep` tool) is a mute too. Muting while
   ringing, starting, failed or ended does nothing, as the moon.
+- **Words said just before the mute are answered** (2026-12-13, the
+  owner's decision after a mute dropped 42 words said while a pause was
+  waited out). A mute from the card, the titlebar's button or the menu
+  bar with the user's words in hand (a turn begun and not yet ended)
+  ends that turn at once (`VoiceText.muteTurn`, `VoiceListener.endTurnNow`):
+  no pause, hold or Smart Turn wait, only recognition's catching up with
+  the audio fed up to the mute (at most `recognitionLag`), so its last
+  words are in it. It goes to the mind as any turn, with one sentence
+  after it (`VoiceText.mutedTurnNote`: they hear the reply but can't be
+  heard, so ask nothing now), and the reply is spoken while the mic is
+  lit as muted (`VoiceCall.muting`, `VoiceCallCard.showMutedForReply`).
+  Nothing the user says meanwhile acts: no barge-in, no duck, no turn
+  (`muted ignored words=N` in the events), and once the reply is over
+  the call is muted as ever (`afterSpeaking`, as a break asked for out
+  loud), dropping what was said meanwhile. The events say `heard kept
+  why=mute words=N` where a mute used to say `heard dropped`. Decided
+  with it: a speculation on the turn is thrown away and the turn goes
+  whole; a reply still being thought of for the turn before is taken
+  back when this one ends, as when the user goes on while it thinks; a
+  reply being spoken is interrupted by the turn, unless the words are
+  only a nod, and words that turn out to be no turn at all (echo,
+  fillers, a nod, none) leave the mute as it always was. The mic while
+  the reply goes on unmutes, the reply untouched; the moon puts the call
+  to sleep, which stops the reply, as a sleep stops any. The turn's own
+  late words, handed on again, join it; nothing else heard while muted
+  does. A mute with no words in hand, the voice speaking or not, and the
+  moon, words or not, are as before.
 - **What is said muted is never heard** (2026-12-12, after the owner's
   fifth call). Recognition runs on while muted or asleep, for the wake
   phrase, and the turn that was open when the card unmuted went on:
@@ -1928,6 +1955,9 @@ real gate and turn end. Debug builds only, as the call is.
     sent at once, by a click on the card's line or by "that's it");
   - `heard dropped why=mute|sleep|unmute|wake words=N` (what was heard up
     to a mute, a sleep or a click back is forgotten, "Muted" above);
+    `heard kept why=mute words=N` (a mute with words in hand: they are
+    answered) and `muted ignored words=N` (a turn said while muted for
+    that reply);
   - `turn trailed off` (a hold ran out on unfinished words) and `trailed
     off sent`, `turn dropped fillers words=N` and `turn fillers trailed
     off words=N` (`VoiceCall.turnOfFillers`);

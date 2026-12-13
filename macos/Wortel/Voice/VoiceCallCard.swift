@@ -1052,6 +1052,14 @@ final class VoiceCallCard {
 
     /// The call's state, and whether its sleep is a mute: the same state
     /// with its own look (`VoiceText.Quiet`).
+    /// Muted for a reply (`VoiceCall.muting`): the mic lit, said to
+    /// VoiceOver as a mute is.
+    func showMutedForReply(_ on: Bool) {
+        guard on != model.mutedForReply else { return }
+        model.mutedForReply = on
+        if on { announce(VoiceText.quietAnnouncement(.muted), priority: .low) }
+    }
+
     func show(state: VoiceCall.State, muted: Bool = false) {
         let muted = state == .sleeping && muted
         let was = model.quietLook
@@ -1550,6 +1558,11 @@ final class VoiceCallModel {
     var quietLook: VoiceText.Quiet? {
         state == .sleeping ? (muted ? .muted : .asleep) : nil
     }
+    /// Muted with words in hand, their reply under way: the mic lit while
+    /// the voice answers (`VoiceText.muteTurn`).
+    var mutedForReply = false
+    /// What the mic and moon show: the quiet look, or muted for a reply.
+    var buttonsQuiet: VoiceText.Quiet? { quietLook ?? (mutedForReply ? .muted : nil) }
     /// Shown in the label in place of the state while it lasts.
     var activity: Activity?
     /// The call is being recorded (`VoiceCallCard.recording`).
@@ -2504,9 +2517,9 @@ struct VoiceCallCardView: View {
                     LanguagePullDown(language: language, menu: { model.callMenu?() })
                         .transition(.opacity)
                 }
-                QuietButtonView(button: .mic, quiet: model.quietLook, action: { model.onMute?() })
+                QuietButtonView(button: .mic, quiet: model.buttonsQuiet, action: { model.onMute?() })
                     .transition(.opacity)
-                QuietButtonView(button: .moon, quiet: model.quietLook, action: { model.onSleep?() })
+                QuietButtonView(button: .moon, quiet: model.buttonsQuiet, action: { model.onSleep?() })
                     .transition(.opacity)
             }
             if model.failure != nil {

@@ -319,6 +319,23 @@ on and the log open:
    they did before the level was learned; the log says what it would
    have kept out. Send the `level:` lines with the recording.
 
+**Words before a mute** (built 2026-12-13, by rule tests only, never in
+a call). With the log open:
+
+1. Say a request and press the mic before the pause runs out: the
+   card's mic lights at once, the request is answered aloud with the mic
+   still lit, and the voice asks nothing back. The log says `turn: muted
+   with N words in hand, the turn ends now and is answered`, and the call
+   is muted once the reply is over.
+2. While that reply plays, talk: it carries on, nothing you say is sent,
+   then or at the unmute.
+3. Mute with nothing said: muted at once, the voice stopped, as before.
+   Mute while the voice talks and you don't: the same.
+4. Say something, press the mic, then the moon at once: asleep, the
+   reply stopped.
+5. Say something, press the mic, then the mic again while it answers:
+   unmuted, the reply goes on, and you are heard from there.
+
 **After the fifth call** (built 2026-12-12, the mute replayed on that
 call's recording, not yet tried in a call). With Record This Call on:
 
@@ -326,8 +343,8 @@ call's recording, not yet tried in a call). With Record This Call on:
    it is sent or shown, and the voice says nothing (the log `turn: what
    was heard up to the unmute is dropped`). Do it again, clicking unmute
    while still talking: still nothing of it.
-2. Mute in the middle of your own sentence: that sentence is dropped
-   too, never sent.
+2. Mute in the middle of your own sentence: since 2026-12-13 that
+   sentence is answered (the next check), not dropped.
 3. Mute, then say "hey Claude, what time is it": only the question is
    answered.
 4. The same with the moon instead of the mic.

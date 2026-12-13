@@ -367,6 +367,9 @@ final class VoiceListener {
     /// number, that point, when the wait began, and whether it began with
     /// an earlier `finalize` still out. Nil when none waits.
     private var catchingUp: (id: Int, through: Double, began: Date, queued: Bool)?
+    /// The call was muted with words in hand (`endTurnNow`): told whether
+    /// a turn was handed on, once the turn has ended.
+    private var endingNow: ((Bool) -> Void)?
     private var catchUps = 0
     private var catchUpLimit: DispatchWorkItem?
     /// The short wait after `finalize` returned (`VoiceText.finalizeGrace`).
@@ -1089,6 +1092,7 @@ final class VoiceListener {
     /// stretch still open, is dropped as it comes (`VoiceText.heardBefore`).
     /// `why` is a fixed word: mute, sleep, unmute or wake.
     func forgetHeard(_ why: String) {
+        endingNow = nil
         let count = VoiceText.words(currentTurn).count
         mark("heard dropped why=\(why) words=\(count)")
         VoiceAudio.log.notice("turn: what was heard up to the \(why, privacy: .public) is dropped (\(count, privacy: .public) words)")
@@ -1116,6 +1120,7 @@ final class VoiceListener {
     /// Forget the words heard so far: they
     /// were the voice's own, heard back (`VoiceText.isEcho`).
     func discardHeard() {
+        endingNow = nil
         timing.echoDrops += 1
         mark("echo dropped words=\(VoiceText.words(currentTurn).count)")
         VoiceAudio.log.notice("timing: \(VoiceText.words(self.currentTurn).count, privacy: .public) words dropped as echo \(self.timing.sinceGate(), privacy: .public) after the gate opened")
@@ -1529,6 +1534,22 @@ final class VoiceListener {
         }
     }
 
+    /// Muted with words in hand (`VoiceText.muteTurn`): the turn ends now,
+    /// with no pause, hold or Smart Turn to wait for, once recognition has
+    /// handed over everything fed up to this moment (`catchUp`, at most
+    /// `VoiceText.recognitionLag`), so its last words are in it. `done`
+    /// says whether a turn was handed on (`onTurn`), after it was.
+    func endTurnNow(then done: @escaping (Bool) -> Void) {
+        endingNow = done
+        endTimer?.cancel()
+        stopHolding()
+        let fed = fedSeconds
+        pauseFrom = fed
+        // A wait already under way hands on when it ends (`caughtUp`).
+        guard catchingUp == nil else { return }
+        if fed > settledThrough { catchUp(through: fed) } else { handOn() }
+    }
+
     /// The pause has run out. The turn is handed on once recognition has
     /// handed over everything up to where the pause began (`catchUp`).
     private func endTurn() {
@@ -1696,6 +1717,8 @@ final class VoiceListener {
         catchUpGrace = nil
         settledThrough = max(settledThrough, wait.through)
         timing.catchUp = (Date().timeIntervalSince(wait.began), end, wait.queued)
+        // Ended by a mute: no pause is timed again.
+        if endingNow != nil { return handOn() }
         timeEndOfTurn()
     }
 
@@ -1712,6 +1735,8 @@ final class VoiceListener {
     }
 
     private func handOn() {
+        let endedNow = endingNow
+        endingNow = nil
         var turn = currentTurn
         stopHolding()
         // A held turn the user closed with "that's it": sent without those
@@ -1736,6 +1761,7 @@ final class VoiceListener {
             forgetJudging(soundStart: nil)
             _ = loudness.withLock { $0.takeOpen() }
             lastTurnLoudness = nil
+            endedNow?(false)
             return
         }
         mark("turn end kind=\(timing.lateWords != nil ? "late" : "normal") words=\(VoiceText.words(turn).count) by=\(pauseBy.rawValue)")
@@ -1792,6 +1818,7 @@ final class VoiceListener {
         undecidedWords = nil
         echoPrefix = nil
         endedStretches = nil
+        endedNow?(true)
     }
 
     // MARK: Smart Turn

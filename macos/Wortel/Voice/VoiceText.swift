@@ -1160,6 +1160,26 @@ enum VoiceText {
         }
     }
 
+    /// What a mute does with the user's words in hand: a turn begun and not
+    /// yet ended. Words said just before pressing mute are kept and
+    /// answered (the owner, 2026-12-13: a mute dropped 42 words said while
+    /// a pause was waited out). The turn ends at the mute, with no wait for
+    /// a pause, a hold or Smart Turn, and goes to the mind as any turn
+    /// would, with `mutedTurnNote`; its reply is spoken with the microphone
+    /// muted, and the call is muted as before once it is over. A mute with
+    /// no words in hand is as it always was, the voice speaking or not;
+    /// so is a sleep, words or not: the moon means "not now".
+    enum MuteTurn: String { case dropped, answered }
+
+    static func muteTurn(_ step: QuietStep, wordsInHand: Int) -> MuteTurn {
+        step == .mute && wordsInHand > 0 ? .answered : .dropped
+    }
+
+    /// Told with a turn the user muted the call after: the reply is heard,
+    /// but nothing they say until they unmute is, so a question would wait
+    /// for an answer that can't come.
+    static let mutedTurnNote = "(The user muted the call after saying this: they hear your reply, but you can't hear them until they unmute, so don't ask them anything now.)"
+
     /// The titlebar's call button and the menu bar's item, one toggle each:
     /// awake, to sleep; muted, unmuted; asleep, awake.
     static func toggleStep(quiet: Quiet?) -> QuietStep {

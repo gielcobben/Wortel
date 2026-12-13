@@ -5429,3 +5429,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   would stop the voice 24 to 26 times in the seven recordings, Nemotron 3), and
   how much of that the call's echo test removes is known only from a
   call. It is a choice, not the default.
+- **2026-12-13. Words said just before a mute are answered.** A mute
+  dropped the turn in hand, and in a call that lost 42 words the owner
+  had just said while a pause was waited out. Now a mute with the user's
+  words in hand ends that turn at once (no pause, hold or Smart Turn
+  wait, only recognition catching up so its last words are in) and sends
+  it to the mind with a sentence saying the user muted and can't answer,
+  so it asks nothing. The reply is spoken with the mic shown muted, and
+  nothing said meanwhile acts; the call is muted as ever once it is over.
+  A mute with nothing in hand, and the moon, are as before. Kept small:
+  the owner plans to split mute (the mic only) from a pause later, and
+  this doesn't build toward that.

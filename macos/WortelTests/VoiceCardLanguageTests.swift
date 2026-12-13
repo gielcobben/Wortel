@@ -1,39 +1,32 @@
 import XCTest
 
-/// The voice call card's language pull-down and the row's label beside it
+/// The voice call card's language circle and the row's label beside it
 /// (`VoiceText.languageBadge`, `VoiceText.labelForms`). A miss here is a card
 /// that says the wrong language at a glance, or a label cut in the middle of
 /// a word on the narrowest card.
 final class VoiceCardLanguageTests: XCTestCase {
 
-    private let names = ["yue": "Cantonese", "fil": "Filipino", "haw": "Hawaiian", "zzz": "A Language With A Long Name"]
-    private func short(_ id: String) -> String { names[VoiceText.languageCode(id)] ?? id }
-
-    /// Two letters, whatever the region, while the menu has only one region
-    /// of that language.
+    /// The code in capitals, whatever the region.
     func testTheBadgeIsTheLanguagesCode() {
-        XCTAssertEqual(VoiceText.languageBadge("en_US", among: ["en_US", "nl_NL"], shortName: short), "EN")
-        XCTAssertEqual(VoiceText.languageBadge("nl-NL", among: ["en_US", "nl_NL"], shortName: short), "NL")
-        XCTAssertEqual(VoiceText.languageBadge("nl", among: [], shortName: short), "NL")
+        XCTAssertEqual(VoiceText.languageBadge("en_US"), "EN")
+        XCTAssertEqual(VoiceText.languageBadge("nl-NL"), "NL")
+        XCTAssertEqual(VoiceText.languageBadge("nl"), "NL")
     }
 
-    /// English (Canada) and English (United States) both offered: each says
-    /// its region, as "EN" alone would be either.
-    func testTwoRegionsOfOneLanguageSayTheirRegion() {
-        let offered = ["en_CA", "en_US", "nl_NL"]
-        XCTAssertEqual(VoiceText.languageBadge("en_CA", among: offered, shortName: short), "EN-CA")
-        XCTAssertEqual(VoiceText.languageBadge("en-US", among: offered, shortName: short), "EN-US")
-        XCTAssertEqual(VoiceText.languageBadge("nl_NL", among: offered, shortName: short), "NL")
-        // A language with no region of its own says no region.
-        XCTAssertEqual(VoiceText.languageBadge("en", among: offered, shortName: short), "EN")
+    /// Never the region, even with two regions of one language on the Mac:
+    /// "EN-US" was a capsule of its own, wider and louder than the mic
+    /// beside it. The menu, the tooltip and VoiceOver tell them apart.
+    func testTwoRegionsOfOneLanguageAreBothItsCode() {
+        XCTAssertEqual(VoiceText.languageBadge("en_CA"), "EN")
+        XCTAssertEqual(VoiceText.languageBadge("en-US"), "EN")
     }
 
-    /// A code that isn't two letters is the language's name when that is
-    /// short, and the code when the name is long.
-    func testAnUnfamiliarCodeIsTheShortName() {
-        XCTAssertEqual(VoiceText.languageBadge("yue_CN", among: ["yue_CN"], shortName: short), "Cantonese")
-        XCTAssertEqual(VoiceText.languageBadge("fil_PH", among: [], shortName: short), "Filipino")
-        XCTAssertEqual(VoiceText.languageBadge("zzz", among: [], shortName: short), "ZZZ")
+    /// A code that isn't two letters is the code, never a name, and at most
+    /// three letters, so it always fits the circle.
+    func testAnUnfamiliarCodeIsTheCode() {
+        XCTAssertEqual(VoiceText.languageBadge("yue_CN"), "YUE")
+        XCTAssertEqual(VoiceText.languageBadge("fil_PH"), "FIL")
+        XCTAssertEqual(VoiceText.languageBadge("zzzz"), "ZZZ")
     }
 
     /// Longest first, the first sentence next, then a word fewer at a time,

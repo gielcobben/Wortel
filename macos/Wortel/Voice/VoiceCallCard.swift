@@ -1114,7 +1114,7 @@ final class VoiceCallCard {
         announce(on ? "Recording this call" : "Recording stopped", priority: .medium)
     }
 
-    /// The call's language on the row's pull-down (`VoiceText.languageBadge`):
+    /// The call's language on the row's circle (`VoiceText.languageBadge`):
     /// what it says, the language's full name for its tooltip and
     /// VoiceOver, and whether the call is on its way to it (a language
     /// chosen and not taken yet), which it shows from the moment it is
@@ -1478,7 +1478,7 @@ final class VoiceCallModel {
     /// The call's language, on the row's pull-down (`VoiceCallCard.language`).
     var language: Language?
     struct Language: Equatable {
-        /// What the control says: "EN", "NL", "EN-CA" (`VoiceText.languageBadge`).
+        /// What the circle says: "EN", "NL", "YUE" (`VoiceText.languageBadge`).
         var badge: String
         /// "Dutch (Netherlands)": its tooltip, and its value to VoiceOver.
         var name: String
@@ -2310,11 +2310,11 @@ struct VoiceCallCardView: View {
                         .gesture(model.status != nil && model.statusClick != nil && model.waiting == nil && model.activity == nil
                                  ? TapGesture().onEnded { model.statusClick?() } : nil)
                 }
-                // Whole, or cut short with room for a few letters and the
-                // ellipsis, or left out with its gap: squeezed by a long
-                // label and the three buttons at 420, it was drawn as a
-                // stray letter or two (rendered 2026-12-12). VoiceOver
-                // reads it with the label.
+                // Whole, or a word fewer at a time, or left out with its
+                // gap: squeezed by a long label and the buttons at 420, it
+                // was drawn as a stray letter or two (rendered 2026-12-12,
+                // and in the owner's call). VoiceOver reads it with the
+                // label.
                 if showsTitle {
                     CardSessionName(title: title)
                 } else {
@@ -3110,60 +3110,75 @@ private struct CardSessionName: View {
     @State private var shown = true
 
     var body: some View {
-        TitleFit(gap: 8, shortest: 44) {
-            Text(title)
-                .font(.system(size: 12))
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-                .opacity(shown ? 1 : 0)
-                .animation(.easeInOut(duration: 0.2), value: shown)
+        TitleFit(gap: 8) {
+            // Whole, or a word fewer at a time (`VoiceText.labelForms`).
+            ForEach(Array(VoiceText.labelForms(title).enumerated()), id: \.offset) { _, form in
+                Text(form)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
         }
+        .opacity(shown ? 1 : 0)
+        .animation(.easeInOut(duration: 0.2), value: shown)
         .clipped()
         .onGeometryChange(for: Bool.self) { $0.size.width > 0 } action: { shown = $0 }
     }
 }
 
-/// Lays out the session's name after a gap: whole when there is room,
-/// cut short to no fewer than `shortest` points, or nothing, gap and all,
-/// so the label beside it keeps the room.
+/// Lays out the session's name after a gap: the longest of its forms
+/// (the subviews, longest first) that fits whole, or nothing, gap and
+/// all, so the label beside it keeps the room. Never a word cut: it was
+/// cut to no fewer than 44 points, and with "EN-US" and a session's real
+/// name beside "Listening" at 420 that was a few letters and an ellipsis
+/// (the owner's card, 2026-12-12; the sheets had a name of four letters).
 private struct TitleFit: Layout {
     let gap: CGFloat
-    let shortest: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let name = subviews.first else { return .zero }
-        let whole = name.sizeThatFits(.unspecified)
-        let room = (proposal.width ?? whole.width + gap) - gap
-        guard room >= min(whole.width, shortest) else { return CGSize(width: 0, height: whole.height) }
-        return CGSize(width: gap + min(room, whole.width), height: whole.height)
+        guard let form = choose(proposal.width, subviews) else {
+            return CGSize(width: 0, height: subviews.first?.sizeThatFits(.unspecified).height ?? 0)
+        }
+        let size = subviews[form].sizeThatFits(.unspecified)
+        return CGSize(width: gap + size.width, height: size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let name = subviews.first else { return }
-        let width = max(0, bounds.width - gap)
-        name.place(at: CGPoint(x: bounds.minX + gap, y: bounds.midY), anchor: .leading,
-                   proposal: ProposedViewSize(width: width, height: bounds.height))
+        let form = choose(bounds.width, subviews)
+        for index in subviews.indices {
+            let x = index == form ? bounds.minX + gap : bounds.minX - 10_000
+            subviews[index].place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+        }
+    }
+
+    /// The first form that fits whole in `width` after the gap.
+    private func choose(_ width: CGFloat?, _ subviews: Subviews) -> Int? {
+        guard let width else { return subviews.isEmpty ? nil : 0 }
+        return subviews.indices.first { gap + subviews[$0].sizeThatFits(.unspecified).width <= width + 0.5 }
     }
 }
 
 /// The row's label and the session's name after it (the last subview),
-/// giving way in order: the name first, cut short and then left out
-/// (`TitleFit`), then the label, a form at a time (the other subviews,
+/// giving way in order: the name first, a word at a time and then left
+/// out (`TitleFit`), then the label, a form at a time (the other subviews,
 /// longest first: `VoiceText.labelForms`). The name never comes back
 /// beside a label cut short: "Muted docs" read as one phrase. A form not
 /// in use is placed out of sight, and to VoiceOver the whole is one
 /// label (`VoiceCallCardView.row`).
 private struct RowLabelFit: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        // Its form whole, even the shortest where nothing fits: what the
+        // row needs at the least, so the row makes room for one word
+        // rather than cutting it.
         let (form, name) = choose(proposal.width, subviews)
         let size = subviews[form].sizeThatFits(.unspecified)
-        let width = proposal.width.map { min($0, size.width) } ?? size.width
-        return CGSize(width: width + name, height: size.height)
+        return CGSize(width: size.width + name, height: size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let (form, name) = choose(bounds.width, subviews)
-        let width = min(bounds.width - name, subviews[form].sizeThatFits(.unspecified).width)
+        let width = subviews[form].sizeThatFits(.unspecified).width
         for index in subviews.indices.dropLast() where index != form {
             subviews[index].place(at: CGPoint(x: bounds.minX - 10_000, y: bounds.midY), anchor: .leading, proposal: .unspecified)
         }
@@ -3190,6 +3205,27 @@ private struct RowLabelFit: Layout {
     }
 }
 
+/// One of the row's circles: the language, the mic and the moon, drawn
+/// here and only here, so the three can't drift apart. 28 by 26, as the
+/// row is 26 high; on the quiet fill, a little stronger under the
+/// pointer, and lit (the primary colour, on a stronger fill) while it is
+/// the one in effect or its menu is open. What it holds is drawn in the
+/// circle's colour: a symbol at 11pt medium, or the language's code.
+@available(macOS 26.0, *)
+private struct RowCircle<Content: View>: View {
+    let lit: Bool
+    let hovering: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .foregroundStyle(lit ? Color.primary : Color.secondary)
+            .frame(width: 28, height: 26)
+            .background(Capsule().fill(Color.primary.opacity(lit ? 0.14 : (hovering ? 0.08 : 0.06))))
+            .contentShape(Capsule())
+    }
+}
+
 /// Beside the red pill: the mic that mutes the call, and the moon that
 /// puts it to sleep. Each is lit, on a stronger fill, while it is the one
 /// in effect (`VoiceText.isLit`); a click undoes it, and either wakes a
@@ -3203,22 +3239,19 @@ private struct QuietButtonView: View {
     @State private var hovering = false
 
     var body: some View {
-        let lit = VoiceText.isLit(button, quiet: quiet)
         let label = VoiceText.quietButtonLabel(button, quiet: quiet)
         // A plain button again: a click is a mute and nothing else. The
         // mic held its menu from ea666563 to 2026-12-12, a right-click or a
         // press held half a second, timed beside the button; the menu is
-        // the language pull-down's now (`LanguagePullDown`), and nothing
+        // the language circle's now (`LanguagePullDown`), and nothing
         // here waits on a press.
         Button(action: action) {
-            // Filled either way (2026-12-11: the outline read as thin).
-            Image(systemName: VoiceText.quietButtonSymbol(button, quiet: quiet))
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(lit ? Color.primary : Color.secondary)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 28, height: 26)
-                .background(Capsule().fill(Color.primary.opacity(lit ? 0.14 : (hovering ? 0.08 : 0.06))))
-                .contentShape(Capsule())
+            RowCircle(lit: VoiceText.isLit(button, quiet: quiet), hovering: hovering) {
+                // Filled either way (2026-12-11: the outline read as thin).
+                Image(systemName: VoiceText.quietButtonSymbol(button, quiet: quiet))
+                    .font(.system(size: 11, weight: .medium))
+                    .contentTransition(.symbolEffect(.replace))
+            }
         }
         .buttonStyle(PressScale())
         .onHover { hovering = $0 }
@@ -3227,15 +3260,20 @@ private struct QuietButtonView: View {
     }
 }
 
-/// The call's language, before the mic: its code in a capsule of the
-/// row's own (the mic's fill, the End pill's 44pt width, 26pt high), with
-/// a pull-down's chevron, and the call's menu under it on a press
-/// (`VoiceCall.callMenu`): the language, the voice, recording, Voice
-/// Settings. Lit while its menu is open, as a control with a menu is
-/// (`DESIGN.md`, A control). The capsule is drawn here; the press, the
-/// pointer and VoiceOver are an AppKit view's over it (`CardPullDownView`),
-/// as a menu opens on the press, not its release, and the card's drag
-/// must never have it.
+/// The call's language, before the mic: one of the row's circles
+/// (`RowCircle`) with the language's code in it, "EN" or "NL", and the
+/// call's menu under it on a press (`VoiceCall.callMenu`): the language,
+/// the voice, recording, Voice Settings. Lit while its menu is open, as
+/// the mic is while muted. It was a capsule of its own with "EN-US" and a
+/// chevron in bold, a third shape in the row, louder than the symbols
+/// beside it (the owner, 2026-12-12). The letters are as heavy as the
+/// symbols' strokes look: the symbols' 11pt medium, rounded, tracked a
+/// little (semibold and 10pt rendered heavier or smaller than the mic),
+/// and a step smaller for a three-letter code ("YUE"). The region, the
+/// full name and the switch to come are its tooltip and VoiceOver's.
+/// The press, the pointer and VoiceOver are an AppKit view's over it
+/// (`CardPullDownView`), as a menu opens on the press, not its release,
+/// and the card's drag must never have it.
 @available(macOS 26.0, *)
 private struct LanguagePullDown: View {
     let language: VoiceCallModel.Language
@@ -3243,23 +3281,14 @@ private struct LanguagePullDown: View {
     @State private var hovering = false
     @State private var open = false
 
-    /// The End pill's width: the row's two ends of buttons match.
-    static let width: CGFloat = 44
-
     var body: some View {
-        HStack(spacing: 2) {
+        RowCircle(lit: open, hovering: hovering) {
             Text(language.badge)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: language.badge.count > 2 ? 9.5 : 11, weight: .medium, design: .rounded))
+                .tracking(0.2)
+                .fixedSize()
                 .contentTransition(.opacity)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 7, weight: .bold))
-                .opacity(0.8)
         }
-        .foregroundStyle(open ? Color.primary : Color.secondary)
-        .fixedSize()
-        .padding(.horizontal, 8)
-        .frame(minWidth: Self.width, minHeight: 26)
-        .background(Capsule().fill(Color.primary.opacity(open ? 0.14 : (hovering ? 0.08 : 0.06))))
         .accessibilityHidden(true)
         .overlay {
             PullDownCatcher(value: language.name,

@@ -1281,8 +1281,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   opened by a right-click or a held press on the card's mic, and the owner,
   after using it: nobody will find it. The language is the one fact about
   the call a person who speaks Dutch in one session and English in another
-  needs at a glance, so it is shown, as its code ("EN", "NL") in a capsule
-  of the row's own before the mic, and a press opens the call's menu: the
+  needs at a glance, so it is shown, as its code ("EN", "NL") in a circle
+  like the mic's, before it, and a press opens the call's menu: the
   language (Other Languages for those fetched when chosen), the voice,
   Record This Call and Voice Settings…. That is all: what is decided once
   (the recogniser, the speaking engine, the downloads) stays in Settings,
@@ -1292,7 +1292,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   label or moved with it, and a globe didn't say which language. A
   right-click on the card still opens the same menu, as a convenience;
   the pull-down is the way to it. The row gives way in one order: the
-  session's name, then the label a word at a time, never a word cut.
+  session's name, then the label, each a word at a time, never a word
+  cut. First built as a capsule with "EN-US" and a chevron, which the
+  owner found loud and out of place in a real call: the code alone, no
+  region, in a circle drawn by the mic's own view, so the three can't
+  drift apart.
 - **2026-12-12. A voice call's mute is its sleep with a look of its own,
   and a button of its own.** The owner asked for a mute button beside the
   moon, to talk to someone in the room mid-call without the voice picking

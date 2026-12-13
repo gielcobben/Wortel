@@ -560,17 +560,23 @@ dimmed, as it never was: the cursor says where you are.
   built and used first (`macos/docs/architecture/settings.md` has why it
   went).
 - **The voice call card's one pull-down is its language** (Debug builds,
-  `LanguagePullDown`): a capsule in the row's own shape (26pt high, the
-  End pill's 44pt wide, the mic's fill, lit while open), the language's
-  code in 11pt semibold and a small chevron, before the mic. The menu
-  opens on the press, under it, or over it where the screen has no room
-  below; to VoiceOver it is a pop-up button with the language as its
-  value. A code, not a name, so it is one width whatever the language.
+  `LanguagePullDown`): one of the row's circles, drawn by the same view
+  as the mic and the moon (`RowCircle`: 28 by 26, their fill, hover and
+  lit state, lit while open), before the mic, with the language's code
+  in it and nothing else: "EN", "NL", in the symbols' 11pt medium,
+  rounded, tracked 0.2, and 9.5pt for a three-letter code ("YUE"). No
+  chevron and never the region: "EN-US" with a chevron in its own
+  capsule was a third shape in the row and louder than the symbols
+  (2026-12-12). The region is the menu's, the tooltip's and
+  VoiceOver's. The menu opens on the press, under it, or over it where
+  the screen has no room below; to VoiceOver it is a pop-up button with
+  the language as its value. A code, not a name, so it fits the circle
+  whatever the language.
   A menu that holds a call's choices is a visible control, never a
   right-click or a held press on a button that does something else: the
   mic's hidden menu was not found (2026-12-12). When the row is short,
-  the session's name gives way first, then the label a word at a time,
-  never a word cut.
+  the session's name gives way first, then the label, each a word at a
+  time, never a word cut.
 - **The same menu everywhere** for the same thing. A session's menu is one
   menu, in one order, wherever it opens.
 - **A tooltip says what the eye cannot see, and nothing cleverer:** a name

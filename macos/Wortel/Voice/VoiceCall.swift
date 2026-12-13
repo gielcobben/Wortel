@@ -2797,8 +2797,7 @@ extension VoiceCall {
     /// Settings default, which is what the call starts hearing.
     fileprivate func showLanguage() {
         let shown = pendingLanguage ?? language
-        let offered = menuLanguages.isEmpty ? [shown] : menuLanguages
-        panel.language(badge: VoiceText.languageBadge(shown, among: offered, shortName: VoiceRecognition.shortName),
+        panel.language(badge: VoiceText.languageBadge(shown),
                        name: VoiceRecognition.name(shown), switching: pendingLanguage != nil)
     }
 

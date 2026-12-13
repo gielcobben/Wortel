@@ -1180,8 +1180,11 @@ talking. For Claude Code, the whole last message is read from its transcript
   dropped why= words=` in the events. A mute that becomes a sleep
   forgets nothing more: it was already deaf.
 - The row's label keeps its room: the session's name after it is whole,
-  cut short to no fewer than 44pt, or left out with its gap
-  (`TitleFit`). With the mic, a quiet label and the recording dot at 420
+  a word fewer at a time, or left out with its gap (`TitleFit`). It was
+  cut short to no fewer than 44pt until 2026-12-12, which in the owner's
+  real call ("Listening" with a session's real name, "EN-US" beside it)
+  was a few letters of the name and an ellipsis; the off-screen sheets
+  had all used a four-letter name, so they never showed it. With the mic, a quiet label and the recording dot at 420
   wide, the name was drawn as a stray letter or two and the label was cut
   ("Muted. Say “Hey Claude” to un..."), rendered off screen 2026-12-12.
   The gap before the buttons is at least 16pt (it was 24). The name is
@@ -1189,18 +1192,20 @@ talking. For Claude Code, the whole last message is read from its transcript
   chosen among views, it flew in from the card's corner.
   Since the language pull-down (2026-12-12, "The card's language
   pull-down", below) the row gives way in a fixed order (`RowLabelFit`):
-  the name first, cut short and then left out; then the label, its first
+  the name first, a word at a time and then left out; then the label, its first
   sentence ("Muted" of "Muted. Say “Hey Claude” to unmute"), then a word
   fewer at a time with an ellipsis, never after a word like "to"
   (`VoiceText.labelForms`, tested). A word is never cut, and the name
   never comes back beside a label cut short ("Muted docs" read as one
   phrase). A label cut short has its whole text in its tooltip, and
-  VoiceOver always reads it whole. At 420 with the pull-down, rendered
-  off screen 2026-12-12 with every status in the code (a Portuguese
-  switch as the longest language): every label fits whole but the muted and
-  sleeping ones, which are "Muted" and "Sleeping"; at 560 those fit
-  whole too. "Preparing speech recognition…" has the room it had, as
-  the pull-down isn't there while the call starts.
+  VoiceOver always reads it whole. Even the shortest form is never
+  squeezed: it asks the row for its whole width. At 420 with the
+  language circle, rendered off screen 2026-12-12 with every status in
+  the code and a session named "Voice call speaking polish": every label
+  fits whole but the muted and sleeping ones, which are "Muted" and
+  "Sleeping"; Listening keeps "Voice call speaking…", "Sending to Claude
+  Code" keeps "Voice…". At 560 the muted one fits whole too. "Preparing speech recognition…" has the room it had, as
+  the language circle isn't there while the call starts.
 - Each of the voice's tools that takes a moment shows in the row's label
   while it runs, in place of the state, with a symbol: "Sending to Claude
   Code" (a paper plane), "Typing for Claude Code" (a keyboard, a draft),
@@ -2911,22 +2916,27 @@ first reply is in the call's language.
 **The card's language pull-down** (2026-12-12, the owner after a call:
 "the language menu hidden behind right-clicking the microphone button is a
 bad place for it, nobody will find it"). The call's language is a control
-of its own on the card's row, before the mic: the language's code in a
-capsule of the row's own, the mic's fill and the End pill's 44pt width,
-26pt high, with a pull-down's chevron (`LanguagePullDown`). "EN", "NL":
-the one fact a person who speaks Dutch in one session and English in
-another wants at a glance, and one width whatever the language. The
-region after it only when the menu offers that language in two regions
-("EN-CA" beside "EN-US"); a code that isn't two letters ("yue") is the
-language's short name when that is short ("Cantonese")
-(`VoiceText.languageBadge`, tested). Its tooltip is the full name
+of its own on the card's row, before the mic: one of the row's circles,
+with the language's code in it and nothing else (`LanguagePullDown`).
+"EN", "NL": the one fact a person who speaks Dutch in one session and
+English in another wants at a glance. The circle is drawn by the view
+that draws the mic and the moon (`RowCircle`): 28 by 26, their fill, a
+little stronger under the pointer, lit while the menu is open as the
+mic is while muted, and the letters in the symbols' colour, so they dim
+with them while muted or asleep. The letters are the symbols' 11pt
+medium, rounded, tracked 0.2: semibold and 10pt were rendered beside
+them at 4x and read heavier or smaller than the mic's stroke. The code
+in capitals, at most three letters, never the region and never a name
+("YUE", a step smaller at 9.5pt) (`VoiceText.languageBadge`, tested):
+English (Canada) and English (United States) are told apart by the
+menu, the tooltip and VoiceOver. Its tooltip is the full name
 ("Language: Dutch (Netherlands)"), and to VoiceOver it is a pop-up
 button named Language whose value is that name, pressed to open the
 menu. A press opens the menu at once, on the press as a Mac menu does,
 under the control with its left edge on the control's, or over it when
 the screen has no room below, which is the case on the card's own place
 at the bottom of the screen (`CardPullDownView.menuOrigin`); lit while
-it is open. The press is an AppKit view's over the drawn capsule
+it is open. The press is an AppKit view's over the drawn circle
 (`CardPullDownView`), so it never reaches the card's drag, and the
 card's edges are well clear of it.
 
@@ -2968,6 +2978,11 @@ pointer (`CardPanel.onContextMenu`), for the hand that reaches for it
 there; the pull-down is the way to it that can be seen. The mic acts on
 its release, as every button on the Mac does, and as it did before it
 had a menu; nothing on it waits on a press any more.
+
+First built as a capsule of its own: the End pill's 44pt width, "EN-US"
+in 11pt semibold with a chevron. In a real call the owner found it loud
+and not of the row: a third shape, bold letters over a fill that hardly
+showed (2026-12-12). It is a circle like its neighbours since.
 
 Placements tried in off-screen renders and turned down (2026-12-12): the
 language's name in the capsule ("English", "Dutch"), which reads well

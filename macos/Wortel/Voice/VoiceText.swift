@@ -3438,27 +3438,16 @@ extension VoiceText {
         return all.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
     }
 
-    /// What the card's language pull-down says (`VoiceCallCard.language`):
-    /// the language's two-letter code, "EN" or "NL", which reads at a glance
-    /// at the row's 12pt and stays one width from language to language.
-    /// The region after it only when `offered` (the menu's languages) has
-    /// the same language in another region too, "EN-CA" beside "EN-US",
-    /// or the two would look the same. A code that isn't two letters
-    /// ("yue", "fil") means little to most people, so the language's short
-    /// name stands in for it when that is short ("Cantonese"), and the
-    /// code otherwise. The full name is the control's tooltip and its
-    /// value to VoiceOver.
-    static func languageBadge(_ identifier: String, among offered: [String], shortName: (String) -> String) -> String {
-        let key = localeKey(identifier)
-        let code = languageCode(key)
-        guard code.count == 2 else {
-            let name = shortName(key)
-            return name.count <= 10 && !name.isEmpty ? name : code.uppercased()
-        }
-        let region = key.split(separator: "_").dropFirst().last.map(String.init)
-        let others = offered.map(localeKey).filter { languageCode($0) == code && $0 != key }
-        guard let region, !others.isEmpty else { return code.uppercased() }
-        return "\(code.uppercased())-\(region.uppercased())"
+    /// What the card's language circle says (`VoiceCallCard.language`):
+    /// the language's code in capitals, "EN" or "NL", and nothing else.
+    /// Never the region: "EN-US" in a capsule of its own was loud and wider
+    /// than the mic beside it (the owner, 2026-12-12); English (Canada) and
+    /// English (United States) are told apart by the menu, the tooltip and
+    /// VoiceOver, which say the full name. Never a name either: a code that
+    /// isn't two letters is the code, at most three ("YUE"), which the
+    /// circle draws a step smaller.
+    static func languageBadge(_ identifier: String) -> String {
+        String(languageCode(localeKey(identifier)).prefix(3)).uppercased()
     }
 
     /// The row's label, longest first, for the card to show the first that

@@ -417,18 +417,23 @@ voice"). With the log open (`log stream --level debug --predicate
 8. Record This Call in a Dutch call: the events file's first line says
    `language=nl_NL recogniser=dictation`; send it with the log.
 
-**After the language pull-down** (built 2026-12-12, drawn off screen in
-every state, light and dark, at 420 and 560; nothing clicked for real;
+**After the language pull-down** (built 2026-12-12 and redrawn the same
+day as a circle with the code alone, after the owner's first call with
+it; drawn off screen at 4x in every state over a dark and a light photo
+with the glass imitated, at 420 and 560; nothing clicked for real;
 `voice-call.md`, "The card's language pull-down"). In the order to try
 them:
 
 1. Start a call: while it says "Preparing speech recognition…" there is
-   no pull-down; with the call's first state it comes in before the mic,
-   saying the session's language ("EN", "NL"), and nothing else in the
-   row moves.
+   no language circle; with the call's first state it comes in before
+   the mic, saying the session's language ("EN", "NL"), the same size,
+   fill and grey as the mic and the moon, with even gaps between all
+   four, and nothing else in the row moves. Listening, the label is
+   "Listening" and the session's name whole or a word fewer, never a few
+   letters and an ellipsis.
 2. Click it once: the menu opens on the press, under it, or over it with
-   the card on its place at the bottom of the screen; the capsule stays
-   lit while the menu is open. Press, drag to a language and let go:
+   the card on its place at the bottom of the screen; the circle stays
+   lit while the menu is open, as the mic is while muted. Press, drag to a language and let go:
    that chooses it, as on any Mac pull-down. The card never moves.
 3. Choose Dutch: the control says "NL" at once, the label "Switching to
    Dutch…", then "Hearing Dutch", and the control doesn't flicker on the
@@ -449,7 +454,8 @@ them:
    at 420 muted, the label is "Muted" with no session name, and the whole
    text is its tooltip.
 9. With English (Canada) and English (United States) both installed, the
-   control says "EN-CA" or "EN-US".
+   circle says "EN" for either; the menu, the tooltip ("Language:
+   English (Canada)") and VoiceOver say which.
 10. VoiceOver: the pull-down reads "Language, English (United States),
     pop up button", and VO-Space opens the menu.
 

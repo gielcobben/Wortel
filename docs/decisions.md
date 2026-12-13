@@ -5471,6 +5471,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   language instead of the Latin script changed no word in 131 stretches,
   so short Dutch replies it writes as English stay so.
   `macos/docs/voice-call.md`, "Faint words" and "Parakeet".
+  2026-12-13, later: a faint final ends its stretch and keeps the guess
+  that stood for it. Taken as a final of no words (a694232c, after a
+  review asked that it end its stretch), it took the user's words out of
+  the turn, and the rest was judged again over the voice: in replays
+  the voice was stopped with the gate shut where it hadn't been.
 - **2026-12-13. The voice call's states get a pure core, tested by random
   calls, before it drives anything.** Review after review found the same
   kind of bug in the call: a state that never clears (Thinking for good, a

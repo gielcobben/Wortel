@@ -3278,7 +3278,19 @@ the watching gate's level, which is learned all the same. They join no turn, sta
 stop no voice; the turn's timing line counts them (`faint N`), the events
 mark each lot (`level faint peak= highest= user= voice=on|off words=
 stop=yes|no from= to=`, `stop` whether they ask the voice to stop), and the log says `level: faint words with the gate shut
-dropped` with the same numbers, never the words. For every recogniser,
+dropped` with the same numbers, never the words. A faint final still
+ends the stretch it is of, which left open kept the turn's end waiting
+for recognition, and the guess that stood for that stretch stays as its
+words (`Heard.endWithoutWords`: a guess's range is its whole stretch,
+and this one held the user's speech); nothing is judged again. For a
+few hours on 2026-12-13 (a694232c) the final was taken as one of no
+words instead, which took the stretch's words out of the turn (35 words
+down to 18 in one replay), and what was left was judged again over the
+voice with the gate shut. Replayed with Parakeet, the call of 15:21 on
+2026-12-12 was stopped with the gate shut 5 and 2 times in two runs of
+that build, once in the build before it and once in each of two runs
+of this one; the 18-word stop at 50 s came in both runs of that build
+and in no other. For every recogniser,
 over the voice or not, and whether `gateKnowsTheUser` acts or not. The
 line:
 

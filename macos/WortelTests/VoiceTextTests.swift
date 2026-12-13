@@ -2396,6 +2396,30 @@ final class VoiceTextTests: XCTestCase {
         }
     }
 
+    /// A faint final ends its stretch and takes no words out of the turn:
+    /// the guess that stood for the stretch stays, and a stretch already
+    /// over keeps its words (taken as a final of no words, it lost them).
+    func testAFaintFinalEndsItsStretchAndKeepsTheGuess() {
+        var r = Results()
+        r.guess(0, "can you run the tests")
+        r.heard.endWithoutWords(from: 1.6, to: 2.0)
+        XCTAssertNil(r.heard.open)
+        XCTAssertEqual(r.heard.text, "can you run the tests")
+        // Over already, its guess moved into the turn: a faint final of it
+        // changes nothing.
+        r.guess(2.5, "and the build")
+        r.guess(4.0, "please")
+        r.heard.endWithoutWords(from: 3.0, to: 3.4)
+        XCTAssertEqual(r.heard.text, "can you run the tests and the build please")
+        XCTAssertEqual(r.heard.open, 4.0)
+        // Taken as a final of no words, the stretch's words went.
+        var old = Results()
+        old.guess(0, "can you run the tests")
+        old.guess(2.5, "and the build")
+        old.final(1.6, 2.0, "")
+        XCTAssertEqual(old.heard.text, "and the build")
+    }
+
     /// The flow seen in the first call: guesses, the stretch's final, the
     /// next stretch's guesses from where it ended.
     func testHeardPutsStretchesTogether() {

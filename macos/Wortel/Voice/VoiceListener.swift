@@ -947,7 +947,7 @@ final class VoiceListener {
     /// words that ask the voice to stop: the voice's own echo saying one
     /// would stop it. A guess's range is its whole stretch, so a stretch
     /// with any of the user's own speech in it is never faint; a faint
-    /// final still ends its stretch, as one of no words (`received`).
+    /// final still ends its stretch, its guess kept (`received`).
     ///
     /// Then, with the voice quiet (or come while it plays, for sound that
     /// was over before it began: the other voice's last word in that call
@@ -1363,11 +1363,20 @@ final class VoiceListener {
         // Someone else's words, far under the user's level: not this turn's,
         // and no turn of their own (2026-12-12: words from across the room,
         // heard with the gate shut, went into the owner's turn).
-        // A final of such words still ends its stretch, as one of no words:
-        // a guess of the stretch from before may stand in the turn.
-        let afar = isFromAfar(full, start: start, end: end)
-        if afar, !result.isFinal { return }
-        let said = afar ? "" : full
+        if isFromAfar(full, start: start, end: end) {
+            // A final of such words still ends the stretch it is of: left
+            // open, it kept the turn's end waiting for recognition. Its
+            // guess stays as the turn's words, and nothing is judged
+            // again, as the turn's words are as they were
+            // (`Heard.endWithoutWords`).
+            guard result.isFinal else { return }
+            heard.endWithoutWords(from: start, to: end)
+            if !talking, let wait = catchingUp, catchUpGrace != nil, heard.open == nil {
+                caughtUp(id: wait.id, end: .caughtUp)
+            }
+            return
+        }
+        let said = full
         if !said.isEmpty { wordResults += 1 }
         // Nothing of this turn's own yet, but perhaps a guess of the stretch
         // this result ends.

@@ -2146,6 +2146,20 @@ enum VoiceText {
             return late ? .lateWords(text) : .words(text, trimmed: trimmed)
         }
 
+        /// A final of words that were nobody's (`VoiceListener.isFromAfar`,
+        /// faint or from afar), from `start`: the stretch it is of is over,
+        /// and the guess that stood for it stays as its words, as a guess's
+        /// range is its whole stretch, and that one held the user's own
+        /// speech. A stretch already over keeps its words. Taken as a final
+        /// of no words instead (a694232c), it took the stretch's words out
+        /// of the turn, and the turn left was judged again over the voice:
+        /// replayed, it stopped the voice where no build before had.
+        mutating func endWithoutWords(from start: Double, to end: Double) {
+            guard let open, start >= open - Self.sameTime else { return }
+            if ending?.stretch == open { ending = nil }
+            endStretch(at: end, next: end)
+        }
+
         /// The stretch in progress is over without a final of its own: its
         /// words ran to `boundary`, and the next stretch begins at `next`.
         /// Its guess is its final words, or, if it was handed on, the rest of

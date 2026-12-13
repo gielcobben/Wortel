@@ -893,7 +893,11 @@ talking. For Claude Code, the whole last message is read from its transcript
   After 30 minutes, or when Wortel quits, it ends, and the next call starts
   fresh. In memory only; nothing of a call is written down
   (`--no-session-persistence`). A mind that was never talked to (a ring
-  declined at once) isn't kept.
+  declined at once) isn't kept. Once a mind's process has exited, its
+  output pipes are at their end and stop being read: the handlers that
+  read them were left set, and were then called about 760,000 times a
+  second each, a core busy until Wortel quit, after every call whose mind
+  ended (measured in a scratch program, 2026-12-12 review).
   `draft_for_claude_code` types into the agent's input without pressing
   Return, for the user to change and send. Still to come: switching session,
   reading the terminal aloud, stopping Claude Code.

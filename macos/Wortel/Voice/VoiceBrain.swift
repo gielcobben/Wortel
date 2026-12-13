@@ -342,8 +342,18 @@ final class VoiceBrain {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = stderr
+        // At the end of the output (the process exited or was ended) a
+        // handler left set is called again at once, for ever: measured
+        // 2026-12-12 in a scratch program, about 760,000 calls a second on
+        // each pipe once the child had exited, the stdout one each sending
+        // an empty block to the main queue, a core busy until the app quit.
+        // Empty data is only ever the end, so the handler clears itself.
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
             // Its own capture: the outer closure's `self` is a captured var,
             // which a closure run elsewhere may not read (Swift 6).
             DispatchQueue.main.async { [weak self] in
@@ -352,7 +362,10 @@ final class VoiceBrain {
         }
         stderr.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
             VoiceAudio.log.notice("mind: claude said on stderr: \(String(decoding: data, as: UTF8.self), privacy: .private)")
         }
         process.terminationHandler = { [weak self] process in

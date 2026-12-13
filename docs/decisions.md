@@ -199,6 +199,63 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     root is.
   - **Not counted**: no event (it would add a property to the privacy
     page). How it works: `macos/docs/architecture/settings.md`.
+- **2026-12-13. Settings has a sidebar: General, Appearance, Voice,
+  Updates.** Asked for by the owner once the window held 17 rows in three
+  tabs (a Debug build: 5 in General, 7 to 9 in the voice call's tab, 3 in
+  Updates). It answers to "one Settings window, kept short" like this: it is
+  still one window, and it adds no row. A release shows 8 rows in three
+  sections, General, Appearance and Updates; the sidebar exists for the
+  sections, not for more settings, and the rule for a row is unchanged.
+  - **Why a sidebar and not more tabs.** Apple's guidance describes a
+    settings window as a toolbar of panes and says nothing of a sidebar
+    (HIG, Settings): a title that follows the pane, the last pane reopened,
+    minimise and zoom dimmed. Apple's own apps keep tabs to about ten panes
+    (Safari) and use a sidebar past that (System Settings) or for panes
+    that grow (Xcode 26's Components). Here the titlebar's tab strip is the
+    limit: four tabs of about 95pt each between the traffic lights don't
+    fit a 520pt row, and Appearance, whose picture made General the
+    tallest tab, wanted a section of its own. Tabs kept would have meant a
+    wider window anyway. The guidance's three asks are kept: the title is
+    the section, the last one reopens, and minimise and zoom are dimmed.
+  - **One size, 720 by 600pt, the page scrolling.** The tabs' window grew
+    and shrank to each tab; under a sidebar that stays put, a window that
+    jumps in height reads as broken. 600 fits a 13-inch MacBook's default
+    screen with its menu bar and Dock, with room to spare; General,
+    Appearance and Updates fit whole, and the Voice page scrolls.
+  - **Hearing and Speaking are one Voice section**, with Thinking and On
+    this Mac as groups on the same page. The language is what the call
+    listens for and what it speaks, and the voices offered follow it:
+    split into two sections, it would have had to live in one of them. The
+    call card's Voice Settings… lands on one page.
+  - **The downloaded models are chosen where they are used, and listed
+    under On this Mac.** A Models section (a row per model, download,
+    active, delete) was proposed and not built: with three models, of two
+    kinds, it would have listed 3 of the 6 choices (Apple's recognisers and
+    voices are not downloads) and been a second place to choose. Apps with
+    a model library (superwhisper, VoiceInk, Jan) have one because their
+    models are many and are chosen elsewhere, per mode. The gap it would
+    have closed is real: a model downloaded and then chosen away from was
+    on disk with no row anywhere. On this Mac lists every model that is
+    here, In use or Not in use, with what it takes measured on disk and
+    Move to Trash. Revisit as a section if the models pass about five, or
+    serve more than the call.
+  - **A model's row carries its name in every state.** It said
+    "Downloaded" over "NVIDIA's licence allows any use", so the one name
+    on it was NVIDIA's.
+  - **Move to Trash, not Remove**, as a destructive item says where the
+    thing goes (`docs/voice.md`). It always did move the files to the Trash.
+    Trashing the model in use leaves the picker on it: the choice is kept,
+    the row under the picker offers Download again, and the picker's line
+    says what calls use until then (Apple's). No confirmation: the Trash is
+    the undo.
+  - **The sidebar never takes the keyboard**, as the main window's doesn't,
+    so it has no focus ring; the up and down arrows move through it from
+    anywhere but a text field.
+  - **Tried and left for later:** a bolder Voice page, with a line at its
+    top saying how a call will hear, speak and think, and On this Mac as a
+    bar of what the models take. Rendered beside this one for the owner to
+    choose (branch `settings-sidebar-bold`).
+  How it works: `macos/docs/architecture/settings.md`.
 
 ## Window, terminal and keys
 

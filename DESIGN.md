@@ -541,9 +541,16 @@ dimmed, as it never was: the cursor says where you are.
   is for a decision that stops the window: a new worktree, cleaning up.
 - **A menu for commands.** Every command is in the menu bar; that is what ⌘P
   lists. The Session menu comes before Edit. There is no File menu.
-- **Settings is one of Wortel's own windows.** Its titlebar row on
-  the glass holding its two tabs, drawn as every tab is, and the rows on a
-  page: 13pt
+- **Settings is one of Wortel's own windows.** One size, 720 by 600pt,
+  not resizable or minimisable: a sidebar of its sections on the glass
+  (General, Appearance, Voice in a Debug build, Updates), drawn to the
+  main sidebar's numbers (34pt rows, the glyph at 14pt centred 27pt in, the
+  name at 44pt, the session list's pill at 8% and 4%), with the version at
+  its foot in the section headers' grey; a 1pt hairline through the
+  titlebar rows; and the section in front on a page that scrolls when it is
+  taller, under a titlebar row naming it in 13pt semibold where the rows'
+  names start. Switching section is instant, and a section opens at its top.
+  The rows on the page: 13pt
   names, a 12pt grey line under each saying what it does, rows that belong
   together in a box (a faint band, 10pt corners), small switches, a 28pt
   field with 8pt corners for what is typed, a pop-up of the same shape for
@@ -555,11 +562,16 @@ dimmed, as it never was: the cursor says where you are.
   to move as they do in the sidebar; the sidebar fades into
   the box so those switches line up with the page's others). The name is
   on the left and the control on one 280pt column on the right, which
-  every control shares, so they end on one edge.
+  every control shares, so they end on one edge. A row whose controls are
+  buttons alone (a model's Move to Trash) lets its lines run up to them; a
+  progress bar fills the column. A group of boxes with a name (the Voice
+  page's Hearing, Speaking, Thinking, On this Mac) has it over the box in
+  13pt semibold. A row coming or going on the Voice page (a download done)
+  opens and closes in the pane times on the app's curve.
   The whole of a row's text is the switch's to click. A row that can do
   nothing on this build is absent. The system's preferences window was
-  built and used first (`macos/docs/architecture/settings.md` has why it
-  went).
+  built and used first, then tabs in the titlebar
+  (`macos/docs/architecture/settings.md` has why each went).
 - **One voice call card, and a failed call's card closes quietly**
   (Debug builds): never two cards on screen, whatever they show; a new
   one takes the place of the one that was up (`VoiceCardSlot`). A failed

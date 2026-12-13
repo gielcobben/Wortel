@@ -2,24 +2,24 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// The Settings window's Voice tab: the voice call prototype's settings
-/// (`VoiceSettings`), on macOS 26 as the call is. How it hears (the
+/// Settings ▸ Voice: the voice call prototype's settings (`VoiceSettings`),
+/// on macOS 26 as the call is. One page, in four groups: how it hears (the
 /// recogniser, the language, the pause before it answers), how it speaks
-/// (the voice, and whether it speaks up when Claude Code finishes), and what
-/// it thinks with. How it speaks starts with which engine makes the voice
-/// (`VoiceSpeaking`): Apple's, or Supertonic 3 once its model is fetched,
-/// which the row under it offers and shows (`VoiceModelRow`). It always
-/// thinks on the user's Claude subscription
-/// (`VoiceBrain`). Interrupting it has no setting: it is meant to just work.
+/// (the engine, the voice, and whether it speaks up when the agent
+/// finishes), what it thinks with, and On this Mac: the models it has
+/// downloaded, what each takes, and Move to Trash. It always thinks on the
+/// user's Claude subscription (`VoiceBrain`). Interrupting it has no
+/// setting: it is meant to just work.
 ///
 /// The language here is every session's default: a session keeps its own,
-/// chosen on the call card's microphone (`VoiceCall.chooseLanguage`), and
+/// chosen on the call card's language (`VoiceCall.chooseLanguage`), and
 /// that may be one only another recogniser hears.
 ///
-/// Nemotron and Parakeet are downloads (`VoiceModelDownload`): choosing
-/// one fetches nothing. The row under the Recogniser, while one is chosen,
-/// shows its size and licence and a Download button, then how far it is
-/// (`VoiceModelRow`, the same row as Supertonic's).
+/// Nemotron, Parakeet and Supertonic 3 are downloads (`VoiceModelDownload`,
+/// `VoiceSpeaking`): choosing one fetches nothing. While the one chosen is
+/// not here, a row under its picker says what it costs and offers Download,
+/// then how far it is; the picker's line says what a call uses meanwhile.
+/// Once it is here it moves to On this Mac (`VoiceModelText`).
 @available(macOS 26.0, *)
 struct VoiceRows: View {
     @AppStorage(VoiceSettings.Key.model) private var model = VoiceSettings.defaultModel
@@ -32,27 +32,44 @@ struct VoiceRows: View {
     @State private var voicesChanged = 0
     /// The engine, Supertonic's voice and its model's download.
     private var speaking: VoiceSpeaking { .shared }
+    private var storage: VoiceModelStorage { .shared }
 
-    /// Asked of each recogniser when the tab is shown: what it hears, and
+    /// Asked of each recogniser when the page is shown: what it hears, and
     /// what of that is on this Mac. Empty until they answer, and the
     /// language menu offers the Mac's own language meanwhile.
     @State private var supported: [VoiceRecogniserKind: [String]] = [:]
     @State private var installed: [VoiceRecogniserKind: Set<String>] = [:]
 
     var body: some View {
+        Group { rows }
+            // A row coming or going (a download done, a model chosen or put
+            // in the Trash) opens and closes as a pane does, by the app's
+            // clock; a bar moving along is not a row coming or going.
+            .animation(.timingCurve(0.23, 1, 0.32, 1, duration: Motion.opening), value: shape)
+    }
+
+    /// Which rows are on the page, and nothing that changes inside one.
+    private var shape: [String] {
+        var parts = [kind.rawValue, speaking.chosenEngine]
+        if let chosen = VoiceModel.of(kind), chosenRow(chosen) != nil { parts.append("under-\(chosen.rawValue)") }
+        if usesSupertonic, chosenRow(.supertonic) != nil { parts.append("under-supertonic") }
+        parts += stored.map { "stored-\($0.model.rawValue)" }
+        return parts
+    }
+
+    @ViewBuilder private var rows: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle(text: "Hearing")
             SettingsBox {
-                MenuRow(title: "Recogniser", note: kind.note, value: kind.name) {
+                MenuRow(title: "Recogniser", note: recogniserNote, value: kind.name) {
                     VoiceRecogniserKind.allCases.map { option in
                         MenuRow.Choice(title: option.name, isOn: option == kind) { choose(option) }
                     }
                 }
-                // A downloaded recogniser's model: what it costs, then
-                // getting it, then having it, as Supertonic's under Engine.
-                if let download = VoiceModelDownload.of(kind) {
+                // The chosen model's download, until it is here.
+                if let chosen = VoiceModel.of(kind), let row = chosenRow(chosen) {
                     Hairline()
-                    VoiceModelRow(recogniser: kind, download: download)
+                    VoiceModelRow(model: chosen, text: row)
                 }
                 Hairline()
                 MenuRow(title: "Language", note: languageNote, value: localeValue) {
@@ -70,18 +87,17 @@ struct VoiceRows: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle(text: "Speaking")
             SettingsBox {
-                MenuRow(title: "Engine", note: speaking.engine.note, value: speaking.engine.name) {
+                MenuRow(title: "Engine", note: engineNote, value: speaking.engine.name) {
                     VoiceSpeaking.engines.map { option in
                         MenuRow.Choice(title: option.name, isOn: option.id == speaking.chosenEngine) {
                             speaking.choose(option.id)
                         }
                     }
                 }
-                // Supertonic's model: what it costs, then getting it, then
-                // having it. Absent for Apple's, which needs nothing.
-                if usesSupertonic {
+                // Supertonic's model, until it is here. Apple's needs nothing.
+                if usesSupertonic, let row = chosenRow(.supertonic) {
                     Hairline()
-                    VoiceModelRow(speaking: speaking)
+                    VoiceModelRow(model: .supertonic, text: row)
                 }
                 Hairline()
                 if usesSupertonic, !supertonicVoices.isEmpty {
@@ -105,18 +121,80 @@ struct VoiceRows: View {
                     }
                 }
             }
+            Text("These are the defaults. To give one session a language of its own, press the language on its call\u{2019}s card. Changes here apply from the next call.")
+                .font(.system(size: 12))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
         }
-        Text("These are the defaults. To give one session a language of its own, from any this Mac hears, right-click the microphone on its call\u{2019}s card. Changes here apply from the next call.")
-            .font(.system(size: 12))
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12)
+        // What the downloads take, and the way to give it back. Absent
+        // while nothing is here.
+        if !stored.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                // Apart from the note above it, which is about the defaults.
+                SectionTitle(text: "On this Mac")
+                    .padding(.top, 8)
+                SettingsBox {
+                    ForEach(Array(stored.enumerated()), id: \.element.model) { index, entry in
+                        if index > 0 { Hairline() }
+                        VoiceModelRow(model: entry.model,
+                                      text: VoiceModelText.storedRow(entry, licenceLink: entry.model.licenceLink))
+                    }
+                }
+            }
+        }
+        Color.clear
+            .frame(height: 0)
             .task {
+                storage.measure()
                 for option in VoiceRecogniserKind.allCases {
                     supported[option] = await option.supportedLocales().map(\.identifier)
                     installed[option] = Set(await option.installedLocales().map { VoiceText.localeKey($0.identifier) })
                 }
             }
+            // A model that came down, stopped or went to the Trash takes
+            // something else on disk now. Not on every step of a download's
+            // bar: its phase, not how far.
+            .onChange(of: VoiceModel.allCases.map(\.state.phase)) { storage.measure() }
+    }
+
+    // MARK: Downloads
+
+    /// The row under a picker for the model it chose, while it isn't here.
+    private func chosenRow(_ model: VoiceModel) -> VoiceModelRowText? {
+        VoiceModelText.chosenRow(model, state: model.state, downloadBytes: model.downloadBytes,
+                                 licenceLink: model.licenceLink)
+    }
+
+    /// The models On this Mac lists.
+    private var stored: [VoiceModelText.Stored] {
+        VoiceModelText.stored(VoiceModel.allCases.map { model in
+            let chosen = model == .supertonic ? usesSupertonic : model.recogniser == kind
+            // Before the first measure, one that is ready is said at its
+            // download's size rather than as nothing.
+            let bytes = storage.bytes[model] ?? (model.state == .ready ? model.downloadBytes : 0)
+            return VoiceModelText.Stored(model: model, state: model.state, bytes: bytes, isChosen: chosen)
+        })
+    }
+
+    /// The recogniser's line, and while its model isn't here, what a call
+    /// hears with instead: the first of Apple's two that hears the default
+    /// language, as a call chooses (`VoiceRecognition.choose`).
+    private var recogniserNote: String {
+        guard let chosen = VoiceModel.of(kind), chosen.state != .ready else { return kind.note }
+        let apple: [VoiceRecogniserKind] = [.speech, .dictation]
+        let index = VoiceText.recogniser(for: locale.isEmpty ? Locale.current.identifier : locale, preferred: 0,
+                                         supported: apple.map { supported[$0] ?? [] })
+        let instead = apple.indices.contains(index) ? apple[index] : .speech
+        return kind.note + " " + VoiceModelText.untilHere(hears: instead.inSentence)
+    }
+
+    /// The engine's line, and while Supertonic's model isn't here, that
+    /// Apple's voice speaks meanwhile.
+    private var engineNote: String {
+        guard usesSupertonic, VoiceModel.supertonic.state != .ready else { return speaking.engine.note }
+        return speaking.engine.note + " " + VoiceModelText.untilHere(speaks: "Apple\u{2019}s voice")
     }
 
     // MARK: Recogniser
@@ -300,133 +378,71 @@ struct VoiceRows: View {
     }
 }
 
-/// A model the call downloads, under the row that chose it while it is the
-/// one chosen: Supertonic 3's under Engine, Nemotron's or Parakeet's under
-/// Recogniser.
-/// Its size and licence before anything is fetched, and Download; then how
-/// far it is, with Cancel; Preparing while Core ML sets it up for this Mac;
-/// then Remove, which puts it in the Trash. A failure says why in the
-/// line and offers Try Again, which goes on from what came down. Until it
-/// is ready, a call uses Apple's. Buttons in the pop-ups' shape: 28pt, 8pt
-/// corners, a field's fill and line.
+/// A model the call downloads, by its name: under the picker that chose
+/// it while it isn't here, and under On this Mac once it is (or while what
+/// came down of it is left). What it says in each state is
+/// `VoiceModelText`'s; this draws it: the name and its lines on the left,
+/// the licence a link, and on the controls' column a bar or a spinner and
+/// buttons in the pop-ups' shape (28pt, 8pt corners, a field's fill and
+/// line). A failure's reason is in the label colour.
 @available(macOS 26.0, *)
 struct VoiceModelRow: View {
-    /// For VoiceOver: "Downloading Supertonic 3".
-    let name: String
-    let state: VoiceSpeaking.State
-    let bytes: Int64
-    /// One sentence on its licence, with the link in Markdown: shown before
-    /// the download, and once it is here.
-    let licence: String
-    let download: () -> Void
-    let cancel: () -> Void
-    let remove: () -> Void
-
-    init(speaking: VoiceSpeaking) {
-        let link = VoiceSpeaking.engines.first { $0.id == VoiceSpeaking.supertonic }?.licenceLink
-        self.init(name: "Supertonic 3", state: speaking.supertonicState, bytes: VoiceSupertonicModel.downloadBytes,
-                  licence: link.map { "Its [licence](\($0.absoluteString)) rules out some uses." } ?? "",
-                  download: { speaking.download() }, cancel: { speaking.cancelDownload() }, remove: { speaking.remove() })
-    }
-
-    init(recogniser kind: VoiceRecogniserKind, download: VoiceModelDownload) {
-        let link = download.model.licence.absoluteString
-        // Nemotron's licence allows any use; Parakeet's (CC BY 4.0) any
-        // use that credits NVIDIA, which THIRD-PARTY-NOTICES.md does.
-        let licence = kind == .parakeet ? "NVIDIA\u{2019}s [licence](\(link)) allows any use, with credit."
-            : "NVIDIA\u{2019}s [licence](\(link)) allows any use."
-        self.init(name: kind.name, state: download.state, bytes: download.model.downloadBytes, licence: licence,
-                  download: { download.download() }, cancel: { download.cancelDownload() }, remove: { download.remove() })
-    }
-
-    init(name: String, state: VoiceSpeaking.State, bytes: Int64, licence: String,
-         download: @escaping () -> Void, cancel: @escaping () -> Void, remove: @escaping () -> Void) {
-        self.name = name
-        self.state = state
-        self.bytes = bytes
-        self.licence = licence
-        self.download = download
-        self.cancel = cancel
-        self.remove = remove
-    }
-
-    private var size: String { VoiceSpeaking.size(bytes) }
+    let model: VoiceModel
+    let text: VoiceModelRowText
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            label
-            HStack(spacing: 8) { control }
-                .frame(width: SettingsMetrics.controlWidth, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text.title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                Text((try? AttributedString(markdown: text.note,
+                                            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                     ?? AttributedString(text.note))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: text.isProblem ? .labelColor : .secondaryLabelColor))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            // On the controls' column, ending on its edge. A bar fills the
+            // column; buttons alone take their own width, and the name's
+            // lines have the rest, as a switch's row does.
+            HStack(spacing: 8) {
+                ForEach(Array(text.controls.enumerated()), id: \.offset) { _, control in
+                    view(for: control)
+                }
+            }
+            .frame(width: hasBar ? SettingsMetrics.controlWidth : nil, alignment: .trailing)
+            .fixedSize(horizontal: !hasBar, vertical: false)
         }
         .padding(.vertical, SettingRow.padding)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text.title)
     }
 
-    private var title: String {
-        switch state {
-        case .notDownloaded: "Not downloaded"
-        case .downloading: "Downloading"
-        case .preparing: "Preparing"
-        case .ready: "Downloaded"
-        case .failed: "Stopped"
-        }
+    private var hasBar: Bool {
+        text.controls.contains { if case .progress = $0 { true } else { false } }
     }
 
-    /// One or two short lines, the licence a link where it is shown: before
-    /// the download, and once it is here.
-    private var note: AttributedString {
-        let text: String
-        switch state {
-        case .notDownloaded: text = "\(size). " + licence
-        case .downloading(let done):
-            text = done.map { "\(VoiceSpeaking.size(Int64($0 * Double(bytes)))) of \(size)." } ?? "Starting."
-        case .preparing: text = "Setting it up for this Mac."
-        case .ready: text = "\(size), on this Mac. " + licence
-        case .failed(let why): text = why
-        }
-        return (try? AttributedString(markdown: text)) ?? AttributedString(text)
-    }
-
-    private var label: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.system(size: 13))
-                .foregroundStyle(Color(nsColor: .labelColor))
-            Text(note)
-                .font(.system(size: 12))
-                .foregroundStyle(Color(nsColor: isFailed ? .labelColor : .secondaryLabelColor))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var isFailed: Bool {
-        if case .failed = state { return true }
-        return false
-    }
-
-    @ViewBuilder private var control: some View {
-        switch state {
-        case .notDownloaded:
-            RowButton(title: "Download", action: download)
-        case .downloading(let done):
-            // A bar once there is a count; a spinner, as for preparing,
-            // until then: an empty bar that doesn't move reads as stuck.
-            if let done {
-                ProgressView(value: done)
-                    .progressViewStyle(.linear)
-                    .controlSize(.small)
-                    .accessibilityLabel("Downloading \(name)")
-            } else {
-                Spinner(label: "Starting the download")
-            }
-            RowButton(title: "Cancel", action: cancel)
-        case .preparing:
-            Spinner(label: "Preparing \(name)")
-        case .ready:
-            RowButton(title: "Remove", action: remove)
-        case .failed:
-            RowButton(title: "Remove", action: remove)
-            RowButton(title: "Try Again", action: download)
+    @ViewBuilder private func view(for control: VoiceModelControl) -> some View {
+        switch control {
+        case .progress(let done):
+            ProgressView(value: done)
+                .progressViewStyle(.linear)
+                .controlSize(.small)
+                .accessibilityLabel("Downloading \(model.name)")
+        case .spinner:
+            Spinner(label: text.controls.contains(.cancel) ? "Starting to download \(model.name)"
+                                                            : "Setting up \(model.name)")
+        case .download:
+            RowButton(title: "Download", spoken: "Download \(model.name)") { model.download() }
+        case .cancel:
+            RowButton(title: "Cancel", spoken: "Cancel downloading \(model.name)") { model.cancelDownload() }
+        case .tryAgain:
+            RowButton(title: "Try Again", spoken: "Try downloading \(model.name) again") { model.download() }
+        case .moveToTrash:
+            RowButton(title: "Move to Trash", spoken: "Move \(model.name) to the Trash") { model.moveToTrash() }
         }
     }
 }
@@ -445,10 +461,12 @@ private struct Spinner: View {
     }
 }
 
-/// A button in a row of the Voice tab, the shape of the pop-ups beside it.
+/// A button in a row of the Voice page, the shape of the pop-ups beside it.
 @available(macOS 26.0, *)
 private struct RowButton: View {
     let title: String
+    /// What VoiceOver says: the button's words with the model's name.
+    var spoken: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -467,14 +485,15 @@ private struct RowButton: View {
         .overlay(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
             .strokeBorder(Color(nsColor: Chrome.hairlineStrong)))
         .fixedSize()
+        .accessibilityLabel(spoken ?? title)
     }
 }
 
 /// A group's name over its box, as System Settings heads its groups: the
-/// prototype's tab only, whose rows fall into what it hears, says and
-/// thinks with.
+/// Voice page's, whose rows fall into what it hears, says and thinks with,
+/// and what of it is on this Mac.
 @available(macOS 26.0, *)
-private struct SectionTitle: View {
+struct SectionTitle: View {
     let text: String
 
     var body: some View {
@@ -492,8 +511,8 @@ extension VoiceRecogniserKind {
         switch self {
         case .speech: "Quick, and best with technical words. No Dutch."
         case .dictation: "More languages, Dutch among them. Weaker on technical words."
-        case .nemotron: "Steady, and good with Dutch and 24 other languages. Downloaded once."
-        case .parakeet: "Hears Dutch and 24 other languages, telling them apart itself. Downloaded once."
+        case .nemotron: "Steady, and good with Dutch and 24 other languages."
+        case .parakeet: "Hears Dutch and 24 other languages, telling them apart itself."
         }
     }
 }

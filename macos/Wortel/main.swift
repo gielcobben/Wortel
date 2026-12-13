@@ -23,6 +23,8 @@ Welcome.settle()
 // Pictures of the welcome's pages, drawn and written, then exit: for looking
 // at a change without driving the app. See WelcomeSnapshots.
 MainActor.assumeIsolated { WelcomeSnapshots.runIfAsked() }
+// And of the Settings window's sections. See SettingsSnapshots.
+MainActor.assumeIsolated { SettingsSnapshots.runIfAsked() }
 #endif
 
 // Same reason: WORTEL_HIBERNATE_AFTER shortens how long a terminal out of

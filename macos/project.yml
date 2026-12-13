@@ -721,6 +721,14 @@ targets:
       # whatever its startup files print around it.
       - path: Wortel/Settings/AgentDiscovery.swift
       - path: Wortel/Settings/AgentInstall.swift
+      # The Settings window's sections: which a build shows, where it opens,
+      # and where an arrow key goes. A Voice row on a Mac without the call
+      # is an empty page, and nothing reports it.
+      - path: Wortel/Settings/SettingsSection.swift
+      # What a downloaded voice model's row says, and which models Settings ▸
+      # Voice ▸ On this Mac lists. A model on disk with no row is space
+      # nobody can give back. Foundation only.
+      - path: Wortel/Voice/VoiceModelText.swift
       # Sort Unread First: a drawn order over the stored one, and the rules that
       # hold the selected row and a pending click's row still. Every way it's
       # wrong is a row sliding out from under the pointer, which no build or

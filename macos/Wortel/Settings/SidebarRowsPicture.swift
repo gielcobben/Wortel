@@ -201,7 +201,7 @@ struct SidebarRowsPicture: View {
     /// The sidebar's glass as it looks over the lake, fixed per appearance:
     /// the material itself shows the desktop, which this picture can't.
     /// Light measured off the owner's sidebar at 2x (2026-12-04).
-    private static let glass = NSColor(name: nil) { appearance in
+    static let glass = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(srgbRed: 0.16, green: 0.16, blue: 0.17, alpha: 1)
             : NSColor(srgbRed: 239 / 255, green: 238 / 255, blue: 236 / 255, alpha: 1)

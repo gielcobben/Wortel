@@ -2371,7 +2371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// Settings with `tab` in front: the voice call card's Voice Settings….
-    func showSettings(tab: SettingsTab) {
+    func showSettings(tab: SettingsSection) {
         showSettings(nil)
         settingsWindow?.show(tab: tab)
     }

@@ -65,17 +65,9 @@ final class VoiceSpeaking {
         let name: String
     }
 
-    /// Where a voice's download is.
-    enum State: Equatable {
-        case notDownloaded
-        /// How far, 0 to 1, when known.
-        case downloading(Double?)
-        /// Down, and being loaded once so Core ML can compile it for this Mac.
-        case preparing
-        case ready
-        /// Stopped, with why, to show. Trying again picks up where it was.
-        case failed(String)
-    }
+    /// Where a voice's download is: the recognisers' states too
+    /// (`VoiceModelText`).
+    typealias State = VoiceModelState
 
     private(set) var supertonicState: State
 
@@ -203,7 +195,7 @@ final class VoiceSpeaking {
                 try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
             } catch {
                 VoiceAudio.log.error("voice: \(Self.supertonic, privacy: .public) couldn't be put in the Trash")
-                supertonicState = .failed("Its files couldn\u{2019}t be moved to the Trash.")
+                supertonicState = .failed(VoiceModels.trashMessage)
                 return
             }
         }
@@ -214,9 +206,17 @@ final class VoiceSpeaking {
     private static func failureMessage(_ error: Error) -> String {
         if case VoiceSupertonicModel.Failure.slow = error { return VoiceModels.slowMessage }
         if error is URLError || VoiceSupertonicModel.reason(error) == "download failed" {
-            return "Check the connection, then try again."
+            return VoiceModels.connectionMessage
         }
-        return "It couldn\u{2019}t be set up on this Mac. Try again, or remove it."
+        return VoiceModels.setUpMessage
+    }
+
+    /// Settings' pictures (`SettingsSnapshots`): a state shown without
+    /// fetching anything.
+    func stageForSnapshot(_ state: State) {
+        task?.cancel()
+        task = nil
+        supertonicState = state
     }
 
     // MARK: A call

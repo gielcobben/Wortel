@@ -40,20 +40,60 @@ A row that survives gets a dated line in `docs/decisions.md`.
 | Beta updates | `WortelBetaUpdates` in the app's defaults, through `Updater.getsBetaUpdates` and `setGetsBetaUpdates` | `Updater.allowedChannels(for:)`, which Sparkle asks on each check |
 | Share anonymous usage data | `TelemetrySettings.isEnabledByUser`, through `Telemetry.setReporting` | `TelemetrySettings.isEnabled` |
 
-On macOS 26 there is a third tab, Voice, holding the voice call
+On macOS 26 there is a third section, Voice, holding the voice call
 prototype's settings (`docs/voice-call.md`). It is not held to the rules
-above: the tab is for trying the call different ways. Since 2026-12-14 it
-ships in betas with the call, as it is (the owner's call: testers know a
+above: the section is for trying the call different ways. Since 2026-12-14
+it ships in betas with the call, as it is (the owner's call: testers know a
 feature may be unfinished). Before the call leaves its prototype, each of
-its rows has to be argued for like any other, and most would go. Its rows are in three boxes, Hearing,
-Speaking and Thinking (Speaking starts with the engine, and for Supertonic 3
-a row for its model's download, `VoiceModelRow`; Hearing has the same row
-under the recogniser for Nemotron's and for Parakeet's. They are the only rows in Settings
-that fetch something, and only on their button), and are defaults: a session's language is chosen on
-the call's card and kept in the app's defaults by session id, never in the
-session file (`docs/decisions.md` at the root, 2026-12-12).
+its rows has to be argued for like any other, and most would go. Its rows
+are in four groups, Hearing, Speaking, Thinking and On this Mac, and are
+defaults: a session's language is chosen on the call's card and kept in the
+app's defaults by session id, never in the session file
+(`docs/decisions.md` at the root, 2026-12-12).
 
-The last three are the Updates tab, and are absent on a build where they can do
+### The voice call's models
+
+Nemotron and Parakeet (recognisers) and Supertonic 3 (a voice) are
+downloads; Apple's recognisers and voices are not, and need no row. They are
+the only rows in Settings that fetch something, and only on their button.
+What each row says is `VoiceModelText` (Foundation only, tested); the rows
+are `VoiceModelRow` in `Voice/VoiceRows.swift`.
+
+- **A row is titled with the model's name**, in every state. The first one
+  said only its state ("Downloaded") over the licence line, so the one name
+  on it was NVIDIA's.
+- **Under its picker, while the one chosen is not here**: its size and
+  licence and Download; how far, with Cancel; Setting it up for this Mac;
+  or why it stopped, with Move to Trash and Try Again. The picker's own line
+  adds what a call uses meanwhile ("Until it is here, calls hear with
+  speech recognition", or dictation, whichever of Apple's hears the default
+  language, as `VoiceRecognition.choose` picks). Once it is ready the row
+  goes, and the model is under On this Mac.
+- **On this Mac** lists every model that is ready, In use (chosen in
+  Hearing or Speaking) or Not in use, with what it takes on disk, measured
+  (`VoiceModelStorage`, off main, when the page is shown and when a state
+  changes), its licence and Move to Trash; and one not chosen with files
+  left by a download that stopped ("Partly downloaded"). Absent when it
+  would be empty. Before it, a model downloaded and then chosen away from
+  was on disk with no row anywhere.
+- **Move to Trash** puts the model's folder in the Trash
+  (`FileManager.trashItem`; `VoiceModelDownload.remove`,
+  `VoiceSpeaking.remove`), never deletes it. Trashing the one in use leaves
+  the picker where it was: the row under it comes back with Download, and
+  the picker's line says what calls use until then. No confirmation: the
+  Trash is the undo. A Trash that is refused says so and offers only the
+  Trash again.
+
+| State | Under its picker | On this Mac |
+| --- | --- | --- |
+| Not downloaded | "620.9 MB to download." and the licence; Download | absent, or "Partly downloaded. 211 MB."; Move to Trash, when not chosen and files are left |
+| Starting | "Starting the download."; spinner, Cancel | absent |
+| Downloading | "211.1 MB of 620.9 MB."; bar, Cancel | absent |
+| Preparing | "Setting it up for this Mac."; spinner | absent |
+| Ready | absent | "In use. 621 MB." or "Not in use. 621 MB.", and the licence; Move to Trash |
+| Stopped | the reason in the label colour; Move to Trash, Try Again | the same, when not chosen |
+
+The last three are the Updates section, and are absent on a build where they can do
 nothing (a development build has no updater and never reports): absent, not
 greyed. Beta updates shows on every build that updates, so anyone can join
 the betas from Settings (since 2026-11-29; before, only a beta build or a Mac
@@ -138,10 +178,10 @@ plain terminal.
   inside it, a second line, or more than `MAX_CANON` bytes is refused with a
   reason under the field and never saved.
 - **Saved when editing ends** (Return, leaving the field, picking from the
-  menu, switching tab, closing the window), not per keystroke, so ⌘N pressed
+  menu, switching section, closing the window), not per keystroke, so ⌘N pressed
   mid-word starts what was last saved. The text being typed lives in
-  `SettingsTabState`, not in the field's view, because the field goes away
-  with its tab and with the window: whoever takes it away saves it first
+  `SettingsState`, not in the field's view, because the field goes away
+  with its section and with the window: whoever takes it away saves it first
   (`commitCommand`).
 - **One place decides who gets it**: `SessionStart`, which every way of
   making a session must name, with no default. The app's own ways in pass
@@ -292,27 +332,60 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   so `AppSettingsTests` can run it on a throwaway suite. Sparkle's and
   telemetry's preferences each have one owner already and are not copied here.
 - **The window is drawn as Wortel's own windows are**
-  (`SettingsWindowController`): the titlebar row on the window's glass, an
-  opaque page under its hairline (`BackdropController`,
-  `ChromePaneController`, as the main and preview windows). The row holds
-  the two tabs in its middle, **General** (what a new session starts,
-  light or dark with the sidebar's rows, the commit box, where servers open) and **Updates** (automatic
-  updates, usage data), drawn as every tab in the app is (`SettingsTabStrip`,
-  to `SideTabStrip`'s numbers: 28pt, 8pt corners, a glyph and the name, the
-  one in front on the band's selection fill). A pill switch like the
-  preview's Diff · Source · Rendered was there for an hour and read as a
-  control, not as tabs. The window keeps its width and follows the height of
-  its rows on the app's motion curve (`SettingsPage.onHeight`). The rows are
-  laid over the page from its top and clipped to it, because rows taller
-  than a window still growing were centred on it and ran up over the
-  titlebar row. Made when asked for and released when closed, so nothing of
-  it exists off screen.
+  (`SettingsWindowController`): one behind-window material under
+  everything (`BackdropController`), a sidebar on it, and the section in
+  front on an opaque page beside it (`ChromePaneController`), with a 1pt
+  hairline between them through the titlebar rows, as the main window's
+  dividers run. Four sections, **General** (what a new session starts and
+  where, the commit box, where servers open), **Appearance** (light or dark
+  with the sidebar's rows), **Voice** (Debug on macOS 26) and **Updates**
+  (automatic updates, betas, usage data): `SettingsSection`, which says
+  which a build shows and is tested.
+- **The sidebar is drawn to the main sidebar's numbers**
+  (`SettingsSidebar`): 34pt rows 8pt under the titlebar row, a glyph at
+  14pt centred 27pt in and the name at 44pt, as the top rows (New, Open,
+  Search, Settings) have them, and the session list's pill, 8pt in from
+  each side, at 8% selected and 4% under the pointer. A section is chosen
+  on the press. 200pt wide, the hairline included. Like the main sidebar it
+  never takes the keyboard, so it has no focus ring; the up and down arrows
+  move through it from anywhere in the window but a text field
+  (`SettingsWindow.keyDown`). At its foot, in the section headers' grey,
+  the version ("Wortel 2026.50.2"), left out on a development build.
+- **The page's titlebar row names the section in front**, 13pt semibold,
+  starting where the rows' names start (28pt in), as System Settings names
+  its pane. The window's title is the section too, which the Window menu
+  and VoiceOver read.
+- **One size, 720 by 600pt**: the 520pt page and the sidebar. General
+  (about 290pt of rows), Appearance (about 290pt) and Updates fit whole; the
+  Voice page scrolls, and each section opens at its top. 600pt leaves
+  room on a 13-inch MacBook's default screen (900pt tall, 956pt on the Air,
+  less the menu bar and the Dock). Until 2026-12-13 the window was 520pt
+  wide and as tall as its tab, growing and shrinking on the app's motion
+  curve between tabs; a window that changes height under a sidebar that
+  stays put reads as broken, so the page scrolls instead.
+- **Not resizable**, so zoom is dimmed, and not minimisable either, as
+  Apple's guidance asks of a settings window (⌘, brings it back). A
+  double-click on its titlebar rows does nothing.
+- **It opens on the section last used** (`settings.section` in the app's
+  defaults; General when there is none or the build lacks it). The voice
+  call card's Voice Settings… opens it on Voice (`show(tab:)`). Its place
+  on screen is saved under `settings.window`; the tabs' old frame, saved
+  under `settings`, is not read, so its size can't come back.
+- **Pictures of it** (`SettingsSnapshots`, Debug only): every section in
+  light and dark, a release's set of sections, the Voice page at its top
+  and its foot in three states, and a model's row in each state, drawn
+  offscreen at 2x on the glass's fixed colour. It stages the call's
+  choices in the app's defaults, so it runs only in a copy with a bundle id
+  of its own (the `test-copy` skill), and refuses otherwise:
+  `WORTEL_DATA_DIR=~/.wt/snap WORTEL_SETTINGS_SNAPSHOTS=<folder>
+  WortelSnap.app/Contents/MacOS/Wortel`.
 - **Why not the system's preferences window.** It was built first and run
   for an afternoon (2026-11-18, commit `37b52e6`): an `NSTabViewController`
   with icon tabs and the system's grouped form. It was correct and felt like
   another app's window beside this one. Before that, one pane with no
   toolbar, which is what the guidelines say for five rows and read as a
-  dialog. The owner chose this one after using all three.
+  dialog. The owner chose the app's own tabs after using all three, and the
+  sidebar replaced those tabs on 2026-12-13 (`docs/decisions.md`).
 - **The page** (`SettingsPage` in `SettingsView.swift`) is the app's type and
   numbers: 13pt names, 12pt grey lines, small switches, and a 28pt field
   with 8pt corners, with the rows that belong together in a box
@@ -326,9 +399,9 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   grey line saying what it does, and a click on either flips the switch
   (`SwitchRow`: the gesture is on the label only, since the switch takes its
   own clicks). A click on the command's name puts the cursor in its field.
-- **On a development build the Updates tab stays**, with one line saying
-  there is nothing to set, since its two rows are absent there: a window
-  whose tabs come and go with the build is a different window to test.
+- **On a development build the Updates section stays**, with one line saying
+  there is nothing to set, since its rows are absent there: a window
+  whose sections come and go with the build is a different window to test.
 - **It stays open when the last main window is closed**, since that only
   hides the window and the app keeps running (2026-12-11; before, the app
   quit and Settings with it). Only if the last main window were ever really

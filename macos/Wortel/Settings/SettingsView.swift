@@ -1,51 +1,47 @@
 import SwiftUI
 
-// The Settings window's page, in Wortel's own drawing: the app's 13pt type,
+// The Settings window's pages, in Wortel's own drawing: the app's 13pt type,
 // its hairlines, its 28pt controls with 8pt corners, in boxes on an opaque
-// page under a titlebar row (`SettingsWindowController`). The system's
-// preferences window came before it (37b52e6) and was used for an afternoon;
-// this is the one that stayed.
+// page beside a sidebar on the window's glass (`SettingsWindowController`).
+// The system's preferences window came before it (37b52e6) and was used for
+// an afternoon; this is the one that stayed. Tabs in the titlebar came
+// next, and gave way to the sidebar on 2026-12-13 (`docs/decisions.md`).
 //
 // Every row is a name and one short grey line saying what it does, and the
 // whole of that text is the switch's to click.
 
-/// The two tabs of the titlebar row.
-enum SettingsTab: String, CaseIterable {
-    case general = "General"
-    /// The voice call's settings (`VoiceRows`): macOS 26 and later, as the
-    /// call itself is.
-    case voice = "Voice"
-    case updates = "Updates"
+/// What this build has to show: the voice call (macOS 26 and later), updates (not on a development build) and the usage-data switch.
+/// Settings' pictures make one up, to draw a release's window from a Debug
+/// build (`SettingsSnapshots`).
+struct SettingsBuild {
+    var hasVoice: Bool
+    var updates: Bool
+    var usageData: Bool
 
-    var symbol: String {
-        switch self {
-        case .general: return "gearshape"
-        case .updates: return "arrow.down.circle"
-        case .voice: return "waveform"
-        }
+    @MainActor static func current(updater: Updater) -> SettingsBuild {
+        var voice = false
+        if #available(macOS 26.0, *) { voice = true }
+        return SettingsBuild(hasVoice: voice, updates: updater.isAvailable,
+                             usageData: TelemetrySettings.isSwitchable)
     }
 
-    /// The tabs this build and this Mac have.
-    static var shown: [SettingsTab] {
-        allCases.filter { tab in
-            if tab == .voice, #unavailable(macOS 26.0) { return false }
-            return true
-        }
-    }
+    var sections: [SettingsSection] { SettingsSection.shown(hasVoice: hasVoice) }
 }
 
-/// What the window is showing, shared by the titlebar row and the page under
-/// it: which tab is in front, the command as it stands in its field, and the
-/// agents found on this Mac.
+/// What the window is showing, shared by the sidebar, the titlebar row and
+/// the page: which section is in front, the command as it stands in its
+/// field, and the agents found on this Mac.
 ///
 /// The command being typed lives here and not in the field's own view,
-/// because the field goes away with its tab: typed and not yet saved, it was
-/// lost by a click on Updates, and by closing the window. Whoever takes the
-/// field away saves it first (`commitCommand`).
+/// because the field goes away with its section: typed and not yet saved,
+/// it was lost by a click on Updates, and by closing the window. Whoever
+/// takes the field away saves it first (`commitCommand`).
 @Observable
 @MainActor
-final class SettingsTabState {
-    var tab: SettingsTab = .general
+final class SettingsState {
+    let build: SettingsBuild
+    /// The section in front: the one last used when the window opens.
+    private(set) var section: SettingsSection
     /// The field's text. Saved when you are done with it, never per
     /// keystroke: ⌘N pressed while it still says `cla` must start what was
     /// last saved, not half a word.
@@ -53,13 +49,22 @@ final class SettingsTabState {
     /// Asked of the login shell once, when the window opens
     /// (`AgentDiscovery`). Empty until it answers: the field works without.
     var agentsFound: [String] = []
+    /// Told whenever the section changes: the window's title follows it.
+    @ObservationIgnored var onSection: ((SettingsSection) -> Void)?
 
     @ObservationIgnored private let settings: AppSettings
+    @ObservationIgnored private let defaults: UserDefaults
 
-    init(settings: AppSettings) {
+    init(settings: AppSettings, build: SettingsBuild, defaults: UserDefaults = .standard) {
         self.settings = settings
+        self.build = build
+        self.defaults = defaults
         commandDraft = settings.newSessionCommand
+        section = SettingsSection.opening(stored: defaults.string(forKey: SettingsSection.storedKey),
+                                          shown: build.sections)
     }
+
+    var sections: [SettingsSection] { build.sections }
 
     /// What is wrong with the text in the field, if anything.
     var commandProblem: NewSessionCommand.Problem? {
@@ -67,8 +72,8 @@ final class SettingsTabState {
         return nil
     }
 
-    /// Save the field: on Return, on leaving it, on leaving its tab, on the
-    /// window closing. A line that can't be typed into a shell is never
+    /// Save the field: on Return, on leaving it, on leaving its section, on
+    /// the window closing. A line that can't be typed into a shell is never
     /// saved; the field keeps it and the grey line says why.
     func commitCommand() {
         guard commandProblem == nil else { return }
@@ -82,18 +87,36 @@ final class SettingsTabState {
         settings.newSessionCommand = value
     }
 
-    func show(_ tab: SettingsTab) {
+    /// Put `section` in front, and keep it for the next time the window
+    /// opens. One this build doesn't have is ignored.
+    func show(_ section: SettingsSection) {
+        guard sections.contains(section) else { return }
         commitCommand()
-        self.tab = tab
+        if self.section != section { self.section = section }
+        defaults.set(section.rawValue, forKey: SettingsSection.storedKey)
+        onSection?(section)
+    }
+
+    /// An arrow key: the section above or below, kept at either end.
+    func step(_ by: Int) {
+        show(section.moved(by: by, in: sections))
     }
 }
 
 enum SettingsMetrics {
-    /// The window's one width. It changes only its height between tabs. Wide
-    /// enough for a row's name and line on the left and its control on the
-    /// right, as System Settings lays its rows out. 520, so the sidebar's
+    /// The page's width: a row's name and line on the left and its control on
+    /// the right, as System Settings lays its rows out. 520, so the sidebar's
     /// picture is a sidebar of the usual 244pt at 100% (480 left it 204).
     static let width: CGFloat = 520
+    /// The sidebar, its hairline included: room for the traffic lights over
+    /// it and the longest name (Appearance) on the names' 44pt column.
+    static let sidebarWidth: CGFloat = 200
+    /// The window, which keeps one size: the sidebar and the page.
+    static var windowWidth: CGFloat { sidebarWidth + width }
+    /// Tall enough that General, Appearance and Updates fit whole and the
+    /// Voice page scrolls; short enough for a 13-inch MacBook's default
+    /// screen (900pt, or 956pt on the Air) with its menu bar and Dock.
+    static let windowHeight: CGFloat = 600
     /// The column on the right every control shares, so the field, the
     /// appearance pictures, the sidebar's picture and the switches all end
     /// on one edge, and those that fill it start on one too.
@@ -101,46 +124,42 @@ enum SettingsMetrics {
     /// The page's inset from the window's edges, and the gap between boxes.
     static let inset: CGFloat = 16
     static let boxGap: CGFloat = 12
+    /// Where a row's name starts, from the page's edge: the inset and the
+    /// box's own 12. The titlebar row's name starts there too.
+    static var nameLeading: CGFloat { inset + 12 }
 }
 
-/// The page under the titlebar row: the rows of the tab in front, held to
-/// the top of the page and clipped to it.
-///
-/// The rows are laid over the page, not laid out in it, so the page is
-/// whatever size the window gives it and the rows keep their own. While the
-/// window's height is still on its way to a taller tab's, the rows are simply
-/// cut off at the bottom. Sized by the window instead, rows taller than the
-/// page were centred on it, and their top ran up over the titlebar row for
-/// the length of the animation.
+/// The page beside the sidebar: the rows of the section in front, from the
+/// top, scrolling when they are taller than the window. Each section opens
+/// at its top.
 struct SettingsPage: View {
-    let state: SettingsTabState
+    let state: SettingsState
     @Bindable var settings: AppSettings
     let updater: Updater
-    /// The rows' height, whenever it changes: the window follows it.
-    let onHeight: (CGFloat) -> Void
 
     var body: some View {
-        Color.clear
-            .overlay(alignment: .top) {
-                SettingsRows(state: state, settings: settings, updater: updater)
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }, action: { onHeight($0) })
-            }
-            .clipped()
+        ScrollView(.vertical) {
+            SettingsRows(section: state.section, state: state, settings: settings, updater: updater)
+        }
+        .scrollIndicators(.automatic)
+        // A new section starts at its top, not where the last one was left.
+        .id(state.section)
     }
 }
 
-/// The rows themselves, at the window's width and their own height: what the
-/// window is measured from before it is first shown.
+/// One section's rows, at the page's width and their own height.
 struct SettingsRows: View {
-    let state: SettingsTabState
+    let section: SettingsSection
+    let state: SettingsState
     @Bindable var settings: AppSettings
     let updater: Updater
 
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.boxGap) {
-            switch state.tab {
+            switch section {
             case .general: GeneralRows(state: state, settings: settings)
-            case .updates: UpdatesRows(updater: updater)
+            case .appearance: AppearanceRows(settings: settings)
+            case .updates: UpdatesRows(updater: updater, build: state.build)
             case .voice:
                 if #available(macOS 26.0, *) { VoiceRows() }
             }
@@ -151,63 +170,93 @@ struct SettingsRows: View {
     }
 }
 
-/// The titlebar row's tabs, drawn as every tab in the app is
-/// (`SideTabStrip`): 28pt high with 8pt corners, a glyph and the name, the
-/// one in front on the band's own selection fill with a hairline, the other
-/// quiet until the pointer is over it. No close button, so the name has the
-/// same 10pt after it as before the glyph.
-struct SettingsTabStrip: View {
-    @Bindable var state: SettingsTabState
+/// The sidebar: one row per section, drawn as the main window's sidebar
+/// draws its top rows (`SidebarActionRowView`): 34pt rows, the glyph at 14pt
+/// centred 27pt in, the name at 44pt, and the session list's pill, 8pt in
+/// from each side, at its selected and hover strengths. It never takes the
+/// keyboard, as the main sidebar doesn't: the arrow keys move through it
+/// from anywhere in the window but a text field (`SettingsWindow`).
+struct SettingsSidebar: View {
+    @Bindable var state: SettingsState
+    /// A development build's 0.0.0 says nothing, and is left out.
+    private let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        .flatMap { $0.hasPrefix("0.0") ? nil : $0 }
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(SettingsTab.shown, id: \.self) { tab in
-                SettingsTabButton(tab: tab, isActive: state.tab == tab) { state.show(tab) }
+        VStack(spacing: 0) {
+            ForEach(state.sections, id: \.self) { section in
+                SettingsSidebarRow(section: section, isSelected: state.section == section) {
+                    state.show(section)
+                }
+            }
+            Spacer(minLength: 0)
+            // Which Wortel this is, at the foot, where the window is
+            // otherwise empty: what someone in Updates wants to know first.
+            if let version {
+                Text("Wortel \(version)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: Chrome.sectionHeader))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, SidebarPillRowView.textLeading)
+                    .padding(.bottom, 16)
             }
         }
+        // Under the titlebar row, as the main sidebar's rows are.
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Settings sections")
     }
 }
 
-private struct SettingsTabButton: View {
-    let tab: SettingsTab
-    let isActive: Bool
+private struct SettingsSidebarRow: View {
+    let section: SettingsSection
+    let isSelected: Bool
     let select: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Button(action: select) {
-            HStack(spacing: 8) {
-                Image(systemName: tab.symbol)
-                    .font(.system(size: 14))
-                    .frame(width: 16, height: 16)
-                Text(tab.rawValue)
-                    .font(.system(size: 13))
+        let shape = RoundedRectangle(cornerRadius: SidebarPillRowView.pillRadius, style: .continuous)
+        ZStack(alignment: .leading) {
+            if isSelected || hovering {
+                shape
+                    .fill(Color(nsColor: .labelColor).opacity(isSelected ? SidebarPillRowView.pillAlpha
+                                                                          : SidebarPillRowView.hoverAlpha))
+                    .padding(.horizontal, SidebarPillRowView.pillInset.width)
+                    .padding(.vertical, SidebarPillRowView.pillInset.height)
             }
-            .foregroundStyle(Color(nsColor: isActive ? .labelColor : .secondaryLabelColor))
-            .padding(.horizontal, 10)
-            .frame(height: Chrome.controlSize)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous)
-                if isActive {
-                    shape.fill(Color(nsColor: Chrome.raisedOnBand))
-                        .overlay(shape.strokeBorder(Color(nsColor: Chrome.hairlineStrong), lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.06), radius: 1.5, y: 1)
-                } else if hovering {
-                    shape.fill(Color(nsColor: Chrome.hoverFill))
-                }
-            }
-            .contentShape(Rectangle())
+            Image(systemName: section.symbol)
+                .font(.system(size: 14))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .frame(width: 28)
+                // Centred on the top rows' axis, 27pt in.
+                .position(x: 27, y: SidebarPillRowView.oneLineRowHeight / 2)
+            Text(section.title)
+                .font(.system(size: SidebarPillRowView.nameFont))
+                .foregroundStyle(Color(nsColor: .labelColor))
+                .lineLimit(1)
+                .padding(.leading, 44)
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: SidebarPillRowView.oneLineRowHeight)
+        .contentShape(Rectangle())
+        // On the press, as a session row is chosen: the sidebar answers the
+        // moment it is touched, not on the release.
+        .onLongPressGesture(minimumDuration: 0, perform: {}, onPressingChanged: { down in
+            if down { select() }
+        })
         .onHover { hovering = $0 }
-        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(section.title)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { select() }
     }
 }
 
-/// General: what a new session starts, what the window looks like (light
-/// or dark, the rows over the sidebar's list), and the rest.
+/// General: what a new session starts and where, and the two switches about
+/// the panes and the browser.
 private struct GeneralRows: View {
-    let state: SettingsTabState
+    let state: SettingsState
     @Bindable var settings: AppSettings
 
     var body: some View {
@@ -216,11 +265,6 @@ private struct GeneralRows: View {
             CommandRow(state: state, command: settings.newSessionCommand)
             Hairline()
             StartFolderRow(settings: settings)
-        }
-        // Light or dark, and the rows over the sidebar's list: one row, one
-        // picture of the window (`AppearanceRow`).
-        SettingsBox {
-            AppearanceRow(settings: settings)
         }
         SettingsBox {
             SwitchRow(title: "Commit box", note: "The message field in Source Control.",
@@ -232,14 +276,27 @@ private struct GeneralRows: View {
     }
 }
 
+/// Appearance: light or dark, and the rows over the sidebar's list, in one
+/// row with its picture of the window (`AppearanceRow`).
+private struct AppearanceRows: View {
+    @Bindable var settings: AppSettings
+
+    var body: some View {
+        SettingsBox {
+            AppearanceRow(settings: settings)
+        }
+    }
+}
+
 /// Updates: keeping the app current, and what it reports.
 ///
 /// **A row that cannot do anything is absent, not greyed** (DESIGN.md). A
 /// development build doesn't update and doesn't report, so it has neither
-/// row. The tab stays, with one line saying so, since a window whose tabs
-/// come and go with the build is a different window to test.
+/// row. The section stays, with one line saying so, since a window whose
+/// sections come and go with the build is a different window to test.
 private struct UpdatesRows: View {
     let updater: Updater
+    let build: SettingsBuild
     /// `TelemetrySettings` is static `UserDefaults`, which SwiftUI can't
     /// watch, and the sidebar's ⓘ flips the same preference. Read when the
     /// view is made and again whenever a window becomes key.
@@ -247,7 +304,7 @@ private struct UpdatesRows: View {
 
     var body: some View {
         SettingsBox {
-            if updater.isAvailable {
+            if build.updates {
                 SwitchRow(title: "Update automatically", note: "New versions install when you quit.",
                           isOn: Binding(get: { updater.updatesAutomatically },
                                         set: { updater.setUpdatesAutomatically($0) }))
@@ -259,8 +316,8 @@ private struct UpdatesRows: View {
                           isOn: Binding(get: { updater.getsBetaUpdates },
                                         set: { updater.setGetsBetaUpdates($0) }))
             }
-            if updater.isAvailable, TelemetrySettings.isSwitchable { Hairline() }
-            if TelemetrySettings.isSwitchable {
+            if build.updates, build.usageData { Hairline() }
+            if build.usageData {
                 SwitchRow(title: "Share anonymous usage data",
                           note: "Which features are used, never your work.",
                           isOn: Binding(get: { sharesUsageData },
@@ -269,9 +326,9 @@ private struct UpdatesRows: View {
                                             Telemetry.setReporting($0)
                                         }))
             }
-            if !updater.isAvailable, !TelemetrySettings.isSwitchable {
+            if !build.updates, !build.usageData {
                 RowLabel(title: "Nothing to set in this build",
-                         note: "A development build doesn't update itself and reports nothing.")
+                         note: "A development build doesn\u{2019}t update itself and reports nothing.")
                     .padding(.vertical, SettingRow.padding)
             }
         }
@@ -360,11 +417,11 @@ struct SwitchRow: View {
 /// corners as every control here is, and a menu at its end of the agents
 /// found on this Mac.
 ///
-/// The text and its saving are `SettingsTabState`'s, which outlives this
+/// The text and its saving are `SettingsState`'s, which outlives this
 /// view. This is the field's drawing, and the two moments it can see for
 /// itself: Return, and the keyboard leaving it.
 private struct CommandRow: View {
-    @Bindable var state: SettingsTabState
+    @Bindable var state: SettingsState
     /// The saved command (`AppSettings.newSessionCommand`).
     let command: String
 

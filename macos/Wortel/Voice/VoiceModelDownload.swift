@@ -89,7 +89,7 @@ final class VoiceModelDownload {
                 try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
             } catch {
                 VoiceAudio.log.error("\(self.model.logName, privacy: .public): couldn't be put in the Trash")
-                state = .failed("Its files couldn\u{2019}t be moved to the Trash.")
+                state = .failed(VoiceModels.trashMessage)
                 return
             }
         }
@@ -97,12 +97,20 @@ final class VoiceModelDownload {
         state = .notDownloaded
     }
 
+    /// Settings' pictures (`SettingsSnapshots`): a state shown without
+    /// fetching anything.
+    func stageForSnapshot(_ state: State) {
+        task?.cancel()
+        task = nil
+        self.state = state
+    }
+
     /// In the speaking row's words (`VoiceSpeaking`): one row, one voice.
     private static func failureMessage(_ error: Error, reason: String) -> String {
         if reason == "too slow on this Mac" { return VoiceModels.slowMessage }
         if error is URLError || reason == "download failed" || reason == "network error" {
-            return "Check the connection, then try again."
+            return VoiceModels.connectionMessage
         }
-        return "It couldn\u{2019}t be set up on this Mac. Try again, or remove it."
+        return VoiceModels.setUpMessage
     }
 }

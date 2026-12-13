@@ -56,9 +56,11 @@ enum VoiceModels {
         try Data((revision + (mark == .slow ? "\nslow\n" : "\n")).utf8).write(to: url, options: .atomic)
     }
 
-    /// The row's words for a model too slow to use: it stays on the Mac,
-    /// and Try Again checks it again.
-    static let slowMessage = "It runs too slowly on this Mac right now, which a nearly full disk can cause. Free some space, then try again."
+    /// The row's words for why a model stopped (`VoiceModelText`).
+    static let slowMessage = VoiceModelText.tooSlow
+    static let connectionMessage = VoiceModelText.connection
+    static let setUpMessage = VoiceModelText.setUp
+    static let trashMessage = VoiceModelText.trashRefused
 }
 
 /// What Settings and a call need of a recogniser's downloaded model
@@ -78,7 +80,7 @@ protocol VoiceDownloadedModel {
     static var isReady: Bool { get }
     /// Down, and too slow on this Mac when it was last checked.
     static var isSlow: Bool { get }
-    /// What is put in the Trash on Remove.
+    /// What Move to Trash puts in the Trash.
     static var repositoryFolder: URL { get }
     /// Fetches what isn't there yet, reporting how far (0 to 1).
     static func download(progress: @escaping @Sendable (Double) -> Void) async throws

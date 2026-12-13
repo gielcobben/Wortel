@@ -65,47 +65,25 @@ final class VoiceCall {
             // still says so.
             if audio.isSwitching, state != .ended, oldValue != state { panel.status(Self.switchingLabel) }
             NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
-            // A mute is a sleep's look: it goes with the sleep.
-            if state != .sleeping { muted = false }
         }
     }
+
+    // The quiet is the core's (`VoiceCallCore`, "The call's core" in
+    // `docs/voice-call.md`): what follows reads it, and only `perform`
+    // changes the call to match. Nothing of it is kept here as well.
 
     /// Asleep, and this sleep is a mute (the card's mic, or the person
     /// asking for a break: 2026-12-12): the same state and the same
     /// listening, with its own look, the card staying in place, and session
-    /// updates held until unmuted (`VoiceText.Quiet`). Set before the state
-    /// on the way in; false whenever the call isn't asleep.
-    private(set) var muted = false {
-        didSet {
-            guard muted != oldValue, state == .sleeping else { return }
-            panel.show(state: state, muted: muted)
-            NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
-        }
-    }
+    /// updates held until unmuted (`VoiceText.Quiet`).
+    var muted: Bool { state == .sleeping && shadow.core.quietPhase == .muted }
 
     /// Muted with words in hand (`VoiceText.muteTurn`): their turn ended at
     /// the mute and is being answered, the voice speaks its reply, and the
     /// microphone counts for nothing: no sound or words of the user's act
-    /// until the call is muted as ever, once the reply is over
-    /// (`afterSpeaking`), or unmuted. The card's mic is lit meanwhile.
-    private var muting = false {
-        didSet {
-            guard muting != oldValue else { return }
-            panel.showMutedForReply(muting)
-            NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
-        }
-    }
-    /// The turn that was in hand at such a mute hasn't been handed on yet.
-    private var keptTurnPending = false
-    /// It was the last turn handed on: its late words, handed on again
-    /// (`TurnEnd.late`), are the call's too.
-    private var keptTurnLast = false
-    /// Unmuted while that turn was still ending: hearing starts again once
-    /// it has.
-    private var unmutedWhileEnding = false
-    /// Which mute's turn is ending: a call back from an earlier one (a
-    /// forgotten turn calls back a moment later) changes nothing.
-    private var keptTurnID = 0
+    /// until the call is muted as ever, once the reply is over, or
+    /// unmuted. The card's mic is lit meanwhile.
+    private var muting: Bool { state != .ended && shadow.core.mutedForReply != nil }
 
     /// The call's scorecard (`VoiceScorecard`), counted from its marks, and
     /// written once it has ended (`began`, and who or what ended it).
@@ -116,9 +94,7 @@ final class VoiceCall {
     private var scored = false
 
     /// Muted, asleep, or neither.
-    var quiet: VoiceText.Quiet? {
-        state == .sleeping ? (muted ? .muted : .asleep) : muting ? .muted : nil
-    }
+    var quiet: VoiceText.Quiet? { state == .ended ? nil : shadow.core.quiet }
 
     /// The state in a word, for the menu bar: "Muted" for a mute.
     var stateWord: String { quiet?.rawValue ?? state.rawValue }
@@ -258,17 +234,19 @@ final class VoiceCall {
     /// What happens once the voice has finished what it is saying: the
     /// `call_back_when_done` and `sleep` tools, after their goodbye or how
     /// to wake. Talking over it calls it off. (`end_call` hangs up at once,
-    /// with nothing said, since 2026-12-12.)
-    private enum AfterSpeaking { case callBack, sleep }
-    private var afterSpeaking: AfterSpeaking?
+    /// with nothing said, since 2026-12-12.) The core's.
+    private var afterSpeaking: VoiceCallCore.AfterSpeaking.Action? {
+        state == .ended ? nil : shadow.core.afterSpeaking?.action
+    }
     /// Saying the goodbye of `call_back_when_done`: a report for this
     /// session rings once the call has ended (`VoiceText.callbackRoute`).
     var hangsUpToCallBack: Bool { afterSpeaking == .callBack }
-    /// The record's line for it, taken out if it is called off.
-    private var afterSpeakingEntry: VoiceText.CallEntry?
+    /// The record's line for it, taken out if it is called off, and what
+    /// it is owed for: the card's and the record's side of `afterSpeaking`.
+    private var afterSpeakingEntry: (entry: VoiceText.CallEntry, action: VoiceCallCore.AfterSpeaking.Action)?
     /// Woken in the middle of a turn, by a wake phrase heard as it was said:
-    /// the turn, when it ends, is what came after the phrase.
-    private var wokeThisTurn = false
+    /// the turn, when it ends, is what came after the phrase. The core's.
+    private var wokeThisTurn: Bool { shadow.core.wokeThisTurn }
     /// And it was a mute the phrase ended, for the mind's note.
     private var wokeFromMute = false
     /// When the card last reminded the user how to wake the voice: at most
@@ -609,8 +587,9 @@ final class VoiceCall {
         VoiceAudio.log.notice("call: ended by \(by.rawValue, privacy: .public), \(self.state.rawValue, privacy: .public)")
         endedBy = endedBy ?? by.rawValue
         state = .ended
-        muting = false
-        keptTurnPending = false
+        // The quiet is the core's, ended with it: only the card's mic is
+        // put back.
+        panel.showMutedForReply(false)
         confirmInterruption?.cancel()
         abandonSpeculation(.ended)
         logReply("ended")
@@ -718,8 +697,7 @@ final class VoiceCall {
         }
         panel.show(state: .ended)
         panel.failed(message)
-        muting = false
-        keptTurnPending = false
+        panel.showMutedForReply(false)
         confirmInterruption?.cancel()
         abandonSpeculation(.failed)
         logReply("ended")
@@ -880,16 +858,22 @@ final class VoiceCall {
         }
         speaker.onFinished = { [weak self] in
             guard let self else { return }
-            let shadowSlot = self.shadow.open(.voiceFinished)
             let nodAnswers = self.nod.map(self.shadowNodAnswers) ?? false
-            defer { self.shadow.close(shadowSlot, .voiceFinished(reply: self.shadow.voiceID, nodAnswers: nodAnswers)) }
+            let done = self.state != .ended && self.brain?.isResponding != true
+            if done { self.logReply("done") }
+            // What the reply asked for once spoken (a hang-up for the
+            // call-back, a mute), or the mute owed after the kept turn's
+            // reply: the core carries it out (`perform`). Not while a sound
+            // is still being judged (a held or paused reply): the judgement
+            // plays it, and this follows, or takes it back, which calls it
+            // off. A held reply with nothing to say used to finish at once,
+            // and hung up in the middle of the user's sound.
+            self.shadow.drive(.voiceFinished(reply: self.shadow.voiceID, nodAnswers: nodAnswers), from: .voiceFinished)
             guard self.state != .ended else { return }
             self.panel.model.endClaudeLine()
             let nod = self.nod
             self.nod = nil
-            if self.brain?.isResponding != true {
-                self.logReply("done")
-                if self.carryOutAfterSpeaking() { return }
+            if done, self.state != .sleeping {
                 self.state = .listening
                 if let nod, self.answered(nod) { return }
                 self.deliverUpdates()
@@ -918,8 +902,13 @@ final class VoiceCall {
             // Stopped, it is the process gone the first time; after that,
             // as every send to it errs so, an error of the reply.
             let gone = message == VoiceBrain.stoppedMessage && self.shadow.mindAlive
-            let shadowSlot = self.shadow.open(.mindError)
-            defer { self.shadow.close(shadowSlot, gone ? .mindGone : .mindError(reply: self.shadow.mindID)) }
+            // Muted for a reply, the core decides (`perform`): that reply
+            // won't come, so the call is muted as ever now, as it would have
+            // been after it (the owed mute would otherwise never come, and
+            // the call stay thinking), or, the reply having asked for a
+            // call-back, it hangs up and the call-back rings as promised.
+            let wasMuting = self.muting
+            self.shadow.drive(gone ? .mindGone : .mindError(reply: self.shadow.mindID), from: .mindError)
             self.listener.mark("mind error")
             // Ringing, there is no call to say it in: a missed call (`fail`).
             if self.state == .ringing { return self.fail(message, by: .ringingError) }
@@ -931,20 +920,9 @@ final class VoiceCall {
                 VoiceAudio.log.notice("speculation: the mind answered it with an error")
                 return self.abandonSpeculation(.error)
             }
-            // Muted for a reply: that reply won't come, so the call is muted
-            // as ever now, as it would have been after it (the owed sleep
-            // would otherwise never come, and the call stay thinking).
-            if self.muting, VoiceText.mutedErrorHangsUp(callBackOwed: self.afterSpeaking == .callBack) {
-                // The reply had asked for a call-back: it rings as
-                // promised, as after a press during its goodbye.
-                VoiceAudio.log.notice("mind: an error while muted for a reply that asked for a call-back, hung up, the call-back kept")
-                self.panel.status("Claude ran into a problem", detail: message, for: 6)
-                return self.hangUpKeepingCallBack(by: .mutedError)
-            }
-            if self.muting {
-                VoiceAudio.log.notice("mind: an error while muted for a reply, shown, not said, muted now")
-                self.panel.status("Claude ran into a problem", detail: message, for: 6)
-                self.quietNow(muted: true)
+            if wasMuting {
+                VoiceAudio.log.notice("mind: an error while muted for a reply, shown, not said (\(self.state == .ended ? "hung up, the call-back kept" : "muted now", privacy: .public))")
+                if self.state != .ended { self.panel.status("Claude ran into a problem", detail: message, for: 6) }
                 return
             }
             // Muted or asleep, it is shown and not said, and the call stays
@@ -1082,7 +1060,7 @@ final class VoiceCall {
                         : undecided ? "the words still undecided when it gave up"
                         : echo ? "the words were echo" : heard.isEmpty ? "quiet, no words" : "no words that take the turn"
                     // A hang-up or sleep the reply asked for waits for this
-                    // (`carryOutAfterSpeaking`); played, it goes ahead.
+                    // (the core, `perform`); played, it goes ahead.
                     if held {
                         VoiceAudio.log.notice("hold: the reply plays (\(why, privacy: .public))")
                         speaker.release()
@@ -1145,8 +1123,8 @@ final class VoiceCall {
             abandonSpeculation(.echo)
             tally = Tally()
             listener.discardHeard()
-            // Woken by them: the next real turn isn't the one that woke it.
-            wokeThisTurn = false
+            // Woken by them, the next real turn isn't the one that woke it:
+            // the core forgets the wake with the words.
             soundBeganOver = nil
             // The turn is gone: a note that it goes on would be wrong.
             brain?.turnDropped()
@@ -1174,10 +1152,10 @@ final class VoiceCall {
         if state == .sleeping {
             // Woken the moment the phrase is heard in a final, not when the
             // turn ends; never by a guess, which may be part of the sleep
-            // line's echo (the tail test needs the whole words).
+            // line's echo (the tail test needs the whole words). The core
+            // wakes the call as this handler closes (`perform`).
             if listener.latestWordsFinal, wakes(words, stretches: listener.stretches) {
                 shadowWords?.wakes = true
-                wake(byVoice: true)
             }
             return
         }
@@ -1276,21 +1254,50 @@ final class VoiceCall {
     }
 
     private func turnEnded(_ turn: String, end: VoiceListener.TurnEnd) {
-        let shadowSlot = shadow.open(.turnEnded)
-        var shadowTurn = VoiceCallCore.Turn(words: VoiceText.words(turn).count, late: end.late, trailedOff: end.trailedOff)
-        defer { shadow.close(shadowSlot, .turn(shadowTurn)) }
-        guard state != .ended, let speaker, let brain else { return }
+        let tell = { [shadow] (judged: VoiceCallCore.Turn) in shadow.drive(.turn(judged), from: .turnEnded) }
+        guard state != .ended, let speaker, let brain else {
+            return tell(.init(words: VoiceText.words(turn).count, late: end.late, trailedOff: end.trailedOff))
+        }
+        // The turn judged first, as the core takes it, so the core decides
+        // the quiet before anything here goes on: muted for a reply, whether
+        // it is the call's; muted or asleep, whether it wakes the call.
+        let said = speaker.recentlySaid
+        let echo = !said.isEmpty && isEcho(turn, of: said, turnOver: true)
+        let stretches = listener.stretches
+        let quietBefore = state == .sleeping ? quiet : nil
+        let wakes = quietBefore != nil && wakes(turn, stretches: stretches)
+        let step = speculation.flatMap { spec in
+            echo ? nil : VoiceText.speculationStep(.turnEnded(turn), spoken: spec.words, gateOpenedSince: spec.gateOpened)
+        }
+        // The user's words, without the voice's before them in the same
+        // stretch (`VoiceListener.withoutEcho`).
+        let clean = listener.withoutEcho(turn)
+        let rest = VoiceText.afterWake(clean, stretches: stretches) ?? clean
+        var judged = VoiceCallCore.Turn(words: VoiceText.words(clean).count, late: end.late, trailedOff: end.trailedOff)
+        judged.echo = echo
+        judged.fillersOnly = VoiceText.onlyFillers(clean)
+        judged.takesTurn = VoiceText.takesTurn(clean)
+        judged.wakes = wakes
+        judged.restAfterWake = !rest.isEmpty
+        if case .commit? = step {
+            judged.matchesSpeculation = true
+            judged.words = VoiceText.words(turn).count
+        }
+        let kept = shadow.core.keptTurn(late: end.late)
+        // Woken mid-turn by a phrase in its words, or by this turn: what
+        // came after the phrase is the turn (`wokeThisTurn`).
+        let wakeTurn = !echo && (wokeThisTurn || wakes)
+        tell(judged)
+
         // Muted for a reply: only the turn in hand at the mute (or its late
         // words, handed on again) is the call's.
-        if muting, !keptTurnPending, !(end.late && keptTurnLast) {
-            keptTurnLast = false
+        if kept == false {
             let count = VoiceText.words(turn).count
             VoiceAudio.log.notice("turn: said while muted for a reply, not the call's (\(count, privacy: .public) words)")
             listener.mark("muted ignored words=\(count)")
             return
         }
-        let answersMute = muting
-        keptTurnLast = muting
+        let answersMute = kept == true
         // The next turn's speculations are counted afresh; a reply begun
         // below takes this one's count first (`beginReply`). Whether it cut
         // the voice off is this turn's alone.
@@ -1298,29 +1305,26 @@ final class VoiceCall {
             tally = Tally()
             cutInThisTurn = false
         }
-        if let spec = speculation {
-            let said = speaker.recentlySaid
-            if !said.isEmpty, isEcho(turn, of: said, turnOver: true) {
+        if speculation != nil {
+            if echo {
                 // Dropped as echo below, as without it.
-                shadowTurn.echo = true
                 abandonSpeculation(.echo)
             } else {
-                switch VoiceText.speculationStep(.turnEnded(turn), spoken: spec.words, gateOpenedSince: spec.gateOpened) {
-                case .commit:
-                    shadowTurn.matchesSpeculation = true
+                switch step {
+                case .commit?:
                     return commitSpeculation(turn, end: end)
-                case .abort(let why):
+                case .abort(let why)?:
                     // The turn ended with other words: sent below as it is,
                     // with the note that the reply before wasn't heard.
                     abandonSpeculation(why)
-                case .keep:
+                case .keep?, nil:
                     break
                 }
             }
         }
-        let stretches = listener.stretches
-        if state == .sleeping {
-            guard wakes(turn, stretches: stretches) else {
+        if quietBefore != nil {
+            // Woken, the core has woken the call (`perform`).
+            guard wakes else {
                 // Its shape, never its words: whether a misheard wake
                 // phrase is what keeps the call asleep.
                 let shape = VoiceText.wakeShape(turn)
@@ -1328,34 +1332,19 @@ final class VoiceCall {
                 VoiceAudio.log.notice("sleep: a turn without a wake phrase, ignored (\(shape.words, privacy: .public) words, opens with a greeting: \(greeting, privacy: .public), a name-like word second: \(name, privacy: .public))")
                 listener.mark("asleep ignored words=\(shape.words) greeting=\(greeting) name=\(name)")
                 // Muted, talking to the room is the point: no nudge.
-                if let quiet, VoiceText.hintsWhenTalkedTo(quiet),
+                if let quietBefore, VoiceText.hintsWhenTalkedTo(quietBefore),
                    lastSleepHint.map({ Date().timeIntervalSince($0) > Self.sleepHintEvery }) ?? true {
                     lastSleepHint = Date()
                     panel.hintAsleep()
                 }
                 return
             }
-            shadowTurn.wakes = true
-            wake(byVoice: true)
         }
-        let said = speaker.recentlySaid
-        let echo = !said.isEmpty && isEcho(turn, of: said, turnOver: true)
-        shadowTurn.echo = echo
-        // Woken by words that are the voice's own: not answered as a wake.
-        if echo { wokeThisTurn = false }
-        // The user's words, without the voice's before them in the same
-        // stretch (`VoiceListener.withoutEcho`).
-        let turn = listener.withoutEcho(turn)
-        shadowTurn.words = VoiceText.words(turn).count
-        shadowTurn.fillersOnly = VoiceText.onlyFillers(turn)
-        shadowTurn.takesTurn = VoiceText.takesTurn(turn)
+        let turn = clean
         // What the voice was saying as this turn's sound began, for a nod.
         let over = soundBeganOver
         soundBeganOver = nil
-        if wokeThisTurn {
-            wokeThisTurn = false
-            let rest = VoiceText.afterWake(turn, stretches: stretches) ?? turn
-            shadowTurn.restAfterWake = !rest.isEmpty
+        if wakeTurn {
             record.append(.init(at: Date(), who: .user, text: turn))
             panel.you(turn)
             // Only the phrase: answered here at once, without the mind.
@@ -1385,10 +1374,9 @@ final class VoiceCall {
         }
         // The turn kept at a mute and not one to answer (no words, fillers,
         // a nod over the reply): no reply begins and the mind is told
-        // nothing; it is muted as any mute (`keptTurnEnded`).
-        if answersMute, !VoiceText.keptTurnAnswered(turn, overReply: speaker.isInReply || speaker.isGivingWay) {
+        // nothing; the core has muted the call, as any mute.
+        if answersMute, state == .sleeping {
             listener.mark("muted not answered words=\(VoiceText.words(turn).count)")
-            brain.turnDropped()
             return
         }
         // No words: never an answer, a nod or a turn of its own.
@@ -1442,10 +1430,9 @@ final class VoiceCall {
         if answersMute { told += " " + VoiceText.mutedTurnNote }
         brain.userSaid(told, state: sessionState())
         listener.turnWasTheUsers()
-        // Muted once this reply is over, as a break asked for out loud is.
-        // Unless an error from the mind, said at once (a stopped process),
-        // has muted it already.
-        if answersMute, muting { setAfterSpeaking(.sleep, noted: "(the user muted the call)") }
+        // Muted once this reply is over, as a break asked for out loud is:
+        // the core's mute for the reply (`mutedForReply`), which it carries
+        // out when the reply ends, however it ends.
     }
 
     /// A turn of fillers alone (`VoiceText.onlyFillers`): the listener held
@@ -1561,8 +1548,8 @@ final class VoiceCall {
         if speaker.isOwnLine {
             VoiceAudio.log.notice("barge-in: talked over a line of the call's own, stopped it")
             // An error line said in place of a goodbye: talked over, the
-            // hang-up or sleep it was owed goes, as over the goodbye.
-            callOffAfterSpeaking()
+            // hang-up or sleep it was owed goes, as over the goodbye (the
+            // core, `perform`).
             speaker.stop()
             panel.model.endClaudeLine()
             state = .listening
@@ -1570,47 +1557,13 @@ final class VoiceCall {
         }
         logReply("interrupted")
         cutInThisTurn = true
-        callOffAfterSpeaking()
+        // What the reply asked for after it is called off by the core.
         let (heard, unsaid) = speaker.stop()
         noteHeard(heard)
         panel.model.endClaudeLine()
         brain.interrupt(heard: heard, unsaid: [unsaid, unspoken].filter { !$0.isEmpty }.joined(separator: " "))
         unspoken = ""
         state = .listening
-    }
-
-    /// The hang-up or sleep a reply asked for (`sleep`,
-    /// `call_back_when_done`) doesn't happen once the user talks over it or
-    /// takes the reply back: the callback is disarmed, and the record loses
-    /// the line that said it happened.
-    private func callOffAfterSpeaking() {
-        // Muted for a reply: nothing the user says is heard, and a late
-        // part of the muted turn taking its reply back sets it again.
-        guard afterSpeaking != nil, !muting else { return }
-        VoiceAudio.log.notice("tools: talked over, the hang-up or sleep is called off")
-        dropAfterSpeaking()
-        panel.status("Still here", for: 2.5)
-    }
-
-    /// A hang-up or sleep owed belongs to the reply that asked for it: one
-    /// still owed as another reply begins (its reply ended in an error line
-    /// that was cut short, say) is dropped, not carried out at the end of
-    /// a reply that never asked for it.
-    private func dropEarlierOwed() {
-        guard afterSpeaking != nil else { return }
-        VoiceAudio.log.notice("tools: a hang-up or sleep owed by an earlier reply is dropped as another begins")
-        dropAfterSpeaking()
-    }
-
-    /// Forget the pending hang-up or sleep, and what it set up: the
-    /// call-back it armed is disarmed, and one from before the call that
-    /// it took the place of is armed again (`VoiceCallback.disarm`).
-    private func dropAfterSpeaking() {
-        guard let action = afterSpeaking else { return }
-        afterSpeaking = nil
-        if action == .callBack, let session { VoiceCallback.shared.disarm(session) }
-        if let entry = afterSpeakingEntry, let index = record.lastIndex(of: entry) { record.remove(at: index) }
-        afterSpeakingEntry = nil
     }
 
     /// The record keeps what the user heard of a cut-off reply: the entry of
@@ -1639,8 +1592,8 @@ final class VoiceCall {
         listener.mark("reply taken back why=\(lateWords ? "late" : "wentOn")")
         logReply("takenBack")
         cutInThisTurn = true
-        // A goodbye or a sleep line the user never heard doesn't hang up.
-        callOffAfterSpeaking()
+        // A goodbye or a sleep line the user never heard doesn't hang up
+        // (the core calls it off, `perform`).
         speaker?.stop()
         // Nothing of the reply was heard.
         noteHeard("")
@@ -1681,7 +1634,6 @@ final class VoiceCall {
         if tally.firstAt == nil { tally.firstAt = Date() }
         // A check of a sound from before can't judge this hold.
         confirmInterruption?.cancel()
-        dropEarlierOwed()
         logReply("replaced")
         clock = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: finished.closedAt, quietBeforeGate: nil,
                                       turnEndedAt: nil, sentAt: Date())
@@ -1788,7 +1740,6 @@ final class VoiceCall {
     /// or a session update), `end` when the turn ended, for the timing line.
     private func beginReply(_ kind: String, end: VoiceListener.TurnEnd?) {
         listener.mark("reply kind=\(kind)")
-        dropEarlierOwed()
         logReply("replaced")
         clock = VoiceText.ReplyTiming(kind: kind, gateClosedAt: end?.gateClosedAt, quietBeforeGate: end?.quietBeforeGate,
                                       turnEndedAt: end?.endedAt, sentAt: Date())
@@ -1883,8 +1834,9 @@ final class VoiceCall {
         replyText = ""
         unspoken = ""
         asked = nil
+        // Finished at once, with nothing left to say, the voice says so
+        // (`onFinished`), and what the reply asked for follows there.
         speaker.finishReply()
-        if !speaker.isSpeaking { _ = carryOutAfterSpeaking() }
         // An update waiting on the mind's reply: it is all in, so the
         // voice may break in on the rest of it.
         considerBreakingIn()
@@ -2039,22 +1991,19 @@ final class VoiceCall {
     /// error), which uses up a call-back armed before the call once told
     /// (`VoiceCallback.told`); not another session's call waiting.
     private func queueUpdate(_ text: String, news: Bool) {
-        shadow.feed(.update(news: news), from: .update)
         pendingUpdates.append(text)
         if news { newsQueuedAt = newsQueuedAt ?? Date() }
         listener.mark("update queued")
-        if let quiet {
-            guard VoiceText.updateWakes(quiet) else {
-                listener.mark("update held")
-                VoiceAudio.log.notice("sleep: muted, a session update is held (\(self.pendingUpdates.count, privacy: .public) held)")
-                // The label's tooltip says there is news.
-                showQuiet()
-                return
-            }
-            VoiceAudio.log.notice("sleep: woken by a session update")
-            // What was said asleep stays unheard, as after a click.
-            listener.forgetHeard("wake")
-            wake(byVoice: false)
+        let wasQuiet = quiet != nil
+        // Asleep, the core wakes the call, which tells it (`perform`);
+        // muted, it is held (`VoiceText.updateWakes`).
+        shadow.drive(.update(news: news), from: .update)
+        if wasQuiet {
+            guard quiet != nil else { return }
+            listener.mark("update held")
+            VoiceAudio.log.notice("sleep: muted, a session update is held (\(self.pendingUpdates.count, privacy: .public) held)")
+            // The label's tooltip says there is news.
+            showQuiet()
             return
         }
         deliverUpdates()
@@ -2218,29 +2167,27 @@ final class VoiceCall {
         case VoiceBrain.endTool:
             // At once, and without a word (asked for 2026-12-12): a
             // goodbye was a sentence to sit through after saying "hang
-            // up". Anything the reply said before the call stops with it.
-            // The turn is the user's own by now (`mayAct`), as for any
-            // acting tool.
-            dropAfterSpeaking()
+            // up". Anything the reply said before the call stops with it,
+            // and a call-back it armed with it (the core, `perform`). The
+            // turn is the user's own by now (`mayAct`), as for any acting
+            // tool.
             record.append(.init(at: Date(), who: .voice, text: "(ended the call)"))
             VoiceAudio.log.notice("tools: \(VoiceBrain.endTool, privacy: .public), hung up at once")
             end(by: .tool)
             return "The call has ended."
         case VoiceBrain.callBackTool:
-            guard let session else { return "The session has closed, so there is nothing to call back about." }
-            // Armed after, as setting it drops (and disarms) any before.
-            setAfterSpeaking(.callBack, noted: "(hung up, to call back)")
-            VoiceCallback.shared.arm(session, manager: manager)
-            VoiceAudio.log.notice("tools: \(VoiceBrain.callBackTool, privacy: .public), once the goodbye is spoken")
-            panel.status("Hanging up to call you back", detail: "Wortel calls you back when \(agentName) is done or needs you.")
+            guard session != nil else { return "The session has closed, so there is nothing to call back about." }
+            // The core owes the hang-up and arms the call-back (`perform`,
+            // `owe`), for the reply in progress.
+            guard hangsUpToCallBack else { return Self.notThisReply }
             return """
                 Done. The call ends once your goodbye has been spoken, and Wortel rings the user when \(agentName) in \
                 this session finishes its turn, asks a question, needs an approval or stops with an error. \
                 If the user talks over the goodbye, the call stays open.
                 """
         case VoiceBrain.sleepTool:
-            setAfterSpeaking(.sleep, noted: "(muted, for a break)")
-            VoiceAudio.log.notice("tools: \(VoiceBrain.sleepTool, privacy: .public), once this reply is spoken")
+            // The core owes the mute (`perform`, `owe`).
+            guard afterSpeaking == .sleep else { return Self.notThisReply }
             return "You go quiet once this reply has been spoken: the call is muted and you hear nothing until the user says hey Claude or wake up, or presses the mute button on the card. What \(agentName) reports meanwhile is told to you when they are back."
         case VoiceBrain.quietTool:
             // Nothing to do: the reply ends with nothing said, the voice
@@ -2419,140 +2366,169 @@ final class VoiceCall {
         }
     }
 
-    /// A hang-up or sleep for once the voice has finished, with its line in
-    /// the record.
-    private func setAfterSpeaking(_ action: AfterSpeaking, noted text: String) {
-        dropAfterSpeaking()
-        afterSpeaking = action
-        if action == .callBack { listener.mark("callback armed") }
-        let entry = VoiceText.CallEntry(at: Date(), who: .voice, text: text)
-        record.append(entry)
-        afterSpeakingEntry = entry
-    }
-
     /// The titlebar's call button and the menu bar's item: asleep at once,
-    /// whatever the voice was doing, or back again, from a sleep or a mute.
+    /// whatever the voice was doing, or back again, from a sleep or a mute
+    /// (`VoiceText.toggleStep`). The core decides, and `perform` does it.
     func toggleSleep() {
-        shadow.feed(.toggle, from: .toggleSleep)
-        guard state != .ended, state != .starting, state != .ringing else { return }
-        carryOut(VoiceText.toggleStep(quiet: quiet))
+        shadow.drive(.toggle, from: .toggleSleep)
     }
 
     /// The card's mic or moon (`VoiceText.quietStep`): muted or asleep at
-    /// once, a mute turned into a sleep, or back again. Nothing while
-    /// ringing, starting or over, as the moon always was.
+    /// once, a mute turned into a sleep, or back again; muted with words in
+    /// hand, their turn ended and answered first (`VoiceText.muteTurn`);
+    /// during the call-back's goodbye, hung up now with the call-back kept
+    /// (the owner, 2026-12-13). Nothing while ringing, starting or over.
+    /// The core decides, and `perform` does it.
     func press(_ button: VoiceText.QuietButton) {
-        shadow.feed(.press(button), from: .press)
-        guard state != .ended, state != .starting, state != .ringing else { return }
-        carryOut(VoiceText.quietStep(button, quiet: quiet))
+        shadow.drive(.press(button), from: .press)
+    }
+
+    // MARK: The core's word
+
+    /// Does one call of the core's (`VoiceCallCore.step`): the quiet and
+    /// the hang-up or mute a reply asks for are decided there, and done
+    /// here, each by one function, which nothing else calls.
+    private func perform(_ call: VoiceCallCore.Call) {
+        // Over, or not yet on, the call has no quiet to change: a core that
+        // thinks otherwise is told as a difference (`shadowView`).
+        guard state != .ended, state != .ringing, state != .starting else { return }
+        switch call {
+        case .muteForReply: muteForReply()
+        case .unmuteDuringReply(let forget): unmuteDuringReply(forget: forget)
+        case .goQuiet(let quiet, let noted): quietNow(muted: quiet == .muted, noted: noted)
+        case .muteBecomesSleep: muteBecomesSleep()
+        case .comeBack(let from, let how, let saysHere): comeBack(from: from, how: how, saysHere: saysHere)
+        case .hearAgain: listener.forgetHeard("unmute")
+        case .owe(let action): owe(action)
+        case .callOff(let action, let talkedOver): callOff(action, talkedOver: talkedOver)
+        case .armCallBack: if let session { VoiceCallback.shared.arm(session, manager: manager) }
+        case .disarmCallBack: if let session { VoiceCallback.shared.disarm(session) }
+        case .hangUpForCallBack(let by):
+            switch by {
+            case .pressForCallBack:
+                // Mute or moon while the call-back's goodbye plays: the call
+                // ends now, as it was about to, and the call-back stays
+                // armed. The mind has said it will ring back.
+                VoiceAudio.log.notice("tools: muted or put to sleep during the call-back's goodbye, hung up now, the call-back kept")
+                listener.mark("callback hung up by=press")
+                hangUpKeepingCallBack(by: .pressForCallBack)
+            case .mutedError:
+                hangUpKeepingCallBack(by: .mutedError)
+            default:
+                VoiceAudio.log.notice("tools: hung up")
+                hangUpKeepingCallBack(by: .tool)
+            }
+        }
     }
 
     /// Ends the call now with the call-back armed, as the goodbye that
-    /// asked for it would have.
+    /// asked for it would have. Its line stays in the record.
     private func hangUpKeepingCallBack(by: VoiceCallCore.EndedBy) {
-        afterSpeaking = nil
         afterSpeakingEntry = nil
         end(by: by)
     }
 
-    private func carryOut(_ step: VoiceText.QuietStep) {
-        // Mute or moon while the call-back's goodbye plays: the call ends
-        // now, as it was about to, and the call-back stays armed (the
-        // owner, 2026-12-13). The mind has said it will ring back.
-        if VoiceText.pressHangsUpForCallBack(step, callBackOwed: afterSpeaking == .callBack) {
-            VoiceAudio.log.notice("tools: \(step == .mute ? "muted" : "put to sleep", privacy: .public) during the call-back's goodbye, hung up now, the call-back kept")
-            listener.mark("callback hung up by=\(step == .mute ? "mute" : "sleep")")
-            return hangUpKeepingCallBack(by: .pressForCallBack)
-        }
-        switch step {
-        case .mute:
-            let words = VoiceText.words(listener.currentTurn).count
-            if VoiceText.muteTurn(step, wordsInHand: words) == .answered {
-                muteAnsweringTurn(words: words)
-            } else {
-                quietNow(muted: true)
-            }
-        case .sleep where state == .sleeping: muteBecomesSleep()
-        case .sleep: quietNow(muted: false)
-        case .unmute, .wake: backFromTheCard()
+    /// A reply asked for a hang-up or a mute once it is spoken: its line in
+    /// the record, taken out again if it is called off.
+    private func owe(_ action: VoiceCallCore.AfterSpeaking.Action) {
+        let entry = VoiceText.CallEntry(at: Date(), who: .voice,
+                                        text: action == .callBack ? "(hung up, to call back)" : "(muted, for a break)")
+        record.append(entry)
+        afterSpeakingEntry = (entry, action)
+        switch action {
+        case .callBack:
+            listener.mark("callback armed")
+            VoiceAudio.log.notice("tools: \(VoiceBrain.callBackTool, privacy: .public), once the goodbye is spoken")
+            panel.status("Hanging up to call you back", detail: "Wortel calls you back when \(agentName) is done or needs you.")
+        case .sleep:
+            VoiceAudio.log.notice("tools: \(VoiceBrain.sleepTool, privacy: .public), once this reply is spoken")
         }
     }
 
-    /// Muted with words in hand (`VoiceText.muteTurn`): the turn ends now
-    /// and is answered, the microphone muted from here. A speculation on
-    /// it is thrown away (the turn goes whole, as any turn); a reply being
-    /// thought of for the turn before is taken back when this one ends, as
-    /// when the user goes on while it thinks; a reply being spoken is
-    /// interrupted by it, unless it is only a nod.
-    private func muteAnsweringTurn(words: Int) {
+    /// The hang-up or mute doesn't happen: the user talked over the reply or
+    /// took it back, or it ended another way. The record loses its line
+    /// (the call-back it armed is disarmed by the core's own word).
+    private func callOff(_ action: VoiceCallCore.AfterSpeaking.Action, talkedOver: Bool) {
+        if let entry = afterSpeakingEntry?.entry, let index = record.lastIndex(of: entry) { record.remove(at: index) }
+        afterSpeakingEntry = nil
+        guard talkedOver else {
+            return VoiceAudio.log.notice("tools: a hang-up or sleep owed by a reply that ended another way is dropped")
+        }
+        VoiceAudio.log.notice("tools: talked over, the hang-up or sleep is called off")
+        panel.status("Still here", for: 2.5)
+    }
+
+    /// Muted with words in hand: the turn ends now and is answered, the
+    /// microphone muted from here. A speculation on it is thrown away (the
+    /// turn goes whole, as any turn); a reply being thought of for the turn
+    /// before is taken back when this one ends, as when the user goes on
+    /// while it thinks; a reply being spoken is interrupted by it, unless
+    /// it is only a nod. The core mutes the call once its reply is over,
+    /// or now if it isn't one to answer (`keptTurnEnded`).
+    private func muteForReply() {
+        let words = VoiceText.words(listener.currentTurn).count
         VoiceAudio.log.notice("turn: muted with \(words, privacy: .public) words in hand, the turn ends now and is answered")
         listener.mark("heard kept why=mute words=\(words)")
         abandonSpeculation(.sleep)
-        dropAfterSpeaking()
-        muting = true
-        keptTurnPending = true
-        // An unmute during an earlier kept turn's wait is over: muted again.
-        unmutedWhileEnding = false
-        keptTurnID += 1
-        let id = keptTurnID
-        listener.endTurnNow { [weak self] handed in
-            guard let self, self.keptTurnID == id else { return }
-            self.keptTurnEnded(handed: handed)
-        }
+        panel.showMutedForReply(true)
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+        listener.endTurnNow { [weak self] handed in self?.keptTurnEnded(handed: handed) }
     }
 
-    /// The turn in hand at the mute has ended (`turnEnded` has had it). Sent
-    /// to the mind, the call mutes once the reply is over (`afterSpeaking`);
-    /// not (no words after all, echo, fillers, a nod), it is muted now, as
-    /// any mute.
+    /// The turn in hand at the mute has ended (`turnEnded` has had it), or
+    /// was never handed on. The core decides: unmuted meanwhile, hearing
+    /// again from now; still muted for it and not sent, muted as any mute.
     private func keptTurnEnded(handed: Bool) {
-        shadow.feed(.keptTurnEnded, from: .keptTurnEnded)
-        keptTurnPending = false
-        if VoiceText.keptTurnEndHearsAgain(unmutedWhileEnding: unmutedWhileEnding, mutingNow: muting) {
-            listener.forgetHeard("unmute")
+        let wasMuting = muting
+        shadow.drive(.keptTurnEnded, from: .keptTurnEnded)
+        if wasMuting, state == .sleeping {
+            VoiceAudio.log.notice("turn: the words in hand at the mute weren't a turn to answer (handed on: \(handed ? "yes" : "no", privacy: .public)), muted as ever")
         }
-        unmutedWhileEnding = false
         // Unmuted, an update held while the turn ended goes now: no reply
         // to the turn may come to bring it.
         if !muting, state != .ended { deliverUpdates() }
-        guard muting, state != .ended, afterSpeaking != .sleep else { return }
-        VoiceAudio.log.notice("turn: the words in hand at the mute weren't a turn to answer (handed on: \(handed ? "yes" : "no", privacy: .public)), muted as ever")
-        quietNow(muted: true)
     }
 
-    /// Back by a click. From a sleep the voice says "I'm here."; from a
-    /// mute it says nothing (`VoiceText.saysImHere`): the card is in view,
-    /// and its label and mic say it.
-    private func backFromTheCard() {
-        if muting {
-            // Unmuted while the reply to the words before the mute goes
-            // on: hearing again from now, the reply untouched. What was
-            // said meanwhile is dropped, unless the turn is still ending.
-            muting = false
-            // Only the mute owed after the reply goes: a call-back the
-            // reply armed stays armed.
-            if afterSpeaking == .sleep { dropAfterSpeaking() }
-            // Hearing again from now; with the turn still ending, from
-            // when it has (`keptTurnEnded`), so its last words are in it.
-            if keptTurnPending { unmutedWhileEnding = true } else { listener.forgetHeard("unmute") }
-            VoiceAudio.log.notice("sleep: unmuted from the card during the reply")
-            listener.mark("unmute by=click")
-            record.append(.init(at: Date(), who: .user, text: "(the user unmuted the call)"))
-            panel.status(VoiceText.backStatus(from: .muted), for: 2)
-            return
-        }
-        guard let quiet else { return }
-        // Only what is said from this moment counts: words said while muted
-        // or asleep, in a turn still open or recognised late, are dropped
-        // (2026-12-12: a sentence said muted was sent on the unmute).
-        listener.forgetHeard(quiet == .muted ? "unmute" : "wake")
-        wake(byVoice: false)
-        if VoiceText.saysImHere(comingBackFrom: quiet) {
-            let here = VoiceText.ownLine(.here, language: language)
-            speaker?.announce(here)
-            record.append(.init(at: Date(), who: .voice, text: here))
-        } else {
-            record.append(.init(at: Date(), who: .user, text: "(the user unmuted the call)"))
+    /// Unmuted from the card while the reply to the words before the mute
+    /// goes on: hearing again, the reply untouched, and what it asked for
+    /// after it (a call-back) still happens. What was said meanwhile is
+    /// dropped, now (`forget`) or once the kept turn has ended.
+    private func unmuteDuringReply(forget: Bool) {
+        if forget { listener.forgetHeard("unmute") }
+        VoiceAudio.log.notice("sleep: unmuted from the card during the reply")
+        listener.mark("unmute by=click")
+        record.append(.init(at: Date(), who: .user, text: "(the user unmuted the call)"))
+        panel.showMutedForReply(false)
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+        panel.status(VoiceText.backStatus(from: .muted), for: 2)
+    }
+
+    /// Back from a mute or a sleep. By a click, only what is said from this
+    /// moment counts: words said while quiet, in a turn still open or
+    /// recognised late, are dropped (2026-12-12: a sentence said muted was
+    /// sent on the unmute), and from a sleep the voice says "I'm here."
+    /// (`VoiceText.saysImHere`); from a mute it says nothing, the card in
+    /// view saying it. By an update, the same drop, and it is told. By the
+    /// wake phrase, the turn it was in goes on, and is answered when it
+    /// ends (`turnEnded`).
+    private func comeBack(from quiet: VoiceText.Quiet, how: VoiceCallCore.Back, saysHere: Bool) {
+        switch how {
+        case .click:
+            listener.forgetHeard(quiet == .muted ? "unmute" : "wake")
+            wake(from: quiet, byVoice: false)
+            if saysHere {
+                let here = VoiceText.ownLine(.here, language: language)
+                speaker?.announce(here)
+                record.append(.init(at: Date(), who: .voice, text: here))
+            } else {
+                record.append(.init(at: Date(), who: .user, text: "(the user unmuted the call)"))
+            }
+        case .update:
+            VoiceAudio.log.notice("sleep: woken by a session update")
+            listener.forgetHeard("wake")
+            wake(from: quiet, byVoice: false)
+        case .voice:
+            wake(from: quiet, byVoice: true)
         }
     }
 
@@ -2563,18 +2539,17 @@ final class VoiceCall {
         VoiceAudio.log.notice("sleep: a mute became a sleep")
         listener.mark("sleep")
         record.append(.init(at: Date(), who: .user, text: "(the voice was put to sleep)"))
-        muted = false
+        panel.show(state: state, muted: false)
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
         showQuiet()
     }
 
-    /// Muted or asleep at once, whatever the voice was doing.
-    private func quietNow(muted: Bool) {
-        // A reply to the words before a mute goes too: the moon over it.
-        muting = false
-        keptTurnPending = false
-        keptTurnID += 1
-        unmutedWhileEnding = false
-        dropAfterSpeaking()
+    /// Muted or asleep at once, whatever the voice was doing. `noted`: a
+    /// mute the reply asked for, carried out at its end, whose line is in
+    /// the record already. A break asked for out loud ("hold on", "mute",
+    /// "give me a minute") looks muted: the card stays, the mic lit
+    /// (2026-12-12). Tucking away is the moon's and the titlebar's.
+    private func quietNow(muted: Bool, noted: Bool) {
         // Nothing of a speculation was heard: thrown away, not interrupted.
         abandonSpeculation(.sleep)
         // In a gap of the reply too (`isInReply`), or given way at its end
@@ -2587,12 +2562,15 @@ final class VoiceCall {
         replyText = ""
         unspoken = ""
         asked = nil
-        record.append(.init(at: Date(), who: .user, text: muted ? "(the user muted the call)" : "(the voice was put to sleep)"))
+        if !noted {
+            record.append(.init(at: Date(), who: .user, text: muted ? "(the user muted the call)" : "(the voice was put to sleep)"))
+        }
+        afterSpeakingEntry = nil
         goToSleep(muted: muted)
     }
 
     /// Asleep, or muted: the same state and the same listening, with the
-    /// look the mute asks for (`muted`).
+    /// look the mute asks for (`muted`, the core's).
     private func goToSleep(muted: Bool) {
         VoiceAudio.log.notice("sleep: \(muted ? "muted" : "asleep", privacy: .public)")
         sleepLine = speaker?.recentlySaid ?? ""
@@ -2609,14 +2587,9 @@ final class VoiceCall {
         // It used to end here, and the failed wakes of 2026-12-12 weren't
         // in it.
         listener.mark(muted ? "mute" : "sleep")
-        // Set before the state, so the card is never asleep-looking first.
-        self.muted = muted
         state = .sleeping
-        // Muted for a reply until now: muted as ever from here, and a turn
-        // still ending for that mute is done with.
-        muting = false
-        keptTurnPending = false
-        keptTurnID += 1
+        // Muted for a reply until now: muted as ever from here.
+        panel.showMutedForReply(false)
         // A reply cut by the press wasn't cut by the user's next turn: a
         // cough after coming back is a cough, not a cut-in of no words.
         cutInThisTurn = false
@@ -2653,11 +2626,10 @@ final class VoiceCall {
     }
 
     /// Awake: listening for turns again. By voice, the turn the phrase was
-    /// in goes on, and is answered when it ends (`wokeThisTurn`).
+    /// in goes on, and is answered when it ends (the core's `wokeThisTurn`).
     /// A mute is unmuted the same way, by the wake phrase or a click, and
     /// logged and marked as an unmute.
-    private func wake(byVoice: Bool) {
-        guard let quiet else { return }
+    private func wake(from quiet: VoiceText.Quiet, byVoice: Bool) {
         let how = byVoice ? "by voice" : "from the card"
         let by = byVoice ? "voice" : "click"
         if quiet == .muted {
@@ -2667,34 +2639,10 @@ final class VoiceCall {
             VoiceAudio.log.notice("sleep: woken \(how, privacy: .public)")
             listener.mark("wake by=\(by)")
         }
-        wokeThisTurn = byVoice
         wokeFromMute = quiet == .muted
         state = .listening
         panel.status(VoiceText.backStatus(from: quiet), for: 2)
         if !byVoice { deliverUpdates() }
-    }
-
-    /// Hangs up or goes to sleep, if one is waiting for the voice to finish;
-    /// true when it did. Not while a sound is still being judged (a held or
-    /// paused reply): the judgement plays it, and this follows, or takes it
-    /// back, which calls it off. A held reply with nothing to say used to
-    /// finish at once, and hung up in the middle of the user's sound.
-    private func carryOutAfterSpeaking() -> Bool {
-        guard let action = afterSpeaking, speaker?.isSpeaking != true, speaker?.isUndecided != true,
-              brain?.isResponding != true else { return false }
-        afterSpeaking = nil
-        afterSpeakingEntry = nil
-        switch action {
-        case .callBack:
-            VoiceAudio.log.notice("tools: hung up")
-            end(by: .tool)
-        case .sleep:
-            // A break asked for out loud ("hold on", "mute", "give me a
-            // minute") looks muted: the card stays, the mic lit
-            // (2026-12-12). Tucking away is the moon's and the titlebar's.
-            goToSleep(muted: true)
-        }
-        return true
     }
 
     /// Types `message` into the session's agent, and presses Return when
@@ -2939,6 +2887,7 @@ final class VoiceCall {
         let listener = self.listener
         shadow.callView = { [weak self] in self?.shadowView() ?? .init(phase: .ended) }
         shadow.log = { line in VoiceAudio.log.notice("\(line, privacy: .public)") }
+        shadow.perform = { [weak self] call in self?.perform(call) }
         shadow.mark = { line in listener.mark(line) }
     }
 
@@ -2951,7 +2900,11 @@ final class VoiceCall {
     }
 
     /// The call's own state as the core says its own
-    /// (`VoiceCallCore.Snapshot`).
+    /// (`VoiceCallCore.Snapshot`). For the part the core decides, what the
+    /// call shows and does, not what the core says: the card's look and
+    /// its mic, the record's line for a hang-up or mute owed, the call-back
+    /// armed. A difference there is the call not doing what the core's
+    /// phase implies.
     private func shadowView() -> VoiceCallCore.Snapshot {
         let phase: VoiceCallCore.Snapshot.Phase = switch state {
         case .ringing: .ringing
@@ -2959,13 +2912,22 @@ final class VoiceCall {
         case .listening: .listening
         case .thinking: .thinking
         case .speaking: .speaking
-        case .sleeping: muted ? .muted : .asleep
+        case .sleeping: panel.model.muted ? .muted : .asleep
         case .ended: .ended
         }
         let inReply = speaker.map { $0.isInReply || $0.isGivingWay } ?? false
+        // The card's lit mic says muted for a reply; which part of it (the
+        // turn still ending, or its reply) only the core knows.
+        let muting: VoiceCallCore.Snapshot.Muting = !panel.model.mutedForReply ? .none
+            : shadow.core.mutedForReply == .awaitingTurn ? .awaitingTurn : .replying
+        let owed: VoiceCallCore.Snapshot.Owed = switch afterSpeakingEntry?.action {
+        case .callBack?: .callBack
+        case .sleep?: .sleep
+        case nil: muting == .replying ? .sleep : .none
+        }
         return .init(phase: phase,
-                     muting: !muting ? .none : keptTurnPending ? .awaitingTurn : .replying,
-                     owed: afterSpeaking.map { $0 == .callBack ? .callBack : .sleep } ?? .none,
+                     muting: muting,
+                     owed: owed,
                      reply: speculation == nil && (inReply || state == .thinking),
                      speculating: speculation != nil,
                      updates: pendingUpdates.count,
@@ -2992,8 +2954,13 @@ final class VoiceCall {
         case VoiceBrain.quietTool: .stayQuiet
         default: .other
         }
-        shadow.feed(.mindTool(tool, reply: wanted ? self.shadow.mindID : 0), from: .mindTool)
+        shadow.drive(.mindTool(tool, reply: wanted ? self.shadow.mindID : 0), from: .mindTool)
     }
+
+    /// A hang-up or mute the core didn't take: the reply that asked is no
+    /// longer the one in progress.
+    private static let notThisReply = "Nothing was set: this reply is no longer the one being said, so nothing happens after it."
+
 
     // MARK: Recording (Debug's Record This Call)
 

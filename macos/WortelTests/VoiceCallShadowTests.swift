@@ -232,6 +232,46 @@ final class VoiceCallShadowTests: XCTestCase {
         XCTAssertEqual(lines.filter { $0.contains("breaks") || $0.contains("odd") }, [])
     }
 
+    /// For the quiet, the core's word is done: each event's calls are
+    /// handed over as it is handled, in order, and an event driven from a
+    /// call's work comes after the one that caused it.
+    func testTheCoresCallsAreDoneAsEachEventIsHandled() {
+        let shadow = shadow()
+        var calls: [Core.Call] = []
+        shadow.perform = { calls.append($0) }
+        shadow.feed(.connected, from: .connect)
+        shadow.drive(.press(.mic), from: .press)
+        XCTAssertEqual(calls, [.goQuiet(.muted, noted: false)])
+        shadow.drive(.press(.moon), from: .press)
+        shadow.drive(.toggle, from: .toggleSleep)
+        XCTAssertEqual(calls, [.goQuiet(.muted, noted: false), .muteBecomesSleep,
+                               .comeBack(from: .asleep, how: .click, saysHere: true)])
+        // Words in hand at a mute: the kept turn ends inside the call's
+        // work, and its event comes after the press.
+        calls = []
+        shadow.drive(.words(.init(inHand: 4)), from: .wordsArrived)
+        shadow.perform = { [unowned shadow] call in
+            calls.append(call)
+            if call == .muteForReply { shadow.drive(.turn(.init(words: 4)), from: .turnEnded) }
+        }
+        shadow.drive(.press(.mic), from: .press)
+        XCTAssertEqual(calls, [.muteForReply])
+        XCTAssertEqual(shadow.core.mutedForReply, .replying(lateMayJoin: true))
+        XCTAssertEqual(lines.filter { $0.contains("odd") || $0.contains("breaks") }, [])
+    }
+
+    /// Driven inside another site's handler, an event is handled at once,
+    /// out of order, and said once.
+    func testAnEventDrivenInsideAHandlerIsOdd() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        let slot = shadow.open(.wordsArrived)
+        shadow.drive(.press(.mic), from: .press)
+        XCTAssertEqual(shadow.core.phase, .quiet(.muted))
+        shadow.close(slot, .words(.init(inHand: 1)))
+        XCTAssertEqual(lines, ["core: odd driven-inside after=press-mic"])
+    }
+
     func testAnEventFromTheWrongSiteIsOdd() {
         let shadow = shadow()
         shadow.feed(.update(news: true), from: .press)

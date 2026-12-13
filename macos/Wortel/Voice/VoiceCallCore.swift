@@ -8,12 +8,13 @@ import Foundation
 /// sequence of events can be run against it (`VoiceCallCoreTests`), and its
 /// invariants checked after each one (`violations`).
 ///
-/// **It does not drive the call yet.** `VoiceCall` still decides all of
-/// this itself; the core is step 1 of making the call as solid as a phone
-/// call (`docs/voice-call.md`, "The call's core"). It describes what the
-/// call is meant to do, so where `VoiceCall` has a known defect (a state
-/// that never clears) the core does the right thing, and a test named for
-/// the defect pins it.
+/// **It decides the quiet** (the mute, the sleep, muted-for-reply and the
+/// hang-up or mute a reply asks for): `VoiceCall` does what each event's
+/// `step` says, and keeps no state of its own for it. The rest it still
+/// decides itself, and the core shadows it (`docs/voice-call.md`, "The
+/// call's core"), describing what the call is meant to do, so where
+/// `VoiceCall` has a known defect (a state that never clears) the core does
+/// the right thing, and a test named for the defect pins it.
 ///
 /// It sees shapes, never words: a turn or a batch of words arrives already
 /// judged by `VoiceText`'s rules, as counts and flags. Time is the `now`

@@ -5559,3 +5559,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   still worked, so nothing rang when it finished: the same loss the rule
   above exists to prevent. `macos/docs/voice-call.md`, "Edge cases, as a
   real call has them".
+- **2026-12-13. The voice call's core decides the quiet.** Mute, sleep,
+  muted-for-reply with its kept turn, and the hang-up or mute a reply asks
+  for are decided by `VoiceCallCore`, and `VoiceCall` only does what each
+  event's step says (`VoiceCall.perform`), keeping no flag of its own for
+  any of it. The rest of the call stays its own, shadowed by the core. The
+  quiet went first because its past bugs were all one kind, a flag left
+  set by one of many paths, which a single owner makes impossible rather
+  than fixed again. `macos/docs/voice-call.md`, "The core decides the
+  quiet".

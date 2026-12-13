@@ -387,6 +387,18 @@ the shadow's timer, from no site. `VoiceCallShadowTests` checks this table
 against the code: each site is fed from one place in `VoiceCall.swift`,
 and listed here with its kinds.
 
+Since 2026-12-13 the core decides the quiet (`voice-call.md`, "The core
+decides the quiet"): each event's step (`VoiceCallCore.step`) is done by
+`VoiceCall.perform` as the event is handled. The sites whose handler needs
+that decision before it goes on feed with `drive`, decided at once:
+`press`, `toggleSleep`, `turnEnded` (the turn judged first),
+`keptTurnEnded`, `voiceFinished`, `mindError`, `mindTool`, `queueUpdate`.
+The rest feed as before. The variables of sections 1 and 2 that held the
+quiet (`muted`, `muting`, `keptTurnPending`, `keptTurnLast`,
+`unmutedWhileEnding`, `keptTurnID`, `afterSpeaking`, `wokeThisTurn`) are
+the core's now: what the map says of them is what the core does, and the
+invariants I4 to I9, I16 and I17 hold by the core.
+
 Every way of ending is a `VoiceCallCore.EndedBy`, which `end(by:)` and
 `fail(_:by:)` take instead of free words: each is an event fed there from
 its site (the rows below marked *by `end`*), or the end of an event the

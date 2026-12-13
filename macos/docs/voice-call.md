@@ -4219,11 +4219,13 @@ the end of an unrelated reply, an update never told. `VoiceCallCore`
 decisions those states live in, as one value type that can be run against
 any sequence of events.
 
-**It doesn't drive the call yet: it shadows it** (below, "The core in
-shadow"). `VoiceCall` decides everything itself and feeds the core the same
-events; the log says where the two differ. Once real calls have judged it,
-the decisions are handed over one area at a time: the quiet, the reply's
-lifecycle, the updates, the end.
+**It drives the quiet, and shadows the rest** (below, "The core decides
+the quiet" and "The core in shadow"). Since 2026-12-13 the mute, the sleep,
+muted-for-reply with its kept turn, and the hang-up or mute a reply asks
+for are the core's to decide, and `VoiceCall` does what it says. For the
+rest `VoiceCall` decides itself and feeds the core the same events; the log
+says where the two differ. The other areas follow one at a time: the
+reply's lifecycle, the updates, the end.
 
 **What it holds.** The phase (ringing, starting, listening, thinking,
 speaking, muted or asleep, ended), the reply in progress (its id, whether it
@@ -4314,10 +4316,90 @@ call-back ends the call to ring back.
 variable, the events, what each does in each state, the invariants and the
 suspects, as `VoiceCall` was at 6402f2d5, with what has been fixed since.
 
+### The core decides the quiet (2026-12-13)
+
+The first part handed over: mute and sleep (the card's mic and moon, the
+titlebar's button, the mind's `sleep` tool, the wake phrase, a click back,
+an update waking a sleep), muted-for-reply with its kept turn, and the
+hang-up or mute a reply asked for (`sleep`, `call_back_when_done`) with
+the call-back it arms. `VoiceCall` keeps no flag of its own for any of it:
+`muted`, `muting`, `quiet`, `afterSpeaking` and `wokeThisTurn` read the
+core, and `keptTurnPending`, `keptTurnLast`, `unmutedWhileEnding` and
+`keptTurnID` are gone (the core's `mutedForReply`, its `lateMayJoin`, and
+`hearsAgainAtKeptTurnEnd`, which every way into a quiet sets back).
+
+How it is done. After each event the core is fed, `VoiceCallCore.step`
+turns the change it made into calls (`VoiceCallCore.Call`), and the
+shadow hands each to `VoiceCall.perform`, which does it with one function
+each, that nothing else calls:
+
+| Call | Made when | Done by |
+| --- | --- | --- |
+| `goQuiet` | the phase becomes muted or asleep | `quietNow`, `goToSleep`: the reply stopped and the mind told, the turn dropped, the card quiet |
+| `muteBecomesSleep` | the moon while muted | `muteBecomesSleep` |
+| `comeBack` | the phase leaves a quiet, by a click, the phrase or an update | `comeBack`, `wake`: "I'm here." by a click from a sleep |
+| `muteForReply` | `.ears(.endTurnNow)` | `muteForReply`: the card's mic, `listener.endTurnNow` |
+| `unmuteDuringReply` | a press ends muted-for-reply | `unmuteDuringReply` |
+| `hearAgain` | the kept turn ends after that unmute | `listener.forgetHeard` |
+| `owe`, `callOff` | the hang-up or mute owed changes | `owe`, `callOff`: the record's line, the card's status |
+| `armCallBack`, `disarmCallBack` | `.callback(armed:)` | `VoiceCallback.arm`, `disarm` |
+| `hangUpForCallBack` | `.end(.callBack)` | `hangUpKeepingCallBack`, by how (`EndedBy`) |
+
+Every other effect is still `VoiceCall`'s own to decide and do, and the
+core only shadows it (`Step.shadowed`); an exhaustive switch in the tests
+places each kind of effect, and every step of the random run is checked
+against it, so none is done twice or by nobody. The events whose handlers
+need the decision before they go on are fed with `drive` and decided at
+once: a press, the toggle, a turn's end (judged first, then acted on: a
+turn said while muted for a reply is ignored by `keptTurn(late:)`, the
+core's one rule; the wake turn follows the core's wake), the kept turn's
+end, the voice finishing, the mind's error, a tool, an update. Driven
+inside another site's handler it is handled at once, out of order, and
+the log says `core: odd driven-inside` the first time.
+
+For this part the comparison runs the other way: the call's side is what
+it shows and does (the card's look and lit mic, the record's line for a
+hang-up or mute owed, the call-back armed), and a `core: differs` line is
+the call not matching what the core's phase implies.
+
+What changes for the person: little, by design. Two things the core
+decides differently from the call before it. The call's record says
+"(the user muted the call)" once the kept turn's reply is over, not when
+the turn was sent; and the reply's 30 s watchdog, still only shadowed for a reply's own life,
+now acts on the quiet: a muted reply that hears nothing from the mind or
+the voice for 30 s mutes the call, and a goodbye that does calls its
+call-back off.
+
+The past bugs of this family each had their own fix in `VoiceCall`; now
+their code paths are gone:
+
+- A muted reply stranded by an error: the core mutes (or hangs up for a
+  call-back), and the call's error handler only shows the problem.
+- Unmuting during a muted reply disarming a call-back: an unmute clears
+  only `mutedForReply`; the random run fails on a disarm by anything but
+  being talked over or taken back, another tool, or the reply's watchdog.
+- `end()` or `fail()` leaving the mute: there is no flag to leave; the
+  core ends with the call, and the reads say nothing while the call is
+  over.
+- A second mute keeping the unmute's flag: the flag is the core's, and
+  every way into a quiet sets it back (a test).
+- An owed action after an unrelated reply: it carries its reply's id.
+- A press during a goodbye: the core's step hangs up, kept call-back.
+- `cutInThisTurn` surviving a quiet: every way into one is `goQuiet`,
+  whose doer clears the call's own (the core's is invariant I16).
+- A device switch ducking a muted reply: the device stays the call's,
+  which reads `muting` from the core; the core's own rule is invariant I5.
+
+What only a real call exercises: the listener ending the kept turn and
+calling back, the speaker finishing, held and released, the card's look,
+and the ordering of a decision made inside another handler. The tests
+reach the core, the step and the shadow's ordering, not `VoiceCall`.
+
 ### The core in shadow (2026-12-13)
 
 `VoiceCallShadow` (`Wortel/Voice/VoiceCallShadow.swift`) runs a core beside
-every call, deciding nothing. Each place in `VoiceCall` that handles one of
+every call. For the quiet it decides (above); for the rest it decides
+nothing. Each place in `VoiceCall` that handles one of
 its events feeds the core the same event, judged as the handler judged it
 (the table is section 7 of `voice-call-states.md`, and a test checks it
 against the code). The core's effects are read only for the reply ids and

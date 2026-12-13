@@ -1,16 +1,21 @@
 #if DEBUG
 import Foundation
 
-/// `VoiceCallCore` run beside the call, deciding nothing (shadow mode,
-/// `docs/voice-call.md`, "The call's core"). `VoiceCall` feeds it the same
-/// events it handles, at the place it handles them (`VoiceCallCore.Site`);
-/// the core's effects are read for the ids and the call-back they carry and
-/// otherwise dropped, and after the events of one turn of the main loop the
-/// two are compared (`VoiceCallCore.differences`). Differences, broken
-/// invariants and odd moments go to the `voice-call` log, and the
+/// `VoiceCallCore` run beside the call (`docs/voice-call.md`, "The call's
+/// core"). `VoiceCall` feeds it the same events it handles, at the place it
+/// handles them (`VoiceCallCore.Site`). For the part the core decides, the
+/// quiet and the hang-up or mute a reply asks for, each event's step
+/// (`VoiceCallCore.step`) is handed to `perform`, which does its calls; the
+/// rest of the core's effects are read for the ids and the call-back they
+/// carry and otherwise dropped, the call doing that part itself (shadow
+/// mode). After the events of one turn of the main loop the two are
+/// compared (`VoiceCallCore.differences`): for the shadowed part, whether
+/// the call decided as the core would; for the part the core decides,
+/// whether the call shows what the core's phase implies. Differences,
+/// broken invariants and odd moments go to the `voice-call` log, and the
 /// recording's events when Record This Call is on, in fixed words only
-/// (`VoiceCallShadowBook`). Nothing here changes the call: no effect is
-/// applied, nothing asserts, and a difference is only counted.
+/// (`VoiceCallShadowBook`). Nothing asserts, and a difference is only
+/// counted.
 ///
 /// Main thread only, as the call is. One timer feeds the core its own
 /// deadlines; another looks again at a difference not yet settled. Both
@@ -30,6 +35,9 @@ final class VoiceCallShadow {
     var mark: ((String) -> Void)?
     /// A line for the log.
     var log: ((String) -> Void)?
+    /// Does one call of the core's (`VoiceCall.perform`), right after the
+    /// event that made it is handled.
+    var perform: ((Core.Call) -> Void)?
 
     /// The core's reply the mind is answering (the last one sent), and the
     /// one the voice is saying (the last begun or announced): the ids a
@@ -46,6 +54,9 @@ final class VoiceCallShadow {
     private var depth = 0
     private var pending: [(site: Core.Site?, event: (() -> Core.Event?)?)] = []
     private var lastEvent = "none"
+    /// Events of a batch are being handled: an event a call's work causes
+    /// is handled after the batch, in order.
+    private var resolving = false
     private var deadlineWork: DispatchWorkItem?
     private var deadlineAt: Double?
     private var compareQueued = false
@@ -78,13 +89,31 @@ final class VoiceCallShadow {
     func close(_ slot: Int, _ event: @escaping @autoclosure () -> Core.Event?) {
         if pending.indices.contains(slot) { pending[slot].event = event }
         depth -= 1
-        guard depth == 0 else { return }
-        let batch = pending
-        pending = []
-        for item in batch {
-            guard let event = item.event?() else { continue }
-            handle(event, from: item.site)
+        guard depth == 0, !resolving else { return }
+        resolving = true
+        while !pending.isEmpty {
+            let batch = pending
+            pending = []
+            for item in batch {
+                guard let event = item.event?() else { continue }
+                handle(event, from: item.site)
+            }
         }
+        resolving = false
+        settle()
+    }
+
+    /// An event the call needs decided before it goes on (a press, a turn's
+    /// end, the voice finishing, an error, an update): handled now, its
+    /// calls done before this returns. Inside another site's handler that
+    /// is out of order, and said once.
+    func drive(_ event: Core.Event, from site: Core.Site) {
+        if depth > 0 || resolving {
+            say(book.met(.drivenInside, after: event.code))
+            handle(event, from: site)
+            return
+        }
+        handle(event, from: site)
         settle()
     }
 
@@ -165,6 +194,7 @@ final class VoiceCallShadow {
             if case .ended = core.phase {} else { broken.append(.callBackArmedWithoutGoodbye) }
         }
         for invariant in broken { say(book.broke(invariant, after: event.code)) }
+        for call in Core.step(before: before, event: event, effects: effects, after: core).calls { perform?(call) }
     }
 
     /// After a batch: the core's next deadline armed, and a comparison

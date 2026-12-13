@@ -335,7 +335,10 @@ struct VoiceCallShadowBook {
     /// state unreadable.
     enum Odd: String { case staleEnded = "stale-ended", siteMismatch = "site-mismatch"
         case mindWithoutReply = "mind-without-reply", voiceWithoutReply = "voice-without-reply"
-        case noView = "no-view" }
+        case noView = "no-view"
+        /// An event the call needs decided at once came inside another
+        /// site's handler: handled before that site's event, out of order.
+        case drivenInside = "driven-inside" }
 
     private(set) var fed = 0
     private(set) var differs: [String: Int] = [:]

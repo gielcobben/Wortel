@@ -327,8 +327,11 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
 - **On a development build the Updates tab stays**, with one line saying
   there is nothing to set, since its two rows are absent there: a window
   whose tabs come and go with the build is a different window to test.
-- **It closes with the main window** (`AppDelegate`, the observer that closes
-  previews). Otherwise it would be the last window and keep the app up.
+- **It stays open when the last main window is closed**, since that only
+  hides the window and the app keeps running (2026-12-11; before, the app
+  quit and Settings with it). Only if the last main window were ever really
+  gone would it close with it (`AppDelegate.windowClosed`), so as not to be
+  all there is of the app.
 - **⌘,** is the menu item's. Ghostty binds the same key to opening its config
   file, so `wortel.conf` unbinds it.
 - **⌘P lists "Settings"** because it reads the menu bar.

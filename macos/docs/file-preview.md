@@ -216,8 +216,10 @@ merge into system window tabs: the system tab bar would sit under a titlebar
 that is no longer the system's, and files already have tabs of their own in
 the window's rows.
 
-**Accessories, not peers.** They close when the main window closes, so quitting
-behaves exactly as it does today, and they are not restored on relaunch. A
+**Accessories, not peers.** They close when the last main window is closed,
+which since 2026-12-11 hides it and keeps the app running (before, it quit),
+so they never stand alone as a terminal's pages with no terminal. They are not
+restored on relaunch. A
 preview is a glance you took, not state worth resurrecting — and this app's
 launch time is a selling point.
 

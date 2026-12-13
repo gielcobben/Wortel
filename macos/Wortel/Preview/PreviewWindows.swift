@@ -101,9 +101,9 @@ final class PreviewWindows {
         controller.showWindow(nil)
     }
 
-    /// Previews are accessories: when the main window goes, so do they, and the
-    /// app quits as it always has rather than lingering as a terminal with no
-    /// terminal in it.
+    /// Previews are accessories: when the last main window is closed (so
+    /// hidden, the app running on) they close, rather than linger as a
+    /// terminal's pages with no terminal.
     func closeAll() {
         for window in windows { window.close() }
         windows.removeAll()

@@ -25,7 +25,8 @@ import AppKit
 /// here), `select:<n>` (the nth tab of the row you're in to the
 /// front), `trace-tab` `trace-blank` `trace-close` (a tab added or closed,
 /// with the row's motion sampled every 20ms), `column`, `strip`, `sidebar`
-/// (hide or show it), `next` (the next session), `wide`
+/// (hide or show it), `next` (the next session), `hide` (the window's close
+/// button), `reopen` (a Dock click), `look` (the state, nothing done), `wide`
 /// (drag the first divider 80 points), `hold-close:<n>` (the first divider
 /// pressed and dragged, split `n` closed under the drag, one more step),
 /// `resize:<w>x<h>` (the window to that
@@ -104,6 +105,14 @@ enum SplitProbe {
             case "strip": send(#selector(AppDelegate.toggleBottomStrip(_:)))
             case "sidebar": send(#selector(AppDelegate.toggleSessionSidebar(_:)))
             case "next": send(#selector(AppDelegate.selectNextSession(_:)))
+            // The window's close button, as a click on it does: the last
+            // window hides (`AppDelegate.hideLastWindow`).
+            case "hide": controller.window.performClose(nil)
+            // A click on the Dock icon, as AppKit hands it over.
+            case "reopen":
+                _ = NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false)
+            // Nothing: the state as it is, a moment on.
+            case "look": break
             case "light": NSApp.appearance = NSAppearance(named: .aqua)
             case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
             case "wide":
@@ -362,6 +371,12 @@ enum SplitProbe {
             "zoomed": git.zoomedRegion?.rawValue ?? "",
             "area": git.lastRegion.rawValue,
             "keyWindow": window.isKeyWindow,
+            "window": "\(HiddenWindow.state(of: window))",
+            "sheet": window.attachedSheet != nil,
+            "attention": manager.sessions.map { "\($0.name): \($0.attention.map { "\($0)" } ?? "none")" },
+            "mainWindows": NSApp.windows.filter { $0.delegate is MainWindowController }.map {
+                "\(HiddenWindow.state(of: $0))"
+            },
         ]
         let frames = controller.split.mainArea?.paneFrames ?? []
         out["splits"] = frames.map { entry -> [String: Any] in

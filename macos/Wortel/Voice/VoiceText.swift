@@ -1703,6 +1703,61 @@ enum VoiceText {
     /// that was finished is held (`closesHeldTurn`, or a click).
     static let smartTurnHoldWait: TimeInterval = 12
 
+    /// Below this probability that the turn is complete, Smart Turn's
+    /// "not complete" is sure enough to wait longer than the word rule
+    /// (`turnPauseEnd`).
+    static let smartTurnUnsure: Float = 0.2
+    /// How long a pause the model is sure is mid-thought waits, times the
+    /// Settings pause, counted as the word rule's is (`turnPauseEnd`).
+    static let smartTurnUnsureWait: TimeInterval = 1.5
+
+    /// What ended a turn's pause: the word rule's own, Smart Turn's longer
+    /// wait (`turnPauseEnd`), a hold (`smartTurnHold`), or a turn of
+    /// fillers alone waiting for more words.
+    enum TurnPauseBy: String {
+        case rule
+        case smart
+        case hold
+        case fillers
+    }
+
+    /// When the pause runs out in a call, from where it began, and what
+    /// decided it (`TurnPauseBy`).
+    struct TurnPauseEnd: Equatable {
+        let seconds: TimeInterval
+        let by: TurnPauseBy
+    }
+
+    /// The call's pause, from 2026-12-13: a hold where the words stop
+    /// mid-sentence and the model hears the turn not complete
+    /// (`smartTurnHold`, unchanged); otherwise, where the model is sure the
+    /// turn isn't complete (`probability` under `smartTurnUnsure`, `policy`
+    /// incomplete) and answered before the word rule's pause ran out
+    /// (`answeredAfter`), `smartTurnUnsureWait` times the setting (`scale`),
+    /// never less than the rule's; otherwise the word rule's, to the
+    /// millisecond: no answer, a late one, a "complete", a "not complete"
+    /// it is unsure of, no words, another language.
+    ///
+    /// Chosen on the owner's 15 recordings of 2026-12-12 (369 pauses, 155
+    /// turn ends): it keeps 7 of the 9 turns the 0.7 s rule ended while the
+    /// model heard them not complete and the owner went on within 3 s,
+    /// and makes 17 replies 0.8 s later. A complete turn is never ended
+    /// sooner than the rule ends it: Smart Turn's own policy (0.5 s on
+    /// complete, 3 s on not) would have cut off 14 pauses the rule kept
+    /// and made 24 replies 2.3 s later (`docs/voice-call.md`, "Smart Turn
+    /// decides the unsure pauses").
+    static func turnPauseEnd(rule: TimeInterval, policy: SmartTurnPause?, probability: Float?,
+                             wordsUnfinished: Bool, answeredAfter: TimeInterval?, scale: Double) -> TurnPauseEnd {
+        let hold = smartTurnHold(rule: rule, policy: policy, wordsUnfinished: wordsUnfinished, answeredAfter: answeredAfter)
+        if hold.seconds > rule + 1e-6 { return TurnPauseEnd(seconds: hold.seconds, by: .hold) }
+        guard let policy, policy.why == .incomplete, let probability, probability.isFinite,
+              probability < smartTurnUnsure, let answeredAfter, answeredAfter < rule
+        else { return TurnPauseEnd(seconds: rule, by: .rule) }
+        let wait = max(smartTurnUnsureWait * scale, answeredAfter)
+        guard wait > rule + 1e-6 else { return TurnPauseEnd(seconds: rule, by: .rule) }
+        return TurnPauseEnd(seconds: wait, by: .smart)
+    }
+
     /// What the user says to send a held turn at once, in English and
     /// Dutch: "that's it", "that's all", "dat is het", "dat was het", "dat
     /// is alles" (and "that is it", "that was it", "that is all").
@@ -2721,15 +2776,27 @@ enum VoiceText {
     /// whole at once (`smart`), as the plan has it, a final or not; heard
     /// not complete, not on this close, as the user likely goes on and the
     /// pause waits `smartTurnWait` for it.
+    ///
+    /// `waitsLonger` is how much longer than the word rule the call's pause
+    /// waits on this close (`turnPauseEnd`, Smart Turn sure the turn isn't
+    /// complete): both rules move that much later, so the reply starts as
+    /// far ahead of the turn's end as before.
     static func wordsLookWhole(_ turn: String, gateShut: Bool, pauseFromClose: Bool, pauseRestarted: Bool,
                                stretchOpen: Bool, lastFinalEnd: Double?, lastSound: Double?,
-                               fedSinceClose: Double, smartTurn: SmartTurnWhy? = nil) -> Wholeness {
+                               fedSinceClose: Double, smartTurn: SmartTurnWhy? = nil,
+                               waitsLonger: TimeInterval = 0) -> Wholeness {
         guard gateShut, pauseFromClose, !pauseRestarted, let lastSound, !words(turn).isEmpty else { return .notYet }
         guard pauseToEndTurn(after: turn) <= turnPause else { return .notYet }
         if smartTurn == .incomplete { return .notYet }
+        // The pause runs `waitsLonger` past the word rule's (Smart Turn
+        // sure it isn't complete, `turnPauseEnd`): the reply starts as
+        // long before its end as it would have before the rule's, not
+        // at the close, where the user is likely to go on.
+        let shift = max(0, waitsLonger)
+        if shift > 0, fedSinceClose < shift - 1e-6 { return .checkAgain(after: shift - fedSinceClose) }
         if !stretchOpen, let end = lastFinalEnd, end >= lastSound - wholeFinalMargin { return .whole(.final) }
         if smartTurn == .complete { return .whole(.smart) }
-        let left = lateWordsBound - fedSinceClose
+        let left = lateWordsBound + shift - fedSinceClose
         return left <= 1e-6 ? .whole(.quiet) : .checkAgain(after: left)
     }
 

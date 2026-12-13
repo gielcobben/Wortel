@@ -614,6 +614,85 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(look("", smart: .complete), .notYet)
     }
 
+    /// The call's pause from 2026-12-13 (`turnPauseEnd`), on the shapes of
+    /// the 2026-12-12 recordings' pauses (p in thousandths as the events
+    /// file has them, the answer 10 ms after the close as it came).
+    func testSmartTurnWaitsLongerOnlyWhereItIsSureTheUserGoesOn() {
+        func policy(_ p: Float?, unfinished: Bool = false, speech: Bool = true, language: Bool = true,
+                    scale: Double = 1) -> VoiceText.SmartTurnPause {
+            VoiceText.smartTurnPause(probability: p, wordsUnfinished: unfinished, speechHeard: speech,
+                                     languageHeard: language, scale: scale)
+        }
+        func end(_ p: Float?, rule: TimeInterval = VoiceText.turnPause, unfinished: Bool = false, midSentence: Bool = false,
+                 after: TimeInterval? = 0.010, speech: Bool = true, language: Bool = true,
+                 scale: Double = 1) -> VoiceText.TurnPauseEnd {
+            VoiceText.turnPauseEnd(rule: rule, policy: policy(p, unfinished: unfinished, speech: speech, language: language,
+                                                              scale: scale),
+                                   probability: p, wordsUnfinished: midSentence, answeredAfter: after, scale: scale)
+        }
+        let rule = VoiceText.TurnPauseEnd(seconds: VoiceText.turnPause, by: .rule)
+        let wait = VoiceText.TurnPauseEnd(seconds: VoiceText.smartTurnUnsureWait, by: .smart)
+        // The cut-offs it keeps: p 0.005 to 0.159, the owner going on 0.76
+        // to 1.67 s after the close, inside 1.5 s and the wait for
+        // recognition after it.
+        for p: Float in [0.005, 0.008, 0.011, 0.016, 0.045, 0.126, 0.159] {
+            XCTAssertEqual(end(p), wait, "\(p)")
+        }
+        // Unsure (0.2 to 0.5, five of the night's finished turns): the
+        // word rule, as before.
+        XCTAssertEqual(end(0.2), rule)
+        XCTAssertEqual(end(0.346), rule)
+        XCTAssertEqual(end(0.471), rule)
+        // Complete is never sooner than the rule, nor later.
+        XCTAssertEqual(end(0.551), rule)
+        XCTAssertEqual(end(0.987), rule)
+        // No answer, a failed or NaN one, an answer at or after the rule's
+        // pause ran out: the word rule to the millisecond.
+        XCTAssertEqual(end(nil, after: nil), rule)
+        XCTAssertEqual(end(0.005, after: nil), rule)
+        XCTAssertEqual(end(.nan), rule)
+        XCTAssertEqual(end(0.005, after: VoiceText.turnPause), rule)
+        XCTAssertEqual(end(0.005, after: 0.9), rule)
+        // An answer that came late but in time (words after the close): the
+        // wait, counted as the rule's is.
+        XCTAssertEqual(end(0.005, after: 0.69), wait)
+        // No words, another language: the rule.
+        XCTAssertEqual(end(0.005, speech: false), rule)
+        XCTAssertEqual(end(0.005, language: false), rule)
+        // The long pause ("so", a comma) is already 1.5 s: the rule's.
+        XCTAssertEqual(end(0.009, rule: VoiceText.longTurnPause, unfinished: true),
+                       VoiceText.TurnPauseEnd(seconds: VoiceText.longTurnPause, by: .rule))
+        // Words that can't end a sentence and not complete: the hold, 12 s.
+        XCTAssertEqual(end(0.005, rule: VoiceText.longTurnPause, unfinished: true, midSentence: true),
+                       VoiceText.TurnPauseEnd(seconds: VoiceText.smartTurnHoldWait, by: .hold))
+        // The Settings pause scales the wait as it scales the rule.
+        XCTAssertEqual(end(0.005, rule: VoiceText.turnPause * 1.5, scale: 1.5),
+                       VoiceText.TurnPauseEnd(seconds: VoiceText.smartTurnUnsureWait * 1.5, by: .smart))
+        // The bound: never more than 1.5 s times the setting unless a hold.
+        XCTAssertEqual(VoiceText.smartTurnUnsureWait, 1.5)
+        XCTAssertEqual(VoiceText.smartTurnUnsure, 0.2)
+    }
+
+    /// The reply's early start moves with Smart Turn's longer wait: as far
+    /// ahead of the turn's end as before, not at the close.
+    func testTheEarlyStartMovesWithTheLongerWait() {
+        func look(open: Bool = true, finalEnd: Double? = nil, fed: Double, later: TimeInterval) -> VoiceText.Wholeness {
+            VoiceText.wordsLookWhole("Can you run the tests?", gateShut: true, pauseFromClose: true, pauseRestarted: false,
+                                     stretchOpen: open, lastFinalEnd: finalEnd, lastSound: 5.0, fedSinceClose: fed,
+                                     waitsLonger: later)
+        }
+        let later = VoiceText.smartTurnUnsureWait - VoiceText.turnPause
+        // Today's: a final at the close starts it there; the quiet rule at 0.5 s.
+        XCTAssertEqual(look(open: false, finalEnd: 4.95, fed: 0.01, later: 0), .whole(.final))
+        XCTAssertEqual(look(fed: 0.5, later: 0), .whole(.quiet))
+        // Waiting 0.8 s longer: both 0.8 s later.
+        XCTAssertEqual(look(open: false, finalEnd: 4.95, fed: 0.01, later: later), .checkAgain(after: later - 0.01))
+        XCTAssertEqual(look(open: false, finalEnd: 4.95, fed: later, later: later), .whole(.final))
+        guard case .checkAgain(let after) = look(fed: later, later: later) else { return XCTFail("quiet rule") }
+        XCTAssertEqual(after, VoiceText.lateWordsBound, accuracy: 1e-9)
+        XCTAssertEqual(look(fed: later + VoiceText.lateWordsBound, later: later), .whole(.quiet))
+    }
+
     // MARK: - A change of device
 
     /// The loop of 2026-12-12 (23:55): each engine stopped 50 to 110 ms into

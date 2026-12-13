@@ -103,6 +103,23 @@ replay the recording with `--gate-only --smart --marks` against a marks
 file written while listening: the two "Marks" blocks count the cut-offs
 and the time to turn end for today's rule and for the policy.
 
+**Smart Turn's longer wait** (2026-12-13, `voice-call.md`, "Smart Turn
+decides the unsure pauses"). Record a call with the log open, and pause
+mid-sentence after words that look finished ("I want to change the
+header... on the home page"), a second or so, several times, and finish
+some requests plainly. At the start the log says `smart-turn: on for this
+call, watching, and waiting longer where it is sure the user goes on`.
+On a mid-sentence pause the log says `turn: Smart Turn is sure the user
+goes on (p=N), the pause waits 1500 ms` (times the setting) and the turn
+is not cut off when you go on within that; nothing shows on the card. A
+finished request is answered no sooner than before, and at most 0.8 s
+later (about one in nine, by the recordings). The first turn of a call,
+before the model has loaded, ends by the word rule. In the events,
+`turn end ... by=smart` marks the turns it waited on; count the cut-offs
+(a `by=rule` turn end you went on from within 3 s) and the `by=smart`
+turns that were finished. If finished turns wait too often, raise the
+bar (`VoiceText.smartTurnUnsure`, lower) before shortening the wait.
+
 **After phase 3**: pausing mid-thought ("so I want to... hmm... change the
 header") isn't cut off; a finished sentence is answered sooner than before.
 
@@ -708,7 +725,11 @@ recogniser is fed; the model asked at each gate close after words; the
 policy in `VoiceText.smartTurnPause`, tested; its lines in the log, the
 recording's events and the replay (`--smart`). It decides nothing:
 `VoiceListener.smartTurnActs` is false. Since the first real call it may
-hold one kind of turn open (`VoiceListener.smartTurnHolds`, below).
+hold one kind of turn open (`VoiceListener.smartTurnHolds`, below), and
+since 2026-12-13 it makes a pause it is sure isn't the end (p under 0.2)
+wait 1.5 s instead of 0.7 (`VoiceListener.smartTurnWaits`; chosen on the
+owner's 15 recordings, `voice-call.md`, "Smart Turn decides the unsure
+pauses").
 
 **First real-call evidence** (the owner's two calls of 2026-12-12,
 English, 7 and 40 turn ends, the second recorded from 10:07:52 to

@@ -1794,7 +1794,8 @@ real gate and turn end. Debug builds only, as the call is.
 - **The events file** has one line an event: seconds into the recording,
   the event, and its numbers. No words of the call: counts, times and
   fixed words, as the log. The lines:
-  - `setup rate= pause= scale= language= recogniser= bits=` (at 0;
+  - `setup rate= pause= scale= language= recogniser= turns= bits=` (at 0;
+    `turns=hold|wait|smart` since 2026-12-13, which rule ended turns;
     `recogniser=speech|dictation` since 2026-12-12, and a recording
     without it was heard by speech recognition), and
     `buffers seconds=` (the first buffer's length);
@@ -1804,8 +1805,10 @@ real gate and turn end. Debug builds only, as the call is.
   - `gate open run= voice=on|off` (the sound began `run` before) and
     `gate close quiet=` (the quiet began `quiet` before), at the gate's own
     place in the audio;
-  - `turn end kind=normal|late|empty words=N` (`empty`: the pause ran out
-    with no words, nothing handed on);
+  - `turn end kind=normal|late|empty words=N by=rule|smart|hold|fillers`
+    (`empty`: the pause ran out with no words, nothing handed on; `by`,
+    since 2026-12-13, what timed the pause that ended it: the word rule,
+    Smart Turn's longer wait, a hold, or a turn of fillers alone);
   - `voice audible`, `voice quiet` (`VoiceSpeaker.isAudible`);
   - `duck`, `pause`, `resume`, `stop` (the voice stopped by the user);
   - `speculation started by=final|quiet`, `speculation kept`,
@@ -1850,9 +1853,12 @@ real gate and turn end. Debug builds only, as the call is.
     `smart p= ms= wait= asked= heard=` (its answer: the prediction, the
     wait from the ask, the ask from the close, in ms), `smart pause
     wentOn= would= why= late= cutoff=yes|perhaps|no` (the user went on)
-    and `smart turn ended= rule= would= why= late= cutoffs= held=` (the
-    turn ended), `would` the pause as deciding would have timed it, `rule`
-    today's pause, a hold's when `held=yes` (`smartTurnHolds`);
+    and `smart turn ended= rule= would= why= late= cutoffs= held= by=`
+    (the turn ended), `would` the pause as deciding would have timed it,
+    `rule` the call's own pause, a hold's when `held=yes`
+    (`smartTurnHolds`), Smart Turn's longer wait's when `by=smart`
+    (`smartTurnWaits`, 2026-12-13); and `smart wait p= pause= rule=` where
+    that longer wait was taken;
   - `end seconds= dropped=` when it closes.
   The gate's lines are at the place the gate found; the rest at the moment
   the main thread acted, placed in the audio by `VoiceListener.audioNow`
@@ -2484,7 +2490,9 @@ Core ML model, `Contents/Resources/SmartTurn.mlmodelc` (9 MB, from
 nothing leaves. A release doesn't carry it (`project.yml` leaves it out of
 the Release configuration).
 
-**It only watches, and may hold one kind of turn open.**
+**It only watches, and may hold one kind of turn open, and since
+2026-12-13 make a pause it is sure of longer** ("Smart Turn decides the
+unsure pauses" below).
 `VoiceListener.smartTurnActs` is false: it never ends a turn sooner, and
 the model's lines say what its policy would have done. On synthetic
 speech it took a sentence cut off mid-clause for finished, and on the
@@ -2812,6 +2820,88 @@ or a click sends it.
   words held back past the rule's 0.7 s, the turn ended on the rule and
   its pause said `not answered yet`. A change of device while a pause was
   pending made its line say `a device change held its end, not counted`.
+
+### Smart Turn decides the unsure pauses (2026-12-13)
+
+`VoiceListener.smartTurnWaits` is true: where the model is sure the turn
+isn't complete (p under 0.2, `VoiceText.smartTurnUnsure`) and answered
+before the word rule's pause ran out, the pause is 1.5 s times the setting
+(`smartTurnUnsureWait`) instead of 0.7, counted as the rule's is, from
+where the pause began (`VoiceText.turnPauseEnd`, tested on every shape
+below). Everything else is the word rule to the millisecond: no answer
+(the model not loaded yet, slow, failed), an answer after the rule's pause
+ran out, a "complete", a "not complete" it is unsure of (p 0.2 to 0.5), no
+words, another language. A "complete" never ends a turn sooner than the
+rule. The hold (above) is part of the same rule and still comes first, and
+"go ahead" and the card's button still close a hold; the longer wait is
+not shown on the card (it is 0.8 s past the rule's pause, times the
+setting, and showing it would flicker) and is not a hold. `smartTurnActs` (Smart Turn's own policy)
+stays false, and the watching lines go on, so a recorded call can still
+be judged against the policy.
+
+The reply's early start (`wordsLookWhole`, the speculation) moves as much
+later as the pause does: it waits up to 0.1 s for the model's answer
+(`smartTurnAnswerWait`; it answers 5 to 15 ms after the close), and on a
+longer wait both its rules (the final at the last sound, and the quiet
+`lateWordsBound`) run 0.8 s later, so the reply starts as far ahead of
+the turn's end as before, not at the close, where the user is likely to
+go on.
+
+Its lines: `turn: Smart Turn is sure the user goes on (p=N), the pause
+waits N ms, the word rule's N ms` in the log; `smart wait p= pause= rule=`
+in the events; `turn end ... by=rule|smart|hold|fillers` on every turn's
+end; `by=` on the `smart turn` line and `(waited)` in its log line; and
+`turns=wait` on a recording's `setup` line (`hold` before this, `smart`
+if `smartTurnActs` is ever turned on).
+
+**Why this rule, and not the policy.** Every pause the model judged in the
+owner's 15 recordings of 2026-12-12 (369 pauses: 214 the owner went on
+from, 155 turn ends, 151 of those with an answer in time), tabulated from
+their events files; a cut-off is a turn that ended and the owner spoke
+again within 3 s of the close. Later and sooner are against today's end
+of the same turn.
+
+| Rule | Cut-offs | Replies later (count, median, worst) | Replies sooner |
+| --- | --- | --- | --- |
+| Today: the word rule and the hold | 20 | none | none |
+| Smart Turn's policy (3 s not complete, 0.5 s complete) | 25 | 24, 2.3 s, 2.3 s | 92, by 0.2 s |
+| Not complete waits 1.2 s | 15 | 19, 0.5 s, 0.5 s | none |
+| Not complete waits 1.5 s | 13 | 23, 0.8 s, 0.8 s | none |
+| Not complete waits 2.0 s | 12 | 25, 1.3 s, 1.3 s | none |
+| p under 0.05 waits 1.5 s | 15 | 8, 0.8 s, 0.8 s | none |
+| p under 0.1 waits 1.5 s | 15 | 13, 0.8 s, 0.8 s | none |
+| **p under 0.2 waits 1.5 s (chosen)** | **13** | **17, 0.8 s, 0.8 s** | **none** |
+| p under 0.2 waits 2.0 s | 12 | 19, 1.3 s, 1.3 s | none |
+| Graded (p under 0.05: 2.0, 0.2: 1.5, 0.5: 1.2 s) | 12 | 24, 0.5 s, 1.3 s | none |
+
+Of today's 20 cut-offs, 9 were heard not complete, 1 had no words and 10
+were heard complete (p 0.5 and over), which no wait on "not complete"
+can reach. The chosen rule keeps 7 of the 9 (p 0.005 to 0.159; the owner
+went on 0.76 to 1.67 s after the close). It leaves two: p 0.027, the
+owner going on at 1.97 s over a reply already playing, and p 0.009 after
+words that already had the 1.5 s pause, the owner going on at 2.59 s.
+The cost: 17 of the 155 finished turns (11%) are answered 0.8 s later,
+and no turn waits more than 0.8 s times the setting longer than before,
+outside a hold. Smart Turn's own policy does worse on both counts: its
+0.5 s on "complete" cuts off 14 pauses the rule kept, and its 3 s on "not
+complete" costs 2.3 s each. A wait of 2 s keeps one more turn for 0.5 s
+more on each of the others. Of the owner's three take-backs that night
+(23:43 to 23:50), it keeps the one heard not complete (p 0.045); the
+other two were heard complete (p 0.664 and 0.551), which only a better
+model or the words can fix.
+
+**Checked** (2026-12-13) by replaying two recordings of that night with
+the app's own `VoiceListener` and Nemotron, once with `smartTurnWaits`
+false and once true (`--smart`). The 183 s one (11 turns): a turn the
+rule cut off at p 0.061, the owner going on 0.8 s after the close, was
+kept whole, and the merged turn was answered 0.85 s later than the second
+half had been. The 63 s one (7 turns): the cut-off at p 0.013 was kept
+(two turns of 3 and 4 words became one of 7), and two finished turns were
+answered 0.79 and 0.73 s later (p 0.055, and p 0.102 on the merged turn,
+which the model heard as 0.417 on its second half alone). Every other
+turn ended within 0.06 s of the rule's replay. Not yet in a call: the
+card, the speculation's later start and the log lines are proved only by
+the tests and the build.
 
 ## Loudness, measured for the gate (2026-12-12)
 

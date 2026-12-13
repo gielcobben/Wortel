@@ -136,8 +136,13 @@ struct VoiceScorecard {
             if value("why") == "fell-behind" { recogniserFellBehind += 1 }
         } else if starts("device change") {
             deviceChanges += 1
-        } else if starts("mute") {
-            mutes += 1
+        } else if starts("mute") || starts("sleep") {
+            // A reply's clock stops at a mute or a sleep: one the mind's
+            // silent `sleep` tool answered never sounds, and the next voice
+            // (an update told after an unmute, 21 s later) is no reply's
+            // wait (2026-12-13 calls: 22.7 s and 16.9 s that weren't).
+            replyFrom = nil
+            if starts("mute") { mutes += 1 }
         } else if starts("heard kept") {
             keptTurns += 1
         } else if starts("mind error") {

@@ -32,6 +32,27 @@ final class VoiceScorecardTests: XCTestCase {
         XCTAssertEqual(card.replyLatencies.map { ($0 * 10).rounded() / 10 }, [1.2, 0.8])
     }
 
+    /// A turn the mind answered with its silent sleep tool: the call goes
+    /// quiet, and the voice next heard is an update after the unmute, no
+    /// reply's wait (2026-12-13: 22.7 s and 16.9 s counted). The clock
+    /// stops at the mute or the sleep.
+    func testAMuteOrASleepStopsTheReplysClock() {
+        for quiet in ["mute", "sleep"] {
+            let card = card([
+                (1.0, "gate open run=0.200 voice=no"),
+                (2.0, "turn end kind=normal words=4 by=rule wait=done"),
+                (2.0, "reply kind=turn"),
+                (3.0, quiet),
+                (20.0, "unmute by=click"),
+                (21.0, "reply kind=update"),
+                (21.8, "voice audible"),
+            ])
+            XCTAssertEqual(card.turnsAnswered, 1, quiet)
+            XCTAssertEqual(card.replyLatencies, [], quiet)
+            XCTAssertEqual(card.mutes, quiet == "mute" ? 1 : 0, quiet)
+        }
+    }
+
     func testEmptyAndFillerTurnsAreNotAnswered() {
         let card = card([
             (1.0, "gate open run=0.200 voice=no"),

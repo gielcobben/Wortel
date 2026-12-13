@@ -2302,7 +2302,7 @@ The keys, the scorecard's contract (sorted as written):
 | `updatesTold`, `updatesHeld` | Session updates told; updates held while muted |
 | `updateLongestWait` | The longest an update waited to be told, seconds; null when none was |
 | `callBacksArmed` | `call_back_when_done` taken |
-| `replyLatencyMedian`, `replyLatencyP90`, `replyLatencyMost` | From a turn's end to its reply's first sound, seconds; null with no reply |
+| `replyLatencyMedian`, `replyLatencyP90`, `replyLatencyMost` | From a turn's end to its reply's first sound, seconds; null with no reply. A mute or sleep before it sounds stops the clock (a turn the mind's silent `sleep` tool answered has no latency; until 2026-12-13 the next voice after the unmute was counted) |
 | `catchUpLimits` | Turns whose wait for recognition ran to its limit |
 | `recogniserFellBehind`, `recogniserStarts` | A downloaded recogniser that fell behind; recognisers started (the first and every switch) |
 | `deviceChanges` | Changes of microphone or speakers met |

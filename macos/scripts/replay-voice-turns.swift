@@ -307,6 +307,31 @@ struct Replay {
     /// with its level, the user's level then and whether it was let in,
     /// and in full mode each lot of words with the gate shut the same way.
     var notes: [(at: Double, text: String)] = []
+    /// What the call would have done with words over the voice, each time
+    /// the words changed (`VoiceCall.wordsArrived`, less its echo test).
+    var verdicts: [(at: Double, verdict: String)] = []
+    var speculationsKept = 0
+    /// With a voice file: words heard with the gate shut over the voice,
+    /// and how many of them were among what the voice was saying.
+    var voiceWords: (heard: Int, matched: Int)?
+}
+
+/// A recording's voice file (`<date>-<time>-voice.txt`, `VoiceRecorder.noteVoice`):
+/// each piece the voice said, when it sounded, and its words.
+struct VoicePiece {
+    let from: Double
+    let to: Double
+    let text: String
+}
+
+func readVoice(_ url: URL) -> [VoicePiece]? {
+    guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+    return text.split(separator: "\n").compactMap { line in
+        guard !line.hasPrefix("#") else { return nil }
+        let parts = line.split(separator: " ", maxSplits: 3).map(String.init)
+        guard parts.count == 4, let from = Double(parts[0]), let to = Double(parts[1]) else { return nil }
+        return VoicePiece(from: from, to: to, text: parts[3])
+    }
 }
 
 /// A sound or words against the user's level, as the report prints it.
@@ -564,6 +589,10 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     }
     // Speculations as the call would start and judge them (`--words`).
     var speculation: (words: String, gateOpened: Bool)?
+    var verdicts: [(at: Double, verdict: String)] = []
+    var speculationsKept = 0
+    var voiceWords = (heard: 0, matched: 0)
+    var countedWords = 0
     var tries = 0
     var outcomes: [String] = []
     var speculations: [String] = []
@@ -577,24 +606,37 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         if talking { speculation?.gateOpened = true }
     }
     listener.onWords = { words in
-        // --results: what the call would make of the words over the voice
+        // What the call would make of the words over the voice
         // (`VoiceCall.wordsArrived`), less its echo test: a replay has no
-        // record of what the voice said.
-        if resultsFile != nil {
-            let at = replaySeconds()
-            let voice = events.voiceAudible(at: at)
-            let open = listener.isTalking
-            let final = listener.latestWordsFinal
-            var verdict = "-"
-            if voice {
-                if !VoiceText.takesTurn(words) {
-                    verdict = "nod"
-                } else if open {
-                    verdict = "stops (gate open)"
-                } else {
-                    verdict = VoiceText.ungatedStop(words, said: "", final: final).rawValue
-                }
+        // record of what the voice said. For the metrics, and --results.
+        let at = replaySeconds()
+        let voice = events.voiceAudible(at: at)
+        let open = listener.isTalking
+        let final = listener.latestWordsFinal
+        var verdict = "-"
+        if voice {
+            if !VoiceText.takesTurn(words) {
+                verdict = "nod"
+            } else if open {
+                verdict = "stops (gate open)"
+            } else {
+                verdict = VoiceText.ungatedStop(words, said: "", final: final).rawValue
             }
+            verdicts.append((at, verdict))
+        }
+        // The voice file: the turn's new words, in a final with the gate
+        // shut over the voice, against the pieces sounding in the three
+        // seconds before (recognition hands words over up to a second
+        // late, and a final covers a stretch).
+        let count = VoiceText.words(words).count
+        if let pieces = voicePieces, voice, !open, final, count > countedWords {
+            let new = VoiceText.words(words).dropFirst(countedWords).joined(separator: " ")
+            let saying = pieces.filter { $0.from <= at && $0.to >= at - 3 }.map(\.text)
+            voiceWords.heard += count - countedWords
+            voiceWords.matched += VoiceScorecard.wordsInVoice(heard: new, said: saying)
+        }
+        countedWords = max(countedWords, count)
+        if resultsFile != nil {
             let row: [String] = [String(format: "%.2f", at), "words", final ? "final" : "guess", "\(VoiceText.words(words).count)",
                                  voice ? "voice" : "-", open ? "open" : "shut", verdict, words]
             results.append(row.joined(separator: "\t"))
@@ -613,6 +655,8 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             case .keep: break
             }
         }
+        speculationsKept += outcomes.filter { $0 == "kept" }.count
+        countedWords = 0
         speculations.append(outcomes.joined(separator: "; "))
         speculation = nil
         tries = 0
@@ -689,7 +733,8 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         }
     }
     return Replay(gate: changes, turns: turns, judgements: judgements, policyTurns: smartModel == nil ? nil : policyTurns,
-                  notes: notes)
+                  notes: notes, verdicts: verdicts, speculationsKept: speculationsKept,
+                  voiceWords: voicePieces == nil ? nil : voiceWords)
 }
 
 // MARK: - The report
@@ -858,6 +903,86 @@ nonisolated(unsafe) var punctuation = (marks: 0, unsure: 0, saved: 0)
 
 /// --results: where the words and Parakeet's results are written.
 nonisolated(unsafe) var resultsFile: URL?
+/// The recording's voice file, if it has one.
+nonisolated(unsafe) var voicePieces: [VoicePiece]?
+
+/// --metrics: the run's numbers (`VoiceReplayScore.measure`), appended as
+/// one JSON line: the recording, its recogniser, and the metrics.
+func writeMetrics(_ result: Replay, events: Events, recording: URL, recogniser: VoiceRecogniserKind, to url: URL) {
+    func audible(from: Double, to: Double) -> Bool {
+        events.voiceAudible(at: from) || events.voice.contains { $0.audible && $0.at > from && $0.at <= to }
+    }
+    let metrics = VoiceReplayScore.measure(
+        turns: result.turns.map { .init(at: $0.at, words: $0.words ?? 0) },
+        gate: result.gate.map { ($0.at, $0.open, $0.run) }, voiceAudible: audible,
+        // One drop a stretch, however often its words changed.
+        faintDrops: Set(result.notes.filter { $0.text.hasPrefix("level faint") }
+            .map { $0.text.split(separator: " ").first { $0.hasPrefix("from=") } ?? "" }).count,
+        verdicts: result.verdicts, speculationsKept: result.speculationsKept)
+    let line: [String: Any] = ["recording": recording.deletingPathExtension().lastPathComponent,
+                               "recogniser": recogniser.rawValue, "metrics": metrics]
+    guard let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys]) else { return }
+    let text = String(decoding: data, as: UTF8.self) + "\n"
+    if let handle = FileHandle(forWritingAtPath: url.path) {
+        handle.seekToEndOfFile()
+        handle.write(Data(text.utf8))
+        try? handle.close()
+    } else {
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+/// --score: the metrics files of several runs, each recording's medians
+/// and spreads, against the baseline (or written as it, with --write).
+/// Exits 1 when a metric is worse than the baseline beyond its tolerance.
+func score(_ files: [URL], baseline url: URL, write: Bool) -> Never {
+    var runs: [String: (recogniser: String, metrics: [[String: Double]])] = [:]
+    for file in files {
+        for line in ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n") {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let recording = object["recording"] as? String, let metrics = object["metrics"] as? [String: Double] else { continue }
+            runs[recording, default: ((object["recogniser"] as? String) ?? "?", [])].metrics.append(metrics)
+        }
+    }
+    var book = (try? JSONDecoder().decode([String: VoiceReplayScore.Entry].self, from: Data(contentsOf: url))) ?? [:]
+    var worse: [String] = []
+    for recording in runs.keys.sorted() {
+        let (recogniser, measured) = runs[recording]!
+        let summary = VoiceReplayScore.summary(measured)
+        print("\(recording) (\(recogniser), \(measured.count) runs):")
+        for (name, _) in VoiceReplayScore.metrics {
+            guard let value = summary[name] else { continue }
+            var base = ""
+            if let entry = book[recording], let median = entry.median[name] {
+                base = String(format: ", baseline %.2f ± %.2f", median, entry.tolerance[name] ?? 0)
+            }
+            print(String(format: "  %@ %.2f, spread %.2f", name, value.median, value.spread) + base)
+        }
+        if write {
+            book[recording] = VoiceReplayScore.entry(recogniser: recogniser, runs: measured)
+        } else if let entry = book[recording] {
+            for line in VoiceReplayScore.worse(summary.mapValues(\.median), than: entry) {
+                worse.append("\(recording): \(line)")
+            }
+        } else {
+            print("  no baseline for it")
+        }
+    }
+    if write {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(book), (try? data.write(to: url)) != nil else { fail("Couldn't write \(url.path).") }
+        print("\nBaseline written: \(url.path)")
+        exit(0)
+    }
+    if worse.isEmpty {
+        print("\nNothing worse than the baseline.")
+        exit(0)
+    }
+    print("\nWorse than the baseline:")
+    for line in worse { print("  " + line) }
+    exit(1)
+}
 
 // MARK: - Main
 
@@ -868,8 +993,10 @@ enum ReplayVoiceTurns {
         var arguments = Array(CommandLine.arguments.dropFirst())
         var gateOnlyMode = false, words = false, smart = false, rules = false
         var marksURL: URL?, pause: String?, recogniserName: String?, languageName: String?
-        var modelsPath: String?, resultsPath: String?
+        var modelsPath: String?, resultsPath: String?, metricsPath: String?
+        var scoring: URL?, writeBaseline = false
         var recording: URL?
+        var others: [URL] = []
         while !arguments.isEmpty {
             let argument = arguments.removeFirst()
             switch argument {
@@ -892,6 +1019,16 @@ enum ReplayVoiceTurns {
             case "--results":
                 guard !arguments.isEmpty else { fail("--results needs a file.") }
                 resultsPath = arguments.removeFirst()
+            case "--metrics":
+                guard !arguments.isEmpty else { fail("--metrics needs a file.") }
+                metricsPath = arguments.removeFirst()
+            case "--score":
+                guard !arguments.isEmpty else { fail("--score needs the baseline file.") }
+                scoring = URL(fileURLWithPath: arguments.removeFirst())
+            case "--write": writeBaseline = true
+            case "--recordings-folder":
+                print(VoiceRecorder.folder.path)
+                exit(0)
             case "--language":
                 guard !arguments.isEmpty else { fail("--language needs a language, such as nl-NL.") }
                 languageName = arguments.removeFirst()
@@ -904,13 +1041,15 @@ enum ReplayVoiceTurns {
                 }
                 pause = arguments.removeFirst()
             case "-h", "--help":
-                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation|nemotron|parakeet] [--language <id>] [--models <folder>] [--rules] [--click-held <seconds>] [--results <file>]")
+                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation|nemotron|parakeet] [--language <id>] [--models <folder>] [--rules] [--click-held <seconds>] [--results <file>] [--metrics <file>]; or --baseline [--runs N] [--write] [<recording.caf>...] through replay-voice-turns.sh")
                 exit(0)
             default:
-                guard recording == nil, !argument.hasPrefix("-") else { fail("Unknown argument: \(argument)") }
-                recording = URL(fileURLWithPath: argument)
+                guard !argument.hasPrefix("-") else { fail("Unknown argument: \(argument)") }
+                if recording == nil { recording = URL(fileURLWithPath: argument) } else { others.append(URL(fileURLWithPath: argument)) }
             }
         }
+        if let scoring { score(recording.map { [$0] + others } ?? [], baseline: scoring, write: writeBaseline) }
+        guard others.isEmpty else { fail("One recording at a time.") }
         guard let recording else { fail("Which recording? replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>]") }
         let eventsURL = recording.deletingLastPathComponent()
             .appendingPathComponent(recording.deletingPathExtension().lastPathComponent + "-events.txt")
@@ -931,6 +1070,8 @@ enum ReplayVoiceTurns {
             }
         }
         resultsFile = resultsPath.map { URL(fileURLWithPath: $0) }
+        voicePieces = readVoice(recording.deletingLastPathComponent()
+            .appendingPathComponent(recording.deletingPathExtension().lastPathComponent + "-voice.txt"))
         print("\(recording.lastPathComponent): \(seconds(length)) s at \(Int(rate)) Hz, \(seconds(events.bufferSeconds)) s buffers, pause \(pauseName) (\(scale)), \(gateOnlyMode ? "gate only" : "\(recogniser.name.lowercased()), \(language)").\n")
         // The model the wrapper compiled (`SmartTurn.mlmodelc`).
         var smartModel: URL?
@@ -954,6 +1095,12 @@ enum ReplayVoiceTurns {
                                 recogniser: recogniser, language: language)
         }
         report(result, events: events, length: length, marks: marks, rules: rules)
+        if let voiceWords = result.voiceWords {
+            print("\nThe voice file: \(voiceWords.heard) words heard with the gate shut over the voice, \(voiceWords.matched) of them among what the voice was saying.")
+        }
+        if let metricsPath, !gateOnlyMode {
+            writeMetrics(result, events: events, recording: recording, recogniser: recogniser, to: URL(fileURLWithPath: metricsPath))
+        }
         if let summary = NemotronRecogniser.lastSummary { print("\nNemotron: " + summary + ".") }
         if let summary = ParakeetRecogniser.lastSummary { print("\nParakeet: " + summary + ".") }
         if punctuation.marks > 0 {

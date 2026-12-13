@@ -1948,14 +1948,29 @@ real gate and turn end. Debug builds only, as the call is.
   Support/Wortel Dev` for a Debug build on its own folder, `.../Wortel` on a
   Mac whose Debug builds share the usual one), in `voice-recordings/`, as
   `<date>-<time>.caf` (`2026-12-11-143012.caf`, `-2` after it for a second
-  in the same second) and `<date>-<time>-events.txt` beside it. A disk
+  in the same second), `<date>-<time>-events.txt` beside it, and since
+  2026-12-13 `<date>-<time>-voice.txt`, the voice's own words (below). A disk
   that refuses a write ends that file's writing, logged, and the call goes
   on: the events file used the old `FileHandle.write`, which takes the app
   down on a full disk, until 2026-12-12. Never in
   the repository, never in a temp folder, never sent anywhere, and no
   telemetry. Removed once 30 days have passed since it was last written, at
   the start of every call (`VoiceRecorder.sweep`, `../../docs/decisions.md`):
-  only files named as a recording's, so a marks file beside one stays.
+  only files named as a recording's (the three above), so a marks file
+  beside one stays.
+- **The voice file** (`<date>-<time>-voice.txt`, 2026-12-13, the owner's
+  call: this Mac only, Record This Call only) is the one file of a
+  recording that holds words: what the voice said. A `#` header, then one
+  line a piece: the seconds into the recording it began to sound and
+  stopped, `said` or `cut` (stopped part way), and the piece's text on one
+  line (`VoiceSpeaker.onPieceSounded`, `VoiceListener.noteVoice`,
+  `VoiceRecorder.noteVoice`). Its start is its end less how long it
+  played, so a piece paused for a sound in the middle starts later here
+  than it did. Written on the recorder's queue as the events are, closed
+  with them, swept with them. It is there to judge echo against: the
+  replay counts how many words heard with the gate shut over the voice
+  were among what the voice was saying ("Replaying it"). The user's own
+  words are in no file: the recording is their sound, never their text.
 - **The events file** has one line an event: seconds into the recording,
   the event, and its numbers. No words of the call: counts, times and
   fixed words, as the log. The lines:
@@ -1970,12 +1985,21 @@ real gate and turn end. Debug builds only, as the call is.
   - `gate open run= voice=on|off` (the sound began `run` before) and
     `gate close quiet=` (the quiet began `quiet` before), at the gate's own
     place in the audio;
-  - `turn end kind=normal|late|empty words=N by=rule|smart|hold|fillers`
-    (`empty`: the pause ran out with no words, nothing handed on; `by`,
-    since 2026-12-13, what timed the pause that ended it: the word rule,
-    Smart Turn's longer wait, a hold, or a turn of fillers alone);
+  - `turn end kind=normal|late|empty words=N by=rule|smart|hold|fillers
+    wait=done|limit|none` (`empty`: the pause ran out with no words,
+    nothing handed on; `by`, since 2026-12-13, what timed the pause that
+    ended it: the word rule, Smart Turn's longer wait, a hold, or a turn of
+    fillers alone; `wait`, since 2026-12-13 too, how the wait for
+    recognition after it ended: caught up, ran to `recognitionLag`, or
+    none was needed);
   - `voice audible`, `voice quiet` (`VoiceSpeaker.isAudible`);
-  - `duck`, `pause`, `resume`, `stop` (the voice stopped by the user);
+  - `duck`, `pause`, `resume`, `stop gate=open|shut` (the voice stopped by
+    the user; the gate since 2026-12-13);
+  - since 2026-12-13, for the scorecard (below): `reply kind=turn|update|…`
+    (a reply of the mind's begins, `VoiceCall.beginReply`), `reply taken
+    back why=wentOn|late`, `echo turn words=N` (a whole turn dropped as the
+    voice's), `update queued` and `update held` (muted), `callback armed`,
+    `mind error`, and `recognition ended why=fell-behind|other`;
   - `speculation started by=final|quiet`, `speculation kept`,
     `speculation thrown why=`;
   - `echo dropped words=N`;
@@ -2186,6 +2210,122 @@ the wake phrase.
   sound over the voice opened nothing and in quiet it did, and a marks
   file with four pauses (one inside a phrase, which it said had no pause)
   and an end counted as it should.
+- **The voice file** (2026-12-13): with a recording's `-voice.txt` beside
+  it, full mode counts, for each final heard with the gate shut over the
+  voice, its new words and how many of them were among the pieces the
+  voice was saying then (sounding within the 3 s before: a final covers a
+  stretch and comes up to a second late), and prints the two totals at
+  the end: counts only. `VoiceScorecard.wordsInVoice`, case and
+  punctuation aside. The recordings from before 2026-12-13 have none.
+
+### The replay's baseline (2026-12-13)
+
+The replay feeds in real time, and recognition's timing moves with the
+machine, so the same recording isn't replayed the same twice: one
+recording moved by one or two stops of the voice between runs on
+2026-12-13. One run says little; a baseline of several says whether a
+change made things worse.
+
+- `--metrics <file>` (full mode) appends one JSON line for the run: the
+  recording, its recogniser, and `VoiceReplayScore.measure`'s numbers:
+  `userTurns` (turns with words and a gate opening since the last),
+  `phantomVoice` and `phantomQuiet` (turns with words and no gate
+  opening, while the voice sounded and not), `emptyTurns`,
+  `stopsGateShut` and `stopsGateOpen` (what the call would have done
+  with words over the voice, `stops` and `stops (gate open)` less than
+  1.5 s apart counted once), `turnEndMedian` (the median from the last
+  sound to the turn's end, seconds), `faintDrops` (a stretch once) and
+  `speculationsKept`.
+- `scripts/replay-voice-turns.sh --baseline [--runs N] [--write]
+  [<recording.caf>...]` builds once, replays each recording `--runs`
+  times (3) with `--smart` and its own recogniser, then judges: each
+  metric's median over the runs against the baseline's, and exits 1 when
+  one is worse beyond its tolerance, printing which. With no recordings,
+  every one in the data folder's `voice-recordings/`. `--write` makes the
+  pass the baseline instead.
+- **The baseline** is `voice-recordings/baseline.json` in the data
+  folder, never the repository: per recording, its recogniser, how many
+  runs, each metric's median, and its tolerance, the spread measured
+  (most less least) and at least one turn or stop, or 0.1 s for
+  `turnEndMedian` (`VoiceReplayScore.entry`). Counts and seconds only.
+  `userTurns` is worse lower, `stopsGateOpen`, `faintDrops` and
+  `speculationsKept` are reported and not judged, the rest are worse
+  higher (`VoiceReplayScore.metrics`). Words per run aren't a metric:
+  one recording's swung from 225 to 411 between runs.
+- **Run it with nothing else heavy going** (no build, no other replay):
+  either moves recognition's timing and so the numbers.
+- **Making it deterministic**, not built: Apple's recognisers take the
+  audio as it is fed and answer on their own clock, and the listener's
+  waits are timers on the wall clock, so a replay faster than real time
+  ends turns at other places. What it would take: the listener's timers
+  and `Date()` behind a clock the replay owns (a dozen `asyncAfter` and
+  every `Date()` in `VoiceListener` and `VoiceSmartTurn`), advanced by
+  the samples fed; and for Nemotron and Parakeet, which are called by
+  the listener's own loop, feeding the next buffer only once the model
+  has read the last, which makes them repeatable. Apple's `SpeechAnalyzer`
+  can be fed as fast as it reads too, but when its results come is its
+  own, so even then its runs would differ, if less.
+
+## The scorecard (2026-12-13)
+
+At a call's end, one line of counts and times (`VoiceScorecard`): in the
+`voice-call` log (`scorecard: {…}`) and appended to
+`voice-scorecards.jsonl` in the data folder, one JSON object a line.
+Debug only, as the call is; never sent anywhere. It is counted from the
+call's own marks (`VoiceListener.onMark`: the lines a recording's events
+file holds, with or without a recording), so a count means the same as in
+the events. Written once, on the main loop's turn after the end, so the
+core's `core: summary` line is in it. The file is capped at 512 KB: an
+append that would reach it first drops the older half of the lines
+(about 250 calls kept at the least).
+
+The keys, the scorecard's contract (sorted as written):
+
+| Key | What |
+| --- | --- |
+| `started` | When the call began, local time, `2026-12-13T14:02:11` |
+| `seconds` | How long it lasted |
+| `recogniser`, `language` | What heard it at the end (`speech`, `dictation`, `nemotron`, `parakeet`) |
+| `endedBy` | The words `end(by:)` or `fail(by:)` logged |
+| `endedByItself` | A code when nobody asked (below), else null |
+| `callBack` | The call was a call-back (rung, or a missed call returned) |
+| `turnsAnswered` | Replies to the user's turns: `reply kind=` other than `update`, and speculations kept |
+| `turnsNoWords`, `turnsFillers` | Turns that ended with no words; turns of fillers alone, dropped or trailed off |
+| `phantomTurns` | Turns with words and no gate opening since the last turn end |
+| `echoDrops`, `echoWords` | Words dropped as the voice's own (`echo dropped`, `echo turn`), and how many |
+| `faintDrops`, `afarDrops` | Stretches of words dropped as faint, or kept out as from afar (once a stretch) |
+| `takenBack` | Replies taken back once under way, by why: `wentOn`, `late` |
+| `speculationsThrown` | Replies begun before the turn ended and thrown, by why (`VoiceText.SpeculationEnd`), the call's end left out |
+| `stopsGateOpen`, `stopsGateShut` | The voice stopped by the user, by the gate then |
+| `cutOffs` | Replies taken back, by what ended the turn: `rule`, `hold`, `smart` |
+| `smartWaits` | Pauses Smart Turn's longer wait was taken for |
+| `updatesTold`, `updatesHeld` | Session updates told; updates held while muted |
+| `updateLongestWait` | The longest an update waited to be told, seconds; null when none was |
+| `callBacksArmed` | `call_back_when_done` taken |
+| `replyLatencyMedian`, `replyLatencyP90`, `replyLatencyMost` | From a turn's end to its reply's first sound, seconds; null with no reply |
+| `catchUpLimits` | Turns whose wait for recognition ran to its limit |
+| `recogniserFellBehind`, `recogniserStarts` | A downloaded recogniser that fell behind; recognisers started (the first and every switch) |
+| `deviceChanges` | Changes of microphone or speakers met |
+| `mutes`, `keptTurns`, `mindErrors` | Mutes; mutes with words in hand that were answered; the mind's errors |
+| `shadowEvents`, `shadowDiffers`, `shadowBreaks`, `shadowOdd` | The core's summary: events fed, and its three tallies added up |
+
+**A call ends by itself** (`endedByItself`, `VoiceScorecard.endedByItself`)
+when neither the owner nor the mind asked: `ringRanOut` (a call-back's
+ring went unanswered), `startFailed` (the call couldn't start),
+`answerFailed` (a ring answered and the call couldn't start),
+`deviceFailed` (a change of device it couldn't carry on through),
+`ringFailed` (the mind failed while it rang), `errorBeforeCallBack` (the
+mind failed while muted for the reply that was to say the call-back's
+goodbye), `cardReplaced` (another card took the card's place), and
+`unknown` for words it doesn't know, so a new way is never counted as
+asked for. Asked for: the card's button, the menu bar, the Start Voice
+Call command, End & Answer, a press during the call-back's goodbye, and a
+tool (`end_call`, or the call-back's goodbye spoken).
+
+Not counted, as nothing marks it: how long the user waited when they
+went on (a cut-off is counted, not timed), a stop the voice made for an
+update (that is `update broke in`), and the time to the first sound of
+a reply that was cut before it sounded.
 
 ## A change of device (2026-12-12)
 

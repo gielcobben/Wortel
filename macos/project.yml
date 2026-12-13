@@ -802,6 +802,10 @@ targets:
       # the adapter itself. A wrong comparison is a call judged by noise.
       - path: Wortel/Voice/VoiceCallShadowBook.swift
       - path: Wortel/Voice/VoiceCallShadow.swift
+      # A call's scorecard and the replay's baseline: counted from the
+      # call's marks, judged against medians. A wrong count is a regression
+      # nobody sees. Foundation, VoiceText and DataDirectory only.
+      - path: Wortel/Voice/VoiceScorecard.swift
       # A session's ten ports. A block handed out twice, or one that moves
       # between launches, is two dev servers fighting over a port with nothing
       # on screen saying why. Foundation and Darwin only.

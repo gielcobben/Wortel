@@ -547,7 +547,7 @@ final class VoiceCallback {
 
     /// End & Answer on a call waiting: this call ends, and the other opens.
     func switchTo(_ incoming: VoiceIncoming, from call: VoiceCall) {
-        call.end(keepingWaiting: false)
+        call.end(keepingWaiting: false, by: "End & Answer")
         guard incoming.session != nil, let manager else { return }
         VoiceCall.callBack(incoming, manager: manager)
     }

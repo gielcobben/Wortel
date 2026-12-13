@@ -5519,3 +5519,22 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   decides on timers of its own; shorter, every sound's judgement would be a
   line. `macos/docs/voice-call.md`, "The core in shadow"; the wiring is
   section 7 of `macos/docs/voice-call-states.md`.
+- **2026-12-13. Every voice call leaves a scorecard, and the replay judges
+  against a baseline.** The hardening plan needs numbers before and after
+  each change, from real calls and from recordings. At a call's end one
+  line of counts and times goes to the log and to `voice-scorecards.jsonl`
+  in the data folder (Debug only, capped at 512 KB by dropping the older
+  half), counted from the same fixed-word marks a recording's events
+  hold, so nothing of the call's words is in it. The replay runs a
+  recording three times and keeps each metric's median and spread in
+  `voice-recordings/baseline.json`, beside the recordings and never in
+  the repository, and fails a pass worse than that beyond the spread: one
+  run moves by a stop or two, so a single run proves nothing. Words per
+  run were left out as a metric (one recording swung from 225 to 411).
+  `macos/docs/voice-call.md`, "The scorecard" and "The replay's baseline".
+- **2026-12-13. A recording keeps the voice's own words beside it.** The
+  owner agreed: this Mac only, Record This Call only. `-voice.txt` holds
+  each piece the voice said and when it sounded, so echo can be judged
+  against what was actually said; the events file still holds no words,
+  and the user's words are in no file. Swept with the recording after 30
+  days. `macos/docs/voice-call.md`, "Recording a call".

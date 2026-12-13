@@ -139,6 +139,10 @@ final class VoiceSpeaker {
     /// Sound started or stopped coming out (`isAudible`), for the gate's
     /// raised threshold and the echo rule (`VoiceListener.setVoiceAudible`).
     var onAudible: ((Bool) -> Void)?
+    /// A piece has sounded to its end, or was stopped part way (`cut`):
+    /// its words and how long it sounded, for a recording's voice file
+    /// (`VoiceListener.noteVoice`).
+    var onPieceSounded: ((_ text: String, _ seconds: Double, _ cut: Bool) -> Void)?
     /// The sentence a break was asked for (`breakAtSentenceEnd`) is ending:
     /// true when the call stopped the voice there, false to play on.
     var onBreakPoint: (() -> Bool)?
@@ -600,6 +604,9 @@ final class VoiceSpeaker {
         // talking over what played after. Said, for the echo test: all
         // that played, ducked too, as all of it reached the microphone.
         let played = audio.playedFrames
+        if let piece = scheduled.first(where: { $0.frames > 0 && $0.start < played && $0.start + $0.frames > played }) {
+            onPieceSounded?(piece.text, Double(played - piece.start) / audio.playFormat.sampleRate, true)
+        }
         let (all, unsaid) = heard(upTo: played, margin: frames(0.15))
         let heard = heardLeavingOut(gaveWay, of: all, upTo: played)
         // A piece a switch cut is heard only once played again (`cut`), but
@@ -914,6 +921,7 @@ final class VoiceSpeaker {
         for piece in scheduled where piece.number > piecesOver {
             guard piece.finishedMaking, piece.inFlight == 0 else { break }
             piecesOver = piece.number
+            if piece.frames > 0 { onPieceSounded?(piece.text, Double(piece.frames) / audio.playFormat.sampleRate, false) }
             overTimes[piece.number] = Date()
         }
         if piecesOver > before { onPlayed?() }

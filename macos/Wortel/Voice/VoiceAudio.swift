@@ -938,9 +938,13 @@ final class VoiceAudio {
 /// format. Mono, at the analyzer's rate, 16-bit integers or 32-bit floats as
 /// the analyzer takes them, in a CAF file. Beside it, a text file of what
 /// happened when, in seconds of the recording's own audio (`note`): fixed
-/// words and numbers only, never words of the call, as the log. Both under
-/// the data folder in `voice-recordings/`, never sent anywhere, and removed
-/// once 30 days old (`sweep`, at the start of each call).
+/// words and numbers only, never words of the call, as the log. And a third,
+/// the voice's own words (`noteVoice`): each piece it said, when it sounded
+/// and what it said, for judging echo against it later; the one file of a
+/// recording with words in it (the owner agreed, 2026-12-13: this Mac only,
+/// Record This Call only). All under the data folder in `voice-recordings/`,
+/// never sent anywhere, and removed once 30 days old (`sweep`, at the start
+/// of each call).
 ///
 /// Threads. `take` runs on the audio thread: it copies the buffer into a
 /// ring made once, under a lock, and wakes the writer, and allocates nothing
@@ -963,6 +967,7 @@ final class VoiceRecorder: @unchecked Sendable {
 
     let audioURL: URL
     let eventsURL: URL
+    let voiceURL: URL
     let rate: Double
     /// Where in the fed audio the recording began, as the main thread saw it
     /// when it was turned on: the events' zero until the first buffer comes
@@ -989,6 +994,7 @@ final class VoiceRecorder: @unchecked Sendable {
     // The writer's side, only ever touched on `queue`.
     private var file: AVAudioFile?
     private var events: FileHandle?
+    private var voice: FileHandle?
     private let chunk: AVAudioPCMBuffer
     private let wake: DispatchSourceUserDataAdd
     private var written = 0
@@ -1021,6 +1027,7 @@ final class VoiceRecorder: @unchecked Sendable {
         }
         audioURL = folder.appendingPathComponent(name + ".caf")
         eventsURL = folder.appendingPathComponent(name + "-events.txt")
+        voiceURL = folder.appendingPathComponent(name + "-voice.txt")
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: rate,
@@ -1045,6 +1052,17 @@ final class VoiceRecorder: @unchecked Sendable {
         }
         self.file = file
         self.events = events
+        // The voice's words: none of the call's own without it, so a file
+        // that can't be made only leaves them out.
+        if files.createFile(atPath: voiceURL.path, contents: nil), let voice = FileHandle(forWritingAtPath: voiceURL.path) {
+            let header = """
+                # What the voice said in \(audioURL.lastPathComponent): each line the seconds into it a piece
+                # began to sound and stopped, `said` or `cut` (stopped before its end), then its words.
+
+                """
+            try? voice.write(contentsOf: Data(header.utf8))
+            self.voice = voice
+        }
         self.chunk = chunk
         capacity = Int(rate * Self.ringSeconds)
         ring = .allocate(capacity: capacity)
@@ -1142,6 +1160,24 @@ final class VoiceRecorder: @unchecked Sendable {
         }
     }
 
+    /// A piece the voice said, from `from` to `to` in the fed audio, and
+    /// its words, for the voice file; `cut` when it was stopped before its
+    /// end. Its start is its end less how long it sounded, so a pause for
+    /// a sound in the middle moves it later than it was. Main thread;
+    /// written on `queue`.
+    func noteVoice(_ text: String, from: Double, to: Double, cut: Bool) {
+        let words = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        Self.queue.async { [self] in
+            guard let voice else { return }
+            let origin = state.withLock { $0.origin } ?? startFed
+            let line = String(format: "%.3f %.3f %@ ", max(0, from - origin), max(0, to - origin), cut ? "cut" : "said") + words + "\n"
+            if (try? voice.write(contentsOf: Data(line.utf8))) == nil {
+                try? voice.close()
+                self.voice = nil
+            }
+        }
+    }
+
     private func write(_ line: String) {
         guard let events else { return }
         do {
@@ -1228,6 +1264,8 @@ final class VoiceRecorder: @unchecked Sendable {
             write(String(format: "%.3f end seconds=%.3f dropped=%d\n", seconds, seconds, dropped))
             try? events?.close()
             events = nil
+            try? voice?.close()
+            voice = nil
             let bytes = (try? FileManager.default.attributesOfItem(atPath: audioURL.path)[.size] as? Int) ?? 0
             VoiceAudio.log.notice("recording: stopped, \(String(format: "%.1f", seconds), privacy: .public) s, \(bytes, privacy: .public) bytes, \(dropped, privacy: .public) buffers dropped")
             done.signal()
@@ -1236,8 +1274,9 @@ final class VoiceRecorder: @unchecked Sendable {
     }
 
     /// Removes every recording in `folder` last written `age` ago or more:
-    /// only the files a recording is made of (`stamp`'s names, `.caf` and
-    /// `-events.txt`), so a marks file the owner wrote beside one stays.
+    /// only the files a recording is made of (`stamp`'s names, `.caf`,
+    /// `-events.txt` and `-voice.txt`), so a marks file the owner wrote
+    /// beside one stays.
     /// Removed, not moved to the Trash: Wortel made them for itself, and
     /// `../../docs/decisions.md` says how old they may get. On `queue`.
     static func sweep(folder: URL = folder, olderThan age: TimeInterval = keptFor, now: Date = Date()) {
@@ -1253,7 +1292,7 @@ final class VoiceRecorder: @unchecked Sendable {
 
     /// Whether `name` is one of a recording's files.
     static func isRecording(_ name: String) -> Bool {
-        name.wholeMatch(of: #/\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?(\.caf|-events\.txt)/#) != nil
+        name.wholeMatch(of: #/\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?(\.caf|-events\.txt|-voice\.txt)/#) != nil
     }
 }
 #endif

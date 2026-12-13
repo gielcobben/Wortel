@@ -687,7 +687,7 @@ final class VoiceListener {
     private func watchEnd(of recogniser: VoiceRecogniser) {
         recogniser.onEnded = { [weak self, weak recogniser] why in
             guard let self, let recogniser, self.recogniser === recogniser else { return }
-            self.mark("recognition ended")
+            self.mark("recognition ended why=\(why == VoiceRecognition.fellBehind ? "fell-behind" : "other")")
             VoiceAudio.log.error("call: hearing ended (\(why, privacy: .public)) with \(recogniser.kind.rawValue, privacy: .public)")
             self.onHearingEnded?(recogniser.kind, why)
         }
@@ -868,6 +868,15 @@ final class VoiceListener {
         self.recorder = recorder
         recording.withLock { $0 = recorder }
         onRecordingChanged?(true)
+    }
+
+    /// A piece of the voice's that sounded for `seconds` up to now, and
+    /// its words, for the recording's voice file (`VoiceRecorder.noteVoice`):
+    /// `cut` when it was stopped before its end. Only while recording.
+    func noteVoice(_ text: String, seconds: Double, cut: Bool) {
+        guard let recorder else { return }
+        let now = audioNow()
+        recorder.noteVoice(text, from: now - seconds, to: now, cut: cut)
     }
 
     /// Stops it: the files are closed on the recorder's queue, whole.
@@ -1860,7 +1869,10 @@ final class VoiceListener {
             endedNow?(false)
             return
         }
-        mark("turn end kind=\(timing.lateWords != nil ? "late" : "normal") words=\(VoiceText.words(turn).count) by=\(pauseBy.rawValue)")
+        // `wait=limit`: the wait for recognition ran to its limit (the
+        // scorecard's `catchUpLimits`).
+        let wait = timing.catchUp.map { $0.end == .limit ? "limit" : "done" } ?? "none"
+        mark("turn end kind=\(timing.lateWords != nil ? "late" : "normal") words=\(VoiceText.words(turn).count) by=\(pauseBy.rawValue) wait=\(wait)")
         pauseBy = .rule
         VoiceAudio.log.notice("timing: turn \(self.timing.summary(), privacy: .public)")
         // How loud the turn's sound was while the gate was open: logged,

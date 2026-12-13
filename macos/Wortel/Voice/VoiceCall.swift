@@ -108,6 +108,14 @@ final class VoiceCall {
     /// forgotten turn calls back a moment later) changes nothing.
     private var keptTurnID = 0
 
+    /// The call's scorecard (`VoiceScorecard`), counted from its marks, and
+    /// written once it has ended (`began`, and who or what ended it).
+    private var scorecard = VoiceScorecard()
+    /// The first end's words: a ring's failure ends as a ring that ran
+    /// out, and keeps its own.
+    private var endedBy: String?
+    private var scored = false
+
     /// Muted, asleep, or neither.
     var quiet: VoiceText.Quiet? {
         state == .sleeping ? (muted ? .muted : .asleep) : muting ? .muted : nil
@@ -412,7 +420,7 @@ final class VoiceCall {
                 try await begin()
             } catch {
                 shadow.feed(.startFailed, from: .startFailed)
-                fail(error.localizedDescription)
+                fail(error.localizedDescription, by: "a start that failed")
             }
         }
     }
@@ -581,7 +589,7 @@ final class VoiceCall {
             try connect()
         } catch {
             shadow.feed(.startFailed, from: .answerFailed)
-            fail(error.localizedDescription)
+            fail(error.localizedDescription, by: "an answer that failed")
         }
     }
 
@@ -598,6 +606,7 @@ final class VoiceCall {
         // the card is what is left.
         guard state != .ended else { return panel.close() }
         VoiceAudio.log.notice("call: ended by \(by.description, privacy: .public), \(self.state.rawValue, privacy: .public)")
+        endedBy = endedBy ?? by.description
         state = .ended
         muting = false
         keptTurnPending = false
@@ -618,6 +627,22 @@ final class VoiceCall {
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: keepingWaiting ? waiting : nil)
         shadow.finish()
+        writeScorecard()
+    }
+
+    /// The scorecard's line, in the log and its file, once the turn of the
+    /// main loop that ended the call is over: the core's summary, which a
+    /// handler under way puts off to its end, is in it by then.
+    private func writeScorecard() {
+        guard !scored else { return }
+        scored = true
+        DispatchQueue.main.async { [self] in
+            let line = scorecard.record(.init(started: began, seconds: Date().timeIntervalSince(began),
+                                              recogniser: recogniserKind.rawValue, language: language,
+                                              endedBy: endedBy ?? "the call itself", callBack: incoming != nil))
+            VoiceAudio.log.notice("scorecard: \(line, privacy: .public)")
+            VoiceScorecard.append(line)
+        }
     }
 
     // MARK: The mind between calls
@@ -679,14 +704,15 @@ final class VoiceCall {
     func endKeepingCard() -> VoiceCallCard {
         shadow.feed(.ringRanOut, from: .ringMissed)
         keepCard = true
-        end()
+        end(by: "the ring running out")
         return panel
     }
 
-    private func fail(_ message: String) {
+    private func fail(_ message: String, by: StaticString) {
         // Ringing, there is no call to say it in: a missed call.
         if state == .ringing {
             VoiceAudio.log.error("callback: the ring's call couldn't start: \(message, privacy: .public)")
+            endedBy = by.description
             return VoiceCallback.shared.ringMissed(self)
         }
         panel.show(state: .ended)
@@ -707,6 +733,8 @@ final class VoiceCall {
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: waiting)
         shadow.finish()
+        endedBy = endedBy ?? by.description
+        writeScorecard()
     }
 
     // MARK: A change of device
@@ -771,13 +799,17 @@ final class VoiceCall {
             statusBeforeSwitch = nil
             VoiceAudio.log.notice("audio: the call carries on \(self.state.rawValue, privacy: .public)")
         case .failed:
-            fail("The microphone or speakers changed and the call could not carry on.")
+            fail("The microphone or speakers changed and the call could not carry on.", by: "a device change that failed")
         }
     }
 
     // MARK: Wiring
 
     private func wire(_ speaker: VoiceSpeaker, _ brain: VoiceBrain) {
+        // The scorecard counts the call's marks; a recording's voice file
+        // takes the voice's pieces.
+        listener.onMark = { [weak self] event, at in self?.scorecard.add(event, at: at) }
+        speaker.onPieceSounded = { [weak self] text, seconds, cut in self?.listener.noteVoice(text, seconds: seconds, cut: cut) }
         listener.onTalkingChanged = { [weak self] talking in self?.talkingChanged(talking) }
         listener.onWords = { [weak self] words in self?.wordsArrived(words) }
         listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }
@@ -886,8 +918,9 @@ final class VoiceCall {
             let gone = message == VoiceBrain.stoppedMessage && self.shadow.mindAlive
             let shadowSlot = self.shadow.open(.mindError)
             defer { self.shadow.close(shadowSlot, gone ? .mindGone : .mindError(reply: self.shadow.mindID)) }
+            self.listener.mark("mind error")
             // Ringing, there is no call to say it in: a missed call (`fail`).
-            if self.state == .ringing { return self.fail(message) }
+            if self.state == .ringing { return self.fail(message, by: "an error while ringing") }
             // A speculation's error is not said: nothing of it was to be
             // heard yet, and its turn is sent again when it ends, which says
             // the error then if it is still there (a stopped process always
@@ -1340,6 +1373,7 @@ final class VoiceCall {
             // The voice's own words, heard back and taken for a turn, made
             // it stop and answer itself: the repeats.
             logEcho("a turn", turn)
+            listener.mark("echo turn words=\(VoiceText.words(turn).count)")
             brain.turnDropped()
             // An update held back for the speculation or the turn goes
             // now, as when its words are dropped (`wordsArrived`).
@@ -1518,7 +1552,7 @@ final class VoiceCall {
         confirmInterruption?.cancel()
         nod = nil
         guard let speaker, let brain else { return }
-        listener.mark("stop")
+        listener.mark("stop gate=\(listener.isTalking ? "open" : "shut")")
         // A line of the call's own: the mind never said it, so it is told
         // nothing; it stops, and nothing else changes.
         if speaker.isOwnLine {
@@ -1597,6 +1631,7 @@ final class VoiceCall {
         guard let brain else { return }
         VoiceAudio.log.notice("thinking: \(lateWords ? "late words of the turn, the reply is taken back and the turn sent whole" : "the user talked on, the reply is taken back", privacy: .public)")
         confirmInterruption?.cancel()
+        listener.mark("reply taken back why=\(lateWords ? "late" : "wentOn")")
         logReply("takenBack")
         cutInThisTurn = true
         // A goodbye or a sleep line the user never heard doesn't hang up.
@@ -1747,6 +1782,7 @@ final class VoiceCall {
     /// A reply is asked for: `kind` is what asked it (a turn, a wake turn
     /// or a session update), `end` when the turn ended, for the timing line.
     private func beginReply(_ kind: String, end: VoiceListener.TurnEnd?) {
+        listener.mark("reply kind=\(kind)")
         dropEarlierOwed()
         logReply("replaced")
         clock = VoiceText.ReplyTiming(kind: kind, gateClosedAt: end?.gateClosedAt, quietBeforeGate: end?.quietBeforeGate,
@@ -1997,8 +2033,10 @@ final class VoiceCall {
     private func queueUpdate(_ text: String) {
         shadow.feed(.update, from: .update)
         pendingUpdates.append(text)
+        listener.mark("update queued")
         if let quiet {
             guard VoiceText.updateWakes(quiet) else {
+                listener.mark("update held")
                 VoiceAudio.log.notice("sleep: muted, a session update is held (\(self.pendingUpdates.count, privacy: .public) held)")
                 // The label's tooltip says there is news.
                 showQuiet()
@@ -2368,6 +2406,7 @@ final class VoiceCall {
     private func setAfterSpeaking(_ action: AfterSpeaking, noted text: String) {
         dropAfterSpeaking()
         afterSpeaking = action
+        if action == .callBack { listener.mark("callback armed") }
         let entry = VoiceText.CallEntry(at: Date(), who: .voice, text: text)
         record.append(entry)
         afterSpeakingEntry = entry

@@ -1,37 +1,45 @@
 import AppKit
 import SwiftUI
 
-// Settings ▸ Appearance: a picture of the top of a Wortel window on the lake.
-// It is the preview of light or dark (it follows the app, as everything
-// does), and each of the rows over the session list has a switch on it that
-// shows or hides the row. A hidden row is faint. A row is dragged up or
-// down to move it, as in the sidebar itself, hidden ones too: they keep
-// their place for when they are shown again (`AppSettings.sidebarRowOrder`).
+// Settings ▸ Appearance ▸ Sidebar: a picture of a Wortel window on the lake,
+// whole, as wide as the page. It follows the app's light or dark, as
+// everything does, and each of the rows over the session list has a switch
+// on it, at the sidebar's trailing edge, that shows or hides the row. A
+// hidden row is faint. A row is dragged up or down to move it, as in the
+// sidebar itself, hidden ones too: they keep their place for when they are
+// shown again (`AppSettings.sidebarRowOrder`).
 //
 // Drawn from the sidebar's own numbers (`SidebarPillRowView`,
 // `SidebarActionRowView`) and at its size, never scaled: it is the sidebar,
 // not a drawing of one. 85% was tried first and read as zoomed out. The
-// sidebar runs off the right and fades into the box there, so the switches
-// stand on the faded end with their right edge on the column's, in line with
-// every other switch on the page. It runs off the bottom under the last row.
+// sidebar is the window's starting 220pt, and the page beside it is left
+// empty: the rows are what the picture is of.
 //
 // Eyes on the rows came first (2026-12-04) and were less plainly a setting
-// than a switch. The picture running on to the box's edge, and the switches
-// beside a narrower picture, were sketched against the fade and turned down.
+// than a switch. Until 2026-12-13 the picture was 280pt wide, on the
+// controls' column beside the row's name, and the window ran off its right
+// edge into a fade with the switches on the faded end: half a window,
+// pinned top right over half an empty page.
 
 struct SidebarRowsPicture: View {
     @Bindable var settings: AppSettings
 
-    /// The lake left of the window and above it.
+    /// The lake around the window.
     private static let lake: CGFloat = 20
     /// The titlebar row over the sidebar, and the air under it before the
     /// first row (`SidebarActions`).
     private static let titlebar: CGFloat = 40
     private static let firstRowTop: CGFloat = titlebar + 8
-    /// Where the fade into the box begins and where nothing is left, as
-    /// parts of the picture's width: the last of it is clear, so a switch
-    /// stands on the box.
-    private static let fade: (from: CGFloat, to: CGFloat) = (0.58, 0.82)
+    /// The window's sidebar: the width a new window starts at
+    /// (`MainSplitViewController.startingSidebarWidth`).
+    private static let sidebarWidth: CGFloat = 220
+    /// The window's corners, as a window on macOS 26 has them.
+    private static let windowRadius: CGFloat = 13
+    /// The picture's whole height: the window as tall as its rows, and the
+    /// sidebar's air under the last one.
+    static var height: CGFloat {
+        lake + firstRowTop + CGFloat(SidebarTopRow.allCases.count) * SidebarActionRowView.height + 12 + lake
+    }
 
     @Environment(\.colorScheme) private var scheme
 
@@ -48,17 +56,12 @@ struct SidebarRowsPicture: View {
     private static let slide = Animation.timingCurve(0.23, 1, 0.32, 1, duration: Motion.tabs)
 
     var body: some View {
-        let width = SettingsMetrics.controlWidth
-        let height = Self.lake + Self.firstRowTop
-            + CGFloat(SidebarTopRow.allCases.count) * SidebarActionRowView.height + 8
-        scene(width: width, height: height)
-            .frame(width: width, height: height, alignment: .topLeading)
+        let width = SettingsMetrics.boxContentWidth
+        scene(width: width)
+            .frame(width: width, height: Self.height, alignment: .topLeading)
             .clipShape(RoundedRectangle(cornerRadius: Chrome.controlRadius, style: .continuous))
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0),
-                                         .init(color: .black, location: Self.fade.from),
-                                         .init(color: .clear, location: Self.fade.to)],
-                                 startPoint: .leading, endPoint: .trailing))
-            // Over the fade, not under it: the switches and what is clicked.
+            // Over the window: the switches and what is clicked, on the
+            // sidebar's width, the switches' right edge 12pt in from its own.
             .overlay(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
                     ForEach(order, id: \.self) { row in
@@ -71,8 +74,8 @@ struct SidebarRowsPicture: View {
                             .zIndex(drag?.row == row ? 1 : 0)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: CGFloat(order.count) * SidebarActionRowView.height,
-                       alignment: .topLeading)
+                .frame(width: Self.sidebarWidth - 12,
+                       height: CGFloat(order.count) * SidebarActionRowView.height, alignment: .topLeading)
                 .coordinateSpace(name: Self.space)
                 .padding(.leading, Self.lake)
                 .padding(.top, Self.lake + Self.firstRowTop)
@@ -141,27 +144,32 @@ struct SidebarRowsPicture: View {
                 })
     }
 
-    private func scene(width: CGFloat, height: CGFloat) -> some View {
+    private func scene(width: CGFloat) -> some View {
         let lake = scheme == .dark ? Lake.dark : Lake.light
         return ZStack(alignment: .topLeading) {
             LinearGradient(colors: [lake.top, lake.bottom], startPoint: .top, endPoint: .bottom)
             window
-                // As wide and as tall as the picture from where it starts,
-                // so its right and bottom edges are never seen.
-                .frame(width: width, height: height)
+                .frame(width: width - 2 * Self.lake, height: Self.height - 2 * Self.lake)
                 .offset(x: Self.lake, y: Self.lake)
         }
     }
 
     private var window: some View {
-        let corner = UnevenRoundedRectangle(topLeadingRadius: 13, style: .continuous)
+        let corner = RoundedRectangle(cornerRadius: Self.windowRadius, style: .continuous)
         return ZStack(alignment: .topLeading) {
             Color(nsColor: Self.glass)
+            // The page beside the sidebar, under the titlebar row, with the
+            // window's hairlines at its top and its left.
+            Color(nsColor: Chrome.content)
+                .overlay(alignment: .top) { Rectangle().fill(Color(nsColor: Chrome.hairline)).frame(height: 1) }
+                .overlay(alignment: .leading) { Rectangle().fill(Color(nsColor: Chrome.hairline)).frame(width: 1) }
+                .padding(.leading, Self.sidebarWidth)
+                .padding(.top, Self.titlebar)
             titlebarRow
             ZStack(alignment: .topLeading) {
                 ForEach(order, id: \.self) { row in
                     PictureRowName(row: row, isShown: !settings.hiddenSidebarRows.contains(row),
-                                   isHeld: drag?.row == row)
+                                   isHeld: drag?.row == row, width: Self.sidebarWidth)
                         .offset(y: top(of: row))
                         .zIndex(drag?.row == row ? 1 : 0)
                 }
@@ -209,8 +217,9 @@ struct SidebarRowsPicture: View {
 }
 
 /// The foggy lake the window stands on, light and dark: the sky of the
-/// site's and the app icon's lake, as a top and a bottom colour.
-private struct Lake {
+/// site's and the app icon's lake, as a top and a bottom colour. The theme's
+/// pictures stand on it too (`ThemeChoice`).
+struct Lake {
     let top: Color
     let bottom: Color
 
@@ -228,15 +237,15 @@ private struct PictureRowName: View {
     /// Being dragged: the sidebar's pressed grey under it, as a dragged row
     /// there has.
     let isHeld: Bool
+    /// The sidebar's width, which the held pill spans less its insets.
+    let width: CGFloat
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if isHeld {
                 RoundedRectangle(cornerRadius: SidebarPillRowView.pillRadius, style: .continuous)
                     .fill(Color(nsColor: .labelColor).opacity(SidebarPillRowView.pillAlpha))
-                    // On past where the picture has faded, as the sidebar's
-                    // pill runs on to its far edge.
-                    .frame(width: 240,
+                    .frame(width: width - 2 * SidebarPillRowView.pillInset.width,
                            height: SidebarActionRowView.height - 2 * SidebarPillRowView.pillInset.height)
                     .offset(x: SidebarPillRowView.pillInset.width, y: SidebarPillRowView.pillInset.height)
             }
@@ -253,11 +262,11 @@ private struct PictureRowName: View {
         // label colour on an opaque page is 85%.
         .foregroundStyle(Color(nsColor: .labelColor).opacity(0.82))
         .opacity(isShown ? 1 : 0.32)
-        .frame(width: 260, height: SidebarActionRowView.height, alignment: .topLeading)
+        .frame(width: width, height: SidebarActionRowView.height, alignment: .topLeading)
     }
 }
 
-/// A row's switch, at the picture's trailing edge, and the row itself as
+/// A row's switch, at the sidebar's trailing edge, and the row itself as
 /// something to click: as on every row of the page, a click on the name
 /// flips the switch, and a press that travels drags the row. One gesture
 /// tells the two apart, so they never compete for a press. It is on the

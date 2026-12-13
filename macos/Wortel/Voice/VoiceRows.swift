@@ -489,22 +489,6 @@ private struct RowButton: View {
     }
 }
 
-/// A group's name over its box, as System Settings heads its groups: the
-/// Voice page's, whose rows fall into what it hears, says and thinks with,
-/// and what of it is on this Mac.
-@available(macOS 26.0, *)
-struct SectionTitle: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Color(nsColor: .labelColor))
-            .padding(.horizontal, 12)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 extension VoiceRecogniserKind {
     /// The Recogniser row's line for it: what it is good for.
     var note: String {

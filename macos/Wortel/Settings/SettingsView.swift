@@ -105,8 +105,9 @@ final class SettingsState {
 
 enum SettingsMetrics {
     /// The page's width: a row's name and line on the left and its control on
-    /// the right, as System Settings lays its rows out. 520, so the sidebar's
-    /// picture is a sidebar of the usual 244pt at 100% (480 left it 204).
+    /// the right, as System Settings lays its rows out. 520, which leaves the
+    /// Appearance page's picture room for a whole window with a sidebar of
+    /// the starting 220pt beside some of its page.
     static let width: CGFloat = 520
     /// The sidebar, its hairline included: room for the traffic lights over
     /// it and the longest name (Appearance) on the names' 44pt column.
@@ -117,9 +118,9 @@ enum SettingsMetrics {
     /// Voice page scrolls; short enough for a 13-inch MacBook's default
     /// screen (900pt, or 956pt on the Air) with its menu bar and Dock.
     static let windowHeight: CGFloat = 600
-    /// The column on the right every control shares, so the field, the
-    /// appearance pictures, the sidebar's picture and the switches all end
-    /// on one edge, and those that fill it start on one too.
+    /// The column on the right every control shares, so the fields, the
+    /// pop-ups and the switches all end on one edge, and those that fill it
+    /// start on one too.
     static let controlWidth: CGFloat = 280
     /// The page's inset from the window's edges, and the gap between boxes.
     static let inset: CGFloat = 16
@@ -127,6 +128,9 @@ enum SettingsMetrics {
     /// Where a row's name starts, from the page's edge: the inset and the
     /// box's own 12. The titlebar row's name starts there too.
     static var nameLeading: CGFloat { inset + 12 }
+    /// Inside a box: the page less its insets and the box's own 12 either
+    /// side. What a picture that fills a box is as wide as.
+    static var boxContentWidth: CGFloat { width - 2 * inset - 24 }
 }
 
 /// The page beside the sidebar: the rows of the section in front, from the
@@ -276,15 +280,44 @@ private struct GeneralRows: View {
     }
 }
 
-/// Appearance: light or dark, and the rows over the sidebar's list, in one
-/// row with its picture of the window (`AppearanceRow`).
+/// Appearance: built for itself, with no names on the left. Light or dark
+/// first, chosen from three pictures of the window (`ThemePicker`), as the
+/// Mac's own Appearance pane has it; then the sidebar's top rows, on a
+/// picture of the window as wide as the page (`SidebarRowsPicture`), with
+/// the one line of help under it.
 private struct AppearanceRows: View {
     @Bindable var settings: AppSettings
 
     var body: some View {
         SettingsBox {
-            AppearanceRow(settings: settings)
+            ThemePicker(selection: $settings.appearance)
         }
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(text: "Sidebar")
+            SettingsBox {
+                SidebarRowsPicture(settings: settings)
+                    .padding(.top, 12)
+                Text("Drag a row to move it. Hide one, and its shortcut still works.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .padding(.top, 8)
+                    .padding(.bottom, 12)
+            }
+        }
+    }
+}
+
+/// A group's name over its box: the Voice page's Hearing, Speaking,
+/// Thinking and On this Mac, Appearance's Sidebar.
+struct SectionTitle: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color(nsColor: .labelColor))
+            .padding(.horizontal, 12)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -341,8 +374,6 @@ private struct UpdatesRows: View {
 enum SettingRow {
     /// Above and under each row's two lines.
     static let padding: CGFloat = 10
-    /// Above and under a row whose control is a picture.
-    static let pictureRowPadding: CGFloat = 12
 }
 
 /// A row's name and the one grey line under it: the app's 13pt in the label

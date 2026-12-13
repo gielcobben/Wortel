@@ -230,7 +230,7 @@ cannot be read. A test window with no glass draws it right.
 
 | Token | macOS | Light | Dark | Means |
 | --- | --- | --- | --- | --- |
-| `primary` | `controlAccentColor` | `#0070f5` | `#007aff` | The accent: the selected row in ⌘P, checkboxes, the caret, focus |
+| `primary` | `controlAccentColor` | `#0070f5` | `#007aff` | The accent: the selected row in ⌘P, checkboxes, the caret, focus, the ring on the chosen picture in Settings ▸ Appearance |
 | `chart-1` | `systemOrange` | `#ff9500` | `#ff9f0a` | Needs you. Modified. The main lane |
 | `chart-2` | `systemMint` | `#00c7be` | `#63e6e2` | Turn done |
 | `chart-3` | `systemGreen` | `#34c759` | `#30d158` | Added. A server that is serving |
@@ -555,14 +555,16 @@ dimmed, as it never was: the cursor says where you are.
   together in a box (a faint band, 10pt corners), small switches, a 28pt
   field with 8pt corners for what is typed, a pop-up of the same shape for
   what is picked (Start folder: a glyph, the folder's name, the field's
-  arrow at its end, the system's menu under it), and a picture where the choice
-  is something to see (Appearance: System, Light, Dark in the app's pill
-  switch, over a picture of the top of the window that shows the choice,
-  with a switch on each of the sidebar's top rows, which drag up or down
-  to move as they do in the sidebar; the sidebar fades into
-  the box so those switches line up with the page's others). The name is
+  arrow at its end, the system's menu under it). The name is
   on the left and the control on one 280pt column on the right, which
-  every control shares, so they end on one edge. A row whose controls are
+  every control shares, so they end on one edge. Where the choice is
+  something to see, the page is the pictures, with no names column
+  (Appearance: System, Light and Dark as three 120 by 76pt pictures of the
+  window on the lake, 8pt corners, the chosen one in a 3pt accent ring 1pt
+  off it and its name in the label colour; then, under Sidebar, a whole
+  window as wide as the box, at 100%, a switch at the sidebar's trailing
+  edge on each of its top rows, which drag up or down to move as they do
+  in the sidebar). A row whose controls are
   buttons alone (a model's Move to Trash) lets its lines run up to them; a
   progress bar fills the column. A group of boxes with a name (the Voice
   page's Hearing, Speaking, Thinking, On this Mac) has it over the box in

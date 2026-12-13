@@ -248,6 +248,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     the row under the picker offers Download again, and the picker's line
     says what calls use until then (Apple's). No confirmation: the Trash is
     the undo.
+  - **Appearance is a page built for itself**, the same day, after the
+    first pictures of it: a row named Appearance under the page's title
+    Appearance, a picture of half a window pinned top right on the
+    controls' column over half an empty page, and the light-or-dark switch
+    sharing one row with the sidebar's top rows, which are not appearance
+    of the same kind. Now: System, Light and Dark as three pictures of the
+    window, as the Mac's Appearance pane has them (tried on 2026-12-04 and
+    taken out because they said the same thing as the sidebar's picture in
+    the same row; a group apart, they don't), then Sidebar, a whole window
+    as wide as the page with its switches. The smaller answer, no Appearance
+    section and the old row back in General, was rendered beside it
+    (branch `settings-appearance-in-general`).
   - **The sidebar never takes the keyboard**, as the main window's doesn't,
     so it has no focus ring; the up and down arrows move through it from
     anywhere but a text field.

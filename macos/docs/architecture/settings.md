@@ -107,12 +107,14 @@ the privacy page point.
 
 ## Appearance
 
-One row for how the window looks: System, Light or Dark in a switch, and
-under it a picture of the top of a Wortel window on the lake that shows the
-choice, with a switch on each of the rows over the session list (New, Open,
-Search, Settings) to show or hide it (`AppearancePicker.swift`,
-`SidebarRowsPicture.swift`). System is the Mac's light or dark, and is what
-every Mac had before the row.
+A page of its own, built for itself, with no names on a left column. First
+light or dark: System, Light and Dark as three small pictures of a Wortel
+window on the lake, the chosen one ringed (`ThemePicker`,
+`AppearancePicker.swift`). Then **Sidebar**: a picture of a whole Wortel
+window as wide as the page, with a switch on each of the rows over the
+session list (New, Open, Search, Settings) to show or hide it, and one line
+of help under it (`SidebarRowsPicture.swift`). System is the Mac's light or
+dark, and is what every Mac had before the row.
 
 - **It sets `NSApp.appearance` and nothing else** (`nil` for System).
   Everything light or dark already follows the app's appearance, by one road
@@ -124,19 +126,20 @@ every Mac had before the row.
   light terminal first. Checked 2026-12-01 with a copy launched with each
   value saved and a probe in its first session: on a light Mac, Dark
   started dark and Light light.
-- **The switch is the app's own** (`ModeSwitch`, the pill of Diff · Source ·
-  Rendered), with a glyph before each name (the Mac's half circle, a sun, a
-  moon), its three parts sharing the column's width, and a control's 28pt
-  high: the field's shape, so the column reads field, switch, picture on
-  the same two edges. The row's name sits on the switch's centre line.
-- **The picture is the preview.** It follows the app's appearance as
-  everything does, so a choice shows in it at once. Three small pictures of
-  a window to pick from came first (System as light with dark over its right
-  half); with the big picture under them they said the same thing twice, and
-  went (2026-12-04). The cost: Light and Dark are no longer seen side by
-  side before choosing, and System shows what the Mac is set to now.
+- **Three pictures, as the Mac's own Appearance pane has.** Each is the
+  top left of a window on the lake in that appearance whatever the app's
+  is: the glass with three rows and the first one's pill, the page beside
+  it, the traffic lights in grey. System is light with dark over its right
+  half. The chosen one has a 3pt ring in the accent, 1pt off it, and its
+  name in the label colour; a click chooses. The row takes the keyboard:
+  left and right move the choice, and VoiceOver reads a radio group
+  (`accessibilityRepresentation`). They came first on 2026-12-04 in one row
+  with the sidebar's picture, where they said the same thing twice, and a
+  pill switch (`ModeSwitch`) replaced them; with the sidebar a group of
+  its own (2026-12-13), they say only which, and the switch beside a name
+  that repeated the page's title went.
 - **Named System, not Auto.** The Mac's Auto is its own schedule; this
-  follows the Mac whatever it is set to. The line under the name says so.
+  follows the Mac whatever it is set to. Its picture's tooltip says so.
 
 ### The picture and its switches
 
@@ -144,14 +147,17 @@ every Mac had before the row.
   axis and the names' column are `SidebarPillRowView`'s and
   `SidebarActionRowView`'s, so the picture follows the sidebar when they
   change. It is drawn at 100%, never scaled (85% was built first and read
-  as zoomed out), with 20pt of lake left of the window and above it. Its
-  traffic lights and the sidebar's button are where the window has them.
-- **The sidebar runs off the right and fades into the box**, and the four
-  switches stand on the faded end with their right edge on the column's, in
-  line with the page's other switches. Eyes on the rows came first and were
-  less plainly a setting. Against the fade, the picture running on to the
-  box's edge (it stuck out past the switch above) and the switches beside a
-  narrower picture (no longer on their rows) were sketched and turned down.
+  as zoomed out). The window is whole, with 20pt of lake round it, a
+  sidebar of the starting 220pt and an empty page beside it, its traffic
+  lights and the sidebar's button where the window has them. It is as wide
+  as the box (464pt) and follows the app's appearance, so a choice above
+  shows in it at once.
+- **The switches stand at the sidebar's trailing edge**, 12pt in, one on
+  each row. Eyes on the rows came first and were less plainly a setting.
+  Until 2026-12-13 the picture was 280pt on the controls' column, the
+  window running off its right into a fade with the switches on the faded
+  end, in line with the page's other switches: half a window pinned top
+  right over half an empty page.
 - **A click on a row flips its switch**, as on every row of the page; a
   hidden row is faint in the picture and gone from the sidebar at once.
 - **The glass is a fixed colour** per appearance (light measured off the
@@ -356,7 +362,7 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   its pane. The window's title is the section too, which the Window menu
   and VoiceOver read.
 - **One size, 720 by 600pt**: the 520pt page and the sidebar. General
-  (about 290pt of rows), Appearance (about 290pt) and Updates fit whole; the
+  (about 290pt of rows), Appearance (about 470pt) and Updates fit whole; the
   Voice page scrolls, and each section opens at its top. 600pt leaves
   room on a 13-inch MacBook's default screen (900pt tall, 956pt on the Air,
   less the menu bar and the Dock). Until 2026-12-13 the window was 520pt
@@ -391,11 +397,12 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   with 8pt corners, with the rows that belong together in a box
   (`SettingsBox`: the bottom strip's faint band, 10pt corners, a hairline
   between its rows), as the system groups its own. The page with hairlines
-  alone was tried and the boxes were missed. The window is 520pt wide (380
+  alone was tried and the boxes were missed. The page is 520pt wide (380
   until 2026-12-04): a row's name and line on the left, its control on a
-  280pt column on the right (`SettingsMetrics.controlWidth`) that the field,
-  the appearance switch, the picture and the switches share, as System
-  Settings lays its rows out. Each row is a name and one
+  280pt column on the right (`SettingsMetrics.controlWidth`) that the
+  fields, the pop-ups and the switches share, as System Settings lays its
+  rows out. Appearance alone has no such column: its pictures are the
+  page. Each row is a name and one
   grey line saying what it does, and a click on either flips the switch
   (`SwitchRow`: the gesture is on the label only, since the switch takes its
   own clicks). A click on the command's name puts the cursor in its field.

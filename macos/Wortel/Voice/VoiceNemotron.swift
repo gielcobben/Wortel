@@ -32,6 +32,7 @@ import os
 final class NemotronRecogniser: VoiceRecogniser {
     let kind = VoiceRecogniserKind.nemotron
     var onResult: ((VoiceRecognised) -> Void)?
+    var onEnded: ((String) -> Void)?
     private(set) var input: VoiceRecogniserInput?
 
     nonisolated static let rate = 16_000.0
@@ -98,6 +99,15 @@ final class NemotronRecogniser: VoiceRecogniser {
         forgetAt = max(forgetAt ?? 0, Int(((seconds - base) * Self.rate).rounded(.down)))
     }
 
+    /// Failed on its own: logged, stopped, then said, once. Never after a
+    /// `stop()`.
+    private func end(_ why: String) {
+        guard !stopped else { return }
+        VoiceAudio.log.error("nemotron: \(why, privacy: .public), nothing more is heard from it")
+        stop()
+        onEnded?(why)
+    }
+
     func stop() {
         guard !stopped else { return }
         stopped = true
@@ -136,7 +146,11 @@ final class NemotronRecogniser: VoiceRecogniser {
                 samples.removeFirst(before)
                 if given >= cut {
                     forgetAt = nil
-                    try? await manager.reset()
+                    do {
+                        try await manager.reset()
+                    } catch {
+                        return end("reset failed")
+                    }
                     newStretch()
                     answer(through: given, error: nil)
                 }
@@ -146,7 +160,7 @@ final class NemotronRecogniser: VoiceRecogniser {
                     try await manager.appendAudio(buffer)
                     given += samples.count
                 } catch {
-                    VoiceAudio.log.error("nemotron: audio not taken")
+                    return end("audio not taken")
                 }
             }
             if stopped { break }
@@ -157,7 +171,7 @@ final class NemotronRecogniser: VoiceRecogniser {
             do {
                 try await manager.processBufferedAudio()
             } catch {
-                VoiceAudio.log.error("nemotron: decoding failed")
+                return end("decoding failed")
             }
             if stopped { break }
             let new = await manager.consumeTokenTimings()
@@ -189,14 +203,13 @@ final class NemotronRecogniser: VoiceRecogniser {
         do {
             text = try await manager.finish()
         } catch {
-            text = lastGuess
-            VoiceAudio.log.error("nemotron: finishing a stretch failed")
+            return end("finishing failed")
         }
         take(await manager.consumeTokenTimings())
         do {
             try await manager.reset()
         } catch {
-            VoiceAudio.log.error("nemotron: reset failed")
+            return end("reset failed")
         }
         guard !stopped else { return }
         // A forget asked for while it finished: its stretch is dropped.

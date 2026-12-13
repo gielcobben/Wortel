@@ -74,6 +74,11 @@ final class VoiceListener {
     /// result and on `considerWhole` while that holds; `onTurn` says
     /// whether the turn really ended with these words.
     var onProbablyFinished: ((ProbablyFinished) -> Void)?
+    /// The recogniser hearing the call ended on its own, which, and fixed
+    /// words for why (`VoiceRecogniser.onEnded`): nothing more is heard
+    /// until another takes its place (`take`). It stays in place, stopped,
+    /// until then, so a change of language can still take over.
+    var onHearingEnded: ((VoiceRecogniserKind, String) -> Void)?
 
     struct ProbablyFinished {
         let words: String
@@ -547,6 +552,7 @@ final class VoiceListener {
             downloading()
         }
         recogniser.onResult = { [weak self] result in self?.received(result) }
+        watchEnd(of: recogniser)
         self.recogniser = recogniser
         let input = recogniser.input
         recogniserInput.withLock { $0 = input }
@@ -590,6 +596,7 @@ final class VoiceListener {
         guard recogniser != nil else { return next.stop() }
         let old = recogniser
         next.onResult = { [weak self] result in self?.received(result) }
+        watchEnd(of: next)
         recogniser = next
         let input = next.input
         recogniserInput.withLock { $0 = input }
@@ -598,6 +605,17 @@ final class VoiceListener {
         smartTurnLanguage = VoiceText.smartTurnHears(language: language)
         mark("recogniser \(next.kind.rawValue) language=\(language)")
         VoiceAudio.log.notice("call: now hearing \(self.language, privacy: .public) with \(next.kind.rawValue, privacy: .public)")
+    }
+
+    /// Says so when `recogniser` ends on its own while it is the one
+    /// hearing the call; one that was replaced or stopped says nothing.
+    private func watchEnd(of recogniser: VoiceRecogniser) {
+        recogniser.onEnded = { [weak self, weak recogniser] why in
+            guard let self, let recogniser, self.recogniser === recogniser else { return }
+            self.mark("recognition ended")
+            VoiceAudio.log.error("call: hearing ended (\(why, privacy: .public)) with \(recogniser.kind.rawValue, privacy: .public)")
+            self.onHearingEnded?(recogniser.kind, why)
+        }
     }
 
     /// Smart Turn for this call, if the model is in this build and the

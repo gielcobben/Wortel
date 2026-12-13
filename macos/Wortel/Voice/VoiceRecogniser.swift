@@ -179,6 +179,12 @@ protocol VoiceRecogniser: AnyObject {
     var kind: VoiceRecogniserKind { get }
     /// Each result as it comes, on main.
     var onResult: ((VoiceRecognised) -> Void)? { get set }
+    /// It stopped hearing on its own (its results ended with an error, its
+    /// model failed): fixed words for why, for the log. Called at most
+    /// once, on main, and never after `stop()`; it is stopped by then, so
+    /// a `finalize` throws. The listener tells the call, which starts
+    /// hearing again (`VoiceCall.hearingEnded`).
+    var onEnded: ((String) -> Void)? { get set }
     /// Ready to hear `locale`, with `hints` (names it may otherwise
     /// mishear). Its model is fetched first if it isn't on this Mac,
     /// `downloading` called just before. Returns the language it hears
@@ -208,7 +214,9 @@ protocol VoiceRecogniser: AnyObject {
 final class AppleRecogniser: VoiceRecogniser {
     let kind: VoiceRecogniserKind
     var onResult: ((VoiceRecognised) -> Void)?
+    var onEnded: ((String) -> Void)?
     private(set) var input: VoiceRecogniserInput?
+    private var stopped = false
     private var analyzer: SpeechAnalyzer?
     private var inputs: AsyncStream<AnalyzerInput>.Continuation?
     private var resultsTask: Task<Void, Never>?
@@ -260,14 +268,18 @@ final class AppleRecogniser: VoiceRecogniser {
                 default:
                     break
                 }
+                // The results ran out with no stop of ours: nothing more
+                // is heard from it.
+                if !Task.isCancelled { self?.end("results ended") }
             } catch is CancellationError {
             } catch {
                 // Recognition ended on its own: the call hears nothing more
-                // from here. It went unlogged (2026-12-12 review); the
-                // error's domain and code say which, with no words in them.
+                // from it, and is told (`onEnded`). The error's domain and
+                // code say which, with no words in them.
                 let error = error as NSError
                 if !Task.isCancelled {
-                    VoiceAudio.log.error("recognition: ended with an error (\(error.domain, privacy: .public) \(error.code, privacy: .public)), nothing more is heard")
+                    VoiceAudio.log.error("recognition: ended with an error (\(error.domain, privacy: .public) \(error.code, privacy: .public))")
+                    self?.end("results failed")
                 }
             }
         }
@@ -310,7 +322,15 @@ final class AppleRecogniser: VoiceRecogniser {
 
     func forget(before seconds: Double) {}
 
+    /// Ended on its own: stopped, then said, once.
+    private func end(_ why: String) {
+        guard !stopped else { return }
+        stop()
+        onEnded?(why)
+    }
+
     func stop() {
+        stopped = true
         inputs?.finish()
         resultsTask?.cancel()
         let analyzer = self.analyzer

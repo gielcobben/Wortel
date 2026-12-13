@@ -3399,6 +3399,26 @@ extension VoiceText {
             : "(This call is in \(name). Speak \(name), and expect to hear it.)"
     }
 
+    // MARK: - Hearing again
+
+    /// Which recogniser to start when the one hearing a call ended on its
+    /// own (`VoiceCall.hearingEnded`): the same one again, once; then the
+    /// session's other one for its language, once; then none, and the call
+    /// says it can't hear. `tried` is what was started since hearing last
+    /// worked, in order; `fallback` is the other recogniser that hears the
+    /// language, if there is one. By name, so it can be tested here.
+    static func recogniserAfterEnd(ended: String, tried: [String], fallback: String?) -> String? {
+        if !tried.contains(ended) { return ended }
+        if let fallback, fallback != ended, !tried.contains(fallback) { return fallback }
+        return nil
+    }
+
+    /// How long a recogniser started again has to hear before hearing
+    /// counts as working again: one that ends sooner is one more failure
+    /// of the same trouble, and the next step is taken
+    /// (`recogniserAfterEnd`), not the first again.
+    static let hearingWorksAfter: TimeInterval = 30
+
     // MARK: - Nemotron
 
     /// The 25 languages Nemotron hears (its model card), each with the

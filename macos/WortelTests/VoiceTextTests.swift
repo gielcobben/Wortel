@@ -2857,4 +2857,19 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.recogniser(for: "mt_MT", preferred: 0, supported: lists), 2)
         XCTAssertEqual(VoiceText.recogniser(for: "nl_NL", preferred: 2, supported: [["en_US"], ["en_US", "nl_NL"], []]), 1)
     }
+
+    /// Hearing that ends on its own is started again with the same
+    /// recogniser once, then with the other that hears the language once,
+    /// then not at all.
+    func testRecogniserAfterAnEnd() {
+        XCTAssertEqual(VoiceText.recogniserAfterEnd(ended: "speech", tried: [], fallback: "dictation"), "speech")
+        XCTAssertEqual(VoiceText.recogniserAfterEnd(ended: "speech", tried: ["speech"], fallback: "dictation"), "dictation")
+        XCTAssertNil(VoiceText.recogniserAfterEnd(ended: "speech", tried: ["speech", "dictation"], fallback: "dictation"))
+        // No other recogniser hears the language: once, then none.
+        XCTAssertNil(VoiceText.recogniserAfterEnd(ended: "nemotron", tried: ["nemotron"], fallback: nil))
+        XCTAssertNil(VoiceText.recogniserAfterEnd(ended: "speech", tried: ["speech"], fallback: "speech"))
+        // The fallback itself ended: its own try first, then none left.
+        XCTAssertEqual(VoiceText.recogniserAfterEnd(ended: "dictation", tried: ["speech"], fallback: "speech"), "dictation")
+        XCTAssertNil(VoiceText.recogniserAfterEnd(ended: "dictation", tried: ["speech", "dictation"], fallback: "speech"))
+    }
 }

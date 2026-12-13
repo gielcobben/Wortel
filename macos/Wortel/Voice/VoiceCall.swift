@@ -64,6 +64,8 @@ final class VoiceCall {
             // A new state takes its status away; switching, the label
             // still says so.
             if audio.isSwitching, state != .ended, oldValue != state { panel.status(Self.switchingLabel) }
+            // Not hearing: the card never says it listens meanwhile.
+            if hearing != .working, state != .ended, oldValue != state { showHearing() }
             NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
             // A mute is a sleep's look: it goes with the sleep.
             if state != .sleeping { muted = false }
@@ -633,6 +635,7 @@ final class VoiceCall {
         listener.onWords = { [weak self] words in self?.wordsArrived(words) }
         listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }
         listener.onProbablyFinished = { [weak self] finished in self?.speculate(finished) }
+        listener.onHearingEnded = { [weak self] kind, why in self?.hearingEnded(kind, why: why) }
         listener.onRecordingChanged = { [weak self] on in self?.recordingChanged(on) }
         // A turn held for the user to go on says so on the card, so the
         // silence doesn't look stuck; a click on it sends the turn now.
@@ -2521,6 +2524,94 @@ final class VoiceCall {
     /// the call connects.
     fileprivate var nemotronNotReady = false
 
+    // MARK: Hearing again
+
+    /// Whether the call hears: `restarting` from the moment its recogniser
+    /// ended on its own until another hears (`hearingEnded`), `lost` once
+    /// none could be started. The card says so meanwhile, over whatever
+    /// state the call is in, so it never says it listens when it can't.
+    fileprivate enum Hearing { case working, restarting, lost }
+    fileprivate var hearing = Hearing.working
+    /// What was started since hearing last worked (`VoiceText.recogniserAfterEnd`),
+    /// and when the last of them was.
+    private var hearingTried: [String] = []
+    private var hearingStartedAgain: Date?
+
+    static let notHearingLabel = "Not hearing you"
+    static let cantHearLabel = "Can\u{2019}t hear you"
+
+    private func showHearing() {
+        guard state != .ringing, state != .ended else { return }
+        switch hearing {
+        case .working:
+            panel.clearStatus(Self.notHearingLabel)
+            panel.clearStatus(Self.cantHearLabel)
+        case .restarting:
+            panel.status(Self.notHearingLabel, detail: "Recognition stopped. Starting it again\u{2026}")
+        case .lost:
+            panel.status(Self.cantHearLabel, detail: "Recognition stopped and couldn\u{2019}t start again. Hang up and call again.")
+        }
+    }
+
+    /// The recogniser hearing the call ended on its own (the listener's
+    /// `onHearingEnded`): the same one is started again, then the other
+    /// that hears the session's language, once each, and taken at once,
+    /// not between turns, as nothing is heard meanwhile. One that ends
+    /// within `VoiceText.hearingWorksAfter` of being started counts as the
+    /// same trouble. A mute or a sleep stays as it was: they are the
+    /// call's and the listener's, not the recogniser's. A language change
+    /// or Nemotron taking over meanwhile brings hearing back too, and the
+    /// one started here is dropped.
+    fileprivate func hearingEnded(_ ended: VoiceRecogniserKind, why: String) {
+        guard state != .ended else { return }
+        if let since = hearingStartedAgain, Date().timeIntervalSince(since) < VoiceText.hearingWorksAfter {
+            // The same trouble: the next step, not the first again.
+        } else {
+            hearingTried = []
+        }
+        hearing = .restarting
+        showHearing()
+        Task { [weak self] in await self?.hearAgain(after: ended) }
+    }
+
+    private func hearAgain(after ended: VoiceRecogniserKind) async {
+        let locale = Locale(identifier: language)
+        let other = await VoiceRecognition.choose(for: locale, preferred: .speech, without: ended)
+        let otherHears = await VoiceText.nearestLocale(language, in: other.usableLocales().map(\.identifier), region: nil) != nil
+        let fallback = other != ended && otherHears ? other.rawValue : nil
+        while state != .ended, hearing == .restarting {
+            guard let name = VoiceText.recogniserAfterEnd(ended: ended.rawValue, tried: hearingTried, fallback: fallback),
+                  let kind = VoiceRecogniserKind(rawValue: name) else {
+                VoiceAudio.log.error("call: hearing couldn't be started again")
+                hearing = .lost
+                return showHearing()
+            }
+            hearingTried.append(name)
+            do {
+                let (next, used) = try await listener.prepareNext(locale: locale, hints: hints(), kind: kind) {}
+                guard state != .ended, hearing == .restarting else { return next.stop() }
+                listener.take(next, language: used)
+                recogniserKind = kind
+                hearingStartedAgain = Date()
+                hearing = .working
+                showHearing()
+                VoiceAudio.log.notice("call: hearing started again with \(kind.rawValue, privacy: .public)")
+                panel.status("Hearing you again", detail: "With \(kind.inSentence).", for: 2)
+            } catch {
+                VoiceAudio.log.error("call: hearing couldn't start with \(kind.rawValue, privacy: .public)")
+            }
+        }
+    }
+
+    /// Another recogniser took the call (a language change, Nemotron):
+    /// whatever ended before, the call hears again.
+    private func heardByAnother() {
+        guard hearing != .working else { return }
+        hearing = .working
+        hearingTried = []
+        showHearing()
+    }
+
     /// Speech recognition for this call: the session's language, heard by
     /// the recogniser chosen in Settings, or by the other when only it has
     /// that language. A language whose model isn't on this Mac is fetched
@@ -2665,6 +2756,7 @@ extension VoiceCall {
                 }
                 guard self.languageChanges == change, self.state != .ended else { return next.stop() }
                 self.listener.take(next, language: used)
+                self.heardByAnother()
                 self.language = used.identifier
                 self.recogniserKind = kind
                 self.pendingLanguage = nil
@@ -2707,6 +2799,7 @@ extension VoiceCall {
                 guard let self, self.languageChanges == change, self.state != .ended else { return next.stop() }
                 self.nemotronLoading = false
                 self.listener.take(next, language: used)
+                self.heardByAnother()
                 self.recogniserKind = .nemotron
                 self.panel.status("Hearing with Nemotron", detail: VoiceRecognition.name(used.identifier), for: 2)
                 self.learnLanguages()

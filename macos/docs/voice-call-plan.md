@@ -425,6 +425,12 @@ owner's recordings through the replay, never with a microphone;
    never in a call).
 9. Remove: the folder is in the Trash, the row says "Not downloaded", and
    the next call hears with speech recognition and says so.
+10. Hearing that stops on its own (built 2026-12-12, proved only by a rule
+    test and reading) can't be made to happen by hand. After any call that
+    stopped answering, look in the log for `call: hearing ended`: the reason
+    after it, and whether `call: hearing started again with` followed, and
+    what the card said ("Not hearing you", "Hearing you again" or "Can't
+    hear you").
 
 ---
 

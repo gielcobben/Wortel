@@ -5177,3 +5177,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   revised where speech recognition threw 28. It is a choice, not the
   default: a 620 MB download, and on a Mac whose Neural Engine can't take
   it (a full disk did that) it falls seconds behind.
+- **2026-12-12. Hearing that stops on its own is started again, and the
+  card says so.** A recogniser whose results ended for a reason other than
+  our own `stop()` (Apple's results stream throwing or finishing, Nemotron
+  failing to take audio, decode, finish or reset) left the call deaf with
+  the card still saying it listened. Each recogniser now says once that it
+  ended (`VoiceRecogniser.onEnded`, a fixed-word reason, never after
+  `stop()`), and the call tries the same recogniser once more, then the
+  session's other recogniser for the language, then says "Can’t hear you"
+  on the card. Tries are counted again after 30 s of working hearing, so a
+  recogniser that fails at once is not retried forever. A restart, not a
+  second recogniser kept warm: the failure has not been seen in a call.

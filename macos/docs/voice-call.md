@@ -2698,13 +2698,26 @@ format differs, and keeping where in the fed audio its first buffer
 began); `finalize(through:)`; results as `VoiceRecognised` (final or
 guess, text, start and end in the fed audio); `stop()`. `VoiceText.Heard`,
 the pause, echo and stop rules read only those, so another recogniser,
-Apple's or not,
-conforms the same way and changes none of them (it did, "Nemotron, a third
-recogniser", below). If Apple's results loop
-ends with an error (not a stop of the call's own), it is logged,
-`recognition: ended with an error (domain code)`: it ended in silence
-until a review of 2026-12-12. The call doesn't yet say so or start
-recognition again. The seam changed nothing
+Apple's or not, conforms the same way and changes none of them (it did,
+"Nemotron, a third recogniser", below). A recogniser that stops hearing
+on its own says so once, with fixed words for why (`onEnded`: Apple's when its results end or fail, logged
+`recognition: ended with an error (domain code)`; Nemotron's when its
+audio, decoding, finish or reset fails), and never after the call's own
+`stop()`. It ended in silence until a review of 2026-12-12. The listener
+logs `call: hearing ended (why) with kind`, marks it in a recording, and
+tells the call (`VoiceCall.hearingEnded`), which starts the same
+recogniser again, then the other that hears the session's language,
+once each (`VoiceText.recogniserAfterEnd`, tested), and hands it the
+call at once, not between turns, since nothing is heard meanwhile. One
+that ends again within 30 s counts as the same trouble
+(`hearingWorksAfter`). Meanwhile the card says "Not hearing you" over
+whatever state the call is in, "Hearing you again" when it does, and
+"Can't hear you" (hang up and call again) when nothing could be
+started; it never says it listens when it can't. A mute or a sleep stays
+as it was (they are the call's, not the recogniser's), and a change of
+language or Nemotron taking over meanwhile brings hearing back by
+itself. None of it has happened in a call: proved by the rule's test and
+by reading, not by a recogniser made to fail. The seam changed nothing
 in what the built-in recogniser hears: the owner's five recordings of
 2026-12-12 (63 turns), replayed with the old code twice and with the
 seam, had 60 and 62 turns end within 0.3 s of their counterpart (57 and

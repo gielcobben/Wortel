@@ -122,15 +122,18 @@ why a program is blocked.
 
 **Claude Code's turn end with background agents still running**, measured on
 2026-12-12 with Claude Code 2.1.346 (the app's debug stream beside the
-session's transcript, twice): the answer is reported as the root's `working`
-with no `msg`, 3 and 8 ms after the transcript's `turn_duration` line (which
-carries `pendingBackgroundAgentCount`), following root `working` reports that
-had one; no `done` came, and none comes until that work has ended (the
-table). Child records did not change at that moment. Whether a `working`
-without words also comes in the middle of a turn was not seen either way, so
-nothing is built on the missing words: a voice call and an armed callback
-take any root `working` as the cue to look in the transcript
-(`VoiceCallback.reportedWorking`, `docs/voice-call.md`). Claude Code's
+session's transcript, six turns): the root report is sent only when its
+state or `msg` changes. A turn's end shows as the `msg` being dropped: a root
+`working` with no `msg`, 3 to 13 ms after the transcript's `turn_duration`
+line (which carries `pendingBackgroundAgentCount`), in 5 of 5 turns that had
+set one. A turn that never set a `msg` ended with no root report at all (1
+seen), and a turn's start sends none, the root being `working` already. No
+`done` came, and none comes until that work has ended (the table). Child
+records did not change at those moments. Nothing is built on the missing
+words: a voice call and an armed callback take any root `working`, and any
+child record opening or clearing, as the cue to look in the transcript
+(`VoiceCallback.reportedWorking`, `docs/voice-call.md`), which narrows the
+silent turn's gap without closing it. Claude Code's
 documented signal for this moment is its Stop hook's `background_tasks` field
 (https://code.claude.com/docs/en/hooks.md#stop-input), not used because
 nothing is installed into an agent (`docs/decisions.md`, 2026-11-19). The

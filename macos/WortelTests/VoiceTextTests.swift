@@ -2687,17 +2687,21 @@ final class VoiceTextTests: XCTestCase {
     }
 
     /// What makes a callback or a call look in the transcript: the
-    /// program's own `working`, repeats and words or none, never a record of
-    /// a piece of its work, never a replay. And what a call is then told:
+    /// program's own `working`, repeats and words or none, and a record of a
+    /// piece of its work opening or clearing; never a replay. And what a call is then told:
     /// an answer that landed during the call, with agents still running,
     /// once.
     func testAWorkingReportAsksForOneLook() {
         let root = ProgramStatusReport.status(ProgramStatus(state: .working))
         XCTAssertTrue(ReportedStatus.asksForALook(root, replayed: false))
         XCTAssertFalse(ReportedStatus.asksForALook(root, replayed: true))
+        // A piece of its work opening or clearing: the turn may have ended
+        // with no root report (one that never set words sends none).
         var piece = ProgramStatus(state: .working)
         piece.id = "b4112lxa5"
-        XCTAssertFalse(ReportedStatus.asksForALook(.status(piece), replayed: false))
+        XCTAssertTrue(ReportedStatus.asksForALook(.status(piece), replayed: false))
+        XCTAssertTrue(ReportedStatus.asksForALook(.clearRecord("b4112lxa5"), replayed: false))
+        XCTAssertFalse(ReportedStatus.asksForALook(.clearRecord("b4112lxa5"), replayed: true))
         XCTAssertFalse(ReportedStatus.asksForALook(.status(ProgramStatus(state: .done)), replayed: false))
         XCTAssertFalse(ReportedStatus.asksForALook(.clear, replayed: false))
 

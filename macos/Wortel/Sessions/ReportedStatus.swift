@@ -128,14 +128,21 @@ enum ReportedStatus {
 
     /// A report that says nothing by itself but may mean an answer has
     /// landed: the program's own record saying `working`, repeats
-    /// included. Claude Code ends a turn that leaves background agents
-    /// running with one (no `done`; measured 2026-12-12), so a voice call
-    /// and an armed callback look in the transcript once on each
-    /// (`VoiceCallback.reportedWorking`). Never a replayed one: that is the
-    /// past.
+    /// included, or a record of a piece of its work opening, changing or
+    /// clearing. Claude Code ends a turn that leaves background agents
+    /// running with a root `working` that drops its words, and with no
+    /// report at all when the turn never had any (no `done` either way;
+    /// measured 2026-12-12), so a voice call and an armed callback look in
+    /// the transcript once on each (`VoiceCallback.reportedWorking`): the
+    /// records keep coming while that work runs. Never a replayed one:
+    /// that is the past.
     static func asksForALook(_ report: ProgramStatusReport, replayed: Bool) -> Bool {
-        guard !replayed, case .status(let status) = report else { return false }
-        return status.id == nil && status.state == .working
+        guard !replayed else { return false }
+        switch report {
+        case .clearRecord: return true
+        case .status(let status): return status.id != nil || status.state == .working
+        case .query, .clear: return false
+        }
     }
 
     /// The longest a program's own line is shown at. It may send 2048 bytes;

@@ -120,9 +120,13 @@ final class VoiceCallback {
     /// seconds later, and nothing happened (2026-12-12, 22:38).
     ///
     /// So the report is the trigger and the transcript confirms: each root
-    /// `working` from a session with a callback armed or a call on
+    /// `working`, and each record of a piece of work opening or clearing,
+    /// from a session with a callback armed or a call on
     /// (`ReportedStatus.asksForALook`) reads the tail of its transcript
-    /// once, off main. No timer: a `working` in the middle of a turn costs
+    /// once, off main. The root report comes only when its state or words
+    /// change: a turn that never had words ends with none, and the records,
+    /// which keep coming while the background work runs, narrow that gap
+    /// without closing it. No timer: a `working` in the middle of a turn costs
     /// one small read and rings nothing. Claude Code only: Codex and Pi say
     /// `done` at every turn's end.
     func reportedWorking(_ session: Session, manager: SessionManager) {

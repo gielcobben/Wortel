@@ -3392,11 +3392,19 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   held open by work still going: neither reaches `reported`, so a
   callback armed for that turn never rang (the owner, 22:38: "I'll call
   you back", the answer 40 s later, nothing). The report is the trigger
-  and the transcript confirms; there is no timer. Each root `working`
-  from a Claude Code session with a callback armed or a call on
+  and the transcript confirms; there is no timer. Each root `working`,
+  and each record of a piece of work opening or clearing, from a Claude
+  Code session with a callback armed or a call on
   (`ReportedStatus.asksForALook`, tapped where every report is logged,
   repeats included) has `VoiceCallback.look` read the tail of its
-  transcript once, off main. It rings as for a finished turn when the
+  transcript once, off main. Measured on 2026-12-12: Claude Code sends
+  its root report only when the state or its words change, so a turn's
+  end shows as the words being dropped (5 of 5 turns that had words),
+  and a turn that never had words ends with no root report at all (1
+  seen). The look on a record's change and the look at arming narrow
+  that gap but don't close it: such a turn rings at the next record's
+  change, or at the real `done`. A Stop hook is the signal meant for
+  this moment, and this the fallback for a session without it. It rings as for a finished turn when the
   turn ended after the arming (the transcript's `turn_duration` line;
   `VoiceText.callbackAnswered`, 5 s of slack for a state a moment old).
   One look at a time per session; a report during a look asks for one

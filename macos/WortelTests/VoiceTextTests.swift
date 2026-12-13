@@ -426,6 +426,9 @@ final class VoiceTextTests: XCTestCase {
                      "Het moet af zijn omdat."] {
             XCTAssertEqual(VoiceText.pauseToEndTurn(after: turn), 1.5, turn)
         }
+        // The typographic apostrophe is the plain one (2026-12-12 review).
+        XCTAssertEqual(VoiceText.words("It\u{2019}s done"), ["it's", "done"])
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "And then it\u{2019}s"), 1.5)
         for turn in ["Yes.", "Thank you.", "Dat kan.", "That's how it works."] {
             XCTAssertEqual(VoiceText.pauseToEndTurn(after: turn), 0.7, turn)
         }
@@ -1293,6 +1296,12 @@ final class VoiceTextTests: XCTestCase {
             ("Klaud, ben je er?", ""),
             ("Claude, ben je er?", ""),
             ("Tot straks! H\u{00E9} Claude, hoe staat het?", "hoe staat het"),
+            // Digits, paths and hyphens after the phrase are kept as said
+            // (2026-12-12 review).
+            ("Hey Claude, what's 2 plus 2?", "what's 2 plus 2"),
+            ("Claude, run the 3 failing tests", "run the 3 failing tests"),
+            ("Hey Claude, open src/main.swift", "open src/main.swift"),
+            ("Hey Claude, is the build-script done?", "is the build-script done"),
         ]
         for (turn, rest) in wakes {
             XCTAssertEqual(VoiceText.afterWake(turn), rest, turn)

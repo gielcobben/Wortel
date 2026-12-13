@@ -300,7 +300,10 @@ call's recording, not yet tried in a call). With Record This Call on:
    silence is right there.
 6. Say "so I was thinking we could." and stop: the card says "Waiting
    for you to go on", as it does after a comma. Then say "that's it" or
-   click the line to send it.
+   click the line to send it. One click is enough (a fix after the
+   review of 2026-12-12: the first click used to do nothing).
+7. Put the call to sleep, then say "hey Claude, what's 2 plus 2": the
+   mind gets the whole question, the number kept.
 
 **An answer while background agents run** (built 2026-12-12, the rules
 tested, not yet tried in a call). With the log open: in a call, ask the

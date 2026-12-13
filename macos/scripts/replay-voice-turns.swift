@@ -103,6 +103,7 @@
 import AVFAudio
 import Foundation
 import Speech
+import os
 
 /// A gate change: opened (the sound began `run` before `at`) or closed (the
 /// quiet began `run` before `at`).
@@ -471,6 +472,19 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     // turns heard asleep and turns whose words it never made out, which a
     // replay can't tell by itself.
     let sent = events.turns.filter { ($0.words ?? 0) > 0 }.map(\.at)
+    // --click-held: the card's waiting line clicked that long after it
+    // shows (`VoiceListener.sendHeldTurn`), once per hold.
+    listener.onHolding = { holding in
+        let shown = replaySeconds()
+        notes.append((shown, "holding \(holding ? "shown" : "gone")"))
+        guard holding, let after = clickHeldAfter else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + after) {
+            MainActor.assumeIsolated {
+                notes.append((replaySeconds(), "clicked to send, holding \(listener.isHolding ? "shown" : "gone")"))
+                listener.sendHeldTurn()
+            }
+        }
+    }
     listener.onTurn = { turn, _ in
         texts.append(turn)
         // `turn end` is marked just before the turn is handed on.
@@ -494,6 +508,7 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         let thread = Thread {
             let levels = UnsafeMutableBufferPointer<Float>.allocate(capacity: VoiceText.Gate.maxWindows)
             let began = DispatchTime.now().uptimeNanoseconds
+            replayBegan.withLock { $0 = began }
             var audible = false
             var nextQuiet = 0
             for range in ranges {
@@ -691,6 +706,16 @@ func count(_ marks: [Mark], turns: [TurnEnd], pauses: [Gap], title: String) {
     print(summary + ".")
 }
 
+/// When feeding began, to say where in the recording something happened
+/// on the main thread (`--click-held`).
+let replayBegan = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+func replaySeconds() -> Double {
+    let began = replayBegan.withLock { $0 }
+    return began == 0 ? 0 : Double(DispatchTime.now().uptimeNanoseconds - began) / 1e9
+}
+/// --click-held: seconds after the waiting line shows that it is clicked.
+nonisolated(unsafe) var clickHeldAfter: Double?
+
 // MARK: - Main
 
 @main
@@ -708,6 +733,10 @@ enum ReplayVoiceTurns {
             case "--words": words = true
             case "--smart": smart = true
             case "--rules": rules = true
+            case "--click-held":
+                guard let value = arguments.first.flatMap(Double.init) else { fail("--click-held needs seconds, such as 1.") }
+                arguments.removeFirst()
+                clickHeldAfter = value
             case "--recogniser":
                 guard let value = arguments.first, VoiceRecogniserKind(rawValue: value) != nil else {
                     fail("--recogniser is speech or dictation.")
@@ -725,7 +754,7 @@ enum ReplayVoiceTurns {
                 }
                 pause = arguments.removeFirst()
             case "-h", "--help":
-                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation] [--language <id>] [--rules]")
+                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation] [--language <id>] [--rules] [--click-held <seconds>]")
                 exit(0)
             default:
                 guard recording == nil, !argument.hasPrefix("-") else { fail("Unknown argument: \(argument)") }

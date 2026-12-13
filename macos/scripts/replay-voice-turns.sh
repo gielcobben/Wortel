@@ -15,7 +15,7 @@ app="$here/../Wortel"
 bin="${TMPDIR:-/tmp}/wortel-replay-voice-turns"
 set -- "$here/replay-voice-turns.swift" \
     "$app/Voice/VoiceText.swift" "$app/Voice/VoiceAudio.swift" "$app/Voice/VoiceListener.swift" \
-    "$app/Voice/VoiceRecogniser.swift" \
+    "$app/Voice/VoiceRecogniser.swift" "$app/Voice/VoiceSamples.swift" \
     "$app/Voice/VoiceTurnDetector.swift" \
     "$app/Voice/VoiceSettings.swift" "$app/DataDirectory.swift" \
     "$app/Sessions/AgentAnswer.swift" "$app/Sessions/AgentFiles.swift" -- "$@"

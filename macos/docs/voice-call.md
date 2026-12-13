@@ -520,7 +520,12 @@ talking. For Claude Code, the whole last message is read from its transcript
       after it, or a comma, question or exclamation mark after it from
       recognition, or a pause (its stretch is the name alone).
     "Claude Code" is never the name. A wake phrase right after the name
-    is part of it ("Claude, wake up" says "I'm here."). Wakes: "hey
+    is part of it ("Claude, wake up" says "I'm here."). What follows the
+    phrase is cut from the text as recognition wrote it, digits, paths and
+    hyphens kept: lining the words up by spaces lost them ("Hey Claude,
+    what's 2 plus 2?" reached the mind as "what's plus", 2026-12-12
+    review), and the comma after the name is read from the text the same
+    way. Wakes: "hey
     Claude", "Claude, wake up", "Claude, what's the status", "Claude?",
     "yeah, hey Claude", "see you later. Hey Claude", "hoi Claude", "Klaud,
     ben je er?". Stays asleep: "Claude's done", "Yeah, Claude Code is
@@ -2266,7 +2271,13 @@ out instead of a shorter wait:
   when the user talks, the turn is handed on, or the state changes.
 - **A click on that line** sends the held turn at once
   (`VoiceListener.sendHeldTurn`): `turn: held, sent from the card`, `turn
-  hold sent by=card`.
+  hold sent by=card`. Until a fix of 2026-12-12 the first click did
+  nothing: the wait for recognition it starts timed the pause again and
+  held again, and only a second click sent it. Replayed on a clip of the
+  fifth call with a click 1 s after the line showed: before, the line came
+  back 0.2 s after the click and the turn went at the second; now it goes
+  0.28 s after the first. "That's it", replayed with a synthetic "that's
+  it" mixed into the same clip, went the first time before and after.
 - **"That's it"** (or "that's all", "that is it", "that was it", "dat is
   het", "dat was het", "dat is alles") as the whole of what comes after
   the held words sends it at once (`VoiceText.closesHeldTurn`, tested):

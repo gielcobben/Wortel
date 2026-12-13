@@ -413,8 +413,14 @@ enum VoiceText {
     }
 
     /// The words of `text`, lowercased, without punctuation.
+    /// The typographic apostrophe is folded to the plain one first, as
+    /// `wakeWords` does: neither recogniser wrote it in the day's replays
+    /// (2026-12-12, both Apple ones), but the voice's own text, which the
+    /// echo test reads through this, may have it, and "it\u{2019}s" was "it"
+    /// and "s".
     static func words(_ text: String) -> [String] {
         text.lowercased()
+            .replacingOccurrences(of: "\u{2019}", with: "'")
             .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "'-")).inverted)
             .filter { !$0.isEmpty }
     }
@@ -778,11 +784,30 @@ enum VoiceText {
             .filter { !$0.isEmpty }
     }
 
+    /// Where each of `wakeWords(text)` ends in `text`: the same runs of
+    /// letters and apostrophes (a mark on a letter stays with it), or nil
+    /// if they don't come to `count`, so the rest is never cut in the
+    /// wrong place.
+    private static func wakeWordEnds(_ text: String, count: Int) -> [String.Index]? {
+        let inWord = CharacterSet.letters.union(.nonBaseCharacters).union(CharacterSet(charactersIn: "'\u{2019}"))
+        var ends: [String.Index] = []
+        var within = false
+        let scalars = text.unicodeScalars
+        for index in scalars.indices {
+            let wordy = inWord.contains(scalars[index])
+            if within, !wordy { ends.append(index) }
+            within = wordy
+        }
+        if within { ends.append(scalars.endIndex) }
+        return ends.count == count ? ends : nil
+    }
+
     /// `afterWake` for a phrase that opens `text`.
     private static func wakeAt(_ text: String, turnStart: Bool, pausedAfterName: Bool) -> String? {
         let spoken = wakeWords(text)
         let original = text.split(whereSeparator: \.isWhitespace)
         let aligned = original.count == spoken.count
+        let ends = wakeWordEnds(text, count: spoken.count)
         let phrases = wakePhrases.map { $0.split(separator: " ").map(String.init) }
         func phrase(at index: Int) -> Int? {
             phrases.first { index + $0.count <= spoken.count && Array(spoken[index..<index + $0.count]) == $0 }?.count
@@ -812,7 +837,15 @@ enum VoiceText {
             } else if turnStart, name(at: start, greeted: false) {
                 // Said to someone, or it isn't the name being called.
                 let next = start + 1
-                let marked = aligned && original[start].last.map { ",?!".contains($0) } == true
+                // Marked off: a comma, a question mark or a bang straight
+                // after the name.
+                let marked: Bool
+                if let ends {
+                    let scalars = text.unicodeScalars
+                    marked = ends[start] < scalars.endIndex && ",?!".unicodeScalars.contains(scalars[ends[start]])
+                } else {
+                    marked = aligned && original[start].last.map { ",?!".contains($0) } == true
+                }
                 if next == spoken.count || phrase(at: next) != nil || marked || pausedAfterName { length = 1 }
             }
             guard var length else { continue }
@@ -821,13 +854,19 @@ enum VoiceText {
                soundsLikeTheName(spoken[start + length - 1]) || bareNames.contains(spoken[start + length - 1]) {
                 length += more
             }
-            // The rest, as said, if the words line up one to one.
+            // The rest, as said: cut from the text after the phrase's last
+            // word, digits, paths and hyphens kept. `wakeWords` drops those,
+            // so lining the words up by whitespace lost them ("what's 2
+            // plus 2" came out "what's plus", 2026-12-12 review).
             let after = start + length
+            let trim = CharacterSet.punctuationCharacters.union(.whitespaces)
+            if let ends {
+                return String(text.unicodeScalars[ends[after - 1]...]).trimmingCharacters(in: trim)
+            }
             guard aligned else {
                 return spoken[after...].joined(separator: " ")
             }
-            return original[after...].joined(separator: " ")
-                .trimmingCharacters(in: CharacterSet.punctuationCharacters.union(.whitespaces))
+            return original[after...].joined(separator: " ").trimmingCharacters(in: trim)
         }
         return nil
     }

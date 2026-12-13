@@ -1140,9 +1140,11 @@ final class VoiceListener {
             // judged is over, the user went on.
             if turnSoundStart == nil { turnSoundStart = runStart }
             wentOn()
-            // The turn goes on: no pause, and no wait for recognition.
+            // The turn goes on: no pause, and no wait for recognition, and
+            // a click to send it is undone by going on.
             endTimer?.cancel()
             stopHolding()
+            sentByUser = false
             wholeCheck?.cancel()
             stopCatchingUp()
             pauseFrom = nil
@@ -1380,7 +1382,14 @@ final class VoiceListener {
         // The way out of a hold for a turn that was finished: the words
         // after the held ones are only "that's it" (or the like). It goes
         // at once, without them (`handOn`).
-        if let held = heldWords, VoiceText.closesHeldTurn(currentTurn, heldWords: held) != nil {
+        // Sent from the card: the wait for recognition the click starts
+        // (`endTurn`, `caughtUp`) times the pause again, and it must not
+        // hold again. Replayed 2026-12-12: the first click showed the line
+        // again 0.2 s later, and only a second click sent the turn.
+        if sentByUser {
+            pause = 0
+            holds = false
+        } else if let held = heldWords, VoiceText.closesHeldTurn(currentTurn, heldWords: held) != nil {
             pause = 0
             holds = false
             mark("turn hold closed by=words")

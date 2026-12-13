@@ -5449,6 +5449,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   an error from the mind mutes the call at once; unmuting keeps a
   call-back the reply armed. The kept turn has a deadline of its own
   (1.5 s), so the call always hears back about it.
+- **2026-12-13. Mute or the moon during a call-back's goodbye hangs up,
+  the call-back kept.** Pressed while `call_back_when_done`'s goodbye
+  played, either disarmed the call-back without a word and left the call
+  muted or asleep. The mind had said it would hang up and ring back, so
+  the press now ends the call at once and the call-back stays armed:
+  muting a call that is hanging up leaves nothing to unmute. An error
+  line said in the goodbye's place still hangs up after it (no change);
+  talked over, it calls the hang-up off, as talking over the goodbye
+  does, and an owed hang-up or sleep never outlives its reply.
 - **2026-12-13. Faint words with the gate shut are nobody's, for every
   recogniser.** In the owner's Dutch calls Parakeet wrote fillers, and
   whole made-up English phrases, out of the voice's echo and the room;

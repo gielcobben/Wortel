@@ -1148,6 +1148,15 @@ enum VoiceText {
     /// What going quiet or coming back does.
     enum QuietStep: Equatable { case mute, sleep, unmute, wake }
 
+    /// Whether a press of mute or the moon ends the call at once: only
+    /// while a call-back's goodbye is owed (`call_back_when_done`), when
+    /// the call was about to end and ring back anyway. The goodbye stops
+    /// and the call-back stays armed; muting a call that is hanging up
+    /// would leave nothing to unmute (the owner, 2026-12-13).
+    static func pressHangsUpForCallBack(_ step: QuietStep, callBackOwed: Bool) -> Bool {
+        callBackOwed && (step == .mute || step == .sleep)
+    }
+
     /// What a press of the card's mic or moon does: the mic mutes, and
     /// unmutes; the moon puts the call to sleep, a muted one too (the same
     /// state, given the sleeping look); either wakes a call asleep.

@@ -215,7 +215,12 @@ talking. For Claude Code, the whole last message is read from its transcript
   waits out the same second, and is tried again
   when it is over (`VoiceCall.deliverUpdates`; until 2026-12-11 nothing
   tried again, so an update held back by a cough waited for the next
-  turn). What was heard is the words that had played (the synthesizer's
+  turn). One held for a turn in hand is tried again whenever that turn
+  ends with no reply (echo, fillers, no words; 2026-12-13: only a reply
+  or the next turn told it before), and one that came while the call was
+  starting is told once it listens. Muted for a reply, an update is held
+  as in any mute: told then, its reply would take the place of the one
+  the mute waits for. What was heard is the words that had played (the synthesizer's
   word markers, below), less every stretch it played ducked or paused
   in this reply, as the user was talking over those: a cough's dip and the
   words after it are joined with an ellipsis. Until 2026-12-11 only the
@@ -504,7 +509,10 @@ talking. For Claude Code, the whole last message is read from its transcript
     made out: ask, don't guess) after the cut-off note; otherwise the
     turn is dropped (`turn: a turn with no words, dropped`) and a voice
     that gave way for it carries on. No speculation starts on one, and
-    `answered` refuses one as a second lock.
+    `answered` refuses one as a second lock. A reply cut by the mic or
+    the moon isn't a cut-in: since 2026-12-13 going quiet clears it
+    (`goToSleep`), so the first cough after coming back is dropped, not
+    sent as "no words made out".
   - The wake rule (`VoiceText.afterWake`, the cautious form after a
     second review, 2026-12-12). After at most two sounds like "uh",
     "okay", "yeah", "hmm", "right", "ja" or "nou":
@@ -952,7 +960,16 @@ talking. For Claude Code, the whole last message is read from its transcript
   does ("Call back" below).
   `call_back_when_done` hangs up once its goodbye has been spoken (talking
   over it keeps the call), and Wortel rings when the
-  session reports ("Call back"). If the mind's process stops while the
+  session reports ("Call back"). The mic or the moon pressed during that
+  goodbye hangs up at once, the call-back kept armed
+  (`VoiceText.pressHangsUpForCallBack`, the owner, 2026-12-13: it used to
+  disarm it without a word); a mute with words in hand too, since words
+  that took a turn would have stopped the goodbye already. An error line
+  said in its place still hangs up after it (decided the same day);
+  talked over, it calls the hang-up off, as over the goodbye. A hang-up or
+  sleep owed belongs to the reply that asked for it: one still owed as
+  another reply begins is dropped (`dropEarlierOwed`), not carried out at
+  that reply's end. If the mind's process stops while the
   call is muted or asleep, the card shows it and the call stays quiet; the
   first turn after waking says it (2026-12-12 review: it was said at once,
   and woke or unmuted the call). `read_agent_session` reads back
@@ -2254,7 +2271,8 @@ built again and the call carries on.
   later changes a second switch, carried on once they stopped. If the user
   is talking as the voice carries on, it comes back ducked and the sound
   is judged as any over it (`VoiceCall.audioSwitched`): the piece said
-  again used to start at full volume over them. A new change during the switch
+  again used to start at full volume over them. Not while muted for a
+  reply (2026-12-13): nothing said then is heard, and the reply plays on. A new change during the switch
   starts the wait again and forgets the failures: the device has moved on.
   Replayed offline (2026-12-12), the 23:07 sequence posted on the engine
   of each moment made one switch, three engines, the listener cut twice

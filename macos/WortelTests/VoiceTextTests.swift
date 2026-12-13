@@ -3368,6 +3368,18 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.keptTurnAnswered("Yeah.", overReply: false))
     }
 
+    /// Mute or the moon during a call-back's goodbye hangs up at once,
+    /// the call-back kept; with no call-back owed, and for unmute or wake,
+    /// a press does what it always did.
+    func testAPressDuringTheCallBacksGoodbyeHangsUp() {
+        XCTAssertTrue(VoiceText.pressHangsUpForCallBack(.mute, callBackOwed: true))
+        XCTAssertTrue(VoiceText.pressHangsUpForCallBack(.sleep, callBackOwed: true))
+        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.unmute, callBackOwed: true))
+        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.wake, callBackOwed: true))
+        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.mute, callBackOwed: false))
+        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.sleep, callBackOwed: false))
+    }
+
     /// The turn kept at a mute is handed on by its own deadline, past the
     /// longest wait for recognition, so the call always hears back.
     func testTheKeptTurnHasADeadlinePastRecognitionsWait() {

@@ -541,6 +541,9 @@ final class VoiceCall {
         connected = true
         readyTone()
         learnLanguages()
+        // An update that came while the call was starting was held for
+        // this: nothing else would tell it.
+        deliverUpdates()
         if let incoming {
             Task {
                 let text = await callbackOpening(incoming)
@@ -726,7 +729,9 @@ final class VoiceCall {
             // and the sound is judged as any other over it. While switching
             // it can't duck (`VoiceSpeaker.duck`), and the piece said again
             // started at full volume over them (review of 2026-12-12).
-            if state == .speaking, listener.isTalking, let speaker, speaker.isInReply, !speaker.isGivingWay {
+            // Not while muted for a reply: nothing the user says is heard
+            // then, and the reply plays on as it would have.
+            if state == .speaking, !muting, listener.isTalking, let speaker, speaker.isInReply, !speaker.isGivingWay {
                 speaker.duck()
                 listener.noteDuck()
                 VoiceAudio.log.notice("barge-in: the user was talking as the voice carried on, ducked it")
@@ -1042,7 +1047,6 @@ final class VoiceCall {
             if !listener.isTalking, VoiceText.hasStopWord(words) {
                 VoiceAudio.log.notice("echo: dropped words with a stop word, gate shut (words=\(VoiceText.words(words).count, privacy: .public) voice=\(speaker.isAudible ? "on" : "off", privacy: .public))")
             }
-            let speculated = speculation != nil
             abandonSpeculation(.echo)
             tally = Tally()
             listener.discardHeard()
@@ -1051,9 +1055,9 @@ final class VoiceCall {
             soundBeganOver = nil
             // The turn is gone: a note that it goes on would be wrong.
             brain?.turnDropped()
-            // An update held back for the speculation goes now, if nothing
-            // else holds it.
-            if speculated { deliverUpdates() }
+            // An update held back for the speculation, or for the turn in
+            // hand, goes now, if nothing else holds it.
+            deliverUpdates()
             return
         }
         // Ducked, a guess only the any-word test would drop: neither the
@@ -1186,13 +1190,11 @@ final class VoiceCall {
             tally = Tally()
             cutInThisTurn = false
         }
-        var thrownAsEcho = false
         if let spec = speculation {
             let said = speaker.recentlySaid
             if !said.isEmpty, isEcho(turn, of: said, turnOver: true) {
                 // Dropped as echo below, as without it.
                 abandonSpeculation(.echo)
-                thrownAsEcho = true
             } else {
                 switch VoiceText.speculationStep(.turnEnded(turn), spoken: spec.words, gateOpenedSince: spec.gateOpened) {
                 case .commit:
@@ -1259,9 +1261,9 @@ final class VoiceCall {
             // it stop and answer itself: the repeats.
             logEcho("a turn", turn)
             brain.turnDropped()
-            // An update held back for the speculation goes now, as when
-            // its words are dropped (`wordsArrived`).
-            if thrownAsEcho { deliverUpdates() }
+            // An update held back for the speculation or the turn goes
+            // now, as when its words are dropped (`wordsArrived`).
+            deliverUpdates()
             return
         }
         // The turn kept at a mute and not one to answer (no words, fillers,
@@ -1342,6 +1344,8 @@ final class VoiceCall {
             VoiceAudio.log.notice("turn: fillers alone and no words after them within the hold, dropped (\(count, privacy: .public) words)")
             listener.mark("turn dropped fillers words=\(count)")
             brain.turnDropped()
+            // An update held back for the turn in hand goes now.
+            deliverUpdates()
             return
         }
         VoiceAudio.log.notice("turn: fillers alone that cut in, and no words after them: the mind is told they trailed off (\(count, privacy: .public) words)")
@@ -1370,6 +1374,9 @@ final class VoiceCall {
             VoiceAudio.log.notice("turn: a turn with no words, dropped\(speaker.isGivingWay ? ", voice carries on" : "", privacy: .public)")
             brain.turnDropped()
             if speaker.isInReply || speaker.isGivingWay { resumeVoice() }
+            // An update held back for the turn in hand goes now (over a
+            // reply, at its end).
+            deliverUpdates()
             return
         }
         VoiceAudio.log.notice("turn: the turn that cut in had no words, the mind is told none were made out")
@@ -1429,6 +1436,9 @@ final class VoiceCall {
         // nothing; it stops, and nothing else changes.
         if speaker.isOwnLine {
             VoiceAudio.log.notice("barge-in: talked over a line of the call's own, stopped it")
+            // An error line said in place of a goodbye: talked over, the
+            // hang-up or sleep it was owed goes, as over the goodbye.
+            callOffAfterSpeaking()
             speaker.stop()
             panel.model.endClaudeLine()
             state = .listening
@@ -1456,6 +1466,16 @@ final class VoiceCall {
         VoiceAudio.log.notice("tools: talked over, the hang-up or sleep is called off")
         dropAfterSpeaking()
         panel.status("Still here", for: 2.5)
+    }
+
+    /// A hang-up or sleep owed belongs to the reply that asked for it: one
+    /// still owed as another reply begins (its reply ended in an error line
+    /// that was cut short, say) is dropped, not carried out at the end of
+    /// a reply that never asked for it.
+    private func dropEarlierOwed() {
+        guard afterSpeaking != nil else { return }
+        VoiceAudio.log.notice("tools: a hang-up or sleep owed by an earlier reply is dropped as another begins")
+        dropAfterSpeaking()
     }
 
     /// Forget the pending hang-up or sleep, and what it set up.
@@ -1533,6 +1553,7 @@ final class VoiceCall {
         if tally.firstAt == nil { tally.firstAt = Date() }
         // A check of a sound from before can't judge this hold.
         confirmInterruption?.cancel()
+        dropEarlierOwed()
         logReply("replaced")
         clock = VoiceText.ReplyTiming(kind: "turn", gateClosedAt: finished.closedAt, quietBeforeGate: nil,
                                       turnEndedAt: nil, sentAt: Date())
@@ -1638,6 +1659,7 @@ final class VoiceCall {
     /// A reply is asked for: `kind` is what asked it (a turn, a wake turn
     /// or a session update), `end` when the turn ended, for the timing line.
     private func beginReply(_ kind: String, end: VoiceListener.TurnEnd?) {
+        dropEarlierOwed()
         logReply("replaced")
         clock = VoiceText.ReplyTiming(kind: kind, gateClosedAt: end?.gateClosedAt, quietBeforeGate: end?.quietBeforeGate,
                                       turnEndedAt: end?.endedAt, sentAt: Date())
@@ -1909,6 +1931,10 @@ final class VoiceCall {
     /// the gate still open, a second on): nothing else would, and a cough
     /// kept an update back until the next turn.
     private func deliverUpdates() {
+        // Muted for a reply: held, as for any mute, and told once the
+        // user is back. Told now, its reply would take the place of the
+        // one the mute waits for, and the mute owed with it.
+        guard !muting else { return }
         // Over a reply of the mind's: told at the end of its sentence, or
         // once it is over (`considerBreakingIn`).
         if state == .speaking { return considerBreakingIn() }
@@ -1942,7 +1968,7 @@ final class VoiceCall {
     /// and the call isn't muted or asleep (an update is held then, as
     /// before).
     private var mayBreakIn: Bool {
-        guard !pendingUpdates.isEmpty, quiet == nil, state == .speaking, let speaker, let brain,
+        guard !pendingUpdates.isEmpty, quiet == nil, !muting, state == .speaking, let speaker, let brain,
               speaker.isInReply, !speaker.isOwnLine, !speaker.isUndecided, speculation == nil,
               !brain.isResponding, afterSpeaking == nil, nod == nil,
               !listener.isTalking, listener.currentTurn.isEmpty, !listener.wordsMayStillCome else { return false }
@@ -2272,6 +2298,17 @@ final class VoiceCall {
     }
 
     private func carryOut(_ step: VoiceText.QuietStep) {
+        // Mute or moon while the call-back's goodbye plays: the call ends
+        // now, as it was about to, and the call-back stays armed (the
+        // owner, 2026-12-13). The mind has said it will ring back.
+        if VoiceText.pressHangsUpForCallBack(step, callBackOwed: afterSpeaking == .callBack) {
+            VoiceAudio.log.notice("tools: \(step == .mute ? "muted" : "put to sleep", privacy: .public) during the call-back's goodbye, hung up now, the call-back kept")
+            listener.mark("callback hung up by=\(step == .mute ? "mute" : "sleep")")
+            afterSpeaking = nil
+            afterSpeakingEntry = nil
+            end(by: "a press during the call-back's goodbye")
+            return
+        }
         switch step {
         case .mute:
             let words = VoiceText.words(listener.currentTurn).count
@@ -2419,6 +2456,9 @@ final class VoiceCall {
         muting = false
         keptTurnPending = false
         keptTurnID += 1
+        // A reply cut by the press wasn't cut by the user's next turn: a
+        // cough after coming back is a cough, not a cut-in of no words.
+        cutInThisTurn = false
         showQuiet()
     }
 

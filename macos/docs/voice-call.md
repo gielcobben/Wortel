@@ -1578,7 +1578,12 @@ its samples were read back (Parakeet v3, 2026-12-12): times ("9:30" was
 "39" in Dutch), versions ("0.18.7" was "19.7"), a number of three digits
 or more ("1234" was "134", "123" was "133": now in words with
 `NumberFormatter`), thousands separators, "ms", a file name's dot, and
-"e.g.", "bijv." and the like. The piece's text is unchanged, so captions and
+"e.g.", "bijv." and the like. Since a review of 2026-12-12 it leaves
+alone what it read wrongly the other way: the dots of an abbreviation of
+a letter or two a part ("U.S.", "a.m.", "Ph.D.", "v.d.", which came out
+"U dot S"), and digits glued to letters ("sha256", "ES2022", a commit
+hash, whose digits came out in words in the middle). A file name or a
+domain still gets its "dot". The piece's text is unchanged, so captions and
 what was heard count in what the card shows. Still read wrongly, not fixed:
 English words inside Dutch are read the Dutch way ("main" as "mijn",
 "build" as "beeld", "branch" as "branche"); "src" is read as a word;

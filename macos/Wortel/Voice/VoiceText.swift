@@ -179,7 +179,10 @@ enum VoiceText {
         let spell = NumberFormatter()
         spell.numberStyle = .spellOut
         spell.locale = Locale(identifier: language)
-        let long = try! NSRegularExpression(pattern: #"(?<![\d.,])\d{3,9}(?![\d]|[.,]\d)"#)
+        // Not digits glued to letters, which are a name: "sha256",
+        // "ES2022" and a commit "7bfc9098" were spelled in the middle
+        // ("shatwo hundred fifty-six", 2026-12-12 review).
+        let long = try! NSRegularExpression(pattern: #"(?<![\p{L}\d.,])\d{3,9}(?![\p{L}\d]|[.,]\d)"#)
         for match in long.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
             guard let range = Range(match.range, in: text), let number = Int(text[range]),
                   let spelled = spell.string(from: NSNumber(value: number)) else { continue }
@@ -188,8 +191,18 @@ enum VoiceText {
         // A time: "9:30" is "9 30" ("9 uur 30"), "9:00" "9 o'clock" ("9 uur").
         text = text.replacingOccurrences(of: #"\b(\d{1,2}):00\b"#, with: "$1 \(words.oclock)", options: .regularExpression)
         text = text.replacingOccurrences(of: #"\b(\d{1,2}):([0-5]\d)\b"#, with: words.time, options: .regularExpression)
-        // A file name's dot, between letters ("main.swift", "README.md").
-        text = text.replacingOccurrences(of: #"(?<=\p{L})\.(?=\p{L}{1,5}\b)"#, with: " \(words.dot) ", options: .regularExpression)
+        // A file name's dot, between letters ("main.swift", "README.md"),
+        // and a domain's ("wortel.sh"). Not the dots of an abbreviation of
+        // one or two letters a part ("U.S.", "a.m.", "Ph.D.", "v.d."),
+        // which were read "U dot S" (2026-12-12 review).
+        let abbreviations = try! NSRegularExpression(pattern: #"(?<![\p{L}\d.])\p{L}{1,2}\.(?:\p{L}{1,2}\.)+"#)
+        let kept = abbreviations.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range)
+        let dot = try! NSRegularExpression(pattern: #"(?<=\p{L})\.(?=\p{L}{1,5}\b)"#)
+        for match in dot.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed()
+        where !kept.contains(where: { NSLocationInRange(match.range.location, $0) }) {
+            guard let range = Range(match.range, in: text) else { continue }
+            text.replaceSubrange(range, with: " \(words.dot) ")
+        }
         return text
     }
 

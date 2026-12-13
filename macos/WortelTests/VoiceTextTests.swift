@@ -158,7 +158,15 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.spelledOut("Het duurde 2,5 seconde.", language: "nl"), "Het duurde 2,5 seconde.")
         XCTAssertEqual(VoiceText.spelledOut("Het waren 1.234.567 regels.", language: "nl"), "Het waren een miljoen tweehonderdvierendertigduizendvijfhonderdzevenenzestig regels.")
         XCTAssertEqual(VoiceText.spelledOut("It's 1.234 and 1,5.", language: "en"), "It's 1.234 and 1,5.")
-        XCTAssertEqual(VoiceText.spelledOut("Um 9:30 in main.swift.", language: "de"), "Um 9:30 in main.swift.")
+        XCTAssertEqual(VoiceText.spelledOut("Um 9:30 in main.swift.", language: "de"), "Um 9:30 in main.swift.")        // Abbreviations of a letter or two a part, and digits glued to
+        // letters (a name, a hash), are left to the voice (2026-12-12 review).
+        for text in ["We're in the U.S. now.", "Meet at 9 a.m. tomorrow.", "She has a Ph.D. in math.",
+                     "The hash is sha256, the target ES2022, the commit 7bfc9098."] {
+            XCTAssertEqual(VoiceText.spelledOut(text, language: "en"), text)
+        }
+        XCTAssertEqual(VoiceText.spelledOut("In de v.d. map staat 7bfc9098.", language: "nl"), "In de v.d. map staat 7bfc9098.")
+        XCTAssertEqual(VoiceText.spelledOut("Go to wortel.sh at 9 a.m.", language: "en"), "Go to wortel dot sh at 9 a.m.")
+        XCTAssertEqual(VoiceText.spelledOut("The p95 is 120ms.", language: "en"), "The p95 is one hundred twenty milliseconds.")
     }
 
     // MARK: - Heard

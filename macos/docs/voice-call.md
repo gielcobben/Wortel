@@ -1229,6 +1229,34 @@ talking. For Claude Code, the whole last message is read from its transcript
   late words, handed on again, join it; nothing else heard while muted
   does. A mute with no words in hand, the voice speaking or not, and the
   moon, words or not, are as before.
+
+  **Nothing said after the press reaches the mind** (a review of
+  2026-12-13 found three ways it could). The listener keeps where in
+  the audio mute was pressed, and from then until the call is unmuted,
+  put to sleep or muted as ever (`forgetHeard`) drops every result whose
+  sound began at the press or after, or runs on past it, by
+  recognition's 0.05 s either way (`VoiceText.pastMute`): a guess of
+  the turn's stretch read during the wait covers words said after the
+  press, and the final the wait asks for ends at it. While the turn
+  ends, the gate opening no longer carries it on and a late final no
+  longer starts its pause again: only the wait for recognition ends it.
+  Room talk after the press can't ride in as the kept turn's late words,
+  as its results never get into a turn. Unmuted while that turn is
+  still ending, hearing starts again once it has (up to a second of
+  what was said meanwhile is lost). A kept turn that isn't one to
+  answer (`VoiceText.keptTurnAnswered`: no words, fillers alone, a nod
+  over the reply) starts no reply and tells the mind nothing
+  (`muted not answered words=N`). An error from the mind while muted
+  for a reply mutes the call as ever at once, as the reply would have
+  (it used to leave the call thinking, the mute never carried out), and
+  unmuting drops only the mute owed after the reply: a call-back the
+  reply armed stays armed. A click on the titlebar or the menu is
+  marked `unmute by=click` now, as the card's is. The call always hears
+  back about the turn: it has a deadline of its own, 1.5 s from the
+  press (`VoiceText.mutedTurnDeadline`, half a second past
+  recognition's), at which it is handed on as it is whatever its wait
+  does, and a turn forgotten or thrown away as echo while it ends calls
+  back as not handed on, so a mute it should become is never lost.
 - **What is said muted is never heard** (2026-12-12, after the owner's
   fifth call). Recognition runs on while muted or asleep, for the wake
   phrase, and the turn that was open when the card unmuted went on:
@@ -2018,9 +2046,12 @@ events file beside the recording for the voice's sound (over it the gate
 takes -32 dBFS), the pause setting, the language and the buffer length,
 and says how many of the call's own gate changes its gate found within
 0.06 s, with the call's own turn ends. `--pause` replays another setting.
-In full mode it also takes the call's `mute`, `sleep`, `unmute by=card`
-and `wake by=card` events and has the listener forget what it heard at
-each, as the call does (2026-12-12); a turn that ends while muted or
+In full mode it also takes the call's `mute`, `sleep`, `unmute by=click`
+and `wake by=click` events (`by=card` before 2026-12-13, when the
+titlebar's and the menu's clicks were marked so too) and has the
+listener forget what it heard at each, as the call does (2026-12-12),
+and a `heard kept why=mute` ends the turn at once as the call has it
+(`endTurnNow`); a turn that ends while muted or
 asleep is printed as heard then, which the call ignores unless it holds
 the wake phrase.
 
@@ -3237,11 +3268,15 @@ for the user.
 **The rule** (`VoiceText.FaintWords`, `VoiceListener.isFromAfar`): words
 that come with the gate shut, whose loudest window from
 `UserLevel.wordsSlack` before them to `wordsSlackAfter` after is at or
-under the gate's opening level as it stands less 8 dB, are faint: nobody's
-at the Mac. They join no turn, start none, hold no pause or reply and
+under the opening level that knows the user less 8 dB, are faint:
+nobody's at the Mac. That level is the user's less 17 dB once three
+turns are in, as "The gate knows the user" (above) sets it; while
+`gateKnowsTheUser` only watches, as it has since 2026-12-12, the gate
+itself opens at the fixed -42 (-32 over the voice) and the line follows
+the watching gate's level, which is learned all the same. They join no turn, start none, hold no pause or reply and
 stop no voice; the turn's timing line counts them (`faint N`), the events
 mark each lot (`level faint peak= highest= user= voice=on|off words=
-from= to=`), and the log says `level: faint words with the gate shut
+stop=yes|no from= to=`, `stop` whether they ask the voice to stop), and the log says `level: faint words with the gate shut
 dropped` with the same numbers, never the words. For every recogniser,
 over the voice or not, and whether `gateKnowsTheUser` acts or not. The
 line:
@@ -3249,7 +3284,7 @@ line:
 | | Voice quiet | Over the voice |
 | --- | --- | --- |
 | The user's level not known yet | -50 (the fixed -42, less 8) | -40 (-32, less 8) |
-| Known, -20 | -45 (-37, less 8) | -40 |
+| Known, -20 | -45 (the watching gate's -37, less 8) | -40 |
 | Known, loud (-10) | -38 (the ceiling -30, less 8) | -38 |
 
 Over the voice means the words come while it plays and their sound

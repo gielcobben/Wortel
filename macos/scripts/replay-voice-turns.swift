@@ -182,10 +182,12 @@ struct Events {
     /// The call's own Smart Turn judgements (`smart p=` lines).
     var smart: [(at: Double, probability: Int)] = []
     /// Muting, sleeping and coming back: `mute`, `sleep`, `unmute by=`,
-    /// `wake by=`. `forgets` is the word `VoiceListener.forgetHeard` is
-    /// called with then, nil for a wake by voice (the wake phrase's own
-    /// rule keeps only what follows it); `quiet` whether the call is muted
-    /// or asleep after it.
+    /// `wake by=`, and `heard kept why=mute` (muted with words in hand:
+    /// that turn ends at once and is answered with the mic muted). `forgets`
+    /// is the word `VoiceListener.forgetHeard` is called with then, nil for
+    /// a wake by voice (the wake phrase's own rule keeps only what follows
+    /// it), "kept" for `endTurnNow`; `quiet` whether the call is muted or
+    /// asleep after it.
     var quiet: [(at: Double, forgets: String?, quiet: Bool)] = []
 
     init(_ text: String) {
@@ -212,6 +214,7 @@ struct Events {
             case "turn end": turns.append(TurnEnd(at: at, kind: values["kind"] ?? "?", words: values["words"].flatMap(Int.init)))
             case "smart": if let p = values["p"].flatMap(Int.init) { smart.append((at, p)) }
             case "mute": quiet.append((at, "mute", true))
+            case "heard kept": if values["why"] == "mute" { quiet.append((at, "kept", true)) }
             case "sleep": quiet.append((at, "sleep", true))
             case "unmute": quiet.append((at, values["by"] == "voice" ? nil : "unmute", false))
             case "wake": quiet.append((at, values["by"] == "voice" ? nil : "wake", false))
@@ -647,7 +650,11 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
                 // has it do (`VoiceCall.goToSleep`, `backFromTheCard`).
                 while nextQuiet < events.quiet.count, events.quiet[nextQuiet].at <= start {
                     if let why = events.quiet[nextQuiet].forgets {
-                        DispatchQueue.main.async { MainActor.assumeIsolated { listener.forgetHeard(why) } }
+                        DispatchQueue.main.async {
+                            MainActor.assumeIsolated {
+                                if why == "kept" { listener.endTurnNow { _ in } } else { listener.forgetHeard(why) }
+                            }
+                        }
                     }
                     nextQuiet += 1
                 }

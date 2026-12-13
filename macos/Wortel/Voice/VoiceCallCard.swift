@@ -1050,8 +1050,6 @@ final class VoiceCallCard {
         CGFloat(min(1, max(0, (db + 55) / 40)))
     }
 
-    /// The call's state, and whether its sleep is a mute: the same state
-    /// with its own look (`VoiceText.Quiet`).
     /// Muted for a reply (`VoiceCall.muting`): the mic lit, said to
     /// VoiceOver as a mute is.
     func showMutedForReply(_ on: Bool) {
@@ -1060,6 +1058,8 @@ final class VoiceCallCard {
         if on { announce(VoiceText.quietAnnouncement(.muted), priority: .low) }
     }
 
+    /// The call's state, and whether its sleep is a mute: the same state
+    /// with its own look (`VoiceText.Quiet`).
     func show(state: VoiceCall.State, muted: Bool = false) {
         let muted = state == .sleeping && muted
         let was = model.quietLook

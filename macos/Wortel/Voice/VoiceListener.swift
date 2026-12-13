@@ -375,6 +375,14 @@ final class VoiceListener {
     /// The call was muted with words in hand (`endTurnNow`): told whether
     /// a turn was handed on, once the turn has ended.
     private var endingNow: ((Bool) -> Void)?
+    /// Where in the fed audio mute was pressed with words in hand
+    /// (`endTurnNow`): every result past it is dropped
+    /// (`VoiceText.pastMute`) until the call is unmuted, asleep or muted
+    /// as ever (`forgetHeard`).
+    private var mutedAt: Double?
+    /// The latest the turn ending for a mute is handed on, whatever its
+    /// wait for recognition does (`VoiceText.mutedTurnDeadline`).
+    private var endingDeadline: DispatchWorkItem?
     private var catchUps = 0
     private var catchUpLimit: DispatchWorkItem?
     /// The short wait after `finalize` returned (`VoiceText.finalizeGrace`).
@@ -932,11 +940,14 @@ final class VoiceListener {
     /// (`VoiceText.FaintWords`): their loudest window, from
     /// `UserLevel.wordsSlack` before the result's range (recognition
     /// places a final's words late) to `UserLevel.wordsSlackAfter` after
-    /// it, at or under the gate's opening level less 8 dB. They are
-    /// nobody's at the Mac and are dropped, whatever `gateKnowsTheUser`
-    /// says; only while asleep, where the wake rule alone judges, are they
-    /// kept (`keepsFaintWords`). A guess's range is its whole stretch, so a
-    /// stretch with any of the user's own speech in it is never faint.
+    /// it, at or under the opening level that knows the user less 8 dB.
+    /// They are nobody's at the Mac and are dropped, whatever
+    /// `gateKnowsTheUser` says; only while asleep, where the wake rule
+    /// alone judges, are they kept (`keepsFaintWords`). No exception for
+    /// words that ask the voice to stop: the voice's own echo saying one
+    /// would stop it. A guess's range is its whole stretch, so a stretch
+    /// with any of the user's own speech in it is never faint; a faint
+    /// final still ends its stretch, as one of no words (`received`).
     ///
     /// Then, with the voice quiet (or come while it plays, for sound that
     /// was over before it began: the other voice's last word in that call
@@ -974,8 +985,9 @@ final class VoiceListener {
                 let highest = Int(VoiceText.FaintWords.highest(userLevel: userLevel.level, overVoice: overVoice).rounded())
                 let peak = Int(level.peak.rounded()), voice = overVoice ? "on" : "off"
                 let user = userLevel.level.map { String(Int($0.rounded())) } ?? "-"
-                mark(String(format: "level faint peak=%d highest=%d user=%@ voice=%@ words=%d from=%.3f to=%.3f", peak, highest,
-                            user, voice, count, start, end))
+                let stop = VoiceText.asksToStop(VoiceText.words(text)) ? "yes" : "no"
+                mark(String(format: "level faint peak=%d highest=%d user=%@ voice=%@ words=%d stop=%@ from=%.3f to=%.3f", peak, highest,
+                            user, voice, count, stop, start, end))
                 VoiceAudio.log.notice("level: faint words with the gate shut dropped, peak \(peak, privacy: .public) dBFS, faint at \(highest, privacy: .public) dBFS or under, the user's level \(user, privacy: .public) dBFS, over the voice \(voice, privacy: .public) (\(count, privacy: .public) words)")
             }
             timing.faint += 1
@@ -1128,7 +1140,12 @@ final class VoiceListener {
     /// stretch still open, is dropped as it comes (`VoiceText.heardBefore`).
     /// `why` is a fixed word: mute, sleep, unmute or wake.
     func forgetHeard(_ why: String) {
+        // A turn ending for a mute ends here, with nothing handed on: its
+        // caller hears back, once whatever forgot it has finished.
+        if let ending = endingNow { DispatchQueue.main.async { ending(false) } }
         endingNow = nil
+        endingDeadline?.cancel()
+        mutedAt = nil
         let count = VoiceText.words(currentTurn).count
         mark("heard dropped why=\(why) words=\(count)")
         VoiceAudio.log.notice("turn: what was heard up to the \(why, privacy: .public) is dropped (\(count, privacy: .public) words)")
@@ -1156,7 +1173,9 @@ final class VoiceListener {
     /// Forget the words heard so far: they
     /// were the voice's own, heard back (`VoiceText.isEcho`).
     func discardHeard() {
+        if let ending = endingNow { DispatchQueue.main.async { ending(false) } }
         endingNow = nil
+        endingDeadline?.cancel()
         timing.echoDrops += 1
         mark("echo dropped words=\(VoiceText.words(currentTurn).count)")
         VoiceAudio.log.notice("timing: \(VoiceText.words(self.currentTurn).count, privacy: .public) words dropped as echo \(self.timing.sinceGate(), privacy: .public) after the gate opened")
@@ -1277,6 +1296,9 @@ final class VoiceListener {
             wordsSinceClose = VoiceText.words(currentTurn).count
         }
         onTalkingChanged?(nowTalking)
+        // Muted with words in hand: the turn ends at the press, and sound
+        // after it neither carries it on nor starts a pause.
+        if endingNow != nil { return }
         if nowTalking {
             // Smart Turn hears the turn from its first sound; the pause it
             // judged is over, the user went on.
@@ -1332,17 +1354,27 @@ final class VoiceListener {
             timing.lateDropped += 1
             return
         }
+        // Said after mute was pressed with words in hand: never the call's,
+        // in the turn being ended or after it.
+        if let cut = mutedAt, VoiceText.pastMute(cut: cut, start: start, end: end) {
+            timing.lateDropped += 1
+            return
+        }
         // Someone else's words, far under the user's level: not this turn's,
         // and no turn of their own (2026-12-12: words from across the room,
         // heard with the gate shut, went into the owner's turn).
-        if isFromAfar(full, start: start, end: end) { return }
-        if !full.isEmpty { wordResults += 1 }
+        // A final of such words still ends its stretch, as one of no words:
+        // a guess of the stretch from before may stand in the turn.
+        let afar = isFromAfar(full, start: start, end: end)
+        if afar, !result.isFinal { return }
+        let said = afar ? "" : full
+        if !said.isEmpty { wordResults += 1 }
         // Nothing of this turn's own yet, but perhaps a guess of the stretch
         // this result ends.
         let nothingBefore = heard.parts.isEmpty
         let text: String
         var late = false
-        switch heard.take(isFinal: result.isFinal, from: start, to: end, text: full, lateMayJoin: lateMayJoin) {
+        switch heard.take(isFinal: result.isFinal, from: start, to: end, text: said, lateMayJoin: lateMayJoin) {
         case .late:
             // Late words for audio already handed on in a turn.
             timing.lateDropped += 1
@@ -1390,6 +1422,14 @@ final class VoiceListener {
         logEchoResult(result, words: VoiceText.words(text).count, turnStart: wordsStart)
         if !text.isEmpty { logShutLevel(start: start, end: end) }
         guard !talking else { return }
+        // Muted with words in hand: the turn ends at the press, whatever
+        // comes; only its wait for recognition can end it.
+        if endingNow != nil {
+            if let wait = catchingUp, catchUpGrace != nil, result.isFinal, heard.open == nil {
+                caughtUp(id: wait.id, end: .caughtUp)
+            }
+            return
+        }
         if late, nothingBefore, heard.guess.isEmpty {
             // The last turn's own words, and nothing new: it ended already,
             // so it is handed on again at once, whole.
@@ -1576,8 +1616,21 @@ final class VoiceListener {
         endingNow = done
         endTimer?.cancel()
         stopHolding()
+        wholeCheck?.cancel()
         let fed = fedSeconds
+        mutedAt = fed
         pauseFrom = fed
+        endingDeadline?.cancel()
+        let deadline = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.endingNow != nil else { return }
+                VoiceAudio.log.notice("turn: the turn ending for a mute reached its deadline, handed on as it is")
+                self.stopCatchingUp()
+                self.handOn()
+            }
+        }
+        endingDeadline = deadline
+        DispatchQueue.main.asyncAfter(deadline: .now() + VoiceText.mutedTurnDeadline, execute: deadline)
         // A wait already under way hands on when it ends (`caughtUp`).
         guard catchingUp == nil else { return }
         if fed > settledThrough { catchUp(through: fed) } else { handOn() }
@@ -1770,6 +1823,7 @@ final class VoiceListener {
     private func handOn() {
         let endedNow = endingNow
         endingNow = nil
+        endingDeadline?.cancel()
         var turn = currentTurn
         stopHolding()
         // A held turn the user closed with "that's it": sent without those

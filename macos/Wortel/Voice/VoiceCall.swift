@@ -100,6 +100,12 @@ final class VoiceCall {
     /// It was the last turn handed on: its late words, handed on again
     /// (`TurnEnd.late`), are the call's too.
     private var keptTurnLast = false
+    /// Unmuted while that turn was still ending: hearing starts again once
+    /// it has.
+    private var unmutedWhileEnding = false
+    /// Which mute's turn is ending: a call back from an earlier one (a
+    /// forgotten turn calls back a moment later) changes nothing.
+    private var keptTurnID = 0
 
     /// Muted, asleep, or neither.
     var quiet: VoiceText.Quiet? {
@@ -572,6 +578,8 @@ final class VoiceCall {
         guard state != .ended else { return panel.close() }
         VoiceAudio.log.notice("call: ended by \(by.description, privacy: .public), \(self.state.rawValue, privacy: .public)")
         state = .ended
+        muting = false
+        keptTurnPending = false
         confirmInterruption?.cancel()
         abandonSpeculation(.ended)
         logReply("ended")
@@ -660,6 +668,8 @@ final class VoiceCall {
         }
         panel.show(state: .ended)
         panel.failed(message)
+        muting = false
+        keptTurnPending = false
         confirmInterruption?.cancel()
         abandonSpeculation(.failed)
         logReply("ended")
@@ -832,6 +842,15 @@ final class VoiceCall {
             if self.speculation != nil {
                 VoiceAudio.log.notice("speculation: the mind answered it with an error")
                 return self.abandonSpeculation(.error)
+            }
+            // Muted for a reply: that reply won't come, so the call is muted
+            // as ever now, as it would have been after it (the owed sleep
+            // would otherwise never come, and the call stay thinking).
+            if self.muting {
+                VoiceAudio.log.notice("mind: an error while muted for a reply, shown, not said, muted now")
+                self.panel.status("Claude ran into a problem", detail: message, for: 6)
+                self.quietNow(muted: true)
+                return
             }
             // Muted or asleep, it is shown and not said, and the call stays
             // quiet: it said it aloud and set the call listening, which
@@ -1245,6 +1264,14 @@ final class VoiceCall {
             if thrownAsEcho { deliverUpdates() }
             return
         }
+        // The turn kept at a mute and not one to answer (no words, fillers,
+        // a nod over the reply): no reply begins and the mind is told
+        // nothing; it is muted as any mute (`keptTurnEnded`).
+        if answersMute, !VoiceText.keptTurnAnswered(turn, overReply: speaker.isInReply || speaker.isGivingWay) {
+            listener.mark("muted not answered words=\(VoiceText.words(turn).count)")
+            brain.turnDropped()
+            return
+        }
         // No words: never an answer, a nod or a turn of its own.
         if VoiceText.words(turn).isEmpty { return turnOfNoWords(end: end) }
         if state == .thinking {
@@ -1297,7 +1324,9 @@ final class VoiceCall {
         brain.userSaid(told, state: sessionState())
         listener.turnWasTheUsers()
         // Muted once this reply is over, as a break asked for out loud is.
-        if answersMute { setAfterSpeaking(.sleep, noted: "(the user muted the call)") }
+        // Unless an error from the mind, said at once (a stopped process),
+        // has muted it already.
+        if answersMute, muting { setAfterSpeaking(.sleep, noted: "(the user muted the call)") }
     }
 
     /// A turn of fillers alone (`VoiceText.onlyFillers`): the listener held
@@ -2270,7 +2299,12 @@ final class VoiceCall {
         dropAfterSpeaking()
         muting = true
         keptTurnPending = true
-        listener.endTurnNow { [weak self] handed in self?.keptTurnEnded(handed: handed) }
+        keptTurnID += 1
+        let id = keptTurnID
+        listener.endTurnNow { [weak self] handed in
+            guard let self, self.keptTurnID == id else { return }
+            self.keptTurnEnded(handed: handed)
+        }
     }
 
     /// The turn in hand at the mute has ended (`turnEnded` has had it). Sent
@@ -2279,6 +2313,10 @@ final class VoiceCall {
     /// any mute.
     private func keptTurnEnded(handed: Bool) {
         keptTurnPending = false
+        if unmutedWhileEnding {
+            unmutedWhileEnding = false
+            listener.forgetHeard("unmute")
+        }
         guard muting, state != .ended, afterSpeaking != .sleep else { return }
         VoiceAudio.log.notice("turn: the words in hand at the mute weren't a turn to answer (handed on: \(handed ? "yes" : "no", privacy: .public)), muted as ever")
         quietNow(muted: true)
@@ -2293,10 +2331,14 @@ final class VoiceCall {
             // on: hearing again from now, the reply untouched. What was
             // said meanwhile is dropped, unless the turn is still ending.
             muting = false
-            dropAfterSpeaking()
-            if !keptTurnPending { listener.forgetHeard("unmute") }
+            // Only the mute owed after the reply goes: a call-back the
+            // reply armed stays armed.
+            if afterSpeaking == .sleep { dropAfterSpeaking() }
+            // Hearing again from now; with the turn still ending, from
+            // when it has (`keptTurnEnded`), so its last words are in it.
+            if keptTurnPending { unmutedWhileEnding = true } else { listener.forgetHeard("unmute") }
             VoiceAudio.log.notice("sleep: unmuted from the card during the reply")
-            listener.mark("unmute by=card")
+            listener.mark("unmute by=click")
             record.append(.init(at: Date(), who: .user, text: "(the user unmuted the call)"))
             panel.status(VoiceText.backStatus(from: .muted), for: 2)
             return
@@ -2332,6 +2374,8 @@ final class VoiceCall {
         // A reply to the words before a mute goes too: the moon over it.
         muting = false
         keptTurnPending = false
+        keptTurnID += 1
+        unmutedWhileEnding = false
         dropAfterSpeaking()
         // Nothing of a speculation was heard: thrown away, not interrupted.
         abandonSpeculation(.sleep)
@@ -2370,8 +2414,11 @@ final class VoiceCall {
         // Set before the state, so the card is never asleep-looking first.
         self.muted = muted
         state = .sleeping
-        // Muted for a reply until now: muted as ever from here.
+        // Muted for a reply until now: muted as ever from here, and a turn
+        // still ending for that mute is done with.
         muting = false
+        keptTurnPending = false
+        keptTurnID += 1
         showQuiet()
     }
 
@@ -2411,7 +2458,7 @@ final class VoiceCall {
     private func wake(byVoice: Bool) {
         guard let quiet else { return }
         let how = byVoice ? "by voice" : "from the card"
-        let by = byVoice ? "voice" : "card"
+        let by = byVoice ? "voice" : "click"
         if quiet == .muted {
             VoiceAudio.log.notice("sleep: unmuted \(how, privacy: .public)")
             listener.mark("unmute by=\(by)")

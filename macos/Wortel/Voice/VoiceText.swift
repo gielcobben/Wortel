@@ -1180,6 +1180,36 @@ enum VoiceText {
     /// for an answer that can't come.
     static let mutedTurnNote = "(The user muted the call after saying this: they hear your reply, but you can't hear them until they unmute, so don't ask them anything now.)"
 
+    /// Muted with words in hand: whether a result is past the press of mute
+    /// (`cut`, in the fed audio) and so never the call's. It is when its
+    /// audio began at the press or after, or when it runs on past the
+    /// press: a guess read during the wait for the turn's last words covers
+    /// the stretch from its start to then, words said after the press
+    /// included, and the final the wait asks for (`finalize(through:)`
+    /// at the press) ends at it. `heardSlack` either way, for
+    /// recognition's own placing. From the press until the call is
+    /// unmuted, put to sleep or muted as ever (`VoiceListener.forgetHeard`),
+    /// whatever arrives when: so nothing said after the press reaches the
+    /// mind, in the turn kept or as its late words.
+    static func pastMute(cut: Double, start: Double, end: Double) -> Bool {
+        start >= cut - heardSlack || end > cut + heardSlack
+    }
+
+    /// The latest a turn ending for a mute is handed on: its wait for
+    /// recognition ends by `recognitionLag`, and this is the call's own
+    /// promise past it, so the caller always hears back (a change of
+    /// device, say, could end the wait without a word).
+    static let mutedTurnDeadline: TimeInterval = recognitionLag + 0.5
+
+    /// Whether the turn in hand at a mute is one to answer: words, not only
+    /// fillers, and over a reply not a backchannel (`takesTurn`). One that
+    /// isn't begins no reply and tells the mind nothing; the call is muted
+    /// as any mute (`VoiceCall.keptTurnEnded`).
+    static func keptTurnAnswered(_ turn: String, overReply: Bool) -> Bool {
+        guard !words(turn).isEmpty, !onlyFillers(turn) else { return false }
+        return !overReply || takesTurn(turn)
+    }
+
     /// The titlebar's call button and the menu bar's item, one toggle each:
     /// awake, to sleep; muted, unmuted; asleep, awake.
     static func toggleStep(quiet: Quiet?) -> QuietStep {
@@ -2601,11 +2631,14 @@ enum VoiceText {
     /// no gate opening stopped the voice. Nemotron and Whisper wrote
     /// nothing there.
     ///
-    /// "Far under" is the gate's own opening level as it stands, less
-    /// `under`: with the voice quiet `Gate.talkingLevel`, or the user's
-    /// level less `UserLevel.margin` once known (as the gate takes it,
-    /// never under -42 or over -30); over the voice the higher of that and
-    /// `Gate.talkingLevelOverVoice`. It is judged on the loudest 20 ms
+    /// "Far under" is the opening level that knows the user, less `under`:
+    /// with the voice quiet `Gate.talkingLevel`, or the user's level less
+    /// `UserLevel.margin` once known (never under -42 or over -30); over
+    /// the voice the higher of that and `Gate.talkingLevelOverVoice`. It is
+    /// the gate's own while `VoiceListener.gateKnowsTheUser` acts; while it
+    /// only watches (since 2026-12-12) the gate opens at its fixed levels
+    /// and this is the watching gate's, still learned from the user's
+    /// turns. It is judged on the loudest 20 ms
     /// window from `UserLevel.wordsSlack` before the words to
     /// `wordsSlackAfter` after them (`Levels.around`), not the gate's test,
     /// so words with any of the user's speech near them are never faint.
@@ -2623,7 +2656,8 @@ enum VoiceText {
         /// all nine, was faint.
         static let under: Float = 8
 
-        /// The gate's opening level, as `Gate.step` takes it.
+        /// The opening level that knows the user, as `Gate.step` would
+        /// take it as its floor.
         static func opening(userLevel: Float?, overVoice: Bool) -> Float {
             let quiet = userLevel.map { max(Gate.talkingLevel, min(UserLevel.ceiling, $0 - UserLevel.margin)) } ?? Gate.talkingLevel
             return overVoice ? max(Gate.talkingLevelOverVoice, quiet) : quiet

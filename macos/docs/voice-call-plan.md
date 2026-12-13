@@ -283,7 +283,7 @@ a call). With Record This Call on and the log open:
 7. With the history open, mute and unmute: it stays open. Move and resize
    the card while muted: nothing different.
 8. After the call, the recording's events file has `mute` and `unmute
-   by=card` or `by=voice`, and `sleep` where the moon turned a mute into
+   by=click` (`by=card` before 2026-12-13) or `by=voice`, and `sleep` where the moon turned a mute into
    a sleep.
 
 **After the third and fourth calls** (built 2026-12-12, the rules tested

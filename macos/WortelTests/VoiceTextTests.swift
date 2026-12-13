@@ -1082,8 +1082,8 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(user.floor, VoiceText.UserLevel.ceiling)
     }
 
-    /// Faint words: at or under the gate's opening level as it stands,
-    /// less 8 dB, the user's level known or not, the voice playing or not.
+    /// Faint words: at or under the opening level that knows the user
+    /// (the watching gate's while `gateKnowsTheUser` is off), less 8 dB, the user's level known or not, the voice playing or not.
     func testFaintWords() {
         typealias Faint = VoiceText.FaintWords
         // Not known yet, the voice quiet: the fixed opening level, -42,
@@ -1091,7 +1091,8 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(Faint.highest(userLevel: nil, overVoice: false), -50)
         XCTAssertTrue(Faint.isFaint(peak: -50, userLevel: nil, overVoice: false))
         XCTAssertFalse(Faint.isFaint(peak: -49, userLevel: nil, overVoice: false))
-        // Known at -20: the gate opens from -37, so faint at -45 or under.
+        // Known at -20: the gate that knows the user opens from -37, so
+        // faint at -45 or under.
         XCTAssertEqual(Faint.highest(userLevel: -20, overVoice: false), -45)
         XCTAssertTrue(Faint.isFaint(peak: -45, userLevel: -20, overVoice: false))
         XCTAssertFalse(Faint.isFaint(peak: -44, userLevel: -20, overVoice: false))
@@ -3283,8 +3284,6 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.parakeetLanguages, VoiceText.nemotronLanguages)
     }
 
-    /// A stretch Parakeet found no words in keeps its last second; one with
-    /// words is kept whole.
     /// A mute from the card with the user's words in hand answers them;
     /// with none, the voice speaking or not, it is as it always was, and
     /// so is the moon, words or not. Back from a mute or a sleep keeps
@@ -3312,6 +3311,46 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(note.contains("don't ask"))
     }
 
+    /// Muted with words in hand at 10.0 s of the fed audio: nothing whose
+    /// sound began at the press or after, or runs on past it, is the
+    /// call's, whatever arrives when.
+    func testNothingSaidAfterTheMuteIsTheCalls() {
+        // The turn's own words, guess or final, and its late final.
+        XCTAssertFalse(VoiceText.pastMute(cut: 10, start: 4, end: 9.6))
+        XCTAssertFalse(VoiceText.pastMute(cut: 10, start: 4, end: 10))
+        // The final the wait asks for, placed a hair past the press.
+        XCTAssertFalse(VoiceText.pastMute(cut: 10, start: 4, end: 10.04))
+        // Room talk after the press, in a stretch of its own: a guess
+        // during the wait, a final after it, late, during the reply.
+        XCTAssertTrue(VoiceText.pastMute(cut: 10, start: 10.2, end: 11))
+        XCTAssertTrue(VoiceText.pastMute(cut: 10, start: 10, end: 10.3))
+        XCTAssertTrue(VoiceText.pastMute(cut: 10, start: 30, end: 32))
+        // A guess of the turn's stretch read during the wait: it runs on
+        // into what was said after the press.
+        XCTAssertTrue(VoiceText.pastMute(cut: 10, start: 4, end: 10.6))
+        // Begun just before the press, by recognition's placing: past it.
+        XCTAssertTrue(VoiceText.pastMute(cut: 10, start: 9.97, end: 10.5))
+    }
+
+    /// The turn kept at a mute is answered only when it is one: words, not
+    /// fillers alone, and over a reply not a backchannel.
+    func testAKeptTurnIsAnsweredOnlyWhenItIsOne() {
+        XCTAssertTrue(VoiceText.keptTurnAnswered("Can you check the build first", overReply: false))
+        XCTAssertTrue(VoiceText.keptTurnAnswered("Can you check the build first", overReply: true))
+        XCTAssertFalse(VoiceText.keptTurnAnswered("", overReply: false))
+        XCTAssertFalse(VoiceText.keptTurnAnswered(".", overReply: false))
+        XCTAssertFalse(VoiceText.keptTurnAnswered("Um, so", overReply: false))
+        XCTAssertFalse(VoiceText.keptTurnAnswered("Yeah.", overReply: true))
+        XCTAssertTrue(VoiceText.keptTurnAnswered("Yeah.", overReply: false))
+    }
+
+    /// The turn kept at a mute is handed on by its own deadline, past the
+    /// longest wait for recognition, so the call always hears back.
+    func testTheKeptTurnHasADeadlinePastRecognitionsWait() {
+        XCTAssertGreaterThan(VoiceText.mutedTurnDeadline, VoiceText.recognitionLag)
+        XCTAssertLessThanOrEqual(VoiceText.mutedTurnDeadline, 2)
+    }
+
     /// A read of a word or two Parakeet isn't sure of is taken for sound
     /// (the voice's echo, a quiet room); a sure one, or a longer read,
     /// stands.
@@ -3328,6 +3367,8 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.parakeetHeard([]), [])
     }
 
+    /// A stretch Parakeet found no words in keeps its last second; one with
+    /// words is kept whole.
     func testParakeetLetsGoOfQuietBeforeWords() {
         XCTAssertEqual(VoiceText.parakeetDrop(count: 40_000, hasWords: false), 24_000)
         XCTAssertEqual(VoiceText.parakeetDrop(count: 12_000, hasWords: false), 0)

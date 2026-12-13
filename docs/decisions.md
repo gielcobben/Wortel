@@ -5440,12 +5440,22 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   A mute with nothing in hand, and the moon, are as before. Kept small:
   the owner plans to split mute (the mic only) from a pause later, and
   this doesn't build toward that.
+  2026-12-13, after a review: nothing said after the press reaches the
+  mind. The turn kept at a mute could carry on past it (the gate
+  opening, or a late final restarting its pause), and room talk could
+  ride in as its late words. Now every result whose sound began at the
+  press or runs past it is dropped until the call is unmuted, asleep or
+  muted as ever; a kept turn that isn't one to answer starts no reply;
+  an error from the mind mutes the call at once; unmuting keeps a
+  call-back the reply armed. The kept turn has a deadline of its own
+  (1.5 s), so the call always hears back about it.
 - **2026-12-13. Faint words with the gate shut are nobody's, for every
   recogniser.** In the owner's Dutch calls Parakeet wrote fillers, and
   whole made-up English phrases, out of the voice's echo and the room;
   turns of them, with no gate opening, stopped the voice. Words that come
-  with the gate shut whose loudest window is at or under the gate's
-  opening level less 8 dB (-45 with the user at -20, -50 before their
+  with the gate shut whose loudest window is at or under the opening
+  level that knows the user less 8 dB (the watching gate's: the gate
+  itself still opens at -42; -45 with the user at -20, -50 before their
   level is known, -40 over the voice) are now dropped: no turn, no held
   pause or reply, no stop, counted in fixed words. The from-afar test
   still skips the voice, as its echo would set the level; this one reads

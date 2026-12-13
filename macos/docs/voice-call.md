@@ -24,6 +24,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
+| The call's core | `Wortel/Voice/VoiceCallCore.swift` | Pure, tested (`VoiceCallCoreTests`): the call's phase, quiet, reply and what waits on them, as a value with its invariants. Not yet driving the call ("The call's core", below) |
 | The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the call's language as a pull-down with the call's menu, then the mute, sleep and hang-up buttons |
 
 Claude Code's results come in through `SessionManager.raiseReported`, the one
@@ -4023,6 +4024,100 @@ the last sound (median) and threw 28 speculations as revised.
 any use, with credit and a link to the licence, which
 `THIRD-PARTY-NOTICES.md` gives. FluidInference's conversion is tagged CC
 BY 4.0 too; its card's prose names FluidAudio's Apache 2.0, the code's.
+
+## The call's core (2026-12-13)
+
+The call is meant to be as solid as a phone call, and the reviews kept
+finding one kind of bug: a state that never clears. A card left on
+Thinking, a muted-for-reply the call can't leave, a hang-up carried out at
+the end of an unrelated reply, an update never told. `VoiceCallCore`
+(`Wortel/Voice/VoiceCallCore.swift`) is the first step against that: the
+decisions those states live in, as one value type that can be run against
+any sequence of events.
+
+**It doesn't drive the call yet.** `VoiceCall` is untouched and decides
+everything itself. The next steps run the core beside it, comparing the two
+after every handler and logging where they differ, then hand the decisions
+over one area at a time: the quiet, the reply's lifecycle, the updates, the
+end.
+
+**What it holds.** The phase (ringing, starting, listening, thinking,
+speaking, muted or asleep, ended), the reply in progress (its id, whether it
+is the mind's or one of the call's own lines, a speculation, done in the
+mind, held or ducked by a sound, a nod kept over it), muted-for-reply
+(waiting for the kept turn, or its reply playing), the hang-up or mute a
+reply asked for (tied to that reply's id), the count of updates waiting, the
+turn in hand's word count, the gate, whether the mind's process is alive, and
+five deadlines: the reply's watchdog, a sound's judgement, a speculation's
+limit, the kept turn's limit, and an update's look again. It sees shapes and
+counts, never words: a turn arrives already judged by `VoiceText`'s rules.
+Time is passed in, and a deadline fires as an event when the caller's clock
+reaches it. Every reply has an id, and an event about another one (a late
+result of an interrupted turn) is ignored.
+
+**What it does differently from `VoiceCall` today.** Each is pinned by a
+test named for it:
+
+- A reply that hears nothing from the mind or the voice for 30 s is given
+  up, and the voice says it is taking too long (S4, S5). There is no such
+  line in `VoiceText` yet; the step that hands the reply over adds it.
+- Muted for a reply, no sound, word or device touches the reply, and any end
+  of it (its finish, an error, the watchdog) leaves the call muted (S1, and
+  two of the five). The turn being kept at a mute has 4 s to be handed on,
+  then the call is muted without it.
+- The hang-up or mute a reply asked for belongs to that reply: taken back,
+  talked over, or stopped any way but its finish, it goes, and a call-back
+  is disarmed with it (S7). Unmuting during a muted reply calls off only the
+  mute, not a call-back the reply asked for.
+- Updates are looked at after every event: told as soon as the call is idle
+  and nothing could still be the user's words (S2, S3).
+- A mute or sleep clears "you cut in" (S6); the end clears everything.
+
+**The tests** (`WortelTests/VoiceCallCoreTests.swift`): each event in each
+state (one test per state, 142 cells), one test per past bug by
+its commit, one per suspect, and a random-sequence test. That one plays
+scripts of the person's, the room's, a device's and the sessions' doings
+against a small world that answers the core's effects as the mind, the
+voice and the listener would, late results of interrupted turns, a mind that
+hangs, a voice that never finishes and a kept turn never handed on
+included. After every event it checks the invariants (I1 to I17 in
+`voice-call-states.md`); after the script, the world goes quiet but for what
+it always delivers, and the call must come to rest (listening with nothing
+pending, muted, asleep, or ended) within 180 simulated seconds. A failure
+prints its seed, the invariant, and the script shrunk to the fewest acts that
+still fail, with every event and the state after it.
+
+The suite runs 20,000 sequences (about a second). The long run:
+
+```sh
+cd macos && TEST_RUNNER_VOICE_CORE_SEQUENCES=1000000 xcodebuild \
+  -project Wortel.xcodeproj -scheme WortelTests test \
+  -only-testing:WortelTests/VoiceCallCoreTests/testRandomSequences
+```
+
+`TEST_RUNNER_VOICE_CORE_FIRST_SEED` starts elsewhere, and
+`TEST_RUNNER_VOICE_CORE_SEED=n` replays one sequence and prints it. On
+2026-12-13: 100,000 sequences of up to 60 events (19 on average before the
+world goes quiet) in 4.3 s, and 1,000,000 in 44 s, no invariant broken and
+none stuck. The first long run did fail, at seed 2059, on the check itself:
+an update told once a wake by voice left the call idle is right, and I17
+now counts only the user's own words. Broken on purpose the way `VoiceCall`
+is (the device's duck over a muted reply, a muted reply's end not muting,
+the end leaving muted-for-reply set, an error keeping the reply's mute, a
+mute leaving "you cut in", a take-back keeping the hang-up, a call-off
+leaving the call-back armed, no look again for a held update), the random
+test caught each within the first 861 seeds (5 at the quickest), and the
+named test failed too.
+
+**Asked of the owner, modelled as today** (`// OWNER:` in the core): whether
+a mute or the moon during a call-back's goodbye should call the call-back
+off (today it does), and whether a goodbye cut by an error line should still
+hang up once the line has played (today it does; talked over, the core calls
+it off with the line).
+
+`voice-call-states.md` has the map the core was built from: every state
+variable, the events, what each does in each state, the invariants and the
+suspects, as `VoiceCall` was at 6402f2d5.
 
 ## What was measured
 

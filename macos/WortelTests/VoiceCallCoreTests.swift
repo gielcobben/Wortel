@@ -1,0 +1,1537 @@
+import XCTest
+
+/// The voice call's core (`VoiceCallCore`): each event in each state, the
+/// past bugs and the suspected ones each pinned by name, and random
+/// sequences of events checked against the invariants after every event,
+/// then left to settle. A failure here is a call stuck on Thinking, muted
+/// for good, or hanging up when nobody asked: heard, not seen.
+///
+/// The long run: `TEST_RUNNER_VOICE_CORE_SEQUENCES=100000 xcodebuild ...
+/// -only-testing:WortelTests/VoiceCallCoreTests/testRandomSequences test`
+/// (`docs/voice-call.md`, "The call's core").
+final class VoiceCallCoreTests: XCTestCase {
+
+    typealias Core = VoiceCallCore
+    typealias Event = VoiceCallCore.Event
+    typealias Effect = VoiceCallCore.Effect
+    typealias Turn = VoiceCallCore.Turn
+    typealias Words = VoiceCallCore.Words
+
+    // MARK: - A call driven by hand
+
+    /// A core with a clock, the last event's effects, and every invariant
+    /// broken so far (the state's, the effects', and the call-back armed
+    /// only while its goodbye is pending).
+    struct Call {
+        var core: Core
+        var now = 0.0
+        var effects: [Effect] = []
+        var problems: [Core.Invariant] = []
+        var armed = false
+
+        init(ringing: Bool = false) { core = Core(ringing: ringing) }
+
+        @discardableResult
+        mutating func on(_ event: Event, after: Double = 0.01) -> [Effect] {
+            now += after
+            let before = core
+            effects = core.handle(event, at: now)
+            problems += core.violations() + Core.violations(before: before, event: event, effects: effects)
+            for case .callback(let on) in effects { armed = on }
+            if armed, !ended, core.afterSpeaking?.action != .callBack { problems.append(.callBackArmedWithoutGoodbye) }
+            return effects
+        }
+
+        /// The deadline's time comes.
+        mutating func fire(_ deadline: Core.Deadline) {
+            guard let at = core.deadlines[deadline] else { return XCTFail("\(deadline) is not armed") }
+            now = max(now, at)
+            on(.deadline(deadline), after: 0)
+        }
+
+        /// The gate opens on `words`, and closes.
+        mutating func hear(_ words: Int) {
+            on(.gate(open: true))
+            on(.words(Words(inHand: words)))
+            on(.gate(open: false))
+        }
+
+        var id: Int { core.reply?.id ?? -1 }
+        var phase: Core.Phase { core.phase }
+        var ended: Bool { if case .ended = core.phase { true } else { false } }
+        func did(_ effect: Effect) -> Bool { effects.contains(effect) }
+        var sent: Effect.Message? {
+            for case .send(let message, _) in effects { return message }
+            return nil
+        }
+        var announced: Core.OwnLine? {
+            for case .voice(.announce(let line, _)) in effects { return line }
+            return nil
+        }
+    }
+
+    static func listening() -> Call {
+        var call = Call()
+        call.on(.connected)
+        return call
+    }
+
+    static func thinking() -> Call {
+        var call = listening()
+        call.hear(3)
+        call.on(.turn(Turn(words: 3)))
+        return call
+    }
+
+    static func speaking() -> Call {
+        var call = thinking()
+        call.on(.mindText(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        return call
+    }
+
+    static func asleep() -> Call {
+        var call = listening()
+        call.on(.press(.moon))
+        return call
+    }
+
+    static func muted() -> Call {
+        var call = listening()
+        call.on(.press(.mic))
+        return call
+    }
+
+    /// Muted with words in hand: the turn is ending.
+    static func awaitingTurn() -> Call {
+        var call = listening()
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 5)))
+        call.on(.press(.mic))
+        return call
+    }
+
+    /// The kept turn was sent: its reply is being thought of.
+    static func mutedReply() -> Call {
+        var call = awaitingTurn()
+        call.on(.turn(Turn(words: 5)))
+        return call
+    }
+
+    static func mutedReplySpeaking() -> Call {
+        var call = mutedReply()
+        call.on(.mindText(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        return call
+    }
+
+    static func ended() -> Call {
+        var call = listening()
+        call.on(.hangUp)
+        return call
+    }
+
+    /// The reply in progress is spoken to its end.
+    static func finish(_ call: inout Call, nodAnswers: Bool = false) {
+        let id = call.id
+        call.on(.mindDone(reply: id))
+        call.on(.voiceFinished(reply: id, nodAnswers: nodAnswers))
+    }
+
+    func testFixturesAreInTheirStates() {
+        XCTAssertEqual(Call(ringing: true).phase, .ringing)
+        XCTAssertEqual(Call().phase, .starting)
+        XCTAssertEqual(Self.listening().phase, .listening)
+        XCTAssertEqual(Self.thinking().phase, .thinking)
+        XCTAssertEqual(Self.speaking().phase, .speaking)
+        XCTAssertEqual(Self.asleep().phase, .quiet(.asleep))
+        XCTAssertEqual(Self.muted().phase, .quiet(.muted))
+        XCTAssertEqual(Self.awaitingTurn().core.mutedForReply, .awaitingTurn)
+        XCTAssertEqual(Self.mutedReply().core.mutedForReply, .replying(lateMayJoin: true))
+        XCTAssertEqual(Self.mutedReplySpeaking().phase, .speaking)
+        XCTAssertEqual(Self.ended().phase, .ended(.hungUp))
+        for call in [Self.listening(), Self.thinking(), Self.speaking(), Self.asleep(), Self.muted(),
+                     Self.awaitingTurn(), Self.mutedReply(), Self.mutedReplySpeaking(), Self.ended()] {
+            XCTAssertEqual(call.problems, [])
+        }
+    }
+
+    // MARK: - Each event in each state
+
+    /// `cell` runs `event` on a copy of `call` and checks the phase after it
+    /// and that no invariant broke; `check` looks at the rest.
+    private func cell(_ name: String, _ call: Call, _ event: Event, phase: Core.Phase? = nil,
+                      line: UInt = #line, _ check: (Call) -> Void = { _ in }) {
+        var call = call
+        call.on(event)
+        if let phase { XCTAssertEqual(call.phase, phase, name, line: line) }
+        XCTAssertEqual(call.problems, [], name, line: line)
+        check(call)
+    }
+
+    func testRinging() {
+        let ringing = Call(ringing: true)
+        cell("answer", ringing, .answer, phase: .starting)
+        cell("decline", ringing, .hangUp, phase: .ended(.hungUp))
+        cell("the ring runs out", ringing, .ringRanOut, phase: .ended(.missed))
+        cell("the mind stops", ringing, .mindGone, phase: .ended(.missed))
+        cell("it can't start", ringing, .startFailed, phase: .ended(.missed))
+        for event: Event in [.press(.mic), .press(.moon), .toggle, .update, .connected, .gate(open: true),
+                             .turn(Turn(words: 2)), .device(.began), .speculate] {
+            cell("\(event) is nothing", ringing, event, phase: .ringing) { XCTAssertEqual($0.effects, []) }
+        }
+    }
+
+    func testStarting() {
+        let starting = Call()
+        cell("connected", starting, .connected, phase: .listening)
+        cell("it can't start", starting, .startFailed, phase: .ended(.failed))
+        cell("hung up", starting, .hangUp, phase: .ended(.hungUp))
+        cell("a press is nothing", starting, .press(.mic), phase: .starting) { XCTAssertEqual($0.effects, []) }
+        cell("an update waits", starting, .update, phase: .starting) { XCTAssertEqual($0.core.pendingUpdates, 1) }
+        var dead = starting
+        dead.on(.mindGone)
+        cell("the mind stopped while it prepared", dead, .connected, phase: .ended(.failed))
+    }
+
+    func testListening() {
+        let listening = Self.listening()
+        var inHand = listening
+        inHand.hear(3)
+        cell("a turn is sent", inHand, .turn(Turn(words: 3)), phase: .thinking) {
+            XCTAssertEqual($0.sent, .turn(mutedNote: false, trailedOff: false))
+            XCTAssertTrue($0.did(.voice(.beginReply($0.id))))
+        }
+        cell("a trailed-off turn says so", inHand, .turn(Turn(words: 3, trailedOff: true)), phase: .thinking) {
+            XCTAssertEqual($0.sent, .turn(mutedNote: false, trailedOff: true))
+        }
+        cell("an echo turn is dropped", inHand, .turn(Turn(words: 3, echo: true)), phase: .listening) {
+            XCTAssertNil($0.sent)
+            XCTAssertTrue($0.did(.mind(.turnDropped)))
+        }
+        cell("fillers alone are dropped", inHand, .turn(Turn(words: 1, fillersOnly: true)), phase: .listening) {
+            XCTAssertNil($0.sent)
+        }
+        cell("no words are dropped", inHand, .turn(Turn(words: 0)), phase: .listening) { XCTAssertNil($0.sent) }
+        cell("echo words are discarded", listening, .words(Words(inHand: 2, echo: true)), phase: .listening) {
+            XCTAssertTrue($0.did(.ears(.discard)))
+            XCTAssertNil($0.core.heard)
+        }
+        cell("a sound is nothing", listening, .gate(open: true), phase: .listening) { XCTAssertEqual($0.effects, []) }
+        cell("mic with nothing in hand mutes", listening, .press(.mic), phase: .quiet(.muted)) {
+            XCTAssertTrue($0.did(.ears(.forget)))
+        }
+        cell("mic with words in hand ends the turn", inHand, .press(.mic), phase: .listening) {
+            XCTAssertEqual($0.core.mutedForReply, .awaitingTurn)
+            XCTAssertTrue($0.did(.ears(.endTurnNow)))
+            XCTAssertNotNil($0.core.deadlines.keptTurn)
+        }
+        cell("moon with words in hand sleeps", inHand, .press(.moon), phase: .quiet(.asleep))
+        cell("moon sleeps", listening, .press(.moon), phase: .quiet(.asleep))
+        cell("the toggle sleeps", listening, .toggle, phase: .quiet(.asleep))
+        cell("an update is told", listening, .update, phase: .thinking) { XCTAssertEqual($0.sent, .update) }
+        cell("a speculation is held and sent", inHand, .speculate, phase: .listening) {
+            XCTAssertEqual($0.core.reply?.speculative, true)
+            XCTAssertTrue($0.did(.voice(.hold)))
+            XCTAssertNotNil($0.sent)
+        }
+        cell("no speculation on nothing", listening, .speculate, phase: .listening) { XCTAssertNil($0.core.reply) }
+        cell("the mind stopping is said", listening, .mindGone, phase: .listening) {
+            XCTAssertEqual($0.announced, .stopped)
+        }
+        cell("a device change cuts", listening, .device(.began), phase: .listening) {
+            XCTAssertTrue($0.did(.voice(.cut)))
+            XCTAssertTrue($0.did(.ears(.cut)))
+        }
+        cell("the microphone back", listening, .device(.microphoneBack), phase: .listening) {
+            XCTAssertTrue($0.did(.ears(.carryOn)))
+        }
+        cell("the device done", listening, .device(.done), phase: .listening) {
+            XCTAssertTrue($0.did(.voice(.carryOn)))
+        }
+        cell("the device failed", listening, .device(.failed), phase: .ended(.failed))
+        cell("hung up", listening, .hangUp, phase: .ended(.hungUp))
+        cell("card replaced", listening, .cardReplaced, phase: .ended(.replaced))
+        cell("a stale result is nothing", listening, .mindDone(reply: 99), phase: .listening) {
+            XCTAssertEqual($0.effects, [])
+        }
+    }
+
+    func testThinking() {
+        let thinking = Self.thinking()
+        let id = thinking.id
+        cell("a sound holds the reply", thinking, .gate(open: true), phase: .thinking) {
+            XCTAssertTrue($0.did(.voice(.hold)))
+            XCTAssertNotNil($0.core.deadlines.confirm)
+        }
+        var held = thinking
+        held.on(.gate(open: true))
+        cell("words take a held reply back", held, .words(Words(inHand: 1)), phase: .listening) {
+            XCTAssertTrue($0.did(.mind(.dropReply)))
+            XCTAssertTrue($0.core.cutInThisTurn)
+        }
+        cell("a turn takes it back and goes", thinking, .turn(Turn(words: 2)), phase: .thinking) {
+            XCTAssertTrue($0.did(.mind(.dropReply)))
+            XCTAssertNotNil($0.sent)
+            XCTAssertNotEqual($0.id, id)
+        }
+        cell("text re-arms the watchdog", thinking, .mindText(reply: id), phase: .thinking) {
+            XCTAssertEqual($0.core.deadlines.reply, $0.now + Core.replyLimit)
+        }
+        cell("a tool starting re-arms it", thinking, .mindToolStarting(reply: id), phase: .thinking) {
+            XCTAssertEqual($0.core.deadlines.reply, $0.now + Core.replyLimit)
+        }
+        cell("first audio speaks", thinking, .voiceAudible(reply: id), phase: .speaking)
+        cell("the mind done finishes the voice", thinking, .mindDone(reply: id), phase: .thinking) {
+            XCTAssertTrue($0.did(.voice(.finishReply(id))))
+        }
+        var done = thinking
+        done.on(.mindDone(reply: id))
+        cell("a reply with nothing said ends", done, .voiceFinished(reply: id, nodAnswers: false), phase: .listening)
+        cell("an error is said", thinking, .mindError(reply: id), phase: .listening) {
+            XCTAssertEqual($0.announced, .error)
+            XCTAssertTrue($0.did(.voice(.stop)))
+        }
+        cell("the mind stopping is said", thinking, .mindGone, phase: .listening) {
+            XCTAssertEqual($0.announced, .stopped)
+        }
+        cell("mic mutes and stops it", thinking, .press(.mic), phase: .quiet(.muted)) {
+            XCTAssertTrue($0.did(.mind(.interrupt)))
+            XCTAssertTrue($0.did(.voice(.stop)))
+        }
+        cell("moon sleeps and stops it", thinking, .press(.moon), phase: .quiet(.asleep))
+        cell("an update waits for the reply", thinking, .update, phase: .thinking) {
+            XCTAssertEqual($0.core.pendingUpdates, 1)
+            XCTAssertNil($0.sent)
+        }
+        cell("a device done doesn't duck", thinking, .device(.done), phase: .thinking) {
+            XCTAssertFalse($0.did(.voice(.duck)))
+        }
+        cell("sleep tool waits for the end", thinking, .mindTool(.sleep, reply: id), phase: .thinking) {
+            XCTAssertEqual($0.core.afterSpeaking, .init(action: .sleep, reply: id))
+        }
+        cell("call-back tool arms", thinking, .mindTool(.callBack, reply: id), phase: .thinking) {
+            XCTAssertTrue($0.did(.callback(armed: true)))
+        }
+        cell("end_call hangs up at once", thinking, .mindTool(.endCall, reply: id), phase: .ended(.tool))
+        cell("stay_quiet changes nothing", thinking, .mindTool(.stayQuiet, reply: id), phase: .thinking)
+        cell("a stale tool is refused", thinking, .mindTool(.endCall, reply: id - 1), phase: .thinking)
+        var late = thinking
+        late.now += Core.replyLimit
+        cell("the watchdog gives up", late, .deadline(.reply), phase: .listening) {
+            XCTAssertEqual($0.announced, .tooSlow)
+            XCTAssertTrue($0.did(.mind(.cancel)))
+            XCTAssertTrue($0.did(.count(.replyWatchdog)))
+        }
+    }
+
+    func testSpeaking() {
+        let speaking = Self.speaking()
+        let id = speaking.id
+        cell("a sound ducks", speaking, .gate(open: true), phase: .speaking) { XCTAssertTrue($0.did(.voice(.duck))) }
+        var ducked = speaking
+        ducked.on(.gate(open: true))
+        cell("words that take the turn stop it", ducked, .words(Words(inHand: 3, takesTurn: true)), phase: .listening) {
+            XCTAssertTrue($0.did(.mind(.interrupt)))
+            XCTAssertTrue($0.core.cutInThisTurn)
+        }
+        cell("a backchannel doesn't", ducked, .words(Words(inHand: 1)), phase: .speaking) {
+            XCTAssertFalse($0.did(.voice(.stop)))
+        }
+        cell("gate shut, a stop that passes", speaking, .words(Words(inHand: 1, takesTurn: true, stopsUngated: true)),
+             phase: .listening)
+        cell("gate shut, one that doesn't", speaking, .words(Words(inHand: 2, takesTurn: true)), phase: .speaking)
+        var inHand = speaking
+        inHand.hear(4)
+        cell("a turn over it interrupts and goes", inHand, .turn(Turn(words: 4)), phase: .thinking) {
+            XCTAssertTrue($0.did(.mind(.interrupt)))
+            XCTAssertNotNil($0.sent)
+        }
+        cell("a backchannel turn is a nod", inHand, .turn(Turn(words: 1, takesTurn: false)), phase: .speaking) {
+            XCTAssertEqual($0.core.reply?.nod, true)
+            XCTAssertTrue($0.did(.voice(.resume)))
+        }
+        cell("the voice can't finish before the mind", speaking, .voiceFinished(reply: id, nodAnswers: false),
+             phase: .speaking)
+        var done = speaking
+        // Past the time a last sound's words could still come.
+        done.now += 2
+        done.on(.mindDone(reply: id))
+        cell("spoken to the end", done, .voiceFinished(reply: id, nodAnswers: false), phase: .listening)
+        cell("an update may break in", done, .update, phase: .speaking) {
+            XCTAssertTrue($0.did(.voice(.considerBreakingIn)))
+        }
+        var breaking = done
+        breaking.on(.update)
+        cell("and does at the sentence's end", breaking, .breakPoint(reply: id), phase: .thinking) {
+            XCTAssertTrue($0.did(.voice(.stopQuietly)))
+            XCTAssertTrue($0.did(.mind(.brokeIn)))
+            XCTAssertEqual($0.sent, .update)
+        }
+        var talking = speaking
+        talking.on(.gate(open: true))
+        talking.fire(.confirm)
+        talking.on(.device(.began))
+        cell("the user talking as the voice comes back ducks it", talking, .device(.done), phase: .speaking) {
+            XCTAssertTrue($0.did(.voice(.duck)))
+        }
+        cell("mic mutes and stops it", speaking, .press(.mic), phase: .quiet(.muted)) {
+            XCTAssertTrue($0.did(.mind(.interrupt)))
+        }
+        var quietAgain = ducked
+        quietAgain.on(.gate(open: false))
+        quietAgain.now += 1.5
+        cell("quiet with nothing said resumes", quietAgain, .deadline(.confirm), phase: .speaking) {
+            XCTAssertTrue($0.did(.voice(.resume)))
+        }
+    }
+
+    func testAsleep() {
+        let asleep = Self.asleep()
+        cell("a turn without the phrase is nothing", asleep, .turn(Turn(words: 4)), phase: .quiet(.asleep)) {
+            XCTAssertNil($0.sent)
+        }
+        cell("the phrase and more is sent", asleep, .turn(Turn(words: 4, wakes: true)), phase: .thinking) {
+            XCTAssertEqual($0.sent, .wakeTurn)
+        }
+        cell("the phrase alone is answered here", asleep, .turn(Turn(words: 2, wakes: true, restAfterWake: false)),
+             phase: .listening) { XCTAssertEqual($0.announced, .here) }
+        cell("the phrase in a final wakes at once", asleep, .words(Words(inHand: 2, wakes: true)), phase: .listening) {
+            XCTAssertTrue($0.core.wokeThisTurn)
+        }
+        cell("mic wakes it, and it says so", asleep, .press(.mic), phase: .listening) {
+            XCTAssertTrue($0.did(.ears(.forget)))
+            XCTAssertEqual($0.announced, .here)
+        }
+        cell("moon wakes it", asleep, .press(.moon), phase: .listening)
+        cell("the toggle wakes it", asleep, .toggle, phase: .listening)
+        cell("an update wakes it to be told", asleep, .update, phase: .thinking) {
+            XCTAssertTrue($0.did(.ears(.forget)))
+            XCTAssertEqual($0.sent, .update)
+        }
+        cell("the mind stopping is not said", asleep, .mindGone, phase: .quiet(.asleep)) {
+            XCTAssertNil($0.announced)
+        }
+        cell("a sound is nothing", asleep, .gate(open: true), phase: .quiet(.asleep)) { XCTAssertEqual($0.effects, []) }
+        cell("a speculation is not started", asleep, .speculate, phase: .quiet(.asleep)) { XCTAssertNil($0.core.reply) }
+    }
+
+    func testMuted() {
+        let muted = Self.muted()
+        cell("a turn without the phrase is nothing", muted, .turn(Turn(words: 4)), phase: .quiet(.muted)) {
+            XCTAssertNil($0.sent)
+        }
+        cell("mic unmutes, saying nothing", muted, .press(.mic), phase: .listening) {
+            XCTAssertTrue($0.did(.ears(.forget)))
+            XCTAssertNil($0.announced)
+        }
+        cell("moon makes it a sleep", muted, .press(.moon), phase: .quiet(.asleep)) { XCTAssertEqual($0.effects, []) }
+        cell("the toggle unmutes", muted, .toggle, phase: .listening)
+        cell("an update is held", muted, .update, phase: .quiet(.muted)) {
+            XCTAssertEqual($0.core.pendingUpdates, 1)
+            XCTAssertNil($0.sent)
+        }
+        cell("the phrase unmutes", muted, .words(Words(inHand: 2, wakes: true)), phase: .listening)
+        cell("the mind stopping is not said", muted, .mindGone, phase: .quiet(.muted)) { XCTAssertNil($0.announced) }
+        var held = muted
+        held.on(.update)
+        cell("held updates are told on unmuting", held, .press(.mic), phase: .thinking) {
+            XCTAssertEqual($0.sent, .update)
+        }
+    }
+
+    func testMutedForReplyAwaitingTheTurn() {
+        let awaiting = Self.awaitingTurn()
+        cell("the kept turn is sent with the note", awaiting, .turn(Turn(words: 5)), phase: .thinking) {
+            XCTAssertEqual($0.sent, .turn(mutedNote: true, trailedOff: false))
+            XCTAssertEqual($0.core.mutedForReply, .replying(lateMayJoin: true))
+        }
+        cell("an echo kept turn mutes", awaiting, .turn(Turn(words: 5, echo: true)), phase: .quiet(.muted))
+        cell("handed on with nothing mutes", awaiting, .keptTurnEnded, phase: .quiet(.muted))
+        var late = awaiting
+        late.now += Core.keptTurnLimit
+        cell("never handed on, it mutes anyway", late, .deadline(.keptTurn), phase: .quiet(.muted)) {
+            XCTAssertTrue($0.did(.count(.keptTurnLost)))
+        }
+        cell("a sound is ignored", awaiting, .gate(open: true), phase: .listening) { XCTAssertEqual($0.effects, []) }
+        cell("words are ignored", awaiting, .words(Words(inHand: 9, takesTurn: true)), phase: .listening) {
+            XCTAssertEqual($0.effects, [])
+        }
+        cell("mic unmutes, the turn still ending", awaiting, .press(.mic), phase: .listening) {
+            XCTAssertNil($0.core.mutedForReply)
+            XCTAssertFalse($0.did(.ears(.forget)))
+        }
+        cell("moon sleeps", awaiting, .press(.moon), phase: .quiet(.asleep))
+    }
+
+    func testMutedForReplyReplying() {
+        let replying = Self.mutedReplySpeaking()
+        let id = replying.id
+        cell("a sound doesn't duck it", replying, .gate(open: true), phase: .speaking) { XCTAssertEqual($0.effects, []) }
+        cell("words don't stop it", replying, .words(Words(inHand: 3, takesTurn: true, stopsUngated: true)),
+             phase: .speaking) { XCTAssertEqual($0.effects, []) }
+        cell("a turn said meanwhile is nobody's", replying, .turn(Turn(words: 6)), phase: .speaking) {
+            XCTAssertEqual($0.effects, [])
+        }
+        cell("the kept turn's late words go whole", replying, .turn(Turn(words: 7, late: true)), phase: .thinking) {
+            XCTAssertTrue($0.did(.mind(.interrupt)))
+            XCTAssertEqual($0.sent, .turn(mutedNote: true, trailedOff: false))
+        }
+        var done = replying
+        done.on(.mindDone(reply: id))
+        cell("spoken to its end, muted", done, .voiceFinished(reply: id, nodAnswers: false), phase: .quiet(.muted)) {
+            XCTAssertNil($0.core.mutedForReply)
+        }
+        cell("an error mutes, not said", replying, .mindError(reply: id), phase: .quiet(.muted)) {
+            XCTAssertNil($0.announced)
+        }
+        cell("mic unmutes, the reply plays on", replying, .press(.mic), phase: .speaking) {
+            XCTAssertNil($0.core.mutedForReply)
+            XCTAssertTrue($0.did(.ears(.forget)))
+            XCTAssertFalse($0.did(.voice(.stop)))
+        }
+        cell("moon sleeps, the reply stopped", replying, .press(.moon), phase: .quiet(.asleep)) {
+            XCTAssertTrue($0.did(.voice(.stop)))
+        }
+        cell("an update is held", replying, .update, phase: .speaking) {
+            XCTAssertFalse($0.did(.voice(.considerBreakingIn)))
+        }
+        cell("hung up", replying, .hangUp, phase: .ended(.hungUp)) { XCTAssertNil($0.core.mutedForReply) }
+    }
+
+    func testEndedTakesNothing() {
+        let ended = Self.ended()
+        let events: [Event] = [.press(.mic), .press(.moon), .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut,
+                               .gate(open: true), .words(Words(inHand: 2, takesTurn: true)), .turn(Turn(words: 3)),
+                               .keptTurnEnded, .speculate, .mindText(reply: 1), .mindToolStarting(reply: 1),
+                               .mindTool(.endCall, reply: 1), .mindDone(reply: 1), .mindError(reply: 1), .mindGone,
+                               .voiceAudible(reply: 1), .voicePlayed(reply: 1),
+                               .voiceFinished(reply: 1, nodAnswers: true), .breakPoint(reply: 1), .device(.began),
+                               .device(.failed), .update, .connected, .startFailed, .deadline(.reply)]
+        for event in events {
+            cell("\(event)", ended, event, phase: .ended(.hungUp)) { XCTAssertEqual($0.effects, []) }
+        }
+    }
+
+    // MARK: - Past bugs, each by its commit
+
+    /// 7ae06c61: a taken-back reply's `sleep` or `call_back_when_done`
+    /// still muted or hung up.
+    func testTakenBackReplyDoesNotHangUp_7ae06c61() {
+        var call = Self.thinking()
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 2)))
+        XCTAssertTrue(call.did(.callback(armed: false)))
+        XCTAssertNil(call.core.afterSpeaking)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// 7ae06c61: a cough while thinking dropped the reply for good.
+    func testCoughWhileThinkingHoldsAndPlays_7ae06c61() {
+        var call = Self.thinking()
+        let id = call.id
+        call.on(.gate(open: true))
+        call.on(.gate(open: false))
+        call.fire(.confirm)
+        XCTAssertTrue(call.did(.voice(.release)))
+        XCTAssertEqual(call.core.reply?.id, id)
+        call.on(.mindText(reply: id))
+        call.on(.voiceAudible(reply: id))
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// 8a7a538b: a call-back called off by talking over its goodbye stayed
+    /// armed.
+    func testTalkedOverGoodbyeDisarms_8a7a538b() {
+        var call = Self.speaking()
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.mindDone(reply: call.id))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 3, takesTurn: true)))
+        XCTAssertTrue(call.did(.callback(armed: false)))
+        XCTAssertFalse(call.armed)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// 8a7a538b: a held reply with nothing to play ended its hold and hung
+    /// up in the middle of the user's sound.
+    func testHeldReplyDoesNotHangUpMidSound_8a7a538b() {
+        var call = Self.thinking()
+        let id = call.id
+        call.on(.mindTool(.callBack, reply: id))
+        call.on(.mindDone(reply: id))
+        call.on(.gate(open: true))
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .thinking, "nothing is carried out while held")
+        call.on(.gate(open: false))
+        call.fire(.confirm)
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// 8a7a538b: "yes" said while thinking, after an update, was dropped as
+    /// a backchannel.
+    func testYesWhileThinkingIsSent_8a7a538b() {
+        var call = Self.listening()
+        call.on(.update)
+        XCTAssertEqual(call.phase, .thinking)
+        call.on(.turn(Turn(words: 1, takesTurn: false)))
+        XCTAssertTrue(call.did(.mind(.dropReply)))
+        XCTAssertEqual(call.sent, .turn(mutedNote: false, trailedOff: false))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// 0e87c844: a mind that stopped while muted or asleep was said aloud
+    /// and woke the call.
+    func testErrorWhileQuietIsNotSaid_0e87c844() {
+        for start in [Self.asleep(), Self.muted()] {
+            var call = start
+            let phase = call.phase
+            call.on(.mindGone)
+            XCTAssertNil(call.announced)
+            XCTAssertEqual(call.phase, phase)
+            XCTAssertEqual(call.problems, [])
+        }
+    }
+
+    /// 0e87c844: a report during a call-back's goodbye was lost. The core's
+    /// part: the goodbye isn't broken in on, and the call ends as asked.
+    func testUpdateDuringCallBackGoodbye_0e87c844() {
+        var call = Self.speaking()
+        let id = call.id
+        call.on(.mindTool(.callBack, reply: id))
+        call.on(.mindDone(reply: id))
+        call.on(.update)
+        XCTAssertFalse(call.did(.voice(.considerBreakingIn)))
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed, "the call-back rings for the report")
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// b52dc7b2: a turn sent to a process that had stopped waited for ever.
+    func testTurnToAGoneMindDoesNotWait_b52dc7b2() {
+        var call = Self.listening()
+        call.on(.mindGone)
+        call.on(.voiceFinished(reply: call.id, nodAnswers: false))
+        call.hear(2)
+        call.on(.turn(Turn(words: 2)))
+        XCTAssertNil(call.sent)
+        XCTAssertEqual(call.announced, .stopped)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// b52dc7b2: put to sleep in a reply's gap, the mind wasn't told what
+    /// was heard.
+    func testSleepInAReplysGapTellsTheMind_b52dc7b2() {
+        var call = Self.speaking()
+        call.on(.press(.moon))
+        XCTAssertTrue(call.did(.mind(.interrupt)))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// b04500a3: a mute dropped the words in hand.
+    func testMuteAnswersTheWordsInHand_b04500a3() {
+        var call = Self.awaitingTurn()
+        call.on(.turn(Turn(words: 5)))
+        XCTAssertEqual(call.sent, .turn(mutedNote: true, trailedOff: false))
+        call.on(.mindText(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .quiet(.muted))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// 9c92958d: a turn of no words was kept as a nod, and sent as its
+    /// answer.
+    func testNoWordsIsNeverANod_9c92958d() {
+        var call = Self.speaking()
+        call.hear(0)
+        call.on(.turn(Turn(words: 0, takesTurn: false)))
+        XCTAssertEqual(call.core.reply?.nod, false)
+        Self.finish(&call, nodAnswers: true)
+        XCTAssertNil(call.sent)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// 0b5134f2: words said while muted were sent on the unmute.
+    func testUnmuteAndWakeForget_0b5134f2() {
+        var muted = Self.muted()
+        muted.on(.words(Words(inHand: 4)))
+        muted.on(.press(.mic))
+        XCTAssertTrue(muted.did(.ears(.forget)))
+        XCTAssertNil(muted.core.heard)
+        var asleep = Self.asleep()
+        asleep.on(.press(.moon))
+        XCTAssertTrue(asleep.did(.ears(.forget)))
+        var replying = Self.mutedReplySpeaking()
+        replying.on(.press(.mic))
+        XCTAssertTrue(replying.did(.ears(.forget)))
+    }
+
+    // MARK: - The five being fixed in VoiceCall
+
+    /// Words said after a mute joined the kept turn: here a turn said while
+    /// the muted reply plays is nobody's, and late words after it aren't
+    /// the kept turn's either.
+    func testWordsAfterAMuteDontJoinTheKeptTurn() {
+        var call = Self.mutedReplySpeaking()
+        call.on(.turn(Turn(words: 4)))
+        XCTAssertNil(call.sent)
+        call.on(.turn(Turn(words: 4, late: true)))
+        XCTAssertNil(call.sent)
+        XCTAssertEqual(call.core.mutedForReply, .replying(lateMayJoin: false))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// A mind error during the muted reply left the call muted-for-reply
+    /// with nothing to end it.
+    func testMindErrorDuringTheMutedReplyMutes() {
+        var call = Self.mutedReplySpeaking()
+        call.on(.mindError(reply: call.id))
+        XCTAssertEqual(call.phase, .quiet(.muted))
+        XCTAssertNil(call.core.mutedForReply)
+        XCTAssertNil(call.announced)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// The same with a dead mind, whose error comes inside the send, before
+    /// anything after it is set.
+    func testKeptTurnToADeadMindMutes() {
+        var call = Self.awaitingTurn()
+        call.on(.mindGone)
+        call.on(.turn(Turn(words: 5)))
+        XCTAssertEqual(call.phase, .quiet(.muted))
+        XCTAssertNil(call.core.mutedForReply)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Unmuting during the muted reply called off the call-back it had
+    /// asked for.
+    func testUnmuteDuringTheMutedReplyKeepsItsCallBack() {
+        var call = Self.mutedReplySpeaking()
+        let id = call.id
+        call.on(.mindTool(.callBack, reply: id))
+        call.on(.press(.mic))
+        XCTAssertFalse(call.did(.callback(armed: false)))
+        XCTAssertEqual(call.core.afterSpeaking?.action, .callBack)
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// `end` and `fail` left `muting` set.
+    func testEndAndFailClearTheMutedReply() {
+        for event: Event in [.hangUp, .device(.failed), .cardReplaced, .mindTool(.endCall, reply: 0)] {
+            var call = Self.mutedReplySpeaking()
+            let event = event == .mindTool(.endCall, reply: 0) ? .mindTool(.endCall, reply: call.id) : event
+            call.on(event)
+            XCTAssertTrue(call.ended, "\(event)")
+            XCTAssertNil(call.core.mutedForReply)
+            XCTAssertEqual(call.problems, [], "\(event)")
+        }
+    }
+
+    /// A faint final dropped before the kept turn was taken: the turn is
+    /// never handed on, and the mute still happens.
+    func testKeptTurnNeverHandedOnStillMutes() {
+        var call = Self.awaitingTurn()
+        call.fire(.keptTurn)
+        XCTAssertEqual(call.phase, .quiet(.muted))
+        XCTAssertEqual(call.problems, [])
+        var handedNothing = Self.awaitingTurn()
+        handedNothing.on(.keptTurnEnded)
+        XCTAssertEqual(handedNothing.phase, .quiet(.muted))
+    }
+
+    // MARK: - The suspects (S1 to S7)
+
+    /// S1: a device change during the muted reply ducked it, and could
+    /// strand the call muted-for-reply.
+    func testS1_DeviceChangeDoesNotTouchTheMutedReply() {
+        var call = Self.mutedReplySpeaking()
+        call.on(.gate(open: true))
+        call.on(.device(.began))
+        call.on(.device(.microphoneBack))
+        call.on(.device(.done))
+        XCTAssertFalse(call.did(.voice(.duck)))
+        XCTAssertNil(call.core.reply?.givingWay)
+        call.on(.words(Words(inHand: 6, takesTurn: true)))
+        XCTAssertEqual(call.phase, .speaking)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// S2: an update that came with a turn in hand was never told once the
+    /// turn was dropped.
+    func testS2_UpdateIsToldAfterADroppedTurn() {
+        var call = Self.listening()
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 0)))
+        call.on(.update)
+        XCTAssertNil(call.sent)
+        call.on(.gate(open: false))
+        call.on(.turn(Turn(words: 0)))
+        XCTAssertNotNil(call.core.deadlines.updateRetry, "words may still come: looked at again")
+        call.fire(.updateRetry)
+        XCTAssertEqual(call.sent, .update)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// S3: an update that came while the call was starting waited for the
+    /// first reply's end.
+    func testS3_UpdateWhileStartingIsToldAtConnect() {
+        var call = Call()
+        call.on(.update)
+        call.on(.connected)
+        XCTAssertEqual(call.sent, .update)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// S4: a mind turn had no deadline.
+    func testS4_StalledMindIsGivenUp() {
+        var call = Self.thinking()
+        call.fire(.reply)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.announced, .tooSlow)
+        XCTAssertTrue(call.did(.mind(.cancel)))
+        XCTAssertEqual(call.problems, [])
+        // Muted for a reply, it was a trap: only a press got out.
+        var muted = Self.mutedReply()
+        muted.fire(.reply)
+        XCTAssertEqual(muted.phase, .quiet(.muted))
+        XCTAssertEqual(muted.problems, [])
+    }
+
+    /// S5: a piece the engine never ended kept the reply in progress.
+    func testS5_VoiceThatNeverFinishesIsGivenUp() {
+        var call = Self.speaking()
+        call.on(.mindDone(reply: call.id))
+        call.fire(.reply)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertFalse(call.did(.mind(.cancel)), "the mind was done")
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// S6: a mute that cut the reply left "you cut in" for the first turn
+    /// back.
+    func testS6_MuteDoesNotLeaveACutIn() {
+        var call = Self.speaking()
+        call.on(.press(.mic))
+        XCTAssertFalse(call.core.cutInThisTurn)
+        call.on(.press(.mic))
+        call.hear(0)
+        call.on(.turn(Turn(words: 0)))
+        XCTAssertNil(call.sent, "a cough after the unmute is no turn")
+        XCTAssertEqual(call.problems, [])
+        // Cut in by words, then put to sleep before the turn ended.
+        var asleep = Self.speaking()
+        asleep.on(.gate(open: true))
+        asleep.on(.words(Words(inHand: 2, takesTurn: true)))
+        XCTAssertTrue(asleep.core.cutInThisTurn)
+        asleep.on(.press(.moon))
+        asleep.on(.press(.moon))
+        asleep.on(.voiceFinished(reply: asleep.id, nodAnswers: false))
+        asleep.hear(0)
+        asleep.on(.turn(Turn(words: 0)))
+        XCTAssertNil(asleep.sent)
+        XCTAssertEqual(asleep.problems, [])
+    }
+
+    /// S7: an error said aloud kept the reply's mute; talked over, it fired
+    /// at the end of the next reply.
+    func testS7_ErrorLineTalkedOverDropsTheMute() {
+        var call = Self.speaking()
+        call.on(.mindTool(.sleep, reply: call.id))
+        call.on(.mindError(reply: call.id))
+        XCTAssertEqual(call.announced, .error)
+        call.on(.voiceAudible(reply: call.id))
+        call.hear(3)
+        call.on(.turn(Turn(words: 3)))
+        XCTAssertNil(call.core.afterSpeaking)
+        call.on(.mindText(reply: call.id))
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .listening, "the next reply doesn't mute")
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// OWNER: an error line that cuts a goodbye and plays to its end still
+    /// carries the hang-up out, as today.
+    func testErrorLineLeftToPlayCarriesTheGoodbyeOut() {
+        var call = Self.speaking()
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.mindError(reply: call.id))
+        let line = call.id
+        call.on(.voiceAudible(reply: line))
+        call.on(.voiceFinished(reply: line, nodAnswers: false))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// OWNER: a mute during a call-back's goodbye calls the call-back off,
+    /// as today.
+    func testMuteDuringAGoodbyeCallsTheCallBackOff() {
+        var call = Self.speaking()
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.press(.mic))
+        XCTAssertTrue(call.did(.callback(armed: false)))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    // MARK: - Random sequences
+
+    /// Random calls, each a script of the person's, the room's, the
+    /// device's and the sessions' doings, played against a small world
+    /// that answers the core's effects as the mind, the voice and the
+    /// listener would: late results of interrupted turns included, a mind
+    /// that hangs, a voice that never finishes, a kept turn never handed
+    /// on. After every event the invariants are checked; after the script,
+    /// the world goes quiet but for what it always delivers (results,
+    /// finishes, deadlines) and the call must come to rest.
+    func testRandomSequences() {
+        let environment = ProcessInfo.processInfo.environment
+        if let one = environment["VOICE_CORE_SEED"].flatMap(UInt64.init) {
+            let run = Sim.run(Sim.script(seed: one), trace: true)
+            print(run.trace.joined(separator: "\n"))
+            if let failure = run.failure { XCTFail("seed \(one): \(failure)") }
+            return
+        }
+        let count = environment["VOICE_CORE_SEQUENCES"].flatMap(Int.init) ?? 20_000
+        let first = environment["VOICE_CORE_FIRST_SEED"].flatMap(UInt64.init) ?? 1
+        let started = Date()
+        var stats = Sim.Stats()
+        for seed in first..<first + UInt64(count) {
+            let script = Sim.script(seed: seed)
+            let run = Sim.run(script)
+            stats.add(run)
+            guard let failure = run.failure else { continue }
+            let shrunk = Sim.shrink(script, failure: failure)
+            let replay = Sim.run(shrunk, trace: true)
+            print("voice core: seed \(seed) failed: \(failure)")
+            print("voice core: shrunk to \(shrunk.acts.count) of \(script.acts.count) acts:")
+            print(replay.trace.joined(separator: "\n"))
+            return XCTFail("seed \(seed): \(failure), \(shrunk.acts.count) acts after shrinking (VOICE_CORE_SEED=\(seed) replays it)")
+        }
+        print("voice core: \(count) sequences from seed \(first) in \(String(format: "%.2f", Date().timeIntervalSince(started))) s, \(stats)")
+    }
+
+    /// The random sequences' world, and the shrinking.
+    enum Sim {
+        struct Rng {
+            var state: UInt64
+            init(_ seed: UInt64) { state = seed }
+            mutating func next() -> UInt64 {
+                state &+= 0x9E37_79B9_7F4A_7C15
+                var z = state
+                z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+                z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+                return z ^ (z >> 31)
+            }
+            mutating func unit() -> Double { Double(next() >> 11) / Double(UInt64(1) << 53) }
+            mutating func between(_ low: Double, _ high: Double) -> Double { low + (high - low) * unit() }
+            mutating func chance(_ p: Double) -> Bool { unit() < p }
+            mutating func int(_ range: ClosedRange<Int>) -> Int {
+                range.lowerBound + Int(next() % UInt64(range.count))
+            }
+        }
+
+        /// What the script can do: the person, the room, a device, the
+        /// sessions, the mind's process. Everything else is the world's
+        /// answer to the core.
+        enum Act: Equatable {
+            case press(VoiceText.QuietButton), toggle, answer, hangUp, cardReplaced
+            case gate(open: Bool)
+            case words(add: Int, echo: Bool, takesTurn: Bool, wakes: Bool, keeps: Bool, ungated: Bool)
+            case turn(Turn)
+            case speculate
+            case device(fails: Bool)
+            case update
+            case mindGone
+        }
+
+        struct Timed: Equatable {
+            var at: Double
+            var act: Act
+        }
+
+        struct Script: Equatable {
+            var seed: UInt64
+            var ringing: Bool
+            var acts: [Timed]
+        }
+
+        static let maxActs = 40
+        /// The script's part of a sequence ends at this many events, the
+        /// world's answers counted.
+        static let activeEvents = 60
+        /// How long the world is left to settle.
+        static let drain = 180.0
+
+        static func script(seed: UInt64) -> Script {
+            var rng = Rng(seed)
+            let ringing = rng.chance(0.25)
+            let count = rng.int(1...maxActs)
+            let pace = rng.between(0.1, 1.5)
+            var at = 0.0
+            var acts: [Timed] = []
+            for _ in 0..<count {
+                at += -log(1 - rng.unit()) * pace
+                acts.append(Timed(at: at, act: act(&rng)))
+            }
+            return Script(seed: seed, ringing: ringing, acts: acts)
+        }
+
+        static func act(_ rng: inout Rng) -> Act {
+            let r = rng.unit()
+            switch r {
+            case ..<0.14: return .gate(open: true)
+            case ..<0.27: return .gate(open: false)
+            case ..<0.46:
+                return .words(add: rng.int(0...4), echo: rng.chance(0.1), takesTurn: rng.chance(0.5),
+                              wakes: rng.chance(0.15), keeps: rng.chance(0.7), ungated: rng.chance(0.2))
+            case ..<0.60:
+                return .turn(Turn(words: 0, echo: rng.chance(0.08), fillersOnly: rng.chance(0.1),
+                                  takesTurn: rng.chance(0.7), late: rng.chance(0.15), wakes: rng.chance(0.25),
+                                  restAfterWake: rng.chance(0.6), matchesSpeculation: rng.chance(0.5),
+                                  trailedOff: rng.chance(0.05)))
+            case ..<0.65: return .speculate
+            case ..<0.71: return .press(.mic)
+            case ..<0.745: return .press(.moon)
+            case ..<0.765: return .toggle
+            case ..<0.772: return .hangUp
+            case ..<0.80: return .answer
+            case ..<0.803: return .cardReplaced
+            case ..<0.83: return .device(fails: rng.chance(0.15))
+            case ..<0.90: return .update
+            case ..<0.906: return .mindGone
+            default: return .gate(open: rng.chance(0.5))
+            }
+        }
+
+        enum Failure: Equatable, CustomStringConvertible {
+            case violation(Core.Invariant, after: String)
+            case stuck(String)
+            case livelock
+
+            /// What must stay the same while shrinking.
+            var kind: String {
+                switch self {
+                case .violation(let invariant, _): "violation \(invariant.rawValue)"
+                case .stuck(let phase): "stuck \(phase)"
+                case .livelock: "livelock"
+                }
+            }
+
+            var description: String {
+                switch self {
+                case .violation(let invariant, let after): "\(invariant.rawValue) after \(after)"
+                case .stuck(let state): "not at rest after the world went quiet: \(state)"
+                case .livelock: "more than 5000 events"
+                }
+            }
+        }
+
+        struct Run {
+            var failure: Failure?
+            var trace: [String] = []
+            var events = 0
+            var activeEvents = 0
+            var watchdogs = 0
+            var keptTurnsLost = 0
+            var end: String = ""
+            /// How often each situation worth reaching was reached.
+            var reached: [String: Int] = [:]
+        }
+
+        struct Stats: CustomStringConvertible {
+            var sequences = 0, events = 0, mostActive = 0, active = 0, watchdogs = 0, keptTurnsLost = 0
+            var ends: [String: Int] = [:]
+            var reached: [String: Int] = [:]
+
+            mutating func add(_ run: Run) {
+                sequences += 1
+                events += run.events
+                active += run.activeEvents
+                mostActive = max(mostActive, run.activeEvents)
+                watchdogs += run.watchdogs
+                keptTurnsLost += run.keptTurnsLost
+                ends[run.end, default: 0] += 1
+                for (what, count) in run.reached where count > 0 { reached[what, default: 0] += 1 }
+            }
+
+            var description: String {
+                let ends = self.ends.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+                let reached = self.reached.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+                return "\(events) events (\(active / max(sequences, 1)) a sequence before the drain, at most \(mostActive)), \(watchdogs) reply watchdogs, \(keptTurnsLost) kept turns lost; came to rest: \(ends); sequences that reached: \(reached)"
+            }
+        }
+
+        /// The world beside the core: the listener's turn in hand, the
+        /// mind's answers to each send, the voice's reply, a device's
+        /// switch, the call-back's arming.
+        struct World {
+            var core: Core
+            let seed: UInt64
+            var now = 0.0
+            var queue: [(at: Double, serial: Int, event: Event)] = []
+            var serial = 0
+            var inHand: Int?
+            var gateOpen = false
+            var mindAlive = true
+            var switching = false
+            var switches = 0
+            var keptTurns = 0
+            var armed = false
+            struct Voice {
+                var id: Int
+                var held = false
+                var ducked = false
+                var textCame = false
+                var finishRequested = false
+                var audibleScheduled = false
+                var finishScheduled = false
+                var stuck = false
+            }
+            var voice: Voice?
+            var run = Run()
+            var tracing = false
+
+            init(_ script: Script) {
+                core = Core(ringing: script.ringing)
+                seed = script.seed
+            }
+
+            /// A generator of its own for each reply, kept turn and switch,
+            /// so a shrunk script keeps each one's choices.
+            func rng(_ salt: UInt64, _ n: Int) -> Rng {
+                Rng(seed &* 0x2545_F491_4F6C_DD1D ^ salt &* 0x9E37_79B9_7F4A_7C15 ^ UInt64(n) &* 0xD1B5_4A32_D192_ED03)
+            }
+
+            mutating func schedule(_ event: Event, in delay: Double) {
+                serial += 1
+                queue.append((now + delay, serial, event))
+            }
+
+            /// The script's act, as the world turns it into an event; nil
+            /// when it can't happen now (a turn with nothing in hand).
+            mutating func event(for act: Act) -> Event? {
+                switch act {
+                case .press(let button): return .press(button)
+                case .toggle: return .toggle
+                case .answer: return .answer
+                case .hangUp: return .hangUp
+                case .cardReplaced: return .cardReplaced
+                case .gate(let open):
+                    guard open != gateOpen else { return nil }
+                    return .gate(open: open)
+                case .words(let add, let echo, let takesTurn, let wakes, let keeps, let ungated):
+                    return .words(Words(inHand: (inHand ?? 0) + add, echo: echo, takesTurn: takesTurn,
+                                        wakes: wakes, keepsSpeculation: keeps, stopsUngated: ungated))
+                case .turn(var turn):
+                    guard let inHand else { return nil }
+                    turn.words = inHand
+                    if inHand == 0 { turn.fillersOnly = false }
+                    return .turn(turn)
+                case .speculate:
+                    guard (inHand ?? 0) > 0 else { return nil }
+                    return .speculate
+                case .device(let fails):
+                    guard !switching else { return nil }
+                    switching = true
+                    switches += 1
+                    var rng = rng(3, switches)
+                    let back = rng.between(0.2, 1.5)
+                    schedule(.device(.microphoneBack), in: back)
+                    if rng.chance(0.2) { schedule(.device(.cutAgain), in: back + 0.1) }
+                    schedule(fails ? .device(.failed) : .device(.done), in: back + rng.between(0.1, fails ? 8 : 1.5))
+                    return .device(.began)
+                case .update: return .update
+                case .mindGone:
+                    guard mindAlive else { return nil }
+                    return .mindGone
+                }
+            }
+
+            /// Whether a scheduled event still can happen: a voice that was
+            /// stopped says nothing more, a process that exited nothing.
+            func stillHappens(_ event: Event) -> Bool {
+                switch event {
+                case .voiceAudible(let id):
+                    return voice.map { $0.id == id && !$0.held } ?? false
+                case .voicePlayed(let id), .breakPoint(let id):
+                    return voice?.id == id
+                case .voiceFinished(let id, _):
+                    return voice.map { $0.id == id && !$0.held && !$0.ducked } ?? false
+                case .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError:
+                    return mindAlive
+                case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate, .words, .turn,
+                     .keptTurnEnded, .speculate, .mindGone, .device, .update, .connected, .startFailed, .deadline:
+                    return true
+                }
+            }
+
+            /// A voice event that couldn't happen (held, ducked) is made again
+            /// at the release or the resume.
+            mutating func dropped(_ event: Event) {
+                switch event {
+                case .voiceFinished(let id, _): if voice?.id == id { voice?.finishScheduled = false }
+                case .voiceAudible(let id): if voice?.id == id { voice?.audibleScheduled = false }
+                default: break
+                }
+            }
+
+            mutating func deliver(_ event: Event) {
+                switch event {
+                case .gate(let open): gateOpen = open
+                case .words(let words): inHand = words.inHand
+                case .turn: inHand = nil
+                case .mindGone:
+                    mindAlive = false
+                    queue.removeAll {
+                        switch $0.event {
+                        case .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError: true
+                        default: false
+                        }
+                    }
+                case .device(.done), .device(.failed): switching = false
+                case .voiceFinished(let id, _):
+                    if voice?.id == id { voice?.finishScheduled = false }
+                default: break
+                }
+                let before = core
+                let effects = core.handle(event, at: now)
+                run.events += 1
+                note(before, event, effects)
+                for case .callback(let on) in effects { armed = on }
+                if tracing {
+                    run.trace.append(String(format: "t=%7.2f ", now) + Sim.describe(event) + "  -> " + Sim.describe(core)
+                                     + (effects.isEmpty ? "" : "  [" + effects.map(Sim.describe).joined(separator: ", ") + "]"))
+                }
+                var problems = core.violations() + Core.violations(before: before, event: event, effects: effects)
+                if armed, !ended, core.afterSpeaking?.action != .callBack { problems.append(.callBackArmedWithoutGoodbye) }
+                if let first = problems.first, run.failure == nil {
+                    run.failure = .violation(first, after: Sim.describe(event))
+                }
+                if case .mindText(let id) = event, voice?.id == id, mindAlive {
+                    voice?.textCame = true
+                    scheduleAudible()
+                }
+                if before.phase == .ringing, core.phase == .starting { connect() }
+                for effect in effects { react(effect) }
+            }
+
+            var ended: Bool { if case .ended = core.phase { true } else { false } }
+
+            mutating func note(_ before: Core, _ event: Event, _ effects: [Effect]) {
+                if case .replying = before.mutedForReply {
+                    run.reached["muted reply", default: 0] += 1
+                    if case .device(.done) = event, before.gateOpen { run.reached["device done over a muted reply", default: 0] += 1 }
+                    if case .mindError = event { run.reached["error in a muted reply", default: 0] += 1 }
+                    if case .turn(let turn) = event, turn.late { run.reached["late words of a muted turn", default: 0] += 1 }
+                }
+                if before.mutedForReply == .awaitingTurn { run.reached["muted, turn ending", default: 0] += 1 }
+                if before.afterSpeaking?.action == .callBack { run.reached["call-back goodbye", default: 0] += 1 }
+                if effects.contains(.mind(.dropReply)) { run.reached["taken back", default: 0] += 1 }
+                if effects.contains(.mind(.interrupt)) { run.reached["interrupted", default: 0] += 1 }
+                if effects.contains(.voice(.stopQuietly)) { run.reached["broke in", default: 0] += 1 }
+                if effects.contains(.voice(.release)), before.reply?.speculative == true { run.reached["speculation kept", default: 0] += 1 }
+                if effects.contains(.mind(.withdraw)) { run.reached["speculation thrown", default: 0] += 1 }
+                if case .send(.update, _)? = effects.first(where: { if case .send = $0 { true } else { false } }) {
+                    run.reached["update told", default: 0] += 1
+                }
+                for case .voice(.announce(let line, _)) in effects { run.reached["line \(line)", default: 0] += 1 }
+                if case .send(.noWords, _)? = effects.last { run.reached["no words sent", default: 0] += 1 }
+                if !before.mindAlive, effects.contains(where: { if case .voice(.beginReply) = $0 { true } else { false } }) {
+                    run.reached["turn to a gone mind", default: 0] += 1
+                }
+            }
+
+            /// The call's start: it connects, or fails.
+            mutating func connect() {
+                var rng = rng(4, 0)
+                schedule(rng.chance(0.03) ? .startFailed : .connected, in: rng.between(0.3, 2.5))
+            }
+
+            mutating func react(_ effect: Effect) {
+                switch effect {
+                case .send(_, let id):
+                    guard mindAlive else { return }
+                    answer(id)
+                case .mind:
+                    // A turn stopped still sends what was on its way: late
+                    // events of an interrupted turn reach the core.
+                    break
+                case .voice(let order):
+                    react(order)
+                case .ears(.endTurnNow):
+                    keptTurns += 1
+                    var rng = rng(5, keptTurns)
+                    // Never handed on: the gate kept open, or the turn
+                    // forgotten under it.
+                    guard !rng.chance(0.05) else { return }
+                    if let inHand {
+                        let turn = Turn(words: inHand, echo: rng.chance(0.05),
+                                        fillersOnly: inHand > 0 && rng.chance(0.1), takesTurn: rng.chance(0.8))
+                        let delay = rng.between(0.05, 1)
+                        schedule(.turn(turn), in: delay)
+                        schedule(.keptTurnEnded, in: delay + 0.01)
+                    } else {
+                        schedule(.keptTurnEnded, in: 0.05)
+                    }
+                case .ears(.forget), .ears(.discard):
+                    inHand = nil
+                    // A turn ending now is dropped with what was heard, and
+                    // its end never said (`VoiceListener.forgetHeard`).
+                    queue.removeAll {
+                        switch $0.event {
+                        case .turn, .keptTurnEnded: true
+                        default: false
+                        }
+                    }
+                case .ears(.cut), .ears(.carryOn):
+                    break
+                case .callback, .end, .count:
+                    break
+                }
+                if case .count(.replyWatchdog) = effect { run.watchdogs += 1 }
+                if case .count(.keptTurnLost) = effect { run.keptTurnsLost += 1 }
+            }
+
+            /// What the mind does with a message: text, maybe a tool, then
+            /// its result or an error; now and then nothing at all.
+            mutating func answer(_ id: Int) {
+                var rng = rng(1, id)
+                guard !rng.chance(0.02) else { return }
+                var at = rng.between(0.2, 1.5)
+                if !rng.chance(0.1) { schedule(.mindText(reply: id), in: at) }
+                let pick = rng.unit()
+                let tool: Core.Tool? = pick < 0.04 ? .sleep : pick < 0.08 ? .callBack : pick < 0.10 ? .endCall
+                    : pick < 0.13 ? .stayQuiet : pick < 0.25 ? .other : nil
+                if let tool {
+                    at += rng.between(0.1, 1.5)
+                    schedule(.mindToolStarting(reply: id), in: at)
+                    schedule(.mindTool(tool, reply: id), in: at + 0.05)
+                    if rng.chance(0.5) {
+                        at += 0.3
+                        schedule(.mindText(reply: id), in: at)
+                    }
+                }
+                at += rng.between(0.2, 2.5)
+                schedule(rng.chance(0.05) ? .mindError(reply: id) : .mindDone(reply: id), in: at)
+            }
+
+            mutating func react(_ order: Effect.VoiceOrder) {
+                switch order {
+                case .beginReply(let id):
+                    voice = Voice(id: id, stuck: stuck(id))
+                case .announce(_, let id):
+                    voice = Voice(id: id, textCame: true, finishRequested: true, stuck: stuck(id))
+                    scheduleAudible()
+                    scheduleFinish()
+                case .finishReply(let id):
+                    guard voice?.id == id else { return }
+                    voice?.finishRequested = true
+                    scheduleFinish()
+                case .hold:
+                    voice?.held = true
+                case .release:
+                    voice?.held = false
+                    scheduleAudible()
+                    scheduleFinish()
+                case .duck:
+                    voice?.ducked = true
+                case .resume:
+                    voice?.ducked = false
+                    scheduleFinish()
+                case .stop, .stopQuietly, .discard:
+                    voice = nil
+                case .cut, .carryOn:
+                    break
+                case .considerBreakingIn:
+                    guard let id = voice?.id else { return }
+                    var rng = rng(6, id)
+                    if rng.chance(0.6) { schedule(.breakPoint(reply: id), in: rng.between(0.2, 1.5)) }
+                }
+            }
+
+            /// A voice that never finishes this reply (S5).
+            func stuck(_ id: Int) -> Bool {
+                var rng = rng(2, id)
+                return rng.chance(0.02)
+            }
+
+            mutating func scheduleAudible() {
+                guard let voice, voice.textCame, !voice.held, !voice.audibleScheduled else { return }
+                self.voice?.audibleScheduled = true
+                var rng = rng(7, voice.id)
+                schedule(.voiceAudible(reply: voice.id), in: rng.between(0.1, 0.4))
+            }
+
+            mutating func scheduleFinish() {
+                guard let voice, voice.finishRequested, !voice.held, !voice.ducked, !voice.stuck,
+                      !voice.finishScheduled else { return }
+                self.voice?.finishScheduled = true
+                var rng = rng(8, voice.id &+ run.events)
+                let length = voice.textCame ? rng.between(0.5, 6) : 0.05
+                schedule(.voicePlayed(reply: voice.id), in: length / 2)
+                schedule(.voiceFinished(reply: voice.id, nodAnswers: rng.chance(0.3)), in: length)
+            }
+
+            /// The room falls silent: an open gate closes, and a turn in
+            /// hand ends, as the listener always ends one.
+            mutating func silence() {
+                if gateOpen { schedule(.gate(open: false), in: 0.2) }
+                if let inHand {
+                    var rng = rng(9, 0)
+                    schedule(.turn(Turn(words: inHand, fillersOnly: inHand > 0 && rng.chance(0.1),
+                                        takesTurn: rng.chance(0.8))), in: 0.8)
+                }
+            }
+        }
+
+        static func run(_ script: Script, trace: Bool = false) -> Run {
+            var world = World(script)
+            world.tracing = trace
+            if script.ringing {
+                world.schedule(.ringRanOut, in: 30)
+            } else {
+                world.connect()
+            }
+            var next = 0
+            var silenced = false
+            var endAt = Double.infinity
+            while world.run.failure == nil {
+                if !silenced, next >= script.acts.count || world.run.events >= activeEvents {
+                    silenced = true
+                    world.run.activeEvents = world.run.events
+                    world.silence()
+                    endAt = world.now + drain
+                }
+                let act = silenced ? nil : script.acts[next]
+                let queued = world.queue.indices.min { (world.queue[$0].at, world.queue[$0].serial) < (world.queue[$1].at, world.queue[$1].serial) }
+                let deadline = world.core.deadlines.next
+                var at = Double.infinity
+                var pick = 0
+                if let deadline, deadline.at < at { at = deadline.at; pick = 1 }
+                if let queued, world.queue[queued].at < at { at = world.queue[queued].at; pick = 2 }
+                if let act, act.at < at { at = act.at; pick = 3 }
+                guard pick != 0, at <= endAt else { break }
+                world.now = max(world.now, at)
+                switch pick {
+                case 1:
+                    world.deliver(.deadline(deadline!.deadline))
+                case 2:
+                    let event = world.queue.remove(at: queued!).event
+                    if world.stillHappens(event) { world.deliver(event) } else { world.dropped(event) }
+                default:
+                    next += 1
+                    if let event = world.event(for: act!.act) { world.deliver(event) }
+                }
+                if world.run.events > 5000 { world.run.failure = .livelock }
+            }
+            if world.run.failure == nil, !world.core.isAtRest { world.run.failure = .stuck(describe(world.core)) }
+            world.run.end = endWord(world.core.phase)
+            return world.run
+        }
+
+        /// Takes acts away while the same failure still happens: halves,
+        /// then quarters, down to one at a time.
+        static func shrink(_ script: Script, failure: Failure) -> Script {
+            var script = script
+            var chunk = max(script.acts.count / 2, 1)
+            while true {
+                var start = 0
+                var removed = false
+                while start < script.acts.count {
+                    var candidate = script
+                    candidate.acts.removeSubrange(start..<min(start + chunk, script.acts.count))
+                    if run(candidate).failure?.kind == failure.kind {
+                        script = candidate
+                        removed = true
+                    } else {
+                        start += chunk
+                    }
+                }
+                if chunk == 1, !removed { break }
+                if !removed { chunk = max(chunk / 2, 1) }
+            }
+            return script
+        }
+
+        static func endWord(_ phase: Core.Phase) -> String {
+            switch phase {
+            case .ended(let how): "ended \(how.rawValue)"
+            case .quiet(let quiet): quiet == .muted ? "muted" : "asleep"
+            case .listening: "listening"
+            case .ringing: "ringing"
+            case .starting: "starting"
+            case .thinking: "thinking"
+            case .speaking: "speaking"
+            }
+        }
+
+        static func describe(_ core: Core) -> String {
+            var parts = ["phase=\(endWord(core.phase))"]
+            if let reply = core.reply {
+                var flags: [String] = []
+                switch reply.kind {
+                case .mind: flags.append("mind")
+                case .ownLine(let line): flags.append("line \(line)")
+                }
+                if reply.speculative { flags.append("speculative") }
+                if reply.mindDone { flags.append("done") }
+                if reply.givingWay != nil { flags.append(reply.isHeld ? "held" : "ducked") }
+                if reply.nod { flags.append("nod") }
+                parts.append("reply=\(reply.id)(\(flags.joined(separator: ",")))")
+            }
+            if let muted = core.mutedForReply { parts.append("mutedForReply=\(muted)") }
+            if let after = core.afterSpeaking { parts.append("after=\(after.action)@\(after.reply)") }
+            if core.pendingUpdates > 0 { parts.append("updates=\(core.pendingUpdates)") }
+            if let heard = core.heard { parts.append("heard=\(heard)") }
+            if core.gateOpen { parts.append("gate") }
+            if core.cutInThisTurn { parts.append("cutIn") }
+            if !core.mindAlive { parts.append("mindGone") }
+            let armed = Core.Deadline.allCases.compactMap { deadline in
+                core.deadlines[deadline].map { "\(deadline)@" + String(format: "%.2f", $0) }
+            }
+            if !armed.isEmpty { parts.append("deadlines=" + armed.joined(separator: ",")) }
+            return parts.joined(separator: " ")
+        }
+
+        static func describe(_ event: Event) -> String {
+            switch event {
+            case .words(let words):
+                let flags = [words.echo ? "echo" : nil, words.takesTurn ? "takes" : nil, words.wakes ? "wakes" : nil,
+                             words.keepsSpeculation ? nil : "differs", words.stopsUngated ? "ungated" : nil]
+                return "words(\(words.inHand)\(flags.compactMap { $0 }.map { " " + $0 }.joined()))"
+            case .turn(let turn):
+                let flags = [turn.echo ? "echo" : nil, turn.fillersOnly ? "fillers" : nil, turn.takesTurn ? nil : "nod",
+                             turn.late ? "late" : nil, turn.wakes ? (turn.restAfterWake ? "wakes+" : "wakes") : nil,
+                             turn.matchesSpeculation ? "matches" : nil, turn.trailedOff ? "trailed" : nil]
+                return "turn(\(turn.words)\(flags.compactMap { $0 }.map { " " + $0 }.joined()))"
+            case .press(let button): return "press(\(button))"
+            case .deadline(let deadline): return "deadline(\(deadline))"
+            default:
+                return "\(event)"
+            }
+        }
+
+        static func describe(_ effect: Effect) -> String {
+            switch effect {
+            case .send(let message, let id): "send \(message) as \(id)"
+            case .mind(let order): "mind \(order)"
+            case .voice(let order): "voice \(order)"
+            case .ears(let order): "ears \(order)"
+            case .callback(let armed): armed ? "arm call-back" : "disarm call-back"
+            case .end(let how): "end \(how.rawValue)"
+            case .count(let counter): "count \(counter)"
+            }
+        }
+    }
+}

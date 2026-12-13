@@ -1,0 +1,1145 @@
+#if DEBUG
+import Foundation
+
+/// The voice call's decisions about its own state, as a value: the phase,
+/// the quiet (mute, sleep, muted for a reply), the reply in progress and
+/// its watchdog, the hang-up or mute a reply asked for, the call-back it
+/// arms, session updates waiting to be told, and the end. Pure, so every
+/// sequence of events can be run against it (`VoiceCallCoreTests`), and its
+/// invariants checked after each one (`violations`).
+///
+/// **It does not drive the call yet.** `VoiceCall` still decides all of
+/// this itself; the core is step 1 of making the call as solid as a phone
+/// call (`docs/voice-call.md`, "The call's core"). It describes what the
+/// call is meant to do, so where `VoiceCall` has a known defect (a state
+/// that never clears) the core does the right thing, and a test named for
+/// the defect pins it.
+///
+/// It sees shapes, never words: a turn or a batch of words arrives already
+/// judged by `VoiceText`'s rules, as counts and flags. Time is the `now`
+/// passed in; a deadline is a time in the state (`deadlines`), and fires as
+/// an event (`.deadline`) when the caller's clock reaches it. Every reply
+/// has an id, given out here and carried by the effects that start it and
+/// the events that report on it: an event about a reply that is no longer
+/// the one in progress (a late result of an interrupted turn) is ignored.
+///
+/// Left out of the sketch it was built from, as no invariant or effect
+/// needs them: whether the audio is switching (the device's events are
+/// acted on as they come, and the speaker defers its own finish),
+/// whether the call-back is armed (the effects say so; the tests track it),
+/// hearing being lost and found again (the card's, changes no decision),
+/// and separate arm and cancel effects for the deadlines (the caller reads
+/// `deadlines` after each event).
+struct VoiceCallCore: Equatable {
+
+    // MARK: Limits
+
+    /// No word from the mind or the voice about the reply in progress for
+    /// this long: given up (S4, S5). A first value: the mind's first text
+    /// comes in under a second and a tool's answer in a few; how long
+    /// `claude -p` itself waits on a stalled request is not known (U1).
+    static let replyLimit: Double = 30
+    /// How long a sound may hold or duck the reply before it plays on
+    /// (`VoiceCall.confirmBargeIn`'s `giveUpAt`).
+    static let giveUpAfter: Double = 4
+    /// How long the turn in hand at a mute may take to be handed on before
+    /// the call is muted without it. The listener's catch-up is a second at
+    /// most, but a gate that stays open keeps it waiting.
+    static let keptTurnLimit: Double = 4
+    /// The soonest an update held back for words still on their way is
+    /// looked at again (`VoiceCall.deliverUpdates`).
+    static let retryAtLeast: Double = 0.05
+
+    // MARK: State
+
+    enum End: String, Equatable {
+        /// The card's button, ⌃⌘T, the titlebar, End & Answer, or Decline.
+        case hungUp
+        /// The mind's `end_call`.
+        case tool
+        /// The goodbye of `call_back_when_done` was spoken.
+        case callBack
+        /// The call couldn't start or carry on (a device, the mind at start).
+        case failed
+        /// A ring that ran out or couldn't start.
+        case missed
+        /// Another card took this one's place.
+        case replaced
+    }
+
+    enum Phase: Equatable {
+        case ringing, starting, listening, thinking, speaking
+        case quiet(VoiceText.Quiet)
+        case ended(End)
+    }
+
+    /// A sound over the reply: held before any of it was heard, ducked (or
+    /// paused, which is the speaker's own step further) while it plays.
+    /// Either is judged by `giveUpAt` at the latest.
+    enum GiveWay: Equatable {
+        case held(giveUpAt: Double)
+        case ducked(giveUpAt: Double)
+
+        var giveUpAt: Double {
+            switch self {
+            case .held(let at), .ducked(let at): at
+            }
+        }
+    }
+
+    /// The call's own lines, said without the mind.
+    enum OwnLine: Equatable { case here, stopped, error, tooSlow }
+
+    struct Reply: Equatable {
+        enum Kind: Equatable { case mind, ownLine(OwnLine) }
+        let id: Int
+        let kind: Kind
+        /// Started on words that looked whole, before the turn ended: held,
+        /// and nothing of it shows (`VoiceCall.speculate`).
+        var speculative = false
+        /// The mind's result came; an own line has no mind.
+        var mindDone = false
+        var givingWay: GiveWay?
+        /// A backchannel was said over it: sent when it ends, if it was an
+        /// answer to its closing question.
+        var nod = false
+
+        var isHeld: Bool {
+            if case .held? = givingWay { return true }
+            return false
+        }
+    }
+
+    /// Muted with words in hand (`VoiceText.muteTurn`): the turn is ending
+    /// at the mute, then its reply plays with the room ignored, then the
+    /// call is muted as ever.
+    enum MutedForReply: Equatable {
+        case awaitingTurn
+        /// `lateMayJoin`: the last turn taken was the kept one, so its late
+        /// words are the call's too.
+        case replying(lateMayJoin: Bool)
+    }
+
+    /// A hang-up or mute once the reply that asked for it has been spoken.
+    /// Belongs to that reply: any other end of it drops this (S7).
+    struct AfterSpeaking: Equatable {
+        enum Action: Equatable { case callBack, sleep }
+        var action: Action
+        var reply: Int
+    }
+
+    enum Deadline: CaseIterable, Equatable {
+        /// The reply's watchdog: re-armed at every word from the mind or
+        /// the voice about it.
+        case reply
+        /// A sound's hold or duck is judged.
+        case confirm
+        /// A speculation not confirmed by its turn's end is thrown away.
+        case speculation
+        /// The turn in hand at a mute has not been handed on.
+        case keptTurn
+        /// An update held back for words still on their way.
+        case updateRetry
+    }
+
+    struct Deadlines: Equatable {
+        var reply: Double?
+        var confirm: Double?
+        var speculation: Double?
+        var keptTurn: Double?
+        var updateRetry: Double?
+
+        subscript(_ deadline: Deadline) -> Double? {
+            get {
+                switch deadline {
+                case .reply: reply
+                case .confirm: confirm
+                case .speculation: speculation
+                case .keptTurn: keptTurn
+                case .updateRetry: updateRetry
+                }
+            }
+            set {
+                switch deadline {
+                case .reply: reply = newValue
+                case .confirm: confirm = newValue
+                case .speculation: speculation = newValue
+                case .keptTurn: keptTurn = newValue
+                case .updateRetry: updateRetry = newValue
+                }
+            }
+        }
+
+        /// The soonest, the first in `Deadline.allCases` on a tie.
+        var next: (deadline: Deadline, at: Double)? {
+            var found: (deadline: Deadline, at: Double)?
+            for deadline in Deadline.allCases {
+                guard let at = self[deadline] else { continue }
+                if found.map({ at < $0.at }) ?? true { found = (deadline, at) }
+            }
+            return found
+        }
+
+        var isEmpty: Bool { next == nil }
+    }
+
+    private(set) var phase: Phase
+    private(set) var reply: Reply?
+    private(set) var mutedForReply: MutedForReply?
+    private(set) var afterSpeaking: AfterSpeaking?
+    /// Session updates queued and not yet told; their texts stay in
+    /// `VoiceCall`.
+    private(set) var pendingUpdates = 0
+    /// The turn in hand: nil for none, else its words so far (a cough's
+    /// "." is a turn of none).
+    private(set) var heard: Int?
+    private(set) var gateOpen = false
+    /// Words of the last sound may still be on their way until then
+    /// (`VoiceText.recognitionLag` after the gate closed).
+    private(set) var wordsMayComeUntil: Double = -.infinity
+    /// The voice was stopped, or the reply taken back, for the turn in
+    /// progress: a turn of no words then asks the mind to ask.
+    private(set) var cutInThisTurn = false
+    /// Woken by a wake phrase heard mid-turn: the turn, when it ends, is
+    /// what came after the phrase.
+    private(set) var wokeThisTurn = false
+    /// The mind's process is running: a turn sent to one that isn't fails
+    /// at once (`VoiceBrain.send`).
+    private(set) var mindAlive = true
+    private(set) var deadlines = Deadlines()
+    private var nextReply = 1
+
+    /// Ringing: a call-back Wortel rings (`VoiceCallback`); otherwise the
+    /// call is starting.
+    init(ringing: Bool = false) {
+        phase = ringing ? .ringing : .starting
+    }
+
+    /// Muted, asleep, or neither, as the card and `VoiceText`'s rules see it.
+    var quiet: VoiceText.Quiet? {
+        if case .quiet(let quiet) = phase { return quiet }
+        return mutedForReply != nil ? .muted : nil
+    }
+
+    /// Where the call settles when the world goes quiet: listening with
+    /// nothing in hand, waiting or pending, muted, asleep, or over.
+    var isAtRest: Bool {
+        switch phase {
+        case .quiet, .ended: true
+        case .listening:
+            reply == nil && mutedForReply == nil && afterSpeaking == nil && pendingUpdates == 0
+                && heard == nil && deadlines.isEmpty
+        case .ringing, .starting, .thinking, .speaking: false
+        }
+    }
+
+    // MARK: Events
+
+    /// A turn as the call's rules judged it (`VoiceCall.turnEnded`).
+    struct Turn: Equatable {
+        var words: Int
+        var echo = false
+        var fillersOnly = false
+        var takesTurn = true
+        /// Its last words came late (`TurnEnd.late`): the turn before, whole.
+        var late = false
+        /// Asleep or muted: it has a wake phrase that isn't the sleep line's
+        /// echo.
+        var wakes = false
+        /// Woken mid-turn: words came after the phrase.
+        var restAfterWake = true
+        /// The words a speculation was started on (`speculationStep` says
+        /// commit).
+        var matchesSpeculation = false
+        var trailedOff = false
+    }
+
+    /// Words as they come (`VoiceCall.wordsArrived`).
+    struct Words: Equatable {
+        /// The turn in hand's words so far, these with them.
+        var inHand: Int
+        var echo = false
+        var takesTurn = false
+        /// A final with a wake phrase.
+        var wakes = false
+        /// A speculation may go on with them (`speculationStep` keeps it).
+        var keepsSpeculation = true
+        /// Over the voice with the gate shut, they pass `ungatedStop`.
+        var stopsUngated = false
+    }
+
+    enum Tool: Equatable { case endCall, callBack, sleep, stayQuiet, other }
+    enum Device: Equatable { case began, microphoneBack, cutAgain, done, failed }
+
+    enum Event: Equatable {
+        // The person.
+        case press(VoiceText.QuietButton), toggle, answer, hangUp, cardReplaced, ringRanOut
+        // Hearing.
+        case gate(open: Bool), words(Words), turn(Turn), keptTurnEnded
+        /// The listener says the words look whole, and `VoiceCall`'s own
+        /// start rule (fewer than the limit, not echo, the mind idle) passed.
+        case speculate
+        // The mind, about the reply it was sent as.
+        case mindText(reply: Int), mindToolStarting(reply: Int), mindTool(Tool, reply: Int)
+        case mindDone(reply: Int), mindError(reply: Int)
+        /// The process exited (`VoiceBrain.exited`).
+        case mindGone
+        // The voice, about the reply it is saying.
+        case voiceAudible(reply: Int), voicePlayed(reply: Int)
+        /// `nodAnswers`: a backchannel kept from over it answered its closing
+        /// question (`VoiceText.nodAnswers`), judged when it finished.
+        case voiceFinished(reply: Int, nodAnswers: Bool)
+        /// The sentence a break-in for an update waits for is ending.
+        case breakPoint(reply: Int)
+        // Audio.
+        case device(Device)
+        // Sessions and the call's edges.
+        case update, connected, startFailed
+        // Time.
+        case deadline(Deadline)
+    }
+
+    enum Effect: Equatable {
+        enum Message: Equatable {
+            case turn(mutedNote: Bool, trailedOff: Bool), wakeTurn, noWords, trailedOff, nod, update
+        }
+        enum MindOrder: Equatable { case interrupt, dropReply, withdraw, cancel, turnDropped, brokeIn }
+        enum VoiceOrder: Equatable {
+            case beginReply(Int), finishReply(Int), announce(OwnLine, reply: Int)
+            case hold, release, duck, resume, stop, stopQuietly, discard, cut, carryOn
+            /// Break in for an update at the end of the sentence, if enough
+            /// of the reply is left (`VoiceText.breaksIn`, judged outside).
+            case considerBreakingIn
+        }
+        enum EarsOrder: Equatable {
+            /// End the turn in hand now (a mute with words in hand).
+            case endTurnNow
+            /// Drop what was heard and all still to come of it.
+            case forget
+            /// Drop the turn in hand (echo).
+            case discard
+            case cut, carryOn
+        }
+        enum Counter: Equatable { case replyWatchdog, keptTurnLost }
+
+        /// Ask the mind, as reply `reply` (`VoiceBrain.userSaid` or
+        /// `sessionUpdate`).
+        case send(Message, reply: Int)
+        case mind(MindOrder)
+        case voice(VoiceOrder)
+        case ears(EarsOrder)
+        case callback(armed: Bool)
+        /// Everything let go: the interpreter's whole teardown.
+        case end(End)
+        case count(Counter)
+    }
+
+    /// The state after `event` at `now`, and what the call must do. Takes
+    /// any event in any state, and ignores what doesn't apply.
+    mutating func handle(_ event: Event, at now: Double) -> [Effect] {
+        var out: [Effect] = []
+        if case .ended = phase { return out }
+        switch event {
+        case .press(let button):
+            guard isLive else { break }
+            step(VoiceText.quietStep(button, quiet: quiet), now, &out)
+        case .toggle:
+            guard isLive else { break }
+            step(VoiceText.toggleStep(quiet: quiet), now, &out)
+        case .answer:
+            if phase == .ringing { phase = .starting }
+        case .hangUp:
+            end(.hungUp, &out)
+        case .cardReplaced:
+            end(.replaced, &out)
+        case .ringRanOut:
+            if phase == .ringing { end(.missed, &out) }
+        case .gate(let open):
+            gate(open, now, &out)
+        case .words(let words):
+            self.words(words, now, &out)
+        case .turn(let turn):
+            self.turn(turn, now, &out)
+        case .keptTurnEnded:
+            // Not sent after all (no words, echo, fillers, a nod), or never
+            // handed on: muted as any mute.
+            if mutedForReply == .awaitingTurn { goQuiet(.muted, now, &out) }
+        case .speculate:
+            speculate(now, &out)
+        case .mindText(let id), .mindToolStarting(let id):
+            if let reply, reply.id == id, reply.kind == .mind, !reply.mindDone { watch(now) }
+        case .mindTool(let tool, let id):
+            mindTool(tool, id, now, &out)
+        case .mindDone(let id):
+            mindDone(id, now, &out)
+        case .mindError(let id):
+            if let reply, reply.id == id, reply.kind == .mind, !reply.mindDone { mindFailed(.error, now, &out) }
+        case .mindGone:
+            mindAlive = false
+            mindFailed(.stopped, now, &out)
+        case .voiceAudible(let id):
+            voiceAudible(id, now)
+        case .voicePlayed(let id):
+            if reply?.id == id { watch(now) }
+        case .voiceFinished(let id, let nodAnswers):
+            // The speaker never finishes while it gives way: it finishes at
+            // the release or the resume (`VoiceSpeaker.finishIfDone`).
+            guard let reply, reply.id == id, reply.mindDone, !reply.speculative, reply.givingWay == nil else { break }
+            finish(reply, nodAnswers: nodAnswers, now, &out)
+        case .breakPoint(let id):
+            guard reply?.id == id, mayBreakIn(now) else { break }
+            reply = nil
+            phase = .listening
+            out += [.voice(.stopQuietly), .mind(.brokeIn)]
+        case .device(let device):
+            self.device(device, now, &out)
+        case .update:
+            update(now, &out)
+        case .connected:
+            guard phase == .starting else { break }
+            // The mind stopped while the call prepared: `begin` throws.
+            if mindAlive { phase = .listening } else { end(.failed, &out) }
+        case .startFailed:
+            switch phase {
+            case .ringing: end(.missed, &out)
+            case .starting: end(.failed, &out)
+            case .listening, .thinking, .speaking, .quiet, .ended: break
+            }
+        case .deadline(let deadline):
+            guard let at = deadlines[deadline], now >= at else { break }
+            deadlines[deadline] = nil
+            fired(deadline, now, &out)
+        }
+        settle(now, &out)
+        return out
+    }
+
+    // MARK: The person
+
+    private var isLive: Bool {
+        switch phase {
+        case .listening, .thinking, .speaking, .quiet: true
+        case .ringing, .starting, .ended: false
+        }
+    }
+
+    private mutating func step(_ step: VoiceText.QuietStep, _ now: Double, _ out: inout [Effect]) {
+        switch step {
+        case .mute:
+            if VoiceText.muteTurn(.mute, wordsInHand: heard ?? 0) == .answered {
+                muteAnsweringTurn(now, &out)
+            } else {
+                goQuiet(.muted, now, &out)
+            }
+        case .sleep:
+            // The moon while muted: the same quiet, the sleeping look.
+            if case .quiet = phase { phase = .quiet(.asleep) } else { goQuiet(.asleep, now, &out) }
+        case .unmute, .wake:
+            comeBack(now, &out)
+        }
+    }
+
+    /// The turn in hand ends now and is answered with the room ignored.
+    /// A speculation on it is thrown away: the turn goes whole.
+    private mutating func muteAnsweringTurn(_ now: Double, _ out: inout [Effect]) {
+        if reply?.speculative == true { throwSpeculation(&out) }
+        // OWNER: a mute during a call-back's goodbye calls the call-back
+        // off, as today (`VoiceCall.muteAnsweringTurn`, `quietNow`).
+        dropAfterSpeaking(&out)
+        mutedForReply = .awaitingTurn
+        deadlines.keptTurn = now + Self.keptTurnLimit
+        out.append(.ears(.endTurnNow))
+    }
+
+    /// Muted or asleep at once, whatever the voice was doing.
+    private mutating func goQuiet(_ quiet: VoiceText.Quiet, _ now: Double, _ out: inout [Effect]) {
+        mutedForReply = nil
+        // OWNER: as above, the call-back goes with the goodbye.
+        dropAfterSpeaking(&out)
+        if let reply {
+            if reply.speculative {
+                throwSpeculation(&out)
+            } else {
+                stop(reply, &out)
+                // The mind is told what was heard of it (`interrupt`).
+                if reply.kind == .mind { out.append(.mind(.interrupt)) }
+            }
+        }
+        out += [.mind(.turnDropped), .ears(.forget)]
+        heard = nil
+        // Not carried into the first turn back (S6).
+        cutInThisTurn = false
+        wokeThisTurn = false
+        phase = .quiet(quiet)
+    }
+
+    /// Back by a click, from a mute or a sleep, or unmuted while the reply
+    /// to a mute's words goes on.
+    private mutating func comeBack(_ now: Double, _ out: inout [Effect]) {
+        if let muted = mutedForReply {
+            // The reply plays on, and what it asked for after it (a
+            // call-back) still happens: only the mute is called off.
+            mutedForReply = nil
+            // Unless the turn is still ending, what was said meanwhile is
+            // dropped (0b5134f2).
+            if muted != .awaitingTurn {
+                out.append(.ears(.forget))
+                heard = nil
+            }
+            return
+        }
+        guard case .quiet(let quiet) = phase else { return }
+        out.append(.ears(.forget))
+        heard = nil
+        wake(byVoice: false)
+        if VoiceText.saysImHere(comingBackFrom: quiet) { announce(.here, now, &out) }
+    }
+
+    private mutating func wake(byVoice: Bool) {
+        phase = .listening
+        wokeThisTurn = byVoice
+        cutInThisTurn = false
+    }
+
+    // MARK: Hearing
+
+    private mutating func gate(_ open: Bool, _ now: Double, _ out: inout [Effect]) {
+        gateOpen = open
+        if !open { wordsMayComeUntil = now + VoiceText.recognitionLag }
+        // Muted for a reply, the room is ignored entirely (I5, S1).
+        guard isLive, mutedForReply == nil, var reply, !reply.speculative else { return }
+        defer { self.reply = reply }
+        if let givingWay = reply.givingWay {
+            // Judged once the words of the sound can no longer be on their
+            // way, or at the latest when it gives up.
+            deadlines.confirm = open ? givingWay.giveUpAt : min(givingWay.giveUpAt, wordsMayComeUntil)
+            return
+        }
+        guard open else { return }
+        switch phase {
+        case .thinking:
+            // A cough while thinking holds the reply; it doesn't drop it
+            // (7ae06c61).
+            reply.givingWay = .held(giveUpAt: now + Self.giveUpAfter)
+            out.append(.voice(.hold))
+            deadlines.confirm = now + Self.giveUpAfter
+        case .speaking:
+            reply.givingWay = .ducked(giveUpAt: now + Self.giveUpAfter)
+            out.append(.voice(.duck))
+            deadlines.confirm = now + Self.giveUpAfter
+        case .listening, .quiet, .ringing, .starting, .ended:
+            break
+        }
+    }
+
+    private mutating func words(_ words: Words, _ now: Double, _ out: inout [Effect]) {
+        guard isLive, mutedForReply == nil else { return }
+        if words.echo {
+            if reply?.speculative == true { throwSpeculation(&out) }
+            heard = nil
+            wokeThisTurn = false
+            out += [.ears(.discard), .mind(.turnDropped)]
+            return
+        }
+        heard = words.inHand
+        if case .quiet = phase {
+            if words.wakes { wake(byVoice: true) }
+            return
+        }
+        guard let reply else { return }
+        if reply.speculative {
+            if !words.keepsSpeculation { throwSpeculation(&out) }
+            return
+        }
+        if reply.isHeld {
+            // Any words take back a reply nobody has heard yet.
+            if words.inHand > 0 { takeBack(&out) }
+            return
+        }
+        guard words.takesTurn else { return }
+        if reply.givingWay != nil || gateOpen { return interrupt(&out) }
+        // The gate shut: only a reply of the mind's being spoken, and only
+        // words that pass the stricter test.
+        guard phase == .speaking, reply.kind == .mind, words.stopsUngated else { return }
+        interrupt(&out)
+    }
+
+    private mutating func turn(_ turn: Turn, _ now: Double, _ out: inout [Effect]) {
+        guard isLive else { return }
+        heard = nil
+        var answersMute = false
+        switch mutedForReply {
+        case nil:
+            break
+        case .awaitingTurn?:
+            answersMute = true
+        case .replying(let lateMayJoin)?:
+            // Only the kept turn's late words are the call's; a turn said
+            // meanwhile is nobody's, and the late words after it aren't
+            // either.
+            guard turn.late, lateMayJoin else {
+                mutedForReply = .replying(lateMayJoin: false)
+                cutInThisTurn = false
+                return
+            }
+            answersMute = true
+        }
+        let message = judge(turn, answersMute: answersMute, now, &out)
+        cutInThisTurn = false
+        if let message {
+            if answersMute { mutedForReply = .replying(lateMayJoin: true) }
+            beginMindReply(message, now, &out)
+        } else if answersMute, mutedForReply == .awaitingTurn {
+            goQuiet(.muted, now, &out)
+        }
+    }
+
+    /// What a turn that ended asks of the mind, if anything, with what it
+    /// does to the reply in progress on the way.
+    private mutating func judge(_ turn: Turn, answersMute: Bool, _ now: Double,
+                                _ out: inout [Effect]) -> Effect.Message? {
+        if case .quiet = phase {
+            guard turn.wakes else { return nil }
+            wake(byVoice: true)
+        }
+        if let reply, reply.speculative {
+            if !turn.echo, turn.matchesSpeculation {
+                commit(&out)
+                return nil
+            }
+            throwSpeculation(&out)
+        }
+        if turn.echo {
+            wokeThisTurn = false
+            out.append(.mind(.turnDropped))
+            return nil
+        }
+        if wokeThisTurn {
+            wokeThisTurn = false
+            guard turn.restAfterWake else {
+                if reply == nil { announce(.here, now, &out) }
+                return nil
+            }
+            return .wakeTurn
+        }
+        if turn.words == 0 {
+            // Never an answer or a nod (9c92958d).
+            if cutInThisTurn, phase == .listening, reply == nil { return .noWords }
+            out.append(.mind(.turnDropped))
+            if var reply, reply.givingWay != nil {
+                playOn(&reply, &out)
+                self.reply = reply
+            }
+            return nil
+        }
+        // Said while it thought: the user went on, whatever the words, even
+        // "yes" (8a7a538b).
+        if phase == .thinking, reply?.kind == .mind { takeBack(&out) }
+        if turn.fillersOnly, reply == nil {
+            if cutInThisTurn, phase == .listening { return .trailedOff }
+            out.append(.mind(.turnDropped))
+            return nil
+        }
+        if var reply {
+            guard turn.takesTurn else {
+                reply.nod = true
+                if reply.givingWay != nil { playOn(&reply, &out) }
+                self.reply = reply
+                return nil
+            }
+            interrupt(&out)
+        }
+        return .turn(mutedNote: answersMute, trailedOff: turn.trailedOff)
+    }
+
+    private mutating func speculate(_ now: Double, _ out: inout [Effect]) {
+        guard phase == .listening, reply == nil, afterSpeaking == nil, mutedForReply == nil, !wokeThisTurn,
+              mindAlive, (heard ?? 0) > 0 else { return }
+        let id = newReply()
+        reply = Reply(id: id, kind: .mind, speculative: true)
+        deadlines.reply = now + Self.replyLimit
+        deadlines.speculation = now + VoiceText.speculationLimit
+        out += [.voice(.beginReply(id)), .voice(.hold), .send(.turn(mutedNote: false, trailedOff: false), reply: id)]
+    }
+
+    private mutating func commit(_ out: inout [Effect]) {
+        guard var reply else { return }
+        reply.speculative = false
+        self.reply = reply
+        deadlines.speculation = nil
+        phase = .thinking
+        out.append(.voice(.release))
+    }
+
+    private mutating func throwSpeculation(_ out: inout [Effect]) {
+        reply = nil
+        deadlines.speculation = nil
+        out += [.mind(.withdraw), .voice(.discard)]
+    }
+
+    // MARK: The reply
+
+    private mutating func newReply() -> Int {
+        defer { nextReply += 1 }
+        return nextReply
+    }
+
+    private mutating func watch(_ now: Double) {
+        deadlines.reply = now + Self.replyLimit
+    }
+
+    private mutating func beginMindReply(_ message: Effect.Message, _ now: Double, _ out: inout [Effect]) {
+        // A reply still going (an own line) gives way to it.
+        if let reply { stop(reply, &out) }
+        let id = newReply()
+        reply = Reply(id: id, kind: .mind)
+        phase = .thinking
+        watch(now)
+        out.append(.voice(.beginReply(id)))
+        guard mindAlive else {
+            // A turn for a process that has stopped fails at once, inside
+            // the send (b52dc7b2): it never waits.
+            return mindFailed(.stopped, now, &out)
+        }
+        out.append(.send(message, reply: id))
+    }
+
+    private mutating func announce(_ line: OwnLine, _ now: Double, _ out: inout [Effect]) {
+        if let reply { stop(reply, &out) }
+        let id = newReply()
+        reply = Reply(id: id, kind: .ownLine(line), mindDone: true)
+        watch(now)
+        out.append(.voice(.announce(line, reply: id)))
+    }
+
+    /// The reply is over, not by its finish: the voice stops, and what it
+    /// asked for after it goes with it.
+    private mutating func stop(_ reply: Reply, _ out: inout [Effect]) {
+        if afterSpeaking?.reply == reply.id { dropAfterSpeaking(&out) }
+        self.reply = nil
+        out.append(.voice(.stop))
+    }
+
+    /// Talked over: the voice stops, and the mind is told what was heard.
+    private mutating func interrupt(_ out: inout [Effect]) {
+        guard let reply else { return }
+        stop(reply, &out)
+        phase = .listening
+        // A line of the call's own: the mind never said it.
+        guard reply.kind == .mind else { return }
+        cutInThisTurn = true
+        out.append(.mind(.interrupt))
+    }
+
+    /// The user went on before any of the reply was heard.
+    private mutating func takeBack(_ out: inout [Effect]) {
+        guard let reply else { return }
+        stop(reply, &out)
+        phase = .listening
+        cutInThisTurn = true
+        out.append(.mind(.dropReply))
+    }
+
+    /// The sound came to nothing: the reply plays on.
+    private mutating func playOn(_ reply: inout Reply, _ out: inout [Effect]) {
+        guard let givingWay = reply.givingWay else { return }
+        reply.givingWay = nil
+        deadlines.confirm = nil
+        switch givingWay {
+        case .held: out.append(.voice(.release))
+        case .ducked: out.append(.voice(.resume))
+        }
+    }
+
+    private mutating func dropAfterSpeaking(_ out: inout [Effect]) {
+        guard let after = afterSpeaking else { return }
+        afterSpeaking = nil
+        switch after.action {
+        case .callBack: out.append(.callback(armed: false))
+        case .sleep: break
+        }
+    }
+
+    private mutating func mindTool(_ tool: Tool, _ id: Int, _ now: Double, _ out: inout [Effect]) {
+        // An acting tool of a reply no longer wanted, or not yet committed,
+        // is refused (`VoiceCall.mayAct`).
+        guard let reply, reply.id == id, reply.kind == .mind, !reply.speculative, !reply.mindDone else { return }
+        watch(now)
+        switch tool {
+        case .endCall:
+            dropAfterSpeaking(&out)
+            end(.tool, &out)
+        case .callBack:
+            dropAfterSpeaking(&out)
+            afterSpeaking = AfterSpeaking(action: .callBack, reply: id)
+            out.append(.callback(armed: true))
+        case .sleep:
+            dropAfterSpeaking(&out)
+            afterSpeaking = AfterSpeaking(action: .sleep, reply: id)
+        case .stayQuiet, .other:
+            break
+        }
+    }
+
+    private mutating func mindDone(_ id: Int, _ now: Double, _ out: inout [Effect]) {
+        guard var reply, reply.id == id, reply.kind == .mind, !reply.mindDone else { return }
+        reply.mindDone = true
+        self.reply = reply
+        watch(now)
+        out.append(.voice(.finishReply(id)))
+        considerBreakingIn(now, &out)
+    }
+
+    /// The mind answered with an error (`line` .error), or its process
+    /// stopped (.stopped).
+    private mutating func mindFailed(_ line: OwnLine, _ now: Double, _ out: inout [Effect]) {
+        switch phase {
+        case .ringing:
+            // There is no call to say it in: a missed call.
+            return end(.missed, &out)
+        case .starting, .ended:
+            // Starting, the mind isn't wired yet: `connected` finds it.
+            return
+        case .quiet:
+            // Muted or asleep: shown, not said, and the call stays quiet
+            // (0e87c844).
+            return
+        case .listening, .thinking, .speaking:
+            break
+        }
+        if reply?.speculative == true { return throwSpeculation(&out) }
+        let after = afterSpeaking
+        afterSpeaking = nil
+        if reply != nil {
+            reply = nil
+            out.append(.voice(.stop))
+        }
+        phase = .listening
+        // Muted for a reply: not said, and the call is muted as ever
+        // (`settle`); it used to stay muted-for-reply for good.
+        guard mutedForReply == nil else {
+            if after?.action == .callBack { out.append(.callback(armed: false)) }
+            return
+        }
+        announce(line, now, &out)
+        // OWNER: a hang-up or mute the reply asked for is carried out after
+        // the error line if it plays to its end, as today; talked over, it
+        // is called off with the line (S7).
+        if let after, let reply { afterSpeaking = AfterSpeaking(action: after.action, reply: reply.id) }
+    }
+
+    private mutating func voiceAudible(_ id: Int, _ now: Double) {
+        guard let reply, reply.id == id, !reply.speculative, !reply.isHeld else { return }
+        switch phase {
+        case .listening, .thinking:
+            phase = .speaking
+            watch(now)
+        case .speaking:
+            watch(now)
+        case .quiet, .ringing, .starting, .ended:
+            // Nothing plays while quiet: impossible here, not relied on.
+            break
+        }
+    }
+
+    /// The voice has said the whole reply.
+    private mutating func finish(_ reply: Reply, nodAnswers: Bool, _ now: Double, _ out: inout [Effect]) {
+        self.reply = nil
+        phase = .listening
+        let after = afterSpeaking?.reply == reply.id ? afterSpeaking : nil
+        afterSpeaking = nil
+        switch after?.action {
+        case .callBack?:
+            // The call-back stays armed: it rings once the session reports.
+            return end(.callBack, &out)
+        case .sleep?:
+            return goQuiet(.muted, now, &out)
+        case nil:
+            break
+        }
+        if case .replying = mutedForReply { return goQuiet(.muted, now, &out) }
+        if reply.nod, nodAnswers { beginMindReply(.nod, now, &out) }
+    }
+
+    // MARK: Updates
+
+    private mutating func update(_ now: Double, _ out: inout [Effect]) {
+        switch phase {
+        case .ringing, .ended:
+            // Ringing, the card says the latest and the call opens with it.
+            return
+        case .starting, .listening, .thinking:
+            pendingUpdates += 1
+        case .speaking:
+            pendingUpdates += 1
+            considerBreakingIn(now, &out)
+        case .quiet(let quiet):
+            pendingUpdates += 1
+            // Asleep, an update wakes the call to say it; muted, it is held.
+            if VoiceText.updateWakes(quiet) {
+                out.append(.ears(.forget))
+                heard = nil
+                wake(byVoice: false)
+            }
+        }
+    }
+
+    private func mayBreakIn(_ now: Double) -> Bool {
+        guard pendingUpdates > 0, mutedForReply == nil, phase == .speaking, let reply, reply.kind == .mind,
+              !reply.speculative, reply.mindDone, reply.givingWay == nil, !reply.nod, afterSpeaking == nil,
+              !gateOpen, heard == nil, now >= wordsMayComeUntil else { return false }
+        return true
+    }
+
+    private func considerBreakingIn(_ now: Double, _ out: inout [Effect]) {
+        if mayBreakIn(now) { out.append(.voice(.considerBreakingIn)) }
+    }
+
+    // MARK: Audio
+
+    private mutating func device(_ device: Device, _ now: Double, _ out: inout [Effect]) {
+        guard isLive else { return }
+        switch device {
+        case .began:
+            out += [.voice(.cut), .ears(.cut)]
+            if reply != nil { watch(now) }
+        case .microphoneBack:
+            out.append(.ears(.carryOn))
+        case .cutAgain:
+            out.append(.ears(.cut))
+        case .done:
+            out.append(.voice(.carryOn))
+            if reply != nil { watch(now) }
+            // The user talking as the voice comes back: it comes back
+            // ducked. Never over a muted reply, whose room is ignored (S1).
+            guard phase == .speaking, gateOpen, mutedForReply == nil, var reply, !reply.speculative,
+                  reply.givingWay == nil else { return }
+            reply.givingWay = .ducked(giveUpAt: now + Self.giveUpAfter)
+            self.reply = reply
+            deadlines.confirm = now + Self.giveUpAfter
+            out.append(.voice(.duck))
+        case .failed:
+            end(.failed, &out)
+        }
+    }
+
+    // MARK: Time
+
+    private mutating func fired(_ deadline: Deadline, _ now: Double, _ out: inout [Effect]) {
+        switch deadline {
+        case .reply:
+            guard let reply else { return }
+            out.append(.count(.replyWatchdog))
+            if reply.speculative { return throwSpeculation(&out) }
+            stop(reply, &out)
+            if reply.kind == .mind, !reply.mindDone { out.append(.mind(.cancel)) }
+            phase = .listening
+            // A reply of the mind's that went quiet says so; a muted one is
+            // muted as ever (`settle`); a line of the call's own just stops.
+            if mutedForReply == nil, reply.kind == .mind { announce(.tooSlow, now, &out) }
+        case .confirm:
+            guard var reply, let givingWay = reply.givingWay else { return }
+            if gateOpen, now < givingWay.giveUpAt {
+                deadlines.confirm = givingWay.giveUpAt
+                return
+            }
+            playOn(&reply, &out)
+            self.reply = reply
+            considerBreakingIn(now, &out)
+        case .speculation:
+            if reply?.speculative == true { throwSpeculation(&out) }
+        case .keptTurn:
+            guard mutedForReply == .awaitingTurn else { return }
+            out.append(.count(.keptTurnLost))
+            goQuiet(.muted, now, &out)
+        case .updateRetry:
+            // `settle` looks again.
+            break
+        }
+    }
+
+    // MARK: After every event
+
+    /// What follows from the state whatever the event was: a muted reply
+    /// that is over mutes the call, deadlines without a reason go, and
+    /// updates are told as soon as nothing is in the way (S2, S3).
+    private mutating func settle(_ now: Double, _ out: inout [Effect]) {
+        guard isLive else { return }
+        if case .replying = mutedForReply, reply == nil {
+            goQuiet(.muted, now, &out)
+        }
+        if reply == nil { deadlines.reply = nil }
+        if reply?.givingWay == nil { deadlines.confirm = nil }
+        if reply?.speculative != true { deadlines.speculation = nil }
+        if mutedForReply != .awaitingTurn { deadlines.keptTurn = nil }
+        guard pendingUpdates > 0, phase == .listening, reply == nil, mutedForReply == nil, heard == nil else {
+            deadlines.updateRetry = nil
+            return
+        }
+        if gateOpen || now < wordsMayComeUntil {
+            deadlines.updateRetry = gateOpen ? now + VoiceText.recognitionLag
+                : max(wordsMayComeUntil, now + Self.retryAtLeast)
+            return
+        }
+        deadlines.updateRetry = nil
+        pendingUpdates = 0
+        beginMindReply(.update, now, &out)
+    }
+
+    private mutating func end(_ how: End, _ out: inout [Effect]) {
+        if case .ended = phase { return }
+        out.append(.end(how))
+        phase = .ended(how)
+        reply = nil
+        mutedForReply = nil
+        afterSpeaking = nil
+        pendingUpdates = 0
+        heard = nil
+        gateOpen = false
+        cutInThisTurn = false
+        wokeThisTurn = false
+        deadlines = Deadlines()
+    }
+
+    // MARK: Invariants
+
+    enum Invariant: String, Equatable, CaseIterable {
+        /// I1, I2: thinking or speaking with no reply of the mind's (or an
+        /// own line) in flight.
+        case busyWithNothingInFlight
+        /// I1, I2, S4, S5: a reply nothing bounds.
+        case replyWithoutWatchdog
+        /// A reply in a phase that can't have one, or the wrong kind for it.
+        case replyOutOfPlace
+        /// I3: listening, idle, an update untold, and no look again planned.
+        case updateUntoldWhileIdle
+        /// I4: muted for a reply with no turn coming or no reply playing.
+        case mutedForReplyGoingNowhere
+        /// I5: a sound, words or a device touched the muted reply.
+        case roomTouchedMutedReply
+        /// I6, I7: a hang-up or mute with no reply to carry it.
+        case afterSpeakingWithoutReply
+        /// I8: a call-back armed during the call with no goodbye pending
+        /// (checked from the effects by the tests).
+        case callBackArmedWithoutGoodbye
+        /// I9: quiet with a reply or muted for one too.
+        case quietNotOneThing
+        /// I10: held or ducked with no judgement coming.
+        case givingWayUnjudged
+        /// I11: a speculation outside listening, or not short-lived.
+        case speculationShowing
+        /// I15: an ended call holding something live.
+        case endedHoldingSomething
+        /// I15: an ended call did something.
+        case actedAfterEnd
+        /// I16: "you cut in" carried into a quiet call.
+        case staleCutIn
+        /// I17: something said while quiet went to the mind.
+        case quietHeardByMind
+        /// A deadline whose reason is gone.
+        case strayDeadline
+    }
+
+    /// The safety invariants the state alone can show, for the tests after
+    /// every event (and later the app's shadow check after every handler).
+    func violations() -> [Invariant] {
+        var found: [Invariant] = []
+        switch phase {
+        case .thinking, .speaking:
+            if reply == nil || reply?.speculative == true { found.append(.busyWithNothingInFlight) }
+        case .ringing, .starting, .listening, .quiet, .ended:
+            break
+        }
+        if reply != nil, deadlines.reply == nil { found.append(.replyWithoutWatchdog) }
+        if let reply {
+            let fits: Bool = switch phase {
+            case .listening: reply.speculative || reply.kind != .mind
+            case .thinking: !reply.speculative
+            case .speaking: !reply.speculative && !reply.isHeld
+            case .ringing, .starting, .quiet, .ended: false
+            }
+            if !fits { found.append(.replyOutOfPlace) }
+            if reply.givingWay != nil, deadlines.confirm == nil { found.append(.givingWayUnjudged) }
+            if reply.speculative, phase != .listening || afterSpeaking != nil || mutedForReply != nil
+                || deadlines.speculation == nil { found.append(.speculationShowing) }
+        }
+        if phase == .listening, mutedForReply == nil, reply == nil, heard == nil, pendingUpdates > 0,
+           deadlines.updateRetry == nil { found.append(.updateUntoldWhileIdle) }
+        switch mutedForReply {
+        case nil:
+            break
+        case .awaitingTurn?:
+            if deadlines.keptTurn == nil { found.append(.mutedForReplyGoingNowhere) }
+        case .replying?:
+            if reply == nil || reply?.kind != .mind || reply?.speculative == true {
+                found.append(.mutedForReplyGoingNowhere)
+            }
+        }
+        if let after = afterSpeaking, reply?.id != after.reply { found.append(.afterSpeakingWithoutReply) }
+        if case .quiet = phase {
+            if mutedForReply != nil || reply != nil { found.append(.quietNotOneThing) }
+            if cutInThisTurn { found.append(.staleCutIn) }
+        }
+        if case .ended = phase, reply != nil || mutedForReply != nil || afterSpeaking != nil || !deadlines.isEmpty {
+            found.append(.endedHoldingSomething)
+        }
+        let stray = (deadlines.reply != nil && reply == nil)
+            || (deadlines.confirm != nil && reply?.givingWay == nil)
+            || (deadlines.speculation != nil && reply?.speculative != true)
+            || (deadlines.keptTurn != nil && mutedForReply != .awaitingTurn)
+            || (deadlines.updateRetry != nil && pendingUpdates == 0)
+        if stray { found.append(.strayDeadline) }
+        return found
+    }
+
+    /// The invariants only an event and its effects can show: nothing done
+    /// after the end (I15), the room never touching a muted reply (I5), and
+    /// nothing heard while quiet going to the mind (I17).
+    static func violations(before: VoiceCallCore, event: Event, effects: [Effect]) -> [Invariant] {
+        var found: [Invariant] = []
+        if case .ended = before.phase, !effects.isEmpty { found.append(.actedAfterEnd) }
+        let hearing: Bool
+        var keptTurn = false
+        switch event {
+        case .gate, .words, .device:
+            hearing = true
+        case .turn(let turn):
+            hearing = true
+            switch before.mutedForReply {
+            case .awaitingTurn?: keptTurn = true
+            case .replying(let lateMayJoin)?: keptTurn = turn.late && lateMayJoin
+            case nil: break
+            }
+        case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .speculate,
+             .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError, .mindGone, .voiceAudible,
+             .voicePlayed, .voiceFinished, .breakPoint, .update, .connected, .startFailed, .deadline:
+            hearing = false
+        }
+        guard hearing else { return found }
+        if before.mutedForReply != nil, !keptTurn {
+            let touched = effects.contains { effect in
+                switch effect {
+                case .voice(let order): [.duck, .hold, .stop, .discard, .stopQuietly].contains(order)
+                case .mind(let order): order == .interrupt || order == .dropReply
+                case .send: true
+                case .ears, .callback, .end, .count: false
+                }
+            }
+            if touched { found.append(.roomTouchedMutedReply) }
+        }
+        if case .quiet = before.phase {
+            // The user's words, that is: a wake turn is what came after the
+            // phrase, and an update is the session's.
+            let sent = effects.contains { effect in
+                guard case .send(let message, _) = effect else { return false }
+                switch message {
+                case .turn, .noWords, .trailedOff, .nod: return true
+                case .wakeTurn, .update: return false
+                }
+            }
+            if sent { found.append(.quietHeardByMind) }
+        }
+        return found
+    }
+}
+#endif

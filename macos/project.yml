@@ -792,6 +792,11 @@ targets:
       # inside it cut to Apple's shape (Supertonic's pieces). A wrong cut is
       # a clipped consonant or a long gap, heard and not seen. Foundation only.
       - path: Wortel/Voice/VoiceSamples.swift
+      # The voice call's core: its phase, quiet, reply and what waits on
+      # them, as a value, checked against its invariants after every event
+      # of random calls. A state that never clears is a call stuck on
+      # Thinking or muted for good. Foundation and VoiceText only.
+      - path: Wortel/Voice/VoiceCallCore.swift
       # A session's ten ports. A block handed out twice, or one that moves
       # between launches, is two dev servers fighting over a port with nothing
       # on screen saying why. Foundation and Darwin only.

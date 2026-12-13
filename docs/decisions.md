@@ -5471,3 +5471,20 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   language instead of the Latin script changed no word in 131 stretches,
   so short Dutch replies it writes as English stay so.
   `macos/docs/voice-call.md`, "Faint words" and "Parakeet".
+- **2026-12-13. The voice call's states get a pure core, tested by random
+  calls, before it drives anything.** Review after review found the same
+  kind of bug in the call: a state that never clears (Thinking for good, a
+  muted reply the call can't leave, a hang-up carried out at the end of an
+  unrelated reply, an update never told). Fixing each where it was found
+  left the next one. `VoiceCallCore` holds the decisions those states live
+  in as one value: the phase, the quiet, the reply with a watchdog, what a
+  reply asked for after it (tied to that reply), updates waiting, the end.
+  It describes the call as it is meant to be, so the seven suspects and
+  five known defects are right in it, each pinned by a test named for it.
+  A random-sequence test checks its invariants after every event of
+  scripted calls answered by a small world, and that every call comes to
+  rest once the world goes quiet. `VoiceCall` doesn't use it yet: the next
+  steps run it in shadow and compare, then hand it the quiet, the reply,
+  the updates and the end, one at a time, so each can be tried alone.
+  `macos/docs/voice-call.md`, "The call's core"; the map it was built from
+  is `macos/docs/voice-call-states.md`.

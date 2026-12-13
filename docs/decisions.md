@@ -1318,6 +1318,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
+- **2026-12-12. An armed callback reads the transcript for its answer.**
+  "Call me back when it's done" never rang when the turn ended with a
+  background agent still running: Claude Code reports `working` there,
+  not `done`. Status is left alone (the sidebar is right that work goes
+  on); the callback, which exists only because the person asked for it,
+  looks every 3 s in the session's transcript for a turn that ended after
+  it was armed. Reading a file on a timer is otherwise not done here: it
+  is allowed because its cost belongs to one explicit request and ends
+  with it.
 - **2026-12-12. Asked to hang up, the voice hangs up, at once and without
   a goodbye.** The goodbye was there so a misheard "hang up" could be
   talked over. The owner, from a call: no goodbye, no "hanging up now",

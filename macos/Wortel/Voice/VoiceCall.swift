@@ -1873,7 +1873,7 @@ final class VoiceCall {
             guard let session else { return "The session has closed, so there is nothing to call back about." }
             // Armed after, as setting it drops (and disarms) any before.
             setAfterSpeaking(.callBack, noted: "(hung up, to call back)")
-            VoiceCallback.shared.arm(session)
+            VoiceCallback.shared.arm(session, manager: manager)
             VoiceAudio.log.notice("tools: \(VoiceBrain.callBackTool, privacy: .public), once the goodbye is spoken")
             panel.status("Hanging up to call you back", detail: "Wortel calls you back when Claude Code is done or needs you.")
             return """

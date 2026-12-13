@@ -381,6 +381,17 @@ voice"). With the log open (`log stream --level debug --predicate
 3. Ask for something with a name said unclearly. It finds the near match
    or asks, and does not act on a name that matches nothing.
 
+**A callback while background agents run** (built 2026-12-12, not tried):
+
+1. In a session whose Claude Code has a background agent running, give
+   it something that takes a minute and say "call me back when it's
+   done". It says it will, and hangs up.
+2. When its answer is written, with the agent still running and the
+   sidebar still showing it working, Wortel rings within a few seconds.
+   Answer: the voice tells you what it said.
+3. Say "call me back when it's done" over an answer that is already
+   there: it does not ring at once, it rings when the next turn ends.
+
 **A quiet start and a quiet end** (built 2026-12-12, not tried):
 
 1. Start a call. Nothing is said; the card says Listening. Talk at once:

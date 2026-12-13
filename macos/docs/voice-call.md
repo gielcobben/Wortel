@@ -3235,6 +3235,21 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   rings once the call has ended (`CallbackRoute.queue`): it used to go
   into that call, which hung up before telling it (2026-12-12 review).
   Talking over the goodbye keeps the call, and the report is told in it.
+- **An answer no report announces rings too** (2026-12-12). Claude Code
+  ends a turn that leaves a background agent running by reporting itself
+  `working`, not `done`, and a `done` can be held open by work still
+  going: neither reaches `reported`, so a callback armed for that turn
+  never rang (the owner, 22:38: "I'll call you back", the answer 40 s
+  later, nothing). While a callback is armed for a Claude Code session,
+  `VoiceCallback.lookForAnswers` reads the tail of its transcript every
+  3 s, off main, and rings as for a finished turn when the turn ended
+  after the arming (the transcript's `turn_duration` line), or an answer
+  held open landed after it (`VoiceText.callbackAnswered`; 5 s of slack
+  for a state a moment old). An answer already there when the callback
+  was asked for doesn't ring: "call me when it's done" then means the
+  work still running, which ends in a turn of its own. The reading stops
+  with the callback. Logged as `callback: an answer no report announced,
+  found in the transcript`. **Not checked**: a real ring from it.
 - **What rings.** The session's next report, the same ones a call hears
   (`SessionManager.raiseReported`): a finished turn, a question or an
   approval, an error. A plain command finishing doesn't.

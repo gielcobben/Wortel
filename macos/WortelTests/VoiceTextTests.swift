@@ -2659,6 +2659,32 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.callbackArmed(since: armed, now: armed.addingTimeInterval(7_200)))
     }
 
+    /// A callback rings for an answer no report announced: a turn that
+    /// ended, or an answer held open, after it was armed, and not one that
+    /// was already there.
+    func testACallbackFindsAnAnswerNoReportAnnounced() {
+        let armed = Date(timeIntervalSince1970: 1_000_000)
+        func answered(ended: TimeInterval? = nil, held: Bool = false, heldSince: TimeInterval? = nil) -> Bool {
+            VoiceText.callbackAnswered(armedSince: armed, turnEndedAt: ended.map { armed.addingTimeInterval($0) },
+                                       held: held, heldSince: heldSince.map { armed.addingTimeInterval($0) })
+        }
+        // Nothing yet: the turn still runs.
+        XCTAssertFalse(answered())
+        // The owner's case: armed, and the turn ended 40 s later as `working`.
+        XCTAssertTrue(answered(ended: 40))
+        // Ended a moment before the goodbye: the state was a moment old.
+        XCTAssertTrue(answered(ended: -4))
+        // An answer that was there already is not what was asked for.
+        XCTAssertFalse(answered(ended: -60))
+        // Held open by work still going: when it landed after the arming.
+        XCTAssertTrue(answered(held: true, heldSince: 12))
+        XCTAssertFalse(answered(held: true, heldSince: -90))
+        // Held, since when not known (heard in a replay): not taken as new.
+        XCTAssertFalse(answered(held: true))
+        // Not held: a stale time means nothing.
+        XCTAssertFalse(answered(held: false, heldSince: 12))
+    }
+
     func testTheRingIsSoftAndEndsInQuiet() {
         let rate = 8_000.0
         let samples = VoiceText.ringSamples(rate: rate)

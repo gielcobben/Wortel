@@ -3251,6 +3251,27 @@ enum VoiceText {
         now.timeIntervalSince(since) < callbackLasts
     }
 
+    /// How often an armed callback reads its session's transcript for an
+    /// answer no report announces (`VoiceCallback.lookForAnswers`).
+    static let callbackLooksEvery: TimeInterval = 3
+    /// A turn that ended this long before the arming still counts: the
+    /// voice said "I'll call you back" on a state a moment old.
+    static let callbackAnswerSlack: TimeInterval = 5
+
+    /// Whether a callback armed at `armedSince` has its answer, with no
+    /// report having said so: the transcript's turn ended after the arming
+    /// (`ClaudeActivity.ended`), or the answer is held open by work still
+    /// going and landed after it. An answer that was already there when
+    /// the callback was asked for is not it: "call me back when it's done"
+    /// said over a finished answer means the work still running, and that
+    /// ends in a turn of its own.
+    static func callbackAnswered(armedSince: Date, turnEndedAt: Date?, held: Bool, heldSince: Date?) -> Bool {
+        let from = armedSince.addingTimeInterval(-callbackAnswerSlack)
+        if let turnEndedAt, turnEndedAt >= from { return true }
+        if held, let heldSince, heldSince >= from { return true }
+        return false
+    }
+
     /// One cycle of the ring, 3 seconds: two soft two-note chimes close
     /// together, then quiet, as a phone's ring and pause. Mono samples at
     /// `rate`, never above `ringPeak`.

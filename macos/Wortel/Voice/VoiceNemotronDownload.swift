@@ -22,7 +22,8 @@ final class VoiceNemotron {
     private var task: Task<Void, Never>?
 
     private init() {
-        state = VoiceNemotronModel.isReady ? .ready : .notDownloaded
+        state = VoiceNemotronModel.isReady ? .ready
+            : VoiceNemotronModel.isSlow ? .failed(VoiceModels.slowMessage) : .notDownloaded
     }
 
     /// Fetch the model, then get it ready. Again after a failure, it goes
@@ -47,8 +48,8 @@ final class VoiceNemotron {
                 self?.state = .preparing
                 VoiceAudio.log.notice("nemotron: downloaded in \(Int(Date().timeIntervalSince(began)), privacy: .public) s, preparing")
                 let preparing = Date()
-                try await VoiceNemotronModel.prepare()
-                VoiceAudio.log.notice("nemotron: ready, prepared in \(Int(Date().timeIntervalSince(preparing)), privacy: .public) s")
+                let checked = try await VoiceNemotronModel.prepare()
+                VoiceAudio.log.notice("nemotron: ready, prepared in \(Int(Date().timeIntervalSince(preparing)), privacy: .public) s, checked in \(Int((checked * 1000).rounded()), privacy: .public) ms")
                 self?.state = .ready
             } catch {
                 VoiceAudio.log.error("nemotron: download stopped (\(VoiceNemotronModel.reason(error), privacy: .public))")
@@ -85,6 +86,7 @@ final class VoiceNemotron {
 
     private static func failureMessage(_ error: Error) -> String {
         // In the speaking row's words (`VoiceSpeaking`): one row, one voice.
+        if case VoiceNemotronModel.Failure.slow = error { return VoiceModels.slowMessage }
         if error is URLError || VoiceNemotronModel.reason(error) == "download failed" {
             return "Check the connection, then try again."
         }

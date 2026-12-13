@@ -175,10 +175,11 @@ enum VoiceSupertonicModel {
     /// The model's repository: FluidAudio's Core ML conversion of Supertone's
     /// Supertonic 3 (v1.7.3), and the commit of it this code was written
     /// against (2026-12-12, its last change 2026-10-12). FluidAudio itself
-    /// follows `main`; the pin is laid over it (`ModelRegistry`), so a newer
-    /// conversion is taken only by changing this.
-    static let repository = "FluidInference/supertonic-3-coreml"
-    static let revision = "2b5b939dfa1bca362c5212dcafeb8aadde90b1bc"
+    /// follows `main`; the pin is laid over it (`ModelRegistry`), with
+    /// Nemotron's in one place (`VoiceModels`), so a newer conversion is
+    /// taken only by changing that.
+    static let repository = VoiceModels.supertonic.repository
+    static let revision = VoiceModels.supertonic.revision
     /// The Vector Estimator build FluidAudio defaults to: 6-bit weights,
     /// fixed lengths that run on the Neural Engine, text in chunks of up to
     /// 110 characters.
@@ -195,15 +196,17 @@ enum VoiceSupertonicModel {
     static var root: URL { DataDirectory.file("voice-models") }
     static var folder: URL { root.appendingPathComponent(Repo.supertonic3.folderName) }
     /// Written once the files are down and the model has loaded and spoken
-    /// once (`prepare`), with the revision in it: the only sign that the
-    /// folder may be used. A download that stopped part way leaves no mark,
-    /// and is gone over again file by file (FluidAudio resumes a partial
-    /// file and fetches again any whose size isn't the published one).
+    /// quickly enough (`prepare`), with the revision in it: the only sign
+    /// that the folder may be used (`VoiceModels.Mark`). A download that
+    /// stopped part way leaves no mark, and is gone over again file by file
+    /// (FluidAudio resumes a partial file and fetches again any whose size
+    /// isn't the published one).
     static var readyMark: URL { folder.appendingPathComponent("wortel-ready") }
 
-    static var isReady: Bool {
-        (try? String(contentsOf: readyMark, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == revision
-    }
+    static var isReady: Bool { VoiceModels.mark(at: readyMark, revision: revision) == .ready }
+
+    /// Down, and too slow on this Mac when it was last checked.
+    static var isSlow: Bool { VoiceModels.mark(at: readyMark, revision: revision) == .slow }
 
     /// The model's voices: five female and five male presets. Not in
     /// FluidAudio's own list of what to fetch, so fetched beside it.
@@ -216,18 +219,8 @@ enum VoiceSupertonicModel {
         return code != "na" && Supertonic3Constants.availableLanguages.contains(code) ? code : nil
     }
 
-    /// Where FluidAudio fetches from, and which commit: set before any of
-    /// its downloads, and the same every time. Its own default for the host
-    /// can be changed by an environment variable, which this overrides.
-    /// FluidAudio's own log lines go to the system log only, warnings and
-    /// up: in a Debug build it mirrors everything to the console.
-    private static let configured: Void = {
-        ModelRegistry.baseURL = "https://huggingface.co"
-        // Added to, never replaced: Nemotron pins its own the same way.
-        ModelRegistry.revisionOverrides[repository] = revision
-        AppLogger.minimumLevel = .warning
-        AppLogger.mirrorsToConsole = false
-    }()
+    /// Where FluidAudio fetches from, and which commits (`VoiceModels`).
+    private static var configured: Void { VoiceModels.configured }
 
     /// Fetches what isn't there yet, the model and the voices, reporting
     /// how far it is (0 to 1, by bytes, from FluidAudio's own count).
@@ -248,18 +241,31 @@ enum VoiceSupertonicModel {
     }
 
     /// The first load after a download: Core ML compiles the model for
-    /// this Mac (7 s measured, kept by the system), and a word is made to see
-    /// that it speaks. Only then is it marked ready.
-    static func prepare() async throws {
+    /// this Mac (7 s measured, kept by the system), and a sentence is made,
+    /// timed, to see that it speaks, and quickly enough: marked ready when
+    /// it took no more than half as long as the sound it made, else marked
+    /// slow and said so (`VoiceText.runsTooSlowly`), as Nemotron's is.
+    /// Returns the time taken and the sound's length.
+    @discardableResult
+    static func prepare() async throws -> (took: Double, sound: Double) {
         _ = configured
         let (manager, style) = try await load(voice: defaultVoice, ready: false)
         defer { Task { await manager.cleanup() } }
-        let samples = try await manager.synthesize(text: "Hello.", language: "en", style: style).samples
-        guard !VoiceSamples.tightened(samples, rate: Double(Supertonic3Constants.sampleRate)).isEmpty else {
-            throw Failure.silent
-        }
-        try Data((revision + "\n").utf8).write(to: readyMark, options: .atomic)
+        let began = Date()
+        let samples = try await manager.synthesize(text: checkSentence, language: "en", style: style).samples
+        let took = Date().timeIntervalSince(began)
+        let rate = Double(Supertonic3Constants.sampleRate)
+        guard !VoiceSamples.tightened(samples, rate: rate).isEmpty else { throw Failure.silent }
+        let sound = Double(samples.count) / rate
+        let slow = VoiceText.runsTooSlowly(took: took, audio: sound)
+        VoiceAudio.log.notice("voice: supertonic made \(Int((sound * 1000).rounded()), privacy: .public) ms of sound in \(Int((took * 1000).rounded()), privacy: .public) ms\(slow ? ", too slow" : "", privacy: .public)")
+        try VoiceModels.write(slow ? .slow : .ready, at: readyMark, revision: revision)
+        if slow { throw Failure.slow }
+        return (took, sound)
     }
+
+    /// A sentence of the length a reply's piece usually is.
+    static let checkSentence = "I can look at that now, and tell you what I find."
 
     /// The model loaded, and `voice`'s style: for a call. Never fetches
     /// anything: every file is there once `isReady`.
@@ -283,7 +289,7 @@ enum VoiceSupertonicModel {
     }
 
     enum Failure: Error {
-        case notReady, silent
+        case notReady, silent, slow
     }
 
     /// Fixed words for an error, for the log: never its message, which
@@ -294,6 +300,7 @@ enum VoiceSupertonicModel {
             switch failure {
             case .notReady: return "not downloaded"
             case .silent: return "made no sound"
+            case .slow: return "too slow on this Mac"
             }
         }
         if let error = error as? Supertonic3Error {

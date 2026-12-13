@@ -3470,6 +3470,31 @@ extension VoiceText {
             ?? supported.sorted().first
     }
 
+    /// The Settings default language once the recogniser that hears
+    /// `supported` is chosen (`VoiceRows`): `stored` as it is ("" is as the
+    /// Mac, `mac`) whenever that recogniser hears its language in any
+    /// region, as a call then does (Apple's in the nearest region they
+    /// have, Nemotron's in none); else the nearest it hears
+    /// (`fallbackLocale`). So switching recognisers back and forth leaves
+    /// the default alone unless one can't hear its language at all. Until
+    /// 2026-12-12 only the very locale counted: a Mac in English with the
+    /// Netherlands region (en_NL), or any Mac but en_US with Nemotron,
+    /// had "as the Mac" made a fixed en_US.
+    static func settingsLocale(_ stored: String, supported: [String], mac: String) -> String {
+        let wanted = stored.isEmpty ? mac : stored
+        let code = languageCode(wanted)
+        if supported.isEmpty || supported.contains(where: { languageCode($0) == code }) { return stored }
+        return fallbackLocale(wanted, in: supported, mac: mac) ?? stored
+    }
+
+    /// The language a recogniser that hears `supported` hears `wanted` as:
+    /// `wanted` itself for one that knows no regions (`anyRegion`,
+    /// Nemotron) and has its language, else the nearest it lists.
+    static func heardAs(_ wanted: String, in supported: [String], anyRegion: Bool) -> String? {
+        if anyRegion { return supported.contains { languageCode($0) == languageCode(wanted) } ? wanted : nil }
+        return nearestLocale(wanted, in: supported, region: nil)
+    }
+
     /// Which recogniser hears `language` (an index into `supported`, one
     /// list a recogniser): the preferred one when it has the language, else
     /// the first that does, else the preferred one, which then hears its
@@ -3582,9 +3607,12 @@ extension VoiceText {
     /// session's other one for its language, once; then none, and the call
     /// says it can't hear. `tried` is what was started since hearing last
     /// worked, in order; `fallback` is the other recogniser that hears the
-    /// language, if there is one. By name, so it can be tested here.
-    static func recogniserAfterEnd(ended: String, tried: [String], fallback: String?) -> String? {
-        if !tried.contains(ended) { return ended }
+    /// language, if there is one. `again` false: the one that ended isn't
+    /// tried again (Nemotron fell behind: it would only fall behind
+    /// again), and the fallback is the only try. By name, so it can be
+    /// tested here.
+    static func recogniserAfterEnd(ended: String, tried: [String], fallback: String?, again: Bool = true) -> String? {
+        if again, !tried.contains(ended) { return ended }
         if let fallback, fallback != ended, !tried.contains(fallback) { return fallback }
         return nil
     }
@@ -3594,6 +3622,27 @@ extension VoiceText {
     /// of the same trouble, and the next step is taken
     /// (`recogniserAfterEnd`), not the first again.
     static let hearingWorksAfter: TimeInterval = 30
+
+    /// Whether a model runs too slowly to use: it took `took` seconds over
+    /// `audio` seconds of sound (heard, or made), more than
+    /// `modelSlowRatio` of it. Its check when it is made ready
+    /// (`VoiceNemotronModel.prepare`, `VoiceSupertonicModel.prepare`), and
+    /// Nemotron's every few seconds of a call (`NemotronRecogniser`).
+    static func runsTooSlowly(took: Double, audio: Double) -> Bool {
+        audio > 0 && took > audio * modelSlowRatio
+    }
+
+    /// Measured 2026-12-12 on this Mac: Nemotron decoding a call in real
+    /// time took 20% of its time on the Neural Engine and 33% on the CPU
+    /// alone (its ready check, silence, 8% and 27%), and it kept up both
+    /// ways; Supertonic made a sentence in 1.4% and 4% of its length. On
+    /// the same Mac with its disk full, Core ML put both on the CPU, the
+    /// same work took about 25 times the CPU it takes now, and Nemotron's
+    /// results came seconds late; that state wasn't measured as a ratio
+    /// and can't be made again on purpose. Half is clear of all that keeps
+    /// up, and well short of falling behind, which a model at it would
+    /// soon do on a busy Mac.
+    static let modelSlowRatio = 0.5
 
     // MARK: - Nemotron
 
@@ -3649,6 +3698,18 @@ extension VoiceText {
     /// stretch, the words after it start the next, and the turn takes both
     /// (`Heard`).
     static let nemotronFinalGap: Double = 3.0
+
+    /// The sample of what Nemotron has been given that is `seconds` into
+    /// the call's fed audio, when its first buffer began at `base`. Nil
+    /// while nothing has been given (no `base` yet): nothing of it is
+    /// before any point, so there is nothing to finish or forget, and
+    /// everything to come is after. A missing base counted as 0 made a
+    /// mute or a finalize before the first buffer of a recogniser that
+    /// took over late cut the call's whole age out of the audio to come.
+    static func nemotronSample(_ seconds: Double, base: Double?, rate: Double = 16_000) -> Int? {
+        guard let base else { return nil }
+        return Int(((seconds - base) * rate).rounded(.down))
+    }
 
     /// Whether Nemotron's stretch is over on its own: words in it, and
     /// `nemotronFinalGap` decoded since the last ended (`decodedThrough`,

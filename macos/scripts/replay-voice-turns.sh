@@ -26,6 +26,7 @@ $app/Voice/VoiceAudio.swift
 $app/Voice/VoiceListener.swift
 $app/Voice/VoiceRecogniser.swift
 $app/Voice/VoiceNemotron.swift
+$app/Voice/VoiceModels.swift
 $app/Voice/VoiceTurnDetector.swift
 $app/Voice/VoiceSettings.swift
 $app/DataDirectory.swift
@@ -56,6 +57,14 @@ build=no
 echo "$sources" | while read -r source; do
     copy="$package/Sources/replay/$(basename "$source")"
     cmp -s "$source" "$copy" || cp "$source" "$copy"
+done
+# A copy of a file no longer in the list goes, or it would still be
+# compiled; the package is made newer than the binary so it is rebuilt.
+for copy in "$package/Sources/replay/"*.swift; do
+    if ! echo "$sources" | grep -q "/$(basename "$copy")\$"; then
+        rm -f "$copy"
+        touch "$package/Package.swift"
+    fi
 done
 for copy in "$package/Sources/replay/"*.swift "$package/Package.swift"; do
     [ "$copy" -nt "$bin" ] && build=yes

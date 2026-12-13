@@ -483,10 +483,14 @@ owner's recordings through the replay, never with a microphone;
    under it shows 620.9 MB and the licence link, like Supertonic's under
    Engine, and nothing is fetched yet. Start a call: it hears with speech
    recognition, the card says "Nemotron isn't ready yet", and nothing is
-   downloaded. End it.
+   downloaded. End it. The Language row still says "English (Canada), as
+   the Mac", and still does after choosing speech recognition and
+   Nemotron again (it said English (United States) before the review of
+   2026-12-12).
 2. Download: a bar with megabytes; Cancel, then Download again goes on
    from where it was; then Preparing, while Core ML sets the encoder up
-   (7 s in the replay the first time); then "Downloaded". It is in
+   (7 s in the replay the first time), and the log's `nemotron: ready, ..., checked
+   in N ms` (about 160 here); then "Downloaded". It is in
    the data folder's `voice-models/nemotron-labs-unified-asr`, and only
    huggingface.co and its CDN were asked.
 3. Start a call: it starts at once with speech recognition, the start's
@@ -501,6 +505,11 @@ owner's recordings through the replay, never with a microphone;
    says whether it kept up: well under a second is; over one, it ran on
    the CPU, and the call was late (`voice-call.md`, "On a Mac short of disk").
 5. Dutch from the card's language pull-down: still Nemotron (it hears Dutch), "Hearing
+
+   The same line ends `decoding took N% of the audio's time`: about 20
+   here. Over 50 twice running and the call goes back to speech
+   recognition, the card saying "Nemotron fell behind".
+5. Dutch from the mic's menu: still Nemotron (it hears Dutch), "Hearing
    Dutch" within about a second of a quiet moment. Then the Dutch checks
    of step 1 (stop, wake, "dat is het"), which were proved with dictation's
    writing of them, not Nemotron's.

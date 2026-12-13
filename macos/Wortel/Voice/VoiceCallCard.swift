@@ -1012,8 +1012,12 @@ final class VoiceCallCard {
         }
         model.state = state
         model.muted = muted
-        // An ended call has no history to read; asleep, it has.
-        if state == .ended { model.closeHistory() }
+        // An ended call has no history to read; asleep, it has. Nor does
+        // it hear.
+        if state == .ended {
+            model.closeHistory()
+            model.hearing = nil
+        }
         place()
     }
     func heard(_ words: String) { model.youSaid(words, final: false) }
@@ -1044,6 +1048,17 @@ final class VoiceCallCard {
         }
     }
     private var statusToken = 0
+
+    /// Hearing has stopped (`VoiceCall.showHearing`): said in the label
+    /// over every status and state until it is taken down (nil), so no
+    /// status that comes and goes meanwhile ("Voice: ...", a hint) and no
+    /// state ("Listening", "Muted") can say the call hears when it
+    /// doesn't. Apart from `status` for that.
+    func hearing(_ text: String?, detail: String? = nil) {
+        model.hearing = text.map { .init(text: $0, detail: detail, timed: false) }
+        if let text { announce(text, priority: .high) }
+    }
+
     /// Takes down the status `text`, if it is the one showing.
     func clearStatus(_ text: String) {
         guard model.status?.text == text else { return }
@@ -1432,6 +1447,9 @@ final class VoiceCallModel {
     var shown = false
     /// In the row's label in place of the state (`VoiceCallCard.status`).
     var status: Status?
+    /// Hearing has stopped: in the label over `status` and the state
+    /// (`VoiceCallCard.hearing`).
+    var hearing: Status?
     /// What clicking the label does while `status` shows, if anything.
     @ObservationIgnored var statusClick: (() -> Void)?
     struct Status: Equatable {
@@ -1984,6 +2002,7 @@ struct VoiceCallCardView: View {
             .animation(reduceMotion ? nil : Self.flow, value: model.lines)
             .animation(moving(Self.flow), value: model.leftLine)
             .animation(moving(Self.settle), value: model.status)
+            .animation(moving(Self.settle), value: model.hearing)
             .animation(moving(Self.settle), value: model.failure)
             .animation(moving(Self.settle), value: model.state)
             .animation(moving(Self.settle), value: model.activity)
@@ -2260,6 +2279,7 @@ struct VoiceCallCardView: View {
         case .call:
             if let waiting = model.waiting { return ("\(waiting.session) is calling", waiting.headline) }
             if let activity = model.activity { return (activity.label, nil) }
+            if let hearing = model.hearing { return (hearing.text, hearing.detail) }
             if let status = model.status { return (status.text, status.detail) }
             if model.recording, model.state == .listening {
                 return ("Recording this call", "Kept on this Mac for 30 days, and never sent anywhere.")

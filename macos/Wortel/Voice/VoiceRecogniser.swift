@@ -185,6 +185,17 @@ protocol VoiceRecogniser: AnyObject {
     /// a `finalize` throws. The listener tells the call, which starts
     /// hearing again (`VoiceCall.hearingEnded`).
     var onEnded: ((String) -> Void)? { get set }
+    /// Why it ended on its own, once it has (`onEnded`'s words), else nil.
+    /// One made ready beside the call and still waiting to take over
+    /// (`VoiceListener.prepareNext`) has nobody to tell; the listener
+    /// reads this instead and never hands the call to one that ended
+    /// (`VoiceListener.take`).
+    var endedOnItsOwn: String? { get }
+    /// Whether a `finalize` returns only once its finals have reached
+    /// `onResult` (Nemotron's, made on main before it returns), so the
+    /// turn needn't wait for late ones (`VoiceText.finalizeGrace`).
+    /// Apple's publish theirs by another way.
+    var finalsBeforeReturn: Bool { get }
     /// Ready to hear `locale`, with `hints` (names it may otherwise
     /// mishear). Its model is fetched first if it isn't on this Mac,
     /// `downloading` called just before. Returns the language it hears
@@ -215,6 +226,8 @@ final class AppleRecogniser: VoiceRecogniser {
     let kind: VoiceRecogniserKind
     var onResult: ((VoiceRecognised) -> Void)?
     var onEnded: ((String) -> Void)?
+    private(set) var endedOnItsOwn: String?
+    let finalsBeforeReturn = false
     private(set) var input: VoiceRecogniserInput?
     private var stopped = false
     private var analyzer: SpeechAnalyzer?
@@ -314,7 +327,9 @@ final class AppleRecogniser: VoiceRecogniser {
 
     func finalize(through seconds: Double) async throws {
         guard let analyzer else { throw VoiceCallError("Speech recognition has stopped.") }
-        let base = input?.base ?? 0
+        // Nothing fed to it yet: nothing to finish (and a base of 0 would
+        // ask for the call's whole age of audio it never had).
+        guard let base = input?.base else { return }
         // Whole frames, rounded down, so never past what was fed.
         let time = CMTime(value: CMTimeValue(((seconds - base) * rate).rounded(.down)), timescale: CMTimeScale(rate))
         try await analyzer.finalize(through: time)
@@ -325,6 +340,7 @@ final class AppleRecogniser: VoiceRecogniser {
     /// Ended on its own: stopped, then said, once.
     private func end(_ why: String) {
         guard !stopped else { return }
+        endedOnItsOwn = why
         stop()
         onEnded?(why)
     }

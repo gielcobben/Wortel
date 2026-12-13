@@ -5277,3 +5277,28 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   on the card. Tries are counted again after 30 s of working hearing, so a
   recogniser that fails at once is not retried forever. A restart, not a
   second recogniser kept warm: the failure has not been seen in a call.
+- **2026-12-12. A downloaded voice model is ready only once it runs at
+  speed, and Nemotron that falls behind in a call hands the call back.**
+  On the owner's Mac with its disk full, Core ML ran both models on the CPU
+  at many times the cost, and Nemotron's turns came seconds late, while
+  its row said Downloaded. Loading proved only that the files opened. Now
+  the ready mark is written after a timed run (Nemotron decoding 2 s of
+  silence, Supertonic making a sentence), and one that takes more than half
+  the audio's length is marked slow: its row says so in plain words, with
+  Try Again, and no call is handed to it. In a call, Nemotron checks the
+  same ratio every 5 s of audio; two slow checks in a row end it as fallen
+  behind, and the call goes back to Apple's recogniser for the rest of the
+  call, the card saying so. Half, because on this Mac the CPU alone runs
+  Nemotron at a third of real time and keeps up; a check of the decode
+  rather than of free disk space, because speed is what the call needs and
+  a full disk is only one way to lose it.
+- **2026-12-12. Choosing a recogniser leaves the Settings language alone
+  when it hears that language in any region.** Only the very locale used
+  to count, so on a Mac in English (Canada), or English with the
+  Netherlands region, choosing Nemotron (which lists languages, not
+  regions) turned "as the Mac" into a fixed American English, and choosing
+  back didn't undo it. A call already heard the language in the nearest
+  region a recogniser has. The default now moves only when the recogniser
+  chosen can't hear its language at all (Dutch, then speech recognition),
+  to the nearest it can, so the row never shows a language the list
+  doesn't have.

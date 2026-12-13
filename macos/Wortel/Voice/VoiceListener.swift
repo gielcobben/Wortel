@@ -551,6 +551,7 @@ final class VoiceListener {
             downloadStarted = Date()
             downloading()
         }
+        if let why = recogniser.endedOnItsOwn { throw VoiceCallError("Speech recognition ended (\(why)).") }
         recogniser.onResult = { [weak self] result in self?.received(result) }
         watchEnd(of: recogniser)
         self.recogniser = recogniser
@@ -592,8 +593,20 @@ final class VoiceListener {
     /// half one's and half the other's. Its results are placed by where its
     /// first buffer began in the fed audio (`VoiceRecogniserInput`), so
     /// the pause and echo rules read them as they read the first one's.
-    func take(_ next: VoiceRecogniser, language supported: Locale) {
-        guard recogniser != nil else { return next.stop() }
+    /// False, and `next` stopped, when there is no call to hear or `next`
+    /// ended on its own while it waited (`endedOnItsOwn`): with nobody to
+    /// tell then, it would have taken the call deaf over one that hears.
+    @discardableResult
+    func take(_ next: VoiceRecogniser, language supported: Locale) -> Bool {
+        guard recogniser != nil else {
+            next.stop()
+            return false
+        }
+        if let why = next.endedOnItsOwn {
+            VoiceAudio.log.error("call: \(next.kind.rawValue, privacy: .public) ended (\(why, privacy: .public)) before it took over, kept the one hearing")
+            next.stop()
+            return false
+        }
         let old = recogniser
         next.onResult = { [weak self] result in self?.received(result) }
         watchEnd(of: next)
@@ -605,6 +618,7 @@ final class VoiceListener {
         smartTurnLanguage = VoiceText.smartTurnHears(language: language)
         mark("recogniser \(next.kind.rawValue) language=\(language)")
         VoiceAudio.log.notice("call: now hearing \(self.language, privacy: .public) with \(next.kind.rawValue, privacy: .public)")
+        return true
     }
 
     /// Says so when `recogniser` ends on its own while it is the one
@@ -1542,6 +1556,7 @@ final class VoiceListener {
         finalizing = (id, through, Date())
         // A result after this point is of a new stretch (`VoiceText.Heard`).
         heard.finalizing(through: through)
+        let finalsIn = recogniser.finalsBeforeReturn
         Task { [weak self] in
             let done: Bool
             do {
@@ -1550,7 +1565,7 @@ final class VoiceListener {
             } catch {
                 done = false
             }
-            self?.finalized(id: id, through: through, done: done)
+            self?.finalized(id: id, through: through, done: done, finalsIn: finalsIn)
         }
     }
 
@@ -1561,8 +1576,12 @@ final class VoiceListener {
     /// final after it comes (`received`). Always: a stretch with no guess
     /// can still have a final published by it (a lone "Yes."). One that
     /// comes later still joins the turn handed on (`VoiceText.Heard`,
-    /// `lateMayJoin`).
-    private func finalized(id: Int, through: Double, done: Bool) {
+    /// `lateMayJoin`). Unless its finals are in by the return
+    /// (`finalsBeforeReturn`, Nemotron's): then nothing more is coming, and
+    /// the turn is caught up at once. Waiting there too held every turn's
+    /// end with Nemotron 0.1 s for a final it already had (the review of
+    /// 2026-12-12).
+    private func finalized(id: Int, through: Double, done: Bool, finalsIn: Bool) {
         // A finalize taken as lost: what it returns is of no wait now.
         guard finalizing?.id == id else { return }
         finalizing = nil
@@ -1580,6 +1599,7 @@ final class VoiceListener {
             caughtUp(id: wait.id, end: .threw)
             return
         }
+        if finalsIn { return caughtUp(id: wait.id, end: .caughtUp) }
         let grace = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.caughtUp(id: wait.id, end: .caughtUp) }
         }

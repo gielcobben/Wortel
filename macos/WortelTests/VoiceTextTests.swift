@@ -3006,5 +3006,58 @@ final class VoiceTextTests: XCTestCase {
         // The fallback itself ended: its own try first, then none left.
         XCTAssertEqual(VoiceText.recogniserAfterEnd(ended: "dictation", tried: ["speech"], fallback: "speech"), "dictation")
         XCTAssertNil(VoiceText.recogniserAfterEnd(ended: "dictation", tried: ["speech", "dictation"], fallback: "speech"))
+        // Nemotron fell behind: not again, straight to the fallback, and
+        // none when there is no other.
+        XCTAssertEqual(VoiceText.recogniserAfterEnd(ended: "nemotron", tried: [], fallback: "speech", again: false), "speech")
+        XCTAssertNil(VoiceText.recogniserAfterEnd(ended: "nemotron", tried: ["speech"], fallback: "speech", again: false))
+        XCTAssertNil(VoiceText.recogniserAfterEnd(ended: "nemotron", tried: [], fallback: nil, again: false))
+    }
+
+    /// A model that takes more than half the time of its sound is too slow
+    /// to use; one at a fifth (the Neural Engine) is not.
+    func testAModelTooSlowToUse() {
+        XCTAssertFalse(VoiceText.runsTooSlowly(took: 0.2, audio: 1))
+        XCTAssertFalse(VoiceText.runsTooSlowly(took: 0.5, audio: 1))
+        XCTAssertTrue(VoiceText.runsTooSlowly(took: 0.51, audio: 1))
+        XCTAssertTrue(VoiceText.runsTooSlowly(took: 2, audio: 2))
+        XCTAssertFalse(VoiceText.runsTooSlowly(took: 1, audio: 0))
+    }
+
+    /// Nothing given to Nemotron yet: no sample to finish or forget
+    /// through, however long the call has run. Once given, counted from
+    /// where its first buffer began.
+    func testNemotronSampleBeforeItsFirstBuffer() {
+        XCTAssertNil(VoiceText.nemotronSample(90, base: nil))
+        XCTAssertEqual(VoiceText.nemotronSample(90.5, base: 90), 8000)
+        XCTAssertEqual(VoiceText.nemotronSample(1, base: 0), 16000)
+        XCTAssertEqual(VoiceText.nemotronSample(89.9, base: 90), -1600)
+    }
+
+    /// Choosing a recogniser leaves the default language alone when it
+    /// hears that language in any region, "as the Mac" too; only one that
+    /// can't hear it at all moves it, to the nearest it hears.
+    func testTheSettingsLanguageAfterChoosingARecogniser() {
+        let apple = ["en_AU", "en_CA", "en_GB", "en_US"]
+        let dictation = apple + ["nl_BE", "nl_NL"]
+        let nemotron = VoiceText.nemotronLanguages
+        // The owner's Mac: en_CA, as the Mac, back and forth.
+        for list in [apple, dictation, nemotron, apple, nemotron, dictation] {
+            XCTAssertEqual(VoiceText.settingsLocale("", supported: list, mac: "en_CA"), "")
+        }
+        // English with the Netherlands region, and Dutch in Belgium.
+        XCTAssertEqual(VoiceText.settingsLocale("", supported: apple, mac: "en_NL"), "")
+        XCTAssertEqual(VoiceText.settingsLocale("", supported: nemotron, mac: "en_NL"), "")
+        XCTAssertEqual(VoiceText.settingsLocale("", supported: nemotron, mac: "nl_BE"), "")
+        XCTAssertEqual(VoiceText.settingsLocale("nl_BE", supported: nemotron, mac: "en_CA"), "nl_BE")
+        // Not heard at all: the nearest it hears, the Mac's language first.
+        XCTAssertEqual(VoiceText.settingsLocale("nl_BE", supported: apple, mac: "en_CA"), "en_CA")
+        XCTAssertEqual(VoiceText.settingsLocale("", supported: apple, mac: "nl_NL"), "en_US")
+        XCTAssertEqual(VoiceText.settingsLocale("ja_JP", supported: nemotron, mac: "en_CA"), "en_US")
+        // Not known yet: left alone.
+        XCTAssertEqual(VoiceText.settingsLocale("", supported: [], mac: "nl_NL"), "")
+        // What "as the Mac" reads as.
+        XCTAssertEqual(VoiceText.heardAs("en_CA", in: nemotron, anyRegion: true), "en_CA")
+        XCTAssertEqual(VoiceText.heardAs("en_NL", in: apple, anyRegion: false), "en_US")
+        XCTAssertNil(VoiceText.heardAs("ja_JP", in: nemotron, anyRegion: true))
     }
 }

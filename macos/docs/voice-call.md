@@ -16,7 +16,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | --- | --- | --- |
 | Sound | `Wortel/Voice/VoiceAudio.swift` | `AVAudioEngine` with voice processing on the input (echo cancellation), and a player node on the same engine for the voice, so the echo canceller hears what is played. The mixer feeds the speakers in mono at the mic's rate: left to the hardware's layout, voice processing refuses to start on a multichannel device (below). Built again on a change of device ("A change of device") |
 | Ears | `Wortel/Voice/VoiceListener.swift` | Speech recognition on the Mac as you talk, a loudness gate for the moment you start or stop, and a turn handed on whole after a pause |
-| Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, forget what came before a point, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below). The third, NVIDIA's Nemotron, and its model's download are in `Wortel/Voice/VoiceNemotron.swift` and `VoiceNemotronDownload.swift` ("Nemotron, a third recogniser", below) |
+| Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, forget what came before a point, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below). The third, NVIDIA's Nemotron, and its model's download are in `Wortel/Voice/VoiceNemotron.swift` and `VoiceNemotronDownload.swift` ("Nemotron, a third recogniser", below), and the pinned revisions of the two downloaded models, Nemotron's and Supertonic 3's, with their ready marks, in `VoiceModels.swift` |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `sleep` |
@@ -112,7 +112,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   reach the results loop, or a final has come that leaves no stretch open;
   always that grace, even with no stretch open when it returns, as the
   finalize can publish a final for a stretch that had no guess (a lone
-  "Yes."). At most `VoiceText.recognitionLag` (1 s): a stuck recogniser
+  "Yes."). Not for Nemotron, whose finals are handed on before its
+  finalize returns (`VoiceRecogniser.finalsBeforeReturn`): its turns are
+  caught up at the return (they waited the grace too until the review of
+  2026-12-12, "Nemotron", below). At most `VoiceText.recognitionLag` (1 s): a stuck recogniser
   costs a turn no more than the slow gate always did, and the turn then
   ends with what it has. One finalize at a time: a turn ending while one
   is still out waits for it, at most as long, and asks for its own when
@@ -1575,7 +1578,10 @@ swapped in, the model staying loaded (`VoiceSupertonicEngine.use`). One
 chosen while the model loads is taken when it has.
 
 **The model.** `FluidInference/supertonic-3-coreml` on Hugging Face, pinned
-to revision `2b5b939dfa1bca362c5212dcafeb8aadde90b1bc`: FluidAudio's
+to revision `2b5b939dfa1bca362c5212dcafeb8aadde90b1bc` (in
+`Wortel/Voice/VoiceModels.swift`, with Nemotron's, both set in FluidAudio
+in one assignment: two models each adding their own, from two threads at
+once, could lose one): FluidAudio's
 int6 Neural Engine variant (its default since it loses no words on 110
 character chunks, where int4 did), the shared encoder, duration predictor
 and vocoder, `tts.json`, `unicode_indexer.json` and the ten voice styles.
@@ -1584,9 +1590,14 @@ of 3.15 GB. It lives in the data folder, `voice-models/supertonic-3`
 (`~/Library/Application Support/Wortel/voice-models/supertonic-3`, or
 `Wortel Dev`), never in `~/.cache`. FluidAudio downloads the files
 (resuming a `.partial`, refetching a file whose size is wrong); then
-Wortel loads them and says "Hello." once, and only if that has sound does
-it write `wortel-ready` with the revision in it. The engine is used only
-with that mark, so a download that stopped, failed or was cancelled is
+Wortel loads them and makes a sentence, timed, and only if it has sound
+and took no more than half as long as the sound (`VoiceText.runsTooSlowly`)
+does it write `wortel-ready` with the revision in it; slower, the mark
+says so (`VoiceModels.Mark`), the engine isn't used, and the row says it
+runs too slowly on this Mac right now, which a nearly full disk can
+cause, with Try Again (2026-12-12; measured: the sentence's 3.3 s of sound
+in 45 ms on the Neural Engine, 130 ms on the CPU alone, so only a Mac in
+real trouble is turned away). The engine is used only with a ready mark, so a download that stopped, failed or was cancelled is
 never half used: the next try goes on from what is there. Measured
 2026-12-12 on this Mac: 8.7 s to fetch, 7 s to prepare (Core ML compiling
 for this Mac), and a cancel at 31% left it "not downloaded" with no mark,
@@ -2872,10 +2883,20 @@ recogniser again, then the other that hears the session's language,
 once each (`VoiceText.recogniserAfterEnd`, tested), and hands it the
 call at once, not between turns, since nothing is heard meanwhile. One
 that ends again within 30 s counts as the same trouble
-(`hearingWorksAfter`). Meanwhile the card says "Not hearing you" over
-whatever state the call is in, "Hearing you again" when it does, and
-"Can't hear you" (hang up and call again) when nothing could be
-started; it never says it listens when it can't. A mute or a sleep stays
+(`hearingWorksAfter`). Meanwhile the card says "Not hearing you", in a
+line of its own over every status and state (`VoiceCallCard.hearing`:
+until the review of 2026-12-12 it was a status, which the next one, a
+"Voice: ..." or a hint, replaced, the card then saying "Listening" over a
+call that didn't hear), "Hearing you again" when it does, and "Can't hear
+you" (hang up and call again) when nothing could be started; it never
+says it listens when it can't. A recogniser made ready beside the call
+(a language chosen, Nemotron loading) that ends while it waits to take
+over has nobody to tell: `take` reads `endedOnItsOwn` and refuses it,
+the call keeps the one hearing and says so ("Couldn't switch to Dutch",
+"Nemotron stopped"), and a restart counts it as a failed try. Until the
+review it took the call over the working one, deaf: a harness had the
+old code stop the hearing recogniser for
+one that had ended, and the new keep it. A mute or a sleep stays
 as it was (they are the call's, not the recogniser's), and a change of
 language or Nemotron taking over meanwhile brings hearing back by
 itself. None of it has happened in a call: proved by the rule's test and
@@ -2931,10 +2952,15 @@ Nobody has to know which recogniser has which language: Dutch is heard by
 dictation whatever Settings says. The call's start says which in its
 detail ("Hearing Dutch (Netherlands) with dictation") and in the log
 (`call: hearing nl_NL with dictation`). Changing the recogniser in
-Settings to one that doesn't hear the language set there moves the
-language at once to the nearest it hears (the same language elsewhere,
-the Mac's, English: `VoiceText.fallbackLocale`), shown in its row, so a
-call never fails on it. A language not on the Mac yet is in the menu
+Settings to one that doesn't hear the language set there, in any
+region, moves the language at once to the nearest it hears (the Mac's,
+English: `VoiceText.fallbackLocale`), shown in its row, so a call never
+fails on it. One that hears it in some region leaves it alone, "as the
+Mac" too (`VoiceText.settingsLocale`), so switching recognisers back and
+forth never changes it by itself: until 2026-12-12 only the very locale
+counted, and a Mac in English (Canada), or English with the Netherlands
+region, had "as the Mac" made a fixed English (United States) by
+choosing Nemotron, which knows no regions, and kept it after. A language not on the Mac yet is in the menu
 under "Downloaded at the first call", and a call that needs it says
 "Downloading Dutch…" while it does.
 
@@ -3104,6 +3130,20 @@ Nothing is given twice or dropped: the samples are counted here, and a
 stretch's times, which the model starts from 0 at every reset, are moved
 by where it began. A finalize asked for while a guess is being decoded
 waits for that step; one through a point already final returns at once.
+So does a finalize or a forget asked before its first buffer (a take-over
+just as a turn ends, or a mute in the moment after it): there is nothing
+to finish or drop, and until the review of 2026-12-12 it read the stretch
+as beginning at 0 s, so a finalize waited for audio that had already gone
+by and never returned, and a forget dropped the first seconds it was
+given. Measured with a harness (Nemotron taking a call over 90 s in, a
+forget and a finalize through 90 s before its first buffer, 30 s of
+speech after): before, 0 words in finals and the finalize never returned;
+now 34 words, the finalize back at once, 0.00 s forgotten.
+
+The feed is two arrays that change places under its lock: main empties
+its own and makes room in it outside the lock, and the microphone's thread
+only appends, into room made for it, so nothing is allocated in the lock
+that thread takes.
 
 Its own final: Apple's recognisers end a stretch after a pause by
 themselves; Nemotron never does, and a stretch would run on to the next
@@ -3128,13 +3168,43 @@ in the model's context after it.
 when it loads. It is made ready beside the call, as any change of language
 is ("Hearing", above), and takes over between turns.
 
+**The call follows the one that took over.** The language a recogniser
+hears can differ from the one asked for (Nemotron hears Dutch where
+speech recognition doesn't). Once one takes over, the call's language,
+the speaker's and the mind's language note are the one it hears
+(`VoiceCall.follow`), as a language chosen from the microphone's menu
+already was, and hearing started again after an end reads that one. A
+recogniser that ended on its own while it waited is never handed the
+call (`VoiceListener.take` says no, and the one hearing keeps it); the
+card says so for 4 s.
+
 **The model.** FluidInference's Core ML conversion, a pinned revision
-(`VoiceNemotronModel.revision`), with the 0.56 s streaming context and
+(`VoiceModels.nemotron`, set beside Supertonic's in one place before
+either is fetched or loaded), with the 0.56 s streaming context and
 8-bit encoder weights the research measured: 620.9 MB, in the data
 folder's `voice-models/nemotron-labs-unified-asr`, fetched only on the
 Download button in Settings (never by choosing it, never by a call), then
 loaded once to prepare it, with a mark written only after that (as
 Supertonic's, "Supertonic 3", above). Remove puts it in the Trash.
+
+The mark means it works at speed: after loading, it decodes 2 s of
+silence, timed. On this Mac that took 158 to 161 ms on the Neural Engine
+and 528 to 539 ms on the CPU alone. If it takes more than half the
+audio's length (`VoiceText.runsTooSlowly`), the mark says slow instead,
+the row says "It runs too slowly on this Mac right now, which a nearly
+full disk can cause. Free some space, then try again." with Try Again
+and Remove, and no call is handed to it. Supertonic's mark is written the
+same way, after a timed sentence (`VoiceSupertonicModel.prepare`).
+
+**Falling behind in a call.** Every 5 s of audio it has decoded, the time
+that took is checked the same way; two checks in a row over half and the
+recogniser ends as fallen behind. The call then goes back to the
+recogniser it would otherwise use, through the same path as any end of
+hearing ("Hearing again", above), without trying Nemotron again in that
+call, and the card's hearing line says "Nemotron fell behind". Tried in a
+harness by slowing each decoding step by 150 ms: it ended 10.6 s in, at
+105% of the audio's time; at its own speed it kept up at 20% (Neural
+Engine) and 33% (CPU alone). The card's path was not seen in a call.
 
 **A call with it.** Nemotron is chosen, and its model is ready: the call
 starts at once with the recogniser it would otherwise use, loads Nemotron
@@ -3194,6 +3264,12 @@ against dictation's three), and speech recognition has no Dutch.
 Loading: 7.2 s the first time after the files were fetched (Core ML
 setting the encoder up for the Neural Engine), then 0.06 to 0.08 s.
 
+Turn ends since its finals stopped waiting the grace (2026-12-12 review,
+the same replay before and after, on two recordings): every Nemotron turn
+ended about 0.1 s sooner, a median of 1.15 s after the last sound before
+(five turns) and 1.05 s after (six: one turn split in two), the one long
+turn 2.02 s and 1.92 s.
+
 **Nemotron and Supertonic 3 at once** (a harness of its own, nothing
 played: 50 s of speech fed in real time while Supertonic made a sentence
 every 1.5 s, run twice): Supertonic made a piece in 105 ms (median, 110
@@ -3209,8 +3285,13 @@ Nemotron fell seconds behind, so turns ended seconds late. With space
 free again it was as above. Each Nemotron recogniser logs, as it stops,
 how it kept up (`nemotron: N finals asked for, N of its own, finishing a
 stretch median N ms, ...; a word given back N s after its end, median,
-...`), and the replay prints the same line at its end, so a Mac in that
-state shows.
+...; decoding took N% of the audio's time`), and the replay prints the
+same line at its end, so a Mac in that state shows. Since the review of
+2026-12-12 the ready check and the check every 5 s act on it ("The
+model" and "Falling behind in a call", above). A Mac with its disk full
+couldn't be made again on purpose, so neither has been seen catching
+that state itself; the CPU alone, which is what Core ML fell back to,
+passes both.
 
 **Licences.** The weights are NVIDIA's, under the OpenMDW License 1.1:
 use without restriction, the licence and notices kept by whoever

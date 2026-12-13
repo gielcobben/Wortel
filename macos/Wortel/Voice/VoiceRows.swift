@@ -125,19 +125,16 @@ struct VoiceRows: View {
 
     private var kind: VoiceRecogniserKind { VoiceRecogniserKind(rawValue: recogniser) ?? .speech }
 
-    /// A recogniser that can't hear the default language moves it to the
-    /// nearest it can (the same language elsewhere, the Mac's, English),
-    /// shown at once in the Language row: a call never fails on it.
+    /// A recogniser that can't hear the default language at all moves it
+    /// to the nearest it can (the Mac's, English), shown at once in the
+    /// Language row: a call never fails on it. One that hears the language,
+    /// in any region, leaves it alone, "as the Mac" too
+    /// (`VoiceText.settingsLocale`).
     private func choose(_ option: VoiceRecogniserKind) {
         recogniser = option.rawValue
         if option != .nemotron { nemotron.cancelDownload() }
-        guard let list = supported[option], !list.isEmpty else { return }
-        let wanted = locale.isEmpty ? Locale.current.identifier : locale
-        if let same = VoiceText.nearestLocale(wanted, in: list, region: nil),
-           VoiceText.localeKey(same) == VoiceText.localeKey(wanted) { return }
-        if let nearest = VoiceText.fallbackLocale(wanted, in: list, mac: Locale.current.identifier) {
-            locale = nearest
-        }
+        let kept = VoiceText.settingsLocale(locale, supported: supported[option] ?? [], mac: Locale.current.identifier)
+        if kept != locale { locale = kept }
     }
 
     // MARK: Voice
@@ -240,7 +237,8 @@ struct VoiceRows: View {
 
     /// The Mac's language as this recogniser hears it, if it does.
     private var macLocale: String? {
-        list.isEmpty ? Locale.current.identifier : VoiceText.nearestLocale(Locale.current.identifier, in: list, region: nil)
+        list.isEmpty ? Locale.current.identifier
+            : VoiceText.heardAs(Locale.current.identifier, in: list, anyRegion: kind == .nemotron)
     }
 
     private var localeValue: String {

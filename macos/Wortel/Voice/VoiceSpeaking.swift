@@ -84,7 +84,8 @@ final class VoiceSpeaking {
     private var task: Task<Void, Never>?
 
     private init() {
-        supertonicState = VoiceSupertonicModel.isReady ? .ready : .notDownloaded
+        supertonicState = VoiceSupertonicModel.isReady ? .ready
+            : VoiceSupertonicModel.isSlow ? .failed(VoiceModels.slowMessage) : .notDownloaded
     }
 
     // MARK: Choosing
@@ -213,6 +214,7 @@ final class VoiceSpeaking {
     }
 
     private static func failureMessage(_ error: Error) -> String {
+        if case VoiceSupertonicModel.Failure.slow = error { return VoiceModels.slowMessage }
         if error is URLError || VoiceSupertonicModel.reason(error) == "download failed" {
             return "Check the connection, then try again."
         }

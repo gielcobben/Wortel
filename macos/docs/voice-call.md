@@ -218,7 +218,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   turn). One held for a turn in hand is tried again whenever that turn
   ends with no reply (echo, fillers, no words; 2026-12-13: only a reply
   or the next turn told it before), and one that came while the call was
-  starting is told once it listens. Muted for a reply, an update is held
+  starting is told once it listens (unless the call is a call-back: its
+  opening tells it, with the call-back's framing, in one message).
+  Unmuted while the turn kept at a mute ended, an update held meanwhile
+  goes once it has. Muted for a reply, an update is held
   as in any mute: told then, its reply would take the place of the one
   the mute waits for. What was heard is the words that had played (the synthesizer's
   word markers, below), less every stretch it played ducked or paused
@@ -969,7 +972,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   talked over, it calls the hang-up off, as over the goodbye. A hang-up or
   sleep owed belongs to the reply that asked for it: one still owed as
   another reply begins is dropped (`dropEarlierOwed`), not carried out at
-  that reply's end. If the mind's process stops while the
+  that reply's end. An error from the mind while muted for a reply
+  that asked for a call-back hangs up the same way, the call-back kept
+  (`VoiceText.mutedErrorHangsUp`; it used to mute the call and disarm
+  it). If the mind's process stops while the
   call is muted or asleep, the card shows it and the call stays quiet; the
   first turn after waking says it (2026-12-12 review: it was said at once,
   and woke or unmuted the call). `read_agent_session` reads back
@@ -1275,6 +1281,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   recognition's), at which it is handed on as it is whatever its wait
   does, and a turn forgotten or thrown away as echo while it ends calls
   back as not handed on, so a mute it should become is never lost.
+  Muted again while that turn still ends, after an unmute, its end
+  starts no hearing again (`VoiceText.keptTurnEndHearsAgain`): it did,
+  and let go of the second press's cutoff. A result with no real time
+  (NaN) is taken as past the press, and as before a cutoff.
 - **What is said muted is never heard** (2026-12-12, after the owner's
   fifth call). Recognition runs on while muted or asleep, for the wake
   phrase, and the turn that was open when the card unmuted went on:
@@ -3300,7 +3310,11 @@ dropped` with the same numbers, never the words. A faint final still
 ends the stretch it is of, which left open kept the turn's end waiting
 for recognition, and the guess that stood for that stretch stays as its
 words (`Heard.endWithoutWords`: a guess's range is its whole stretch,
-and this one held the user's speech); nothing is judged again. For a
+and this one held the user's speech); nothing is judged again. A guess
+running past the final's end (`heardSlack`) is dropped instead: a
+recogniser whose guess outruns its final gives its later words again
+in the next stretch, and kept, the turn held them twice, with the faint
+words; the turn just has fewer words, still judged by no one. For a
 few hours on 2026-12-13 (a694232c) the final was taken as one of no
 words instead, which took the stretch's words out of the turn (35 words
 down to 18 in one replay), and what was left was judged again over the

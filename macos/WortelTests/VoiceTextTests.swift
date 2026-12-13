@@ -2420,6 +2420,26 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(old.heard.text, "and the build")
     }
 
+    /// A guess running past the faint final that ends its stretch is
+    /// dropped: its later words come again in the next stretch's results,
+    /// and kept, the turn held them twice, with the faint words.
+    func testAFaintFinalDropsAGuessThatOutrunsIt() {
+        var r = Results()
+        _ = r.heard.take(isFinal: false, from: 1, to: 3, text: "mm can you run it", lateMayJoin: true)
+        r.heard.endWithoutWords(from: 1, to: 2)
+        XCTAssertNil(r.heard.open)
+        XCTAssertEqual(r.heard.text, "")
+        _ = r.heard.take(isFinal: false, from: 2, to: 3.2, text: "can you run it", lateMayJoin: true)
+        _ = r.heard.take(isFinal: true, from: 2, to: 3.2, text: "Can you run it?", lateMayJoin: true)
+        XCTAssertEqual(r.heard.text, "Can you run it?")
+        // A guess that ends with the final (within recognition's slack)
+        // stays, as before.
+        var kept = Results()
+        _ = kept.heard.take(isFinal: false, from: 1, to: 2.03, text: "can you run it", lateMayJoin: true)
+        kept.heard.endWithoutWords(from: 1.5, to: 2)
+        XCTAssertEqual(kept.heard.text, "can you run it")
+    }
+
     /// The flow seen in the first call: guesses, the stretch's final, the
     /// next stretch's guesses from where it ended.
     func testHeardPutsStretchesTogether() {
@@ -3366,6 +3386,31 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.keptTurnAnswered("Um, so", overReply: false))
         XCTAssertFalse(VoiceText.keptTurnAnswered("Yeah.", overReply: true))
         XCTAssertTrue(VoiceText.keptTurnAnswered("Yeah.", overReply: false))
+    }
+
+    /// An error from the mind while muted for a reply ends the call only
+    /// when that reply asked for a call-back, which then rings as promised.
+    func testAnErrorWhileMutedHangsUpOnlyForACallBack() {
+        XCTAssertTrue(VoiceText.mutedErrorHangsUp(callBackOwed: true))
+        XCTAssertFalse(VoiceText.mutedErrorHangsUp(callBackOwed: false))
+    }
+
+    /// Mute with words in hand, unmute during the wait, mute again: the
+    /// second kept turn's end hears nothing again, as the call is muted.
+    func testTheKeptTurnsEndHearsAgainOnlyWhenStillUnmuted() {
+        XCTAssertTrue(VoiceText.keptTurnEndHearsAgain(unmutedWhileEnding: true, mutingNow: false))
+        XCTAssertFalse(VoiceText.keptTurnEndHearsAgain(unmutedWhileEnding: true, mutingNow: true))
+        XCTAssertFalse(VoiceText.keptTurnEndHearsAgain(unmutedWhileEnding: false, mutingNow: false))
+        XCTAssertFalse(VoiceText.keptTurnEndHearsAgain(unmutedWhileEnding: false, mutingNow: true))
+    }
+
+    /// A result with no real time is never let through a cutoff.
+    func testAResultWithNoRealTimeIsCutOff() {
+        XCTAssertTrue(VoiceText.pastMute(cut: 10, start: .nan, end: 9))
+        XCTAssertTrue(VoiceText.pastMute(cut: 10, start: 4, end: .nan))
+        XCTAssertTrue(VoiceText.pastMute(cut: 10, start: 4, end: .infinity))
+        XCTAssertTrue(VoiceText.heardBefore(cutoff: 10, start: .nan))
+        XCTAssertFalse(VoiceText.heardBefore(cutoff: 10, start: 12))
     }
 
     /// Mute or the moon during a call-back's goodbye hangs up at once,

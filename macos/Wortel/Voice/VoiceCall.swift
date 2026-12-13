@@ -542,8 +542,9 @@ final class VoiceCall {
         readyTone()
         learnLanguages()
         // An update that came while the call was starting was held for
-        // this: nothing else would tell it.
-        deliverUpdates()
+        // this: nothing else would tell it. A call-back's opening tells it
+        // itself, with the call-back's framing, in one message.
+        if incoming == nil { deliverUpdates() }
         if let incoming {
             Task {
                 let text = await callbackOpening(incoming)
@@ -851,6 +852,13 @@ final class VoiceCall {
             // Muted for a reply: that reply won't come, so the call is muted
             // as ever now, as it would have been after it (the owed sleep
             // would otherwise never come, and the call stay thinking).
+            if self.muting, VoiceText.mutedErrorHangsUp(callBackOwed: self.afterSpeaking == .callBack) {
+                // The reply had asked for a call-back: it rings as
+                // promised, as after a press during its goodbye.
+                VoiceAudio.log.notice("mind: an error while muted for a reply that asked for a call-back, hung up, the call-back kept")
+                self.panel.status("Claude ran into a problem", detail: message, for: 6)
+                return self.hangUpKeepingCallBack(by: "an error while muted for a reply")
+            }
             if self.muting {
                 VoiceAudio.log.notice("mind: an error while muted for a reply, shown, not said, muted now")
                 self.panel.status("Claude ran into a problem", detail: message, for: 6)
@@ -2297,6 +2305,14 @@ final class VoiceCall {
         carryOut(VoiceText.quietStep(button, quiet: quiet))
     }
 
+    /// Ends the call now with the call-back armed, as the goodbye that
+    /// asked for it would have.
+    private func hangUpKeepingCallBack(by: StaticString) {
+        afterSpeaking = nil
+        afterSpeakingEntry = nil
+        end(by: by)
+    }
+
     private func carryOut(_ step: VoiceText.QuietStep) {
         // Mute or moon while the call-back's goodbye plays: the call ends
         // now, as it was about to, and the call-back stays armed (the
@@ -2304,10 +2320,7 @@ final class VoiceCall {
         if VoiceText.pressHangsUpForCallBack(step, callBackOwed: afterSpeaking == .callBack) {
             VoiceAudio.log.notice("tools: \(step == .mute ? "muted" : "put to sleep", privacy: .public) during the call-back's goodbye, hung up now, the call-back kept")
             listener.mark("callback hung up by=\(step == .mute ? "mute" : "sleep")")
-            afterSpeaking = nil
-            afterSpeakingEntry = nil
-            end(by: "a press during the call-back's goodbye")
-            return
+            return hangUpKeepingCallBack(by: "a press during the call-back's goodbye")
         }
         switch step {
         case .mute:
@@ -2336,6 +2349,8 @@ final class VoiceCall {
         dropAfterSpeaking()
         muting = true
         keptTurnPending = true
+        // An unmute during an earlier kept turn's wait is over: muted again.
+        unmutedWhileEnding = false
         keptTurnID += 1
         let id = keptTurnID
         listener.endTurnNow { [weak self] handed in
@@ -2350,10 +2365,13 @@ final class VoiceCall {
     /// any mute.
     private func keptTurnEnded(handed: Bool) {
         keptTurnPending = false
-        if unmutedWhileEnding {
-            unmutedWhileEnding = false
+        if VoiceText.keptTurnEndHearsAgain(unmutedWhileEnding: unmutedWhileEnding, mutingNow: muting) {
             listener.forgetHeard("unmute")
         }
+        unmutedWhileEnding = false
+        // Unmuted, an update held while the turn ended goes now: no reply
+        // to the turn may come to bring it.
+        if !muting, state != .ended { deliverUpdates() }
         guard muting, state != .ended, afterSpeaking != .sleep else { return }
         VoiceAudio.log.notice("turn: the words in hand at the mute weren't a turn to answer (handed on: \(handed ? "yes" : "no", privacy: .public)), muted as ever")
         quietNow(muted: true)

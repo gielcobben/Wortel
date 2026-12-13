@@ -5458,6 +5458,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   line said in the goodbye's place still hangs up after it (no change);
   talked over, it calls the hang-up off, as talking over the goodbye
   does, and an owed hang-up or sleep never outlives its reply.
+  2026-12-13, after a review: an error from the mind while muted for a
+  reply that asked for a call-back ends the call the same way, the
+  call-back kept: it used to mute the call and disarm it.
 - **2026-12-13. Faint words with the gate shut are nobody's, for every
   recogniser.** In the owner's Dutch calls Parakeet wrote fillers, and
   whole made-up English phrases, out of the voice's echo and the room;

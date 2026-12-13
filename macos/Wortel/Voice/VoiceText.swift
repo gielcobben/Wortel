@@ -1157,6 +1157,22 @@ enum VoiceText {
         callBackOwed && (step == .mute || step == .sleep)
     }
 
+    /// Whether an error from the mind while muted for a reply ends the
+    /// call: only when that reply has asked for a call-back, which then
+    /// rings as promised, as a press during its goodbye does
+    /// (`pressHangsUpForCallBack`). Otherwise the call is muted at once, as
+    /// the reply would have left it (2026-12-13).
+    static func mutedErrorHangsUp(callBackOwed: Bool) -> Bool { callBackOwed }
+
+    /// Whether the end of the turn kept at a mute starts hearing again
+    /// (`VoiceListener.forgetHeard`): only when the call was unmuted while
+    /// it ended and is still unmuted. Muted again meanwhile, it is the
+    /// second mute's turn that ends, and forgetting would let go of where
+    /// that mute was pressed (2026-12-13 review).
+    static func keptTurnEndHearsAgain(unmutedWhileEnding: Bool, mutingNow: Bool) -> Bool {
+        unmutedWhileEnding && !mutingNow
+    }
+
     /// What a press of the card's mic or moon does: the mic mutes, and
     /// unmutes; the moon puts the call to sleep, a muted one too (the same
     /// state, given the sleeping look); either wakes a call asleep.
@@ -1199,9 +1215,11 @@ enum VoiceText {
     /// recognition's own placing. From the press until the call is
     /// unmuted, put to sleep or muted as ever (`VoiceListener.forgetHeard`),
     /// whatever arrives when: so nothing said after the press reaches the
-    /// mind, in the turn kept or as its late words.
+    /// mind, in the turn kept or as its late words. A result with no real
+    /// time is taken for one past it: it can't be placed before.
     static func pastMute(cut: Double, start: Double, end: Double) -> Bool {
-        start >= cut - heardSlack || end > cut + heardSlack
+        guard start.isFinite, end.isFinite else { return true }
+        return start >= cut - heardSlack || end > cut + heardSlack
     }
 
     /// The latest a turn ending for a mute is handed on: its wait for
@@ -1533,9 +1551,11 @@ enum VoiceText {
     /// the cutoff is dropped until recognition ends it, even if the user
     /// talks on across it: what was said muted never gets through, at the
     /// cost of the words said straight after an unmute without a pause.
-    /// `heardSlack` for where recognition places a stretch's start.
+    /// `heardSlack` for where recognition places a stretch's start. A
+    /// result with no real time (NaN, infinite) is dropped too: it can't
+    /// be placed after the cutoff.
     static func heardBefore(cutoff: Double, start: Double) -> Bool {
-        start < cutoff - heardSlack
+        !start.isFinite || start < cutoff - heardSlack
     }
     static let heardSlack: Double = 0.05
 
@@ -2014,6 +2034,8 @@ enum VoiceText {
         private(set) var parts: [Part] = []
         /// The open stretch's guess, less any words handed on.
         private(set) var guess = ""
+        /// Where in the audio the open stretch's latest guess ends.
+        private var guessEnd: Double = 0
         /// Where the stretch in progress began; nil once it is over. Kept
         /// when its turn is handed on: its later results are still of it.
         private(set) var open: Double?
@@ -2149,6 +2171,7 @@ enum VoiceText {
                 lastFinalEnd = max(lastFinalEnd, end)
             } else {
                 guess = text
+                guessEnd = end
                 open = start
                 openWords = VoiceText.handedWords(full)
             }
@@ -2156,16 +2179,24 @@ enum VoiceText {
         }
 
         /// A final of words that were nobody's (`VoiceListener.isFromAfar`,
-        /// faint or from afar), from `start`: the stretch it is of is over,
-        /// and the guess that stood for it stays as its words, as a guess's
+        /// faint or from afar), from `start` to `end`: the stretch it is of
+        /// is over. The guess that stood for it stays as its words when it
+        /// ends by the final's end (`VoiceText.heardSlack`), as a guess's
         /// range is its whole stretch, and that one held the user's own
-        /// speech. A stretch already over keeps its words. Taken as a final
-        /// of no words instead (a694232c), it took the stretch's words out
-        /// of the turn, and the turn left was judged again over the voice:
-        /// replayed, it stopped the voice where no build before had.
+        /// speech. A guess running past it is dropped: its later words
+        /// come again in the next stretch's results (a recogniser whose
+        /// guess outruns its final), and kept, the turn would hold them
+        /// twice, and the faint words with them. A stretch already over
+        /// keeps its words. Either way nothing is judged again (the
+        /// listener tells no one). Taken as a final of no words instead
+        /// (a694232c), the final took the stretch's words out of the turn
+        /// even when over, and the turn left was judged again over the
+        /// voice: replayed, it stopped the voice where no build before had.
         mutating func endWithoutWords(from start: Double, to end: Double) {
             guard let open, start >= open - Self.sameTime else { return }
             if ending?.stretch == open { ending = nil }
+            guard guessEnd > end + VoiceText.heardSlack else { return endStretch(at: end, next: end) }
+            guess = ""
             endStretch(at: end, next: end)
         }
 

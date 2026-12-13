@@ -121,8 +121,12 @@ enum VoiceModelText {
     }
 
     /// "620.9 MB", as Finder counts.
+    /// In whole megabytes, always: a download's size, how far it has got
+    /// and what it takes on disk are then one number read three ways, and
+    /// never "620.9 MB" in one row and "621 MB" in the next, as the system's
+    /// formatter gives depending on the digits.
     static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        "\(Int((Double(max(bytes, 0)) / 1_000_000).rounded()).formatted()) MB"
     }
 
     /// The row under the picker that chose `model`, while it is not here

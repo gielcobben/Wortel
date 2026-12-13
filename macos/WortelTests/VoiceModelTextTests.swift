@@ -31,19 +31,19 @@ final class VoiceModelTextTests: XCTestCase {
 
     func testNotDownloadedSaysItsSizeAndLicenceAndOffersDownload() {
         let row = chosen(.notDownloaded)
-        XCTAssertEqual(row?.note, "620.9 MB to download. NVIDIA\u{2019}s [licence](\(link)) allows any use.")
+        XCTAssertEqual(row?.note, "621 MB to download. NVIDIA\u{2019}s [licence](\(link)) allows any use.")
         XCTAssertEqual(row?.controls, [.download])
         XCTAssertEqual(chosen(.notDownloaded, .parakeet)?.note,
-                       "620.9 MB to download. NVIDIA\u{2019}s [licence](\(link)) allows any use, with credit.")
+                       "621 MB to download. NVIDIA\u{2019}s [licence](\(link)) allows any use, with credit.")
         XCTAssertEqual(chosen(.notDownloaded, .supertonic)?.note,
-                       "620.9 MB to download. Its [licence](\(link)) rules out some uses.")
+                       "621 MB to download. Its [licence](\(link)) rules out some uses.")
     }
 
     func testADownloadSaysHowFarWithABarOnceThereIsACount() {
         XCTAssertEqual(chosen(.downloading(nil))?.note, "Starting the download.")
         XCTAssertEqual(chosen(.downloading(nil))?.controls, [.spinner, .cancel])
         let half = chosen(.downloading(0.5))
-        XCTAssertEqual(half?.note, "310.4 MB of 620.9 MB.")
+        XCTAssertEqual(half?.note, "310 MB of 621 MB.")
         XCTAssertEqual(half?.controls, [.progress(0.5), .cancel])
     }
 
@@ -107,15 +107,22 @@ final class VoiceModelTextTests: XCTestCase {
     func testAStoredRowSaysWhetherItIsInUseAndWhatItTakes() {
         let inUse = VoiceModelText.storedRow(.init(model: .nemotron, state: .ready, bytes: 620_900_000, isChosen: true),
                                              licenceLink: link)
-        XCTAssertEqual(inUse.note, "In use. 620.9 MB.\nNVIDIA\u{2019}s [licence](\(link)) allows any use.")
+        XCTAssertEqual(inUse.note, "In use. 621 MB.\nNVIDIA\u{2019}s [licence](\(link)) allows any use.")
         XCTAssertEqual(inUse.controls, [.moveToTrash])
         let spare = VoiceModelText.storedRow(.init(model: .nemotron, state: .ready, bytes: 620_900_000, isChosen: false),
                                              licenceLink: link)
-        XCTAssertTrue(spare.note.hasPrefix("Not in use. 620.9 MB.\n"))
+        XCTAssertTrue(spare.note.hasPrefix("Not in use. 621 MB.\n"))
         let partial = VoiceModelText.storedRow(.init(model: .parakeet, state: .notDownloaded, bytes: 210_000_000,
                                                      isChosen: false), licenceLink: link)
         XCTAssertEqual(partial.note, "Partly downloaded. 210 MB.")
         XCTAssertEqual(partial.controls, [.moveToTrash])
+    }
+
+    func testSizesAreWholeMegabytes() {
+        XCTAssertEqual(VoiceModelText.size(620_878_103), "621 MB")
+        XCTAssertEqual(VoiceModelText.size(621_400_000), "621 MB")
+        XCTAssertEqual(VoiceModelText.size(219_000_000), "219 MB")
+        XCTAssertEqual(VoiceModelText.size(0), "0 MB")
     }
 
     func testADownloadsBarMovingIsNotANewPhase() {

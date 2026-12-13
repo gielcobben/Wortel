@@ -72,7 +72,7 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
 - **On this Mac** lists every model that is ready, In use (chosen in
   Hearing or Speaking) or Not in use, with what it takes on disk, measured
   (`VoiceModelStorage`, off main, when the page is shown and when a state
-  changes), its licence and Move to Trash; and one not chosen with files
+  changes), its licence and Move to Trash; every size in whole megabytes; and one not chosen with files
   left by a download that stopped ("Partly downloaded"). Absent when it
   would be empty. Before it, a model downloaded and then chosen away from
   was on disk with no row anywhere.
@@ -86,9 +86,9 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
 
 | State | Under its picker | On this Mac |
 | --- | --- | --- |
-| Not downloaded | "620.9 MB to download." and the licence; Download | absent, or "Partly downloaded. 211 MB."; Move to Trash, when not chosen and files are left |
+| Not downloaded | "621 MB to download." and the licence; Download | absent, or "Partly downloaded. 211 MB."; Move to Trash, when not chosen and files are left |
 | Starting | "Starting the download."; spinner, Cancel | absent |
-| Downloading | "211.1 MB of 620.9 MB."; bar, Cancel | absent |
+| Downloading | "211 MB of 621 MB."; bar, Cancel | absent |
 | Preparing | "Setting it up for this Mac."; spinner | absent |
 | Ready | absent | "In use. 621 MB." or "Not in use. 621 MB.", and the licence; Move to Trash |
 | Stopped | the reason in the label colour; Move to Trash, Try Again | the same, when not chosen |

@@ -3178,6 +3178,29 @@ recogniser that ended on its own while it waited is never handed the
 call (`VoiceListener.take` says no, and the one hearing keeps it); the
 card says so for 4 s.
 
+**Taking over** gives the new recogniser the last second the old one
+heard first (`VoiceText.leadIn`), from the buffers the feeder keeps for
+that, but nothing from before the last sound went quiet: a take lands at
+the first quiet moment, which can be the moment the user starts again.
+Twice on 2026-12-12 the first command after Nemotron took a call over
+came out as another word. Measured on short turns cut from the owner's
+recordings, against Parakeet TDT v3 run offline on each as the reference
+(a harness, nothing played):
+
+- Nemotron alone, its stretch begun at a set point around the gate's
+  first sound, 12 two- or three-word turns: begun 0.2 s after the sound,
+  0 right; 0.1 s after, 2; at it, 5; 0.1 s before, 7; 0.25 s or 0.5 s
+  before, 8; 1 s before, 7; 2 s before, 6. Cold and warm (after a
+  finalize, as mid-call) the same: every stretch starts from a reset.
+- The real listener, speech recognition hearing from 3 s before the turn
+  and Nemotron taking over at its first sound or 0.1 s after it, 25 two-
+  or three-word turns: without the lead-in 7 and 2 right; with it 8 and
+  9 (10 and 11 counting a turn whose earlier words, from the 3 s before,
+  were joined to it); Nemotron hearing the same turns alone, 12 (13).
+  Of the rest, two came back empty; the harness takes over whenever told,
+  mid-turn too, which a call never does, and that wasn't looked into
+  further.
+
 **The model.** FluidInference's Core ML conversion, a pinned revision
 (`VoiceModels.nemotron`, set beside Supertonic's in one place before
 either is fetched or loaded), with the 0.56 s streaming context and
@@ -3269,6 +3292,14 @@ the same replay before and after, on two recordings): every Nemotron turn
 ended about 0.1 s sooner, a median of 1.15 s after the last sound before
 (five turns) and 1.05 s after (six: one turn split in two), the one long
 turn 2.02 s and 1.92 s.
+
+**Short turns, the three recognisers** (the same 2026-12-12 harness, each
+alone through the real listener from 1 s before the turn, 54 turns of one
+to six words cut from the owner's eight recordings, Parakeet TDT v3
+offline as the reference): of the 25 of two or three words, speech
+recognition got 14 exactly right, Nemotron 12, dictation 11; of all 54,
+33, 27 and 23. Too few turns to tell the three apart on short answers;
+the reference is a model too, not a person's transcript.
 
 **Nemotron and Supertonic 3 at once** (a harness of its own, nothing
 played: 50 s of speech fed in real time while Supertonic made a sentence

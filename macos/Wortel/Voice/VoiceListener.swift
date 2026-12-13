@@ -342,6 +342,10 @@ final class VoiceListener {
     /// this turn ends: the turn looks whole once a final runs to that sound
     /// (`considerWhole`). And the look again `wordsLookWhole` asked for.
     private var lastSoundAudio: Double?
+    /// The same, kept across turns: where the last sound of all went
+    /// quiet, so a recogniser taking over isn't given it again
+    /// (`VoiceText.leadInStart`).
+    private var lastQuietAudio: Double?
     private var lastFinalEnd: Double?
     private var wholeCheck: DispatchWorkItem?
     /// The `finalize(through:)` asked for and not yet returned: its number,
@@ -611,8 +615,15 @@ final class VoiceListener {
         next.onResult = { [weak self] result in self?.received(result) }
         watchEnd(of: next)
         recogniser = next
+        // The last second heard goes to it first (`VoiceText.leadIn`), and
+        // what comes after, without a gap or a buffer twice.
+        let from = VoiceText.leadInStart(now: fedSeconds, lastQuiet: lastQuietAudio, heardFrom: heardFrom)
         let input = next.input
-        recogniserInput.withLock { $0 = input }
+        if let feeder {
+            feeder.hand(to: input, leadFrom: from)
+        } else {
+            recogniserInput.withLock { $0 = input }
+        }
         old?.stop()
         language = supported.identifier
         smartTurnLanguage = VoiceText.smartTurnHears(language: language)
@@ -1192,6 +1203,7 @@ final class VoiceListener {
             if let opened = opening { noteOpening(opened, closedAt: at, loudest: loudest) }
             opening = nil
             lastSoundAudio = at - run
+            lastQuietAudio = at - run
             considerWhole()
         }
     }
@@ -2039,6 +2051,14 @@ final class VoiceListener {
         private let recording: OSAllocatedUnfairLock<VoiceRecorder?>
         private let detector: OSAllocatedUnfairLock<VoiceTurnDetector?>
         private var converter: AVAudioConverter?
+        /// The buffers fed in the last `VoiceText.leadIn` and a little, by
+        /// where each began, for a recogniser that takes over (`hand`).
+        /// Read and changed only under `sink`'s lock, which is what makes
+        /// the hand-over exact: a buffer is in here before any recogniser
+        /// is given it. The buffers are the ones fed, kept a second longer;
+        /// nothing is made for them.
+        private var recent: [(buffer: AVAudioPCMBuffer, start: Double)] = []
+        static let recentLimit = 256
 
         init(target: AVAudioFormat, sink: OSAllocatedUnfairLock<VoiceRecogniserInput?>, fed: OSAllocatedUnfairLock<Fed>,
              recording: OSAllocatedUnfairLock<VoiceRecorder?>, detector: OSAllocatedUnfairLock<VoiceTurnDetector?>) {
@@ -2047,6 +2067,31 @@ final class VoiceListener {
             self.fed = fed
             self.recording = recording
             self.detector = detector
+            recent.reserveCapacity(Self.recentLimit)
+        }
+
+        /// Main: `next` hears from the next buffer on, given first the
+        /// buffers fed since `leadFrom`, under the lock the audio thread
+        /// takes to read the input, so none is missed or given twice.
+        func hand(to next: VoiceRecogniserInput?, leadFrom: Double) {
+            sink.withLockUnchecked { input in
+                if let next {
+                    for item in recent where item.start >= leadFrom - 1e-6 { next.take(item.buffer, fedStart: item.start) }
+                }
+                input = next
+            }
+        }
+
+        /// Audio thread: `buffer`, which begins at `start` in the fed audio,
+        /// to the recogniser, and kept a while for the next (`recent`).
+        private func send(_ buffer: AVAudioPCMBuffer, start: Double) {
+            let input = sink.withLockUnchecked { input -> VoiceRecogniserInput? in
+                if recent.count >= Self.recentLimit { recent.removeFirst() }
+                recent.append((buffer, start))
+                while let first = recent.first, start - first.start > VoiceText.leadIn + 0.5 { recent.removeFirst() }
+                return input
+            }
+            input?.take(buffer, fedStart: start)
         }
 
         /// Smart Turn's ring takes what the analyzer took: a copy under its
@@ -2060,7 +2105,7 @@ final class VoiceListener {
         private func yield(_ buffer: AVAudioPCMBuffer) {
             // Where this buffer begins in the fed audio, before it is
             // counted: a recogniser's first buffer sets its base there.
-            sink.withLock { $0 }?.take(buffer, fedStart: fed.withLock { $0.seconds })
+            send(buffer, start: fed.withLock { $0.seconds })
             let seconds = Double(buffer.frameLength) / target.sampleRate
             let now = DispatchTime.now().uptimeNanoseconds
             let start = fed.withLock { fed -> Double in
@@ -2111,7 +2156,7 @@ final class VoiceListener {
                 for channel in UnsafeMutableAudioBufferListPointer(silence.mutableAudioBufferList) {
                     if let data = channel.mData { memset(data, 0, Int(channel.mDataByteSize)) }
                 }
-                sink.withLock { $0 }?.take(silence, fedStart: start + Double(done) / target.sampleRate)
+                send(silence, start: start + Double(done) / target.sampleRate)
                 recording.withLock { $0 }?.take(silence, fedStart: start + Double(done) / target.sampleRate)
                 // The ring too, so its samples keep counting with the fed audio.
                 judge(silence)

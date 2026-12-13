@@ -509,6 +509,10 @@ owner's recordings through the replay, never with a microphone;
    The same line ends `decoding took N% of the audio's time`: about 20
    here. Over 50 twice running and the call goes back to speech
    recognition, the card saying "Nemotron fell behind".
+4a. The first words after the hand-over: start a call, wait for "Hearing
+   with Nemotron", then at once a short command ("hang up", "stop"). Twice
+   on 2026-12-12 that first command came out as another word; the new
+   recogniser now hears the last second before it took over too.
 5. Dutch from the mic's menu: still Nemotron (it hears Dutch), "Hearing
    Dutch" within about a second of a quiet moment. Then the Dutch checks
    of step 1 (stop, wake, "dat is het"), which were proved with dictation's

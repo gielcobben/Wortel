@@ -3023,6 +3023,17 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.runsTooSlowly(took: 1, audio: 0))
     }
 
+    /// A recogniser taking over is given the last second, but nothing of
+    /// the sound before the last quiet.
+    func testTheLeadInOfARecogniserTakingOver() {
+        XCTAssertEqual(VoiceText.leadInStart(now: 90, lastQuiet: nil), 89)
+        XCTAssertEqual(VoiceText.leadInStart(now: 90, lastQuiet: 80), 89)
+        XCTAssertEqual(VoiceText.leadInStart(now: 90, lastQuiet: 89.5), 89.65, accuracy: 1e-9)
+        XCTAssertEqual(VoiceText.leadInStart(now: 0.4, lastQuiet: nil), 0)
+        // Nor what a mute dropped.
+        XCTAssertEqual(VoiceText.leadInStart(now: 90, lastQuiet: 80, heardFrom: 89.8), 89.8)
+    }
+
     /// Nothing given to Nemotron yet: no sample to finish or forget
     /// through, however long the call has run. Once given, counted from
     /// where its first buffer began.

@@ -3644,6 +3644,32 @@ extension VoiceText {
     /// soon do on a busy Mac.
     static let modelSlowRatio = 0.5
 
+    // MARK: - Taking over
+
+    /// How much of the audio just heard a recogniser that takes the call
+    /// over (`VoiceListener.take`: a language chosen, Nemotron loaded,
+    /// hearing started again) is given first. A stretch that began at or
+    /// after the first sound of a word misheard it: on short turns cut from
+    /// the owner's calls, Nemotron got 2 or 3 word turns right far less
+    /// often begun at the sound than begun a quarter second or more before
+    /// it (`docs/voice-call.md`, "Taking over"), and a take lands at the
+    /// first quiet moment, which can be the moment the user starts again.
+    static let leadIn: Double = 1.0
+
+    /// Where in the fed audio the audio given to a recogniser taking over
+    /// begins: `leadIn` before `now`, but never before where the last
+    /// sound went quiet (plus `leadInAfterSound`), so the end of the turn
+    /// already heard isn't heard again, nor before `heardFrom`, where the
+    /// call last forgot what it heard (a mute, a sleep).
+    static func leadInStart(now: Double, lastQuiet: Double?, heardFrom: Double? = nil) -> Double {
+        max(now - leadIn, (lastQuiet ?? -.infinity) + leadInAfterSound, heardFrom ?? 0, 0)
+    }
+
+    /// How far past the last sound's quiet a lead-in may begin: the gate's
+    /// quiet starts as the sound falls under its threshold, a word's tail a
+    /// little after.
+    static let leadInAfterSound: Double = 0.15
+
     // MARK: - Nemotron
 
     /// The 25 languages Nemotron hears (its model card), each with the

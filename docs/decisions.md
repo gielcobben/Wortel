@@ -5302,3 +5302,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   chosen can't hear its language at all (Dutch, then speech recognition),
   to the nearest it can, so the row never shows a language the list
   doesn't have.
+- **2026-12-12. A recogniser taking over a voice call is given the second
+  before it.** The first command after Nemotron took over came out as
+  another word, twice. A take lands at the first quiet moment, which can
+  be the moment the user starts again, and the new recogniser began at
+  the take, mid-word. Begun 0.1 s after a short turn's first sound,
+  Nemotron got 2 of 12 right; begun 0.25 s before, 8. The feeder keeps
+  its last 1.5 s of buffers, and `take` gives the new recogniser the last
+  second first, never from before the last sound went quiet or before a
+  mute, under the input's lock. A take only after a longer silence was
+  the other way: it would wait out a user who keeps talking, and still
+  lose the start of the turn that ends it.

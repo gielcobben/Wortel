@@ -2,21 +2,24 @@
 // The voice call's card, as the app draws it (macos/Wortel/Voice/
 // VoiceCallCard.swift on the voice branch): words first, one turn at a time,
 // three lines high, and one row under them with the meter or a symbol, the
-// label, the session's name, and the buttons. The canvas has no frame of it
+// label, the session's name, and the controls. The canvas has no frame of it
 // yet, so it is drawn here from the Swift's own numbers, at its own size:
 //   420 wide (its narrowest), 18 corners, 16 in at the sides, 12 above the
 //   words and 10 under the row, 6 between them;
 //   the words 20pt semibold for the voice and regular for you, both in the
 //   text colour, a line every 26;
 //   the row 30 high: the label 12pt medium, the session's name 12pt in the
-//   tertiary grey, the mic and the moon 28 by 26, the red pill 44 by 26, 8
-//   apart; ringing, Decline and Accept as pills of their own;
+//   tertiary grey, the language pull-down, the mic and the moon 28 by 26,
+//   the red pill 44 by 26, 8 apart; ringing, Decline and Accept as pills of
+//   their own; a call waiting, Later and End & Answer;
 //   the system's popover material, a 0.5 edge, and three shadows.
+// A tool at work puts its symbol where the meter is (VoiceCallModel
+// .Activity): sending, typing, checking, reading, searching.
 // The glyphs are the SF Symbols the card uses, exported from the system at
-// the card's sizes (public/img/voice). scripts/voice.ts makes it move: the
-// meter, a turn's words coming in, the label changing.
+// the card's sizes (public/img/voice). scripts/voice.ts makes it move.
 import { VOICE_FILM } from '../../data/site';
-export type Look = 'listening' | 'speaking' | 'thinking' | 'muted' | 'sleeping' | 'incoming' | 'sending';
+import type { VoiceStep } from '../../data/site';
+export type Look = Extract<VoiceStep, { look: unknown }>['look'];
 interface Props {
   look?: Look;
   label?: string;
@@ -38,8 +41,11 @@ const { look = 'listening', label = 'Listening', words = '', who = 'voice', sess
     </span>
     <span class="vc-text"><span class="vc-label">{label}</span><span class="vc-name">{session}</span></span>
     <span class="vc-buttons">
+      <span class="vc-quiet vc-lang">EN</span>
       <span class="vc-quiet vc-mic"><i></i></span>
       <span class="vc-quiet vc-moon"><i></i></span>
+      <span class="vc-later">Later</span>
+      <span class="vc-pill vc-switch">End &amp; Answer</span>
       <span class="vc-pill vc-decline"><i></i>Decline</span>
       <span class="vc-pill vc-accept"><i></i>Accept</span>
       <span class="vc-end"><i></i></span>
@@ -69,7 +75,7 @@ const { look = 'listening', label = 'Listening', words = '', who = 'voice', sess
       box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 0.5px 2px rgb(0 0 0 / 0.08), 0 1.5px 6px rgb(0 0 0 / 0.12), 0 9px 36px rgb(0 0 0 / 0.36);
     }
   }
-  /* Asleep or muted, the card steps back. */
+  /* Asleep, the card steps back. */
   .vcard[data-look="sleeping"] { opacity: 0.72; }
 
   /* The words: one turn, three lines high. A turn longer than that is held to
@@ -88,28 +94,34 @@ const { look = 'listening', label = 'Listening', words = '', who = 'voice', sess
   .vc-meter { display: flex; align-items: center; gap: 2px; height: 100%; }
   .vc-meter i { width: 2.5px; height: 3px; border-radius: 2px; background: var(--vc-ink-2); }
   .vc-sym { position: absolute; inset: 0; margin: auto; display: none; background: var(--vc-ink-2); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
-  .vcard:is([data-look="muted"], [data-look="sleeping"], [data-look="incoming"], [data-look="sending"]) .vc-meter { display: none; }
-  .vcard:is([data-look="muted"], [data-look="sleeping"], [data-look="incoming"], [data-look="sending"]) .vc-sym { display: block; }
+  .vcard:not(:is([data-look="listening"], [data-look="speaking"], [data-look="thinking"])) .vc-meter { display: none; }
+  .vcard:not(:is([data-look="listening"], [data-look="speaking"], [data-look="thinking"])) .vc-sym { display: block; }
   .vcard[data-look="muted"] .vc-sym { --m: url(/img/voice/voice-microphone-slash-fill.png); width: 12px; height: 14px; }
   .vcard[data-look="sleeping"] .vc-sym { --m: url(/img/voice/voice-moon-fill.png); width: 13px; height: 14px; }
   .vcard[data-look="incoming"] .vc-sym { --m: url(/img/voice/voice-phone-fill.png); width: 13px; height: 13px; background: var(--vc-green); }
+  .vcard[data-look="waiting"] .vc-sym { --m: url(/img/voice/voice-phone-arrow-down-left.png); width: 13px; height: 13px; background: var(--vc-green); }
   .vcard[data-look="sending"] .vc-sym { --m: url(/img/voice/voice-paperplane-fill.png); width: 14px; height: 14px; }
+  .vcard[data-look="drafting"] .vc-sym { --m: url(/img/voice/voice-keyboard.png); width: 17px; height: 11px; }
+  .vcard[data-look="checking"] .vc-sym { --m: url(/img/voice/voice-eye.png); width: 17px; height: 12px; }
+  .vcard[data-look="reading"] .vc-sym { --m: url(/img/voice/voice-text-bubble.png); width: 16px; height: 14px; }
+  .vcard[data-look="searching"] .vc-sym { --m: url(/img/voice/voice-magnifyingglass.png); width: 13px; height: 13px; }
 
   .vc-text { flex: 1; min-width: 0; display: flex; align-items: baseline; overflow: hidden; white-space: nowrap; }
   .vc-label { flex: none; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--vc-ink-2); transition: color 1s ease-out; }
-  .vcard:is([data-look="muted"], [data-look="sleeping"]) .vc-label { color: var(--vc-ink); }
-  /* Muted or asleep, the label says how to come back, and the session's
-     name gives way to it: the app leaves a name out rather than show a
-     letter or two of it. */
-  .vcard:is([data-look="muted"], [data-look="sleeping"]) .vc-name { display: none; }
-  /* Narrower than the app ever draws it (a phone's), there is no room for
-     the name beside the label. */
+  .vcard:is([data-look="muted"], [data-look="sleeping"], [data-look="waiting"]) .vc-label { color: var(--vc-ink); }
+  /* Muted, asleep or with a call waiting, the label says it all and the
+     session's name gives way: the app leaves a name out rather than show a
+     letter or two of it. Narrower than the app ever draws the card (a
+     phone's), there is no room for it at all. */
+  .vcard:is([data-look="muted"], [data-look="sleeping"], [data-look="waiting"]) .vc-name { display: none; }
   @container vcard (max-width: 399px) { .vc-name { display: none; } }
   .vc-name { min-width: 0; margin-left: 8px; font-size: 12px; line-height: 16px; color: var(--vc-ink-3); overflow: hidden; text-overflow: ellipsis; }
 
   .vc-buttons { flex: none; display: flex; align-items: center; gap: 8px; }
   .vc-quiet { display: flex; align-items: center; justify-content: center; width: 28px; height: 26px; border-radius: 13px; background: var(--vc-fill); }
   .vc-quiet i { display: block; background: var(--vc-ink-2); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+  /* The call's language, a pull-down: its two letters in the rounded face. */
+  .vc-lang { font: 500 11px/26px ui-rounded, -apple-system, var(--font-sans); letter-spacing: 0.02em; color: var(--vc-ink-2); }
   .vc-mic i { --m: url(/img/voice/voice-microphone-fill.png); width: 12px; height: 14px; }
   .vc-moon i { --m: url(/img/voice/voice-moon-fill.png); width: 13px; height: 14px; }
   .vcard[data-look="muted"] .vc-mic { background: var(--vc-lit); }
@@ -119,11 +131,16 @@ const { look = 'listening', label = 'Listening', words = '', who = 'voice', sess
   .vc-end { display: flex; align-items: center; justify-content: center; width: 44px; height: 26px; border-radius: 13px; background: var(--vc-red); opacity: 0.88; }
   .vc-end i, .vc-pill i { display: block; background: #fff; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
   .vc-end i, .vc-decline i { --m: url(/img/voice/voice-phone-down-fill.png); width: 16px; height: 7px; }
-  .vc-pill { display: none; align-items: center; gap: 4px; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; line-height: 16px; font-weight: 600; color: #fff; opacity: 0.9; }
+  .vc-pill { display: none; align-items: center; gap: 4px; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; line-height: 16px; font-weight: 600; color: #fff; opacity: 0.9; white-space: nowrap; }
+  .vc-later { display: none; font-size: 12px; line-height: 16px; color: var(--vc-ink-2); }
   .vc-decline { background: var(--vc-red); }
-  .vc-accept { background: var(--vc-green); }
+  .vc-accept, .vc-switch { background: var(--vc-green); }
   .vc-accept i { --m: url(/img/voice/voice-phone-fill.png); width: 13px; height: 13px; }
-  /* Ringing: Decline and Accept in place of the three. */
+  /* Ringing: Decline and Accept in place of the rest. */
   .vcard[data-look="incoming"] :is(.vc-quiet, .vc-end) { display: none; }
-  .vcard[data-look="incoming"] .vc-pill { display: flex; }
+  .vcard[data-look="incoming"] :is(.vc-decline, .vc-accept) { display: flex; }
+  /* Another session calling: Later and End & Answer, then the red pill. */
+  .vcard[data-look="waiting"] .vc-quiet { display: none; }
+  .vcard[data-look="waiting"] .vc-later { display: block; }
+  .vcard[data-look="waiting"] .vc-switch { display: flex; }
 </style>

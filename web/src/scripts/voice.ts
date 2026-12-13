@@ -8,21 +8,21 @@
 // the mic while you talk and the voice while it speaks, breathe slowly while
 // it thinks, and lie flat in a quiet room.
 //
-// The film: you ask, the voice answers and types the request into Claude
-// Code, you talk over it and mute it while the agent works, and when you are
-// back it tells you the agent is done. Each chapter draws its whole state, so
-// the tabs can be pressed in any order.
+// The films (components/voice/CallFilm.astro) play scripts written in
+// data/site.ts (VOICE_FILM, VOICE_CASES, VOICE_READ): a chapter is a session,
+// what its terminal shows when the chapter starts, and steps in order. Each
+// chapter draws its whole state, so the tabs can be pressed in any order.
 import { gsap } from 'gsap';
-import { Sidebar, Terminal, foldable, named, pressKeys, reduced, sessionScreen, wholeRows } from './app';
+import { Sidebar, Terminal, foldable, named, pressKeys, reduced, wholeRows } from './app';
 import { film, type Film } from './film';
-import { VOICE_FILM as V } from '../data/site';
+import { VOICE_FILM, VOICE_CASES, VOICE_READ, VOICE_MODELS, type VoiceChapter, type VoiceLine, type VoiceStep } from '../data/site';
 
-type Look = 'listening' | 'speaking' | 'thinking' | 'muted' | 'sleeping' | 'incoming' | 'sending';
+type Look = Extract<VoiceStep, { look: unknown }>['look'];
 type Who = 'you' | 'voice';
 
-// How fast words come: a voice speaks about two and a half words a second,
-// and recognition hands yours over at about the same pace.
-const SPOKEN = 0.34, HEARD = 0.26;
+// How fast words come: a voice speaks about three words a second, and
+// recognition hands yours over a little faster than you would read them.
+const SPOKEN = 0.24, HEARD = 0.17;
 
 export class VoiceCard {
   el: HTMLElement;
@@ -147,133 +147,206 @@ export function initCards() {
   });
 }
 
+const SCRIPTS: Record<string, readonly VoiceChapter[]> = { voice: VOICE_FILM.chapters, cases: VOICE_CASES, read: VOICE_READ };
+
+/** Every call film on the page: each plays its script. */
 export function initVoice() {
-  const v = document.querySelector<HTMLElement>('[data-film="voice"]');
-  if (!v) return;
+  for (const [key, script] of Object.entries(SCRIPTS)) {
+    const v = document.querySelector<HTMLElement>(`[data-film="${key}"]`);
+    if (v && !v.dataset.playing) { v.dataset.playing = ''; callFilm(v, script); }
+  }
+}
+
+function callFilm(v: HTMLElement, chapters: readonly VoiceChapter[]) {
   const win = v.querySelector<HTMLElement>('.win')!;
   const card = new VoiceCard(v.querySelector<HTMLElement>('[data-vcard]')!);
-  const keys = v.querySelector<HTMLElement>('[data-keys="call"]')!;
+  const keys = v.querySelector<HTMLElement>('[data-keys="call"]');
   const sb = new Sidebar(named(v, 'Sidebar')!);
   const term = new Terminal(named(v, 'Terminal')!);
   const title = named(v, 'Title');
-  const HERO = V.session;
-  sb.show(['Section Sessions', 'Quicker panes', HERO, 'Marketing screenshots', 'Changelog typography']);
-  sb.select(HERO);
-  if (title) title.textContent = sb.label(HERO);
+  const name = card.el.querySelector<HTMLElement>('.vc-name')!;
+  const rows = [...new Set(chapters.map((c) => c.session))];
+  const others = ['Landing page hero', 'Marketing screenshots', 'Changelog typography', 'Pricing FAQ copy', 'Sparkle appcast cleanup'].filter((r) => !rows.includes(r));
+  sb.show(['Section Sessions', ...rows, ...others].slice(0, 6));
   foldable(win, v.querySelector<HTMLTemplateElement>('template[data-tpl="lead"]')?.content);
   wholeRows(v);
 
-  // The session as the call finds it: its last exchange, then the prompt.
-  const home = sessionScreen(term, HERO);
   const glyph = term.prompt.firstElementChild!;
   const prompt = (text: string) => {
     while (glyph.nextSibling) glyph.nextSibling.remove();
     if (text) term.prompt.append(text);
     term.fit();
   };
-  let working = false;
-  const busy = (on: boolean) => { if (working !== on) sb.status(HERO, on ? 'working' : 'none'); working = on; };
   /** Lines printed while the status line is up go above it. */
-  const above = (el: HTMLElement) => {
+  const line = (l: VoiceLine) => {
+    const el = term.print(l[0], l[1], l[2]);
     const status = term.root.querySelector(':scope > [data-name="Status"]');
     if (status) status.before(el);
+    const g = term.gap();
+    el.after(g);
     term.fit();
-    return el;
   };
-  const FILE = 'web/src/components/home/Hero.astro';
-  // What the agent does with the request, a step at a time.
-  const sent = () => { term.idle(); term.swap(home); prompt(''); term.print('You', V.send.typed); term.gap(); term.status('Thinking…', '2s'); busy(true); };
-  const read = () => { above(term.print('Tool', `(${FILE})`, 'Read')); above(term.print('Result', 'Read 65 lines')); above(term.gap()); term.status('Editing…', '14s'); };
-  const edit = () => { above(term.print('Tool', `(${FILE})`, 'Update')); above(term.print('Result', 'Updated with 2 additions and 2 removals')); above(term.gap()); term.status('Checking…', '38s'); };
-  const done = () => { term.idle(); term.print('Claude', V.back.claude); term.gap(); term.print('Worked', V.back.worked); busy(false); };
-
-  const shown = (on: boolean, animate: boolean) => {
+  const busy = (session: string, on: boolean) => sb.status(session, on ? 'working' : 'none');
+  const showCard = (on: boolean, animate: boolean) => {
     if (!animate || reduced()) { gsap.set(card.el, { autoAlpha: on ? 1 : 0, scale: 1, y: 0, filter: 'blur(0px)' }); return; }
-    if (on) gsap.fromTo(card.el, { autoAlpha: 0, scale: 0.97, y: -6, filter: 'blur(3px)' }, { autoAlpha: 1, scale: 1, y: 0, filter: 'blur(0px)', duration: 0.4, ease: 'power3.out', transformOrigin: '50% 0%' });
-    else gsap.to(card.el, { autoAlpha: 0, scale: 0.97, duration: 0.22, ease: 'power2.out' });
+    if (on) gsap.fromTo(card.el, { autoAlpha: 0, scale: 0.97, y: -6, filter: 'blur(3px)' }, { autoAlpha: 1, scale: 1, y: 0, filter: 'blur(0px)', duration: 0.35, ease: 'power3.out', transformOrigin: '50% 0%' });
+    else gsap.to(card.el, { autoAlpha: 0, scale: 0.97, duration: 0.2, ease: 'power2.out' });
   };
   const state = (look: Look, label: string) => { card.look(look); card.label(label); };
 
+  let currentSession = '';
+  const sessionOf = () => currentSession;
+
+  /** The session's screen as a chapter opens on it. */
+  const open = (c: VoiceChapter) => {
+    sb.select(c.session);
+    if (title) title.textContent = sb.label(c.session);
+    name.textContent = c.session;
+    term.idle();
+    const made = term.compose(() => { c.screen.forEach((l) => { term.print(l[0], l[1], l[2]); term.gap(); }); });
+    term.swap(made);
+    prompt('');
+    rows.forEach((r) => busy(r, false));
+    if (c.working) { term.status(c.working, '12s'); busy(c.session, true); }
+  };
+
+  /** One step, now, without moving: what the chapter's last frame shows. */
+  const apply = (c: VoiceChapter, s: VoiceStep, at: { who: 'you' | 'voice'; text: string }) => {
+    if ('you' in s) { at.who = 'you'; at.text = s.you; state('listening', 'Listening'); }
+    else if ('voice' in s) { at.who = 'voice'; at.text = s.cut ? s.voice.split(' ').slice(0, s.cut).join(' ') : s.voice; if (card.el.dataset.look !== 'incoming') state('speaking', 'Speaking'); }
+    else if ('look' in s) state(s.look, s.label);
+    else if ('type' in s) prompt(s.type);
+    else if ('send' in s) { prompt(''); term.idle(); line(['You', s.send]); term.status(s.status ?? 'Thinking…', '2s'); busy(sessionOf(), true); }
+    else if ('print' in s) { s.print.forEach(line); if (s.status) term.status(s.status, '24s'); }
+    else if ('done' in s) { term.idle(); line(['Claude', s.done]); line(['Worked', s.worked]); busy(sessionOf(), false); sb.status(sessionOf(), 'done'); }
+    else if ('session' in s) { currentSession = s.session; open({ ...c, session: s.session, screen: s.screen, working: undefined }); }
+  };
   film(v, (f) => {
     const at = (fn: () => void, s: number) => f.later(fn, s);
-    return [
-      // Ask: ⌃⌘T, the card comes up listening, you say what you want, and
-      // the voice answers.
-      {
-        hold: 12,
+    return chapters.map((c) => {
+      // How long the chapter's steps take to play, which is how long it holds.
+      const timeline: { s: VoiceStep; t: number }[] = [];
+      let t = 0.3;
+      for (const s of c.steps) {
+        timeline.push({ s, t });
+        if ('you' in s) t += s.you.split(' ').length * HEARD + 0.45;
+        else if ('voice' in s) t += (s.cut ?? s.voice.split(' ').length) * SPOKEN + ('cut' in s && s.cut ? 0.1 : 0.4);
+        else if ('wait' in s) t += s.wait;
+        else if ('type' in s) t += Math.min(1.2, s.type.length * 0.012) + 0.3;
+        else if ('send' in s) t += Math.min(1, s.send.length * 0.01) + 0.5;
+        else if ('keys' in s) t += 0.5;
+        else if ('show' in s || 'hide' in s) t += 0.6;
+        else if ('print' in s || 'done' in s) t += 0.9;
+        else if ('look' in s) t += 0.35;
+        else t += 0.2;
+      }
+      return {
+        hold: t + 2.2,
         enter(animate) {
-          term.idle(); term.swap(home); prompt(''); busy(false);
-          if (!animate) { shown(true, false); state('speaking', 'Speaking'); card.set('voice', V.ask.voice); return; }
-          shown(false, false); card.set('you', ''); state('listening', 'Starting…');
-          at(() => pressKeys(gsap.timeline(), keys, 0, 1.1), 0.2);
-          at(() => shown(true, true), 0.7);
-          at(() => state('listening', 'Listening'), 1.3);
-          const heard = card.say(f, 'you', V.ask.you, 1.8);
-          at(() => state('thinking', 'Thinking'), heard + 1);
-          at(() => state('speaking', 'Speaking'), heard + 1.6);
-          const said = card.say(f, 'voice', V.ask.voice, heard + 1.6);
-          at(() => state('listening', 'Listening'), said + 0.6);
+          currentSession = c.session;
+          open(c);
+          const shownAtStart = !c.steps.some((s) => 'show' in s) || c.steps.findIndex((s) => 'show' in s) > c.steps.findIndex((s) => 'hide' in s) && c.steps.some((s) => 'hide' in s);
+          showCard(shownAtStart, false);
+          state('listening', 'Listening');
+          card.set('voice', '');
+          if (!animate) {
+            // The chapter's last frame, all at once.
+            const words = { who: 'voice' as 'you' | 'voice', text: '' };
+            for (const s of c.steps) {
+              apply(c, s, words);
+              if ('session' in s) currentSession = s.session;
+              if ('show' in s) showCard(true, false);
+              if ('hide' in s) showCard(false, false);
+            }
+            if (card.el.dataset.look === 'speaking') state('listening', 'Listening');
+            if (c.steps.some((s) => 'voice' in s) && card.el.dataset.look === 'listening') state('speaking', 'Speaking');
+            card.set(words.who, words.text);
+            return;
+          }
+          timeline.forEach(({ s, t }, k) => {
+            const next = timeline[k + 1]?.s;
+            if ('you' in s) {
+              at(() => state('listening', 'Listening'), t);
+              const end = card.say(f, 'you', s.you, t);
+              // A turn ends a moment after you stop, and the voice thinks.
+              if (next && 'voice' in next) at(() => state('thinking', 'Thinking'), end + 0.05);
+            } else if ('voice' in s) {
+              at(() => { if (card.el.dataset.look !== 'incoming') state('speaking', 'Speaking'); }, t);
+              const end = card.say(f, 'voice', s.voice, t, SPOKEN, s.cut);
+              if (!s.cut && (!next || 'you' in next || 'wait' in next || 'print' in next || 'done' in next)) at(() => { if (card.el.dataset.look === 'speaking') state('listening', 'Listening'); }, end + 0.35);
+            } else if ('keys' in s) {
+              if (keys) at(() => pressKeys(gsap.timeline(), keys, 0, 0.8), t);
+            } else if ('show' in s) {
+              at(() => showCard(true, true), t);
+            } else if ('hide' in s) {
+              at(() => showCard(false, true), t);
+            } else if ('type' in s) {
+              const chars = Array.from(s.type);
+              const each = Math.min(1.2, s.type.length * 0.012) / chars.length;
+              chars.forEach((_, i) => at(() => prompt(chars.slice(0, i + 1).join('')), t + i * each));
+            } else if ('send' in s) {
+              const chars = Array.from(s.send);
+              const each = Math.min(1, s.send.length * 0.01) / chars.length;
+              chars.forEach((_, i) => at(() => prompt(chars.slice(0, i + 1).join('')), t + i * each));
+              at(() => apply(c, s, { who: 'voice', text: '' }), t + chars.length * each + 0.2);
+            } else if ('session' in s) {
+              at(() => { currentSession = s.session; apply(c, s, { who: 'voice', text: '' }); card.set('voice', ''); }, t);
+            } else if (!('wait' in s)) {
+              at(() => apply(c, s, { who: 'voice', text: '' }), t);
+            }
+          });
         },
-      },
-      // Hand over: the voice types the request into the session and presses
-      // Return, and says so; the agent gets to work.
-      {
-        hold: 10,
-        enter(animate) {
-          shown(true, false);
-          if (!animate) { sent(); read(); state('listening', 'Listening'); card.set('voice', V.send.voice); return; }
-          term.idle(); term.swap(home); busy(false);
-          card.set('voice', V.ask.voice);
-          state('sending', 'Sending to Claude Code');
-          const chars = Array.from(V.send.typed);
-          chars.forEach((_, k) => at(() => prompt(chars.slice(0, k + 1).join('')), 0.4 + k * 0.014));
-          const typed = 0.4 + chars.length * 0.014;
-          at(sent, typed + 0.4);
-          at(() => state('speaking', 'Speaking'), typed + 0.9);
-          const said = card.say(f, 'voice', V.send.voice, typed + 0.9);
-          at(read, said + 0.4);
-          at(() => state('listening', 'Listening'), said + 0.6);
-        },
-      },
-      // Talk over it: the voice goes on about what is next, you talk over
-      // it, it stops, and "hold on" mutes the call while the agent finishes.
-      {
-        hold: 11,
-        enter(animate) {
-          shown(true, false);
-          sent(); read();
-          if (!animate) { edit(); done(); state('muted', 'Muted. Say “Hey Claude” to unmute'); card.set('you', V.over.you); return; }
-          state('speaking', 'Speaking');
-          const words = V.over.voice.split(' ').length;
-          const cut = Math.min(words, 15);
-          card.say(f, 'voice', V.over.voice, 0.3, SPOKEN, cut);
-          at(edit, 2.4);
-          // Talked over: it quietens, then stops; your words take its place.
-          const over = 0.3 + (cut - 1) * SPOKEN + 0.2;
-          at(() => state('listening', 'Listening'), over + 0.5);
-          const heard = card.say(f, 'you', V.over.you, over + 0.3);
-          at(() => state('muted', 'Muted. Say “Hey Claude” to unmute'), heard + 0.8);
-          // While you are away the agent finishes. The news waits for you.
-          at(done, heard + 2.2);
-        },
-      },
-      // Hear back: "Hey Claude" unmutes, and the news it held is the first
-      // thing it says.
-      {
-        hold: 10,
-        enter(animate) {
-          shown(true, false);
-          sent(); read(); edit(); done();
-          if (!animate) { state('speaking', 'Speaking'); card.set('voice', V.back.voice); return; }
-          state('muted', 'Muted. Say “Hey Claude” to unmute');
-          card.set('you', '');
-          at(() => state('listening', 'Listening'), 0.8);
-          const heard = card.say(f, 'you', V.back.you, 0.8);
-          at(() => state('speaking', 'Speaking'), heard + 0.7);
-          const said = card.say(f, 'voice', V.back.voice, heard + 0.7);
-          at(() => state('listening', 'Listening'), said + 0.6);
-        },
-      },
-    ];
-  }, 1);
+      };
+    });
+  }, 0);
+}
+
+/** The models drawing (components/voice/Models.astro): one turn through it,
+ *  over and over while it is on screen. */
+export function initModels(root: HTMLElement) {
+  const M = VOICE_MODELS;
+  const now = (id: string) => root.querySelector<HTMLElement>(`[data-node="${id}"] [data-now]`)!;
+  const node = (id: string) => root.querySelector<HTMLElement>(`[data-node="${id}"]`)!;
+  const packet = (id: string) => root.querySelector<HTMLElement>(`.packet[data-on="${id}"]`);
+  const ids = M.nodes.map((n) => n.id);
+  // Its last frame, for reduced motion and before it plays.
+  const still = () => {
+    now('hear').textContent = M.sample.heard;
+    now('turn').textContent = M.sample.sure;
+    now('think').textContent = `${M.sample.reply} ${M.sample.tool}`;
+    now('speak').textContent = M.sample.reply;
+  };
+  still();
+  if (reduced()) return;
+  let timers: number[] = [];
+  const later = (fn: () => void, s: number) => { timers.push(window.setTimeout(fn, s * 1000)); };
+  const stop = () => { timers.forEach(clearTimeout); timers = []; };
+  const on = (id: string) => ids.forEach((k) => { if (k === id) node(k).dataset.on = ''; else delete node(k).dataset.on; });
+  const go = (id: string) => { const p = packet(id); if (!p) return; delete p.dataset.go; void p.offsetWidth; p.dataset.go = ''; };
+  const words = (el: HTMLElement, text: string, at: number, each: number) => {
+    const all = text.split(/(?<= )/);
+    later(() => { el.textContent = ''; }, at);
+    all.forEach((w, k) => later(() => { const s = document.createElement('span'); s.className = 'w'; s.textContent = w; el.append(s); }, at + k * each));
+    return at + all.length * each;
+  };
+  const play = () => {
+    stop();
+    ids.forEach((k) => { now(k).textContent = M.sample.idle; });
+    on('hear');
+    // Your words, written down as you say them; turn taking listens along.
+    const heard = words(now('hear'), M.sample.heard, 0.2, HEARD);
+    later(() => { go('turn'); now('turn').textContent = M.sample.unsure; }, 0.9);
+    later(() => on('turn'), heard);
+    later(() => { now('turn').textContent = M.sample.sure; }, heard + 0.5);
+    // Claude starts as you pause, and hands the work on after its sentence.
+    later(() => { go('think'); on('think'); }, heard + 0.7);
+    const thought = words(now('think'), M.sample.reply, heard + 1.1, 0.12);
+    later(() => { now('think').append(Object.assign(document.createElement('span'), { className: 'w', textContent: ` ${M.sample.tool}` })); }, thought + 0.4);
+    // The voice speaks it as the first sentence is whole.
+    later(() => { go('speak'); on('speak'); }, heard + 1.6);
+    const spoken = words(now('speak'), M.sample.reply, heard + 2, SPOKEN);
+    later(() => on(''), spoken + 0.6);
+    later(play, spoken + 3);
+  };
+  new IntersectionObserver(([e]) => { if (e.isIntersecting) play(); else { stop(); still(); } }, { threshold: 0.4 }).observe(root);
 }

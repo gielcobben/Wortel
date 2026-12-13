@@ -2,20 +2,22 @@
 // /voice: a call with a session, built as /mark-up is. The words are
 // VOICE_PAGE in data/site.ts and the layout is components/FeaturePage.astro;
 // this file brings what each part shows:
-//   hero     the call film: ask, hand over, talk over it, hear back
+//   hero     the call film: ask, talk over it, hear back
+//   cases    a film of four cases where a call beats typing
+//   read     a film of the agent's answer read back: the gist, more, earlier
 //   talk     the card at three moments of talking to it
-//   news     the card telling you the agent is done, and ringing you
-//   card     no picture: the film shows the card over the window
-//   private  what runs on the Mac and what leaves it, as a flow
+//   models   the four models a turn passes through, as a flow
+//   card     no picture: every film shows the card over the window
 import FeaturePage from '../components/FeaturePage.astro';
-import VoiceFilm from '../components/films/VoiceFilm.astro';
+import CallFilm from '../components/voice/CallFilm.astro';
 import Moments from '../components/voice/Moments.astro';
-import Flow from '../components/voice/Flow.astro';
+import Models from '../components/voice/Models.astro';
 import { VOICE_PAGE } from '../data/site';
 ---
 <FeaturePage page={VOICE_PAGE}>
-  <VoiceFilm slot="hero" eager />
+  <CallFilm slot="hero" film="voice" eager />
+  <CallFilm slot="cases" film="cases" photo="hills" at="50% 45%" zoom={1.3} />
+  <CallFilm slot="read" film="read" photo="lake" at="70% 40%" zoom={1.5} />
   <Moments slot="talk" set="talk" />
-  <Moments slot="news" set="news" />
-  <Flow slot="private" />
+  <Models slot="models" />
 </FeaturePage>

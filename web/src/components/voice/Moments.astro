@@ -13,7 +13,7 @@ interface Props { set: keyof typeof VOICE_TILES }
 const { set } = Astro.props;
 // Neighbouring tiles never show the same part of a photo.
 const CROPS: [string, string, number][] = [['haze', '20% 40%', 1.6], ['lake', '70% 60%', 1.8], ['skye', '40% 30%', 1.4], ['hills', '60% 50%', 1.6]];
-const start = set === 'news' ? 2 : 0;
+const start = 0;
 ---
 <ul class:list={['moments', set]} data-reveal>
   {VOICE_TILES[set].map((m, i) => {
@@ -24,8 +24,8 @@ const start = set === 'news' ? 2 : 0;
         <Card
           look={m.look}
           label={m.label}
-          words={'you' in m ? m.you : m.voice}
-          who={'you' in m ? 'you' : 'voice'}
+          words={m.you}
+          who="you"
         />
       </li>
     );

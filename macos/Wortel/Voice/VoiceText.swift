@@ -3195,6 +3195,14 @@ enum VoiceText {
         return message == nil || message != told
     }
 
+    /// Whether a live call is told an answer Claude Code's Stop hook gave:
+    /// only while background work still runs (with none, its `done` tells
+    /// it), and never the message already told.
+    static func tellsHookAnswer(running: Int, message: String?, told: String?) -> Bool {
+        guard running > 0 else { return false }
+        return message == nil || message != told
+    }
+
     /// The `<session_state>` line while it is so, in place of "working":
     /// `ago` is how long since it answered, nil when not known (heard only
     /// in a replay).

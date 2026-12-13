@@ -388,6 +388,8 @@ final class GhosttyRuntime {
         let environment = environment
             .merging(ClaudeRenderer.forNewShell()) { session, _ in session }
             .merging(OpenCodeTabs.forNewShell()) { session, _ in session }
+            // Wortel's Stop hook for Claude Code (`AgentHooks`, Debug builds).
+            .merging(AgentHooks.forNewShell()) { session, _ in session }
 
         if let workingDirectory { cfg.working_directory = dup(workingDirectory) }
         // Auto-run a resume command (e.g. "claude --continue") in a restored

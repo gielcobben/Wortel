@@ -76,6 +76,9 @@ final class VoiceCallback {
     /// Claude Code (`watchTranscripts`).
     private var watches: [Session.ID: VoiceTranscriptWatch] = [:]
     private var resolving: Set<Session.ID> = []
+    /// Each session's last answer by the hook (`stopped`), so a callback
+    /// armed a moment after it still has its answer.
+    private var lastStop: [Session.ID: (at: Date, message: String?)] = [:]
     private var screensAsleep = false
     private var observers: [NSObjectProtocol] = []
 
@@ -105,6 +108,18 @@ final class VoiceCallback {
         if let manager { self.manager = manager }
         armed[session.id] = Armed(session: session, since: Date())
         VoiceAudio.log.notice("callback: armed")
+        #if DEBUG
+        if AgentHookInbox.shared.usesHook(session) {
+            // The hook told of every answer; one a moment before counts.
+            if let stop = lastStop[session.id], let manager,
+               VoiceText.callbackAnswered(armedSince: armed[session.id]!.since, turnEndedAt: stop.at, held: false, heldSince: nil) {
+                VoiceAudio.log.notice("callback: an answer the hook told of a moment before")
+                reported(session, kind: .turnDone, body: stop.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "",
+                         manager: manager)
+            }
+            return
+        }
+        #endif
         look(session, retry: false)
         watchTranscripts()
     }
@@ -145,6 +160,9 @@ final class VoiceCallback {
         self.manager = manager
         let call = VoiceCall.current.flatMap { $0.state == .ended || $0.state == .ringing ? nil : $0 }
         guard armed[session.id] != nil || call?.sessionIs(session) == true else { return }
+        #if DEBUG
+        if AgentHookInbox.shared.usesHook(session) { return watchTranscripts() }
+        #endif
         look(session, retry: true)
         // The agent may have just started, or moved to another
         // conversation: the transcript to hear follows it.
@@ -166,6 +184,10 @@ final class VoiceCallback {
         }
         if let session = call?.session { wanted[session.id] = session }
         wanted = wanted.filter { $0.value.runningAgent == "claude" }
+        #if DEBUG
+        // A session whose Claude Code has the hook is told by it.
+        wanted = wanted.filter { !AgentHookInbox.shared.usesHook($0.value) }
+        #endif
         for id in Array(watches.keys) where wanted[id] == nil {
             watches.removeValue(forKey: id)?.cancel()
         }
@@ -191,7 +213,10 @@ final class VoiceCallback {
     private func hear(_ session: Session, at url: URL?) {
         let id = session.id
         let call = VoiceCall.current.flatMap { $0.state == .ended || $0.state == .ringing ? nil : $0 }
-        let wanted = (armed[id] != nil || call?.sessionIs(session) == true) && session.runningAgent == "claude"
+        var wanted = (armed[id] != nil || call?.sessionIs(session) == true) && session.runningAgent == "claude"
+        #if DEBUG
+        if AgentHookInbox.shared.usesHook(session) { wanted = false }
+        #endif
         guard wanted, let url else {
             watches.removeValue(forKey: id)?.cancel()
             return
@@ -267,6 +292,26 @@ final class VoiceCallback {
             let body = found.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? ""
             reported(session, kind: .turnDone, body: body, manager: manager)
         }
+    }
+
+    /// Claude Code's Stop hook said an answer is written (`AgentHookInbox`),
+    /// background work running or not: the signal meant for this moment.
+    /// A callback armed before it rings; a call on with the session is
+    /// told, once (`VoiceCall.answeredByHook`). A turn Claude carried on
+    /// with by itself counts too: "call me back when it's done" said over
+    /// an answer already given means that work.
+    func stopped(_ session: Session, at: Date, message: String?, running: Int, manager: SessionManager) {
+        self.manager = manager
+        lastStop[session.id] = (at, message)
+        if let call = VoiceCall.current, call.sessionIs(session) {
+            call.answeredByHook(session, message: message, running: running)
+        }
+        guard let entry = armed[session.id], VoiceText.callbackArmed(since: entry.since, now: Date()),
+              VoiceText.callbackAnswered(armedSince: entry.since, turnEndedAt: at, held: false, heldSince: nil)
+        else { return }
+        VoiceAudio.log.notice("callback: an answer the hook told of")
+        reported(session, kind: .turnDone, body: message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "",
+                 manager: manager)
     }
 
     /// The transcript's turn end and last message, read off main.

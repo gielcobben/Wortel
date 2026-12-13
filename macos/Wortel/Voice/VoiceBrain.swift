@@ -718,7 +718,11 @@ final class VoiceBrain {
     /// the subscription it is signed in with answers.
     static func environment() -> [String: String] {
         ProcessInfo.processInfo.environment.filter { name, _ in
-            !(name.hasPrefix("ANTHROPIC_") || name.hasPrefix("CLAUDE_CODE_") || name == "CLAUDECODE")
+            // Also never a Wortel session's: the mind is no session's agent,
+            // and its Claude Code must never leave a Stop hook record
+            // (`AgentHooks`; the plugin's variable is a CLAUDE_CODE_ one).
+            !(name.hasPrefix("ANTHROPIC_") || name.hasPrefix("CLAUDE_CODE_") || name == "CLAUDECODE"
+              || name == "WORTEL_SESSION_ID")
         }
     }
 }

@@ -115,8 +115,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             MarkupStore.shared.sweep()
         }
 
+        #if DEBUG
+        // Claude Code's Stop hook, for the voice call: the plugin is written
+        // before any shell is made, so each gets the variable that loads it.
+        AgentHooks.installed = AgentHooks.install()
+        if !AgentHooks.installed { AgentStatusLog.log.notice("hooks: the plugin couldn't be written") }
+        #endif
         let manager = SessionManager(runtime: runtime)
         self.manager = manager
+        #if DEBUG
+        if #available(macOS 26.0, *), AgentHooks.installed { AgentHookInbox.shared.start(manager: manager) }
+        #endif
 
         // The windows. The first is built now, around the manager's first
         // window; `restore` asks for any others it brings back

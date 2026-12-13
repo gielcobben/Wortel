@@ -900,6 +900,9 @@ targets:
       - path: Wortel/Sessions/ReportedStatus.swift
       # The agents' display names, which VoiceText names the session's agent by.
       - path: Wortel/Sessions/AgentNames.swift
+      # Wortel's Stop hook for Claude Code: its plugin files, the shell's
+      # variable, a record's name and fields.
+      - path: Wortel/Sessions/AgentHooks.swift
       # Which version of an agent is running, read from its path: whether a
       # silent agent is told to update. A misread tells someone with a new
       # enough version to update, as 2.1.335 was.

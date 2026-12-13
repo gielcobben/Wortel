@@ -1318,6 +1318,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
+- **2026-12-12. Claude Code's Stop hook, for the voice call, in Debug
+  builds.** The 2026-11-19 "nothing installed into an agent" is loosened by
+  the owner for one thing: a plugin Wortel writes into its own data folder
+  and loads only in Claude Code started in Wortel's shells, through
+  `CLAUDE_CODE_PLUGIN_DIRS` added to the person's own value. Nothing goes
+  into `~/.claude`. Debug builds only until it has been used. What must stay
+  true: the hook is `Stop` alone, costs milliseconds (9.5 ms measured), prints
+  nothing and always exits 0; it is believed only from the session's own
+  Claude Code; it tells a voice call and a callback and nothing else, OSC
+  7501 staying the authority on busy, needs-you and done; a nested
+  `claude -p`, the voice's own mind included, leaves nothing. The
+  transcript watch stays as the fallback for shells without it.
 - **2026-12-12. A voice call and an armed callback hear the transcript
   being written.** A turn that never had words ends with no report at
   all, and a live call missed one at 23:42. While a call is on with a

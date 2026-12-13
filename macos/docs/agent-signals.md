@@ -135,12 +135,50 @@ child record opening or clearing, as the cue to look in the transcript
 (`VoiceCallback.reportedWorking`, `docs/voice-call.md`), which narrows the
 silent turn's gap without closing it; a write to the transcript, heard by a
 file-system event source while a call or a callback needs it
-(`VoiceTranscriptWatch`), closes it. Claude Code's
-documented signal for this moment is its Stop hook's `background_tasks` field
-(https://code.claude.com/docs/en/hooks.md#stop-input), not used because
-nothing is installed into an agent (`docs/decisions.md`, 2026-11-19). The
-transcript's `turn_duration` and `pendingBackgroundAgentCount` are Claude
-Code's own and may change; if they go, the callback rings at the real `done`.
+(`VoiceTranscriptWatch`), closes it. The transcript's `turn_duration` and
+`pendingBackgroundAgentCount` are Claude Code's own and may change; if they
+go, the callback rings at the real `done`.
+
+**Wortel's Stop hook** (Debug builds, since 2026-12-12; `AgentHooks`,
+`AgentHookInbox`). Claude Code's documented signal for "the answer is
+written" is its Stop hook (https://code.claude.com/docs/en/hooks.md#stop-input),
+and the owner loosened "nothing installed into an agent" for it
+(`docs/decisions.md`, 2026-12-12). What is installed, and where: at launch the
+app writes a plugin, `wortel`, into its data folder (`agent-plugin/wortel`:
+`.claude-plugin/plugin.json`, `hooks/hooks.json` registering `Stop` alone, and
+`hooks/stop.sh`), rewriting a file only when its content differs, and adds
+that folder to `CLAUDE_CODE_PLUGIN_DIRS` in every new shell, after any value
+the person has. Nothing goes into `~/.claude`, and a Claude Code started
+outside Wortel never loads it. The data folder is never moved under a running
+session, which a plugin needs: with its folder gone every turn says "hook
+failed". The script, `sh` with `head` and `mv` only, exits at once without
+`WORTEL_SESSION_ID` or for a nested `claude -p` (`CLAUDE_CODE_ENTRYPOINT`
+`sdk-cli`, which the voice call's own mind is, its environment also stripped
+of `WORTEL_SESSION_ID`); otherwise it copies at most 1 MB of its input into
+`agent-hooks/` and renames it to `stop-<session>-<CLAUDE_PID>-<its pid>.json`.
+It prints nothing and always exits 0, also with the folder missing. Measured
+over 100 runs on a captured input: 9.5 ms median, 12.6 ms at worst, of which
+an empty `sh` is 4.7 ms. The app watches the folder (a file-system event
+source, no timer), believes a record only from a live Claude Code whose
+environment carries that session's id and which has its own process file,
+decodes `last_assistant_message` and the running `background_tasks`, deletes
+every record once read, and sweeps those older than its launch unread.
+
+Measured with a stand-in plugin on 2.1.346 (2026-12-12): `Stop` fires when
+the answer is written, also while background work runs, and again when
+Claude carries on by itself and finishes. Its input has `session_id`,
+`transcript_path`, `cwd`, `last_assistant_message` (equal to the
+transcript's last answer in 18 of 18), `background_tasks` (`type` subagent
+or shell, `status`) and `stop_hook_active`. The turn, and Claude Code's own
+`done`, wait for the hook; a hook's timeout leaves a line in the
+conversation. No hook runs before the folder is trusted. The plugin shows
+nothing at start and is listed in `/plugin` (inline) and `/hooks`.
+`CLAUDE_PID` is the Claude process, the hook's parent.
+
+What it drives is the voice call's and the callback's news alone: OSC 7501
+stays the only authority on busy, needs-you and done, and the sidebar, dots
+and notifications don't read it. A shell opened before the hook was installed
+has no hook: its sessions keep the reports' looks and the transcript watch.
 
 **How it is read.** libghostty ignores the sequence, and Wortel owns the pty,
 so `ProgramStatusWatch` reads it off the output on its way to the terminal

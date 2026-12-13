@@ -1,0 +1,171 @@
+import XCTest
+
+/// Wortel's Stop hook for Claude Code. The inputs are in the shape Claude
+/// Code 2.1.346 gave the hook on 2026-12-12, with every text and path
+/// replaced by a placeholder.
+final class AgentHooksTests: XCTestCase {
+
+    private let session = UUID(uuidString: "8DA5C5B7-CC44-49B2-8801-CDEE52367949")!
+
+    /// A Stop with a background agent still running, as captured.
+    private func stopInput(message: String = "Done.", tasks: [[String: Any]] = []) -> Data {
+        try! JSONSerialization.data(withJSONObject: [
+            "session_id": "00000000-0000-4000-8000-000000000001",
+            "transcript_path": "/tmp/placeholder/transcript.jsonl",
+            "cwd": "/tmp/placeholder",
+            "hook_event_name": "Stop",
+            "stop_hook_active": false,
+            "last_assistant_message": message,
+            "background_tasks": tasks,
+            "prompt_id": "00000000-0000-4000-8000-000000000002",
+            "permission_mode": "default",
+            "effort": "high",
+            "model": "placeholder-model",
+            "context_window": ["used": 1],
+            "session_crons": [] as [Any],
+        ] as [String: Any])
+    }
+
+    private let subagent: [String: Any] = ["type": "subagent", "status": "running", "id": "a1",
+                                           "agent_type": "general-purpose", "description": "placeholder"]
+    private let shell: [String: Any] = ["type": "shell", "status": "running", "id": "b1",
+                                        "command": "placeholder", "description": "placeholder"]
+
+    func testAStopSaysItsAnswerAndWhatStillRuns() {
+        XCTAssertEqual(AgentHooks.decodeStop(stopInput(tasks: [subagent])), AgentHooks.Stop(message: "Done.", running: 1))
+        XCTAssertEqual(AgentHooks.decodeStop(stopInput(tasks: [subagent, shell])), AgentHooks.Stop(message: "Done.", running: 2))
+        var finished = shell
+        finished["status"] = "completed"
+        XCTAssertEqual(AgentHooks.decodeStop(stopInput(tasks: [finished])), AgentHooks.Stop(message: "Done.", running: 0))
+        // A self-started turn's Stop (Claude carried on after an agent's
+        // message) is the same shape, its work done.
+        XCTAssertEqual(AgentHooks.decodeStop(stopInput(message: "  Both agree.\n")), AgentHooks.Stop(message: "Both agree.", running: 0))
+        XCTAssertEqual(AgentHooks.decodeStop(stopInput(message: "")), AgentHooks.Stop(message: nil, running: 0))
+        // Another event, or half a record, is nothing.
+        let other = try! JSONSerialization.data(withJSONObject: ["hook_event_name": "SubagentStop"])
+        XCTAssertNil(AgentHooks.decodeStop(other))
+        XCTAssertNil(AgentHooks.decodeStop(stopInput().prefix(40)))
+    }
+
+    func testARecordNamesItsSessionAndProcess() {
+        let parsed = AgentHooks.parseName("stop-\(session.uuidString)-4242-777.json")
+        XCTAssertEqual(parsed?.session, session)
+        XCTAssertEqual(parsed?.pid, 4242)
+        XCTAssertNil(AgentHooks.parseName(".part-777"))
+        XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)-4242.json"))
+        XCTAssertNil(AgentHooks.parseName("stop-not-a-session-4242-777.json"))
+        XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)--1-777.json"))
+        // Believed only from this session's own Claude Code.
+        XCTAssertTrue(AgentHooks.belongs(session: session, tag: session, isClaude: true))
+        XCTAssertFalse(AgentHooks.belongs(session: session, tag: UUID(), isClaude: true), "another session's process")
+        XCTAssertFalse(AgentHooks.belongs(session: session, tag: nil, isClaude: true), "a process without the tag")
+        XCTAssertFalse(AgentHooks.belongs(session: session, tag: session, isClaude: false), "not Claude Code")
+    }
+
+    func testARecordFromBeforeLaunchIsNotNews() throws {
+        let launch = Date()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old = dir.appendingPathComponent("stop-\(session.uuidString)-4242-1.json")
+        let part = dir.appendingPathComponent(".part-2")
+        let new = dir.appendingPathComponent("stop-\(session.uuidString)-4242-3.json")
+        let other = dir.appendingPathComponent("notes.txt")
+        for url in [old, part, new, other] { try Data("{}".utf8).write(to: url) }
+        for url in [old, part, other] {
+            try FileManager.default.setAttributes([.modificationDate: launch.addingTimeInterval(-60)], ofItemAtPath: url.path)
+        }
+        try FileManager.default.setAttributes([.modificationDate: launch.addingTimeInterval(1)], ofItemAtPath: new.path)
+        AgentHooks.sweep(folder: dir, before: launch)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted(),
+                       [new.lastPathComponent, "notes.txt"].sorted())
+        AgentHooks.sweep(folder: dir.appendingPathComponent("missing"), before: launch)
+        XCTAssertFalse(AgentHooks.isNews(madeAt: launch.addingTimeInterval(-1), launchedAt: launch))
+        XCTAssertTrue(AgentHooks.isNews(madeAt: launch.addingTimeInterval(1), launchedAt: launch))
+        XCTAssertFalse(AgentHooks.isNews(madeAt: nil, launchedAt: launch))
+    }
+
+    func testTheShellGetsThePluginBesideThePersonsOwn() {
+        XCTAssertEqual(AgentHooks.environment(plugin: "/w/p", inherited: [:]), ["CLAUDE_CODE_PLUGIN_DIRS": "/w/p"])
+        XCTAssertEqual(AgentHooks.environment(plugin: "/w/p", inherited: ["CLAUDE_CODE_PLUGIN_DIRS": "/mine"]),
+                       ["CLAUDE_CODE_PLUGIN_DIRS": "/mine:/w/p"])
+        XCTAssertEqual(AgentHooks.environment(plugin: "/w/p", inherited: ["CLAUDE_CODE_PLUGIN_DIRS": "/mine:/w/p"]),
+                       ["CLAUDE_CODE_PLUGIN_DIRS": "/mine:/w/p"])
+    }
+
+    func testThePluginRegistersStopAlone() throws {
+        let files = AgentHooks.pluginFiles(records: "/tmp/it's here")
+        let hooks = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(files["hooks/hooks.json"]!.utf8)) as? [String: Any])
+        XCTAssertEqual((hooks["hooks"] as? [String: Any])?.keys.sorted(), ["Stop"])
+        let plugin = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(files[".claude-plugin/plugin.json"]!.utf8)) as? [String: Any])
+        XCTAssertEqual(plugin["name"] as? String, "wortel")
+        let script = files["hooks/stop.sh"]!
+        XCTAssertTrue(script.contains("d='/tmp/it'\\''s here'"), script)
+        XCTAssertFalse(script.contains("echo") || script.contains("printf"))
+    }
+
+    /// The script itself, run as Claude Code runs it.
+    func testTheScriptLeavesARecordAndNothingElse() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let records = dir.appendingPathComponent("agent-hooks")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        XCTAssertTrue(AgentHooks.install(plugin: dir.appendingPathComponent("plugin"), records: records))
+        let script = dir.appendingPathComponent("plugin/hooks/stop.sh")
+        let input = stopInput(tasks: [subagent])
+
+        func run(_ environment: [String: String]) throws -> (status: Int32, output: Data) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = [script.path]
+            process.environment = environment
+            let stdin = Pipe(), stdout = Pipe()
+            process.standardInput = stdin
+            process.standardOutput = stdout
+            process.standardError = stdout
+            try process.run()
+            stdin.fileHandleForWriting.write(input)
+            try stdin.fileHandleForWriting.close()
+            process.waitUntilExit()
+            return (process.terminationStatus, stdout.fileHandleForReading.readDataToEndOfFile())
+        }
+        let mine = ["WORTEL_SESSION_ID": session.uuidString, "CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_PID": "4242"]
+        var result = try run(mine)
+        XCTAssertEqual(result.status, 0)
+        XCTAssertTrue(result.output.isEmpty)
+        var names = try FileManager.default.contentsOfDirectory(atPath: records.path)
+        XCTAssertEqual(names.count, 1)
+        XCTAssertEqual(AgentHooks.parseName(names[0])?.pid, 4242)
+        XCTAssertEqual(try Data(contentsOf: records.appendingPathComponent(names[0])), input)
+
+        // A nested `claude -p`, a shell outside Wortel: nothing.
+        var nested = mine
+        nested["CLAUDE_CODE_ENTRYPOINT"] = "sdk-cli"
+        result = try run(nested)
+        XCTAssertEqual(result.status, 0)
+        result = try run(["CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_PID": "4242"])
+        XCTAssertEqual(result.status, 0)
+        names = try FileManager.default.contentsOfDirectory(atPath: records.path)
+        XCTAssertEqual(names.count, 1)
+
+        // The folder gone: still nothing said, still 0.
+        try FileManager.default.removeItem(at: records)
+        result = try run(mine)
+        XCTAssertEqual(result.status, 0)
+        XCTAssertTrue(result.output.isEmpty)
+    }
+
+    /// Written again only when it differs.
+    func testInstallLeavesAnUnchangedPluginAlone() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let plugin = dir.appendingPathComponent("plugin")
+        XCTAssertTrue(AgentHooks.install(plugin: plugin, records: dir.appendingPathComponent("r")))
+        let script = plugin.appendingPathComponent("hooks/stop.sh")
+        let before = try FileManager.default.attributesOfItem(atPath: script.path)[.modificationDate] as? Date
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: script.path)
+        XCTAssertTrue(AgentHooks.install(plugin: plugin, records: dir.appendingPathComponent("r")))
+        let after = try FileManager.default.attributesOfItem(atPath: script.path)[.modificationDate] as? Date
+        XCTAssertNotNil(before)
+        XCTAssertEqual(after, Date(timeIntervalSince1970: 1_000))
+    }
+}

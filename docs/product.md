@@ -64,8 +64,11 @@ siren. A notification only for a session you are not looking at, and never for
 an answer you have already read. False alarms are treated as bugs of the first
 rank, because one of them teaches you to ignore the rest.
 
-**The agent is a guest.** Nothing is installed into an agent and nothing is
-written into its configuration. Wortel takes an agent's word for what it is
+**The agent is a guest.** Nothing is written into an agent's configuration,
+and nothing is installed into it, with one exception being tried in Debug
+builds: a Stop hook for Claude Code, loaded only in Wortel's own shells from
+Wortel's own folder, which tells the voice call that an answer is written
+(`docs/decisions.md`, 2026-12-12). Wortel takes an agent's word for what it is
 doing: an agent reports its own state (the Program Status Protocol), and
 Wortel does not guess at one that says nothing. It may read the files an agent
 keeps for itself (its conversation, to resume it exactly and to quote its

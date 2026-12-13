@@ -2719,6 +2719,15 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.callbackLooksAgainAfter, 0.3)
     }
 
+    /// A Stop hook's answer is told in a call only while background work
+    /// runs (with none, Claude Code's `done` tells it), and once.
+    func testAHookAnswerIsToldOnceWhileWorkRuns() {
+        XCTAssertTrue(VoiceText.tellsHookAnswer(running: 1, message: "Done.", told: nil))
+        XCTAssertFalse(VoiceText.tellsHookAnswer(running: 0, message: "Done.", told: nil))
+        XCTAssertFalse(VoiceText.tellsHookAnswer(running: 2, message: "Done.", told: "Done."))
+        XCTAssertTrue(VoiceText.tellsHookAnswer(running: 2, message: "Both agree.", told: "Done."))
+    }
+
     /// A transcript watch hears writes and ends when the file is replaced.
     func testATranscriptWatchEndsWhenTheFileIsReplaced() {
         XCTAssertFalse(VoiceTranscriptWatch.isReplaced([.write]))

@@ -381,6 +381,25 @@ voice"). With the log open (`log stream --level debug --predicate
 3. Ask for something with a name said unclearly. It finds the near match
    or asks, and does not act on a name that matches nothing.
 
+**Claude Code's Stop hook** (built 2026-12-12, Debug, not tried; a new
+session is needed: shells opened before this build have no hook):
+
+1. Open a new session, start Claude Code, and type `/hooks`: a Stop hook
+   from the plugin `wortel` is listed. `/plugin` lists `wortel` (inline).
+   Nothing about it was shown at start.
+2. Ask it something short and watch the turn end: no "hook" line, no
+   delay you can feel, nothing printed.
+3. Call it, and ask for something that starts a background agent and
+   answers at once. The voice tells you the answer unasked, once; when
+   the agent finishes and Claude carries on, it tells you what is new.
+4. Ask a question it answers in words alone while that agent still runs
+   ("what branch are we on?"): told unasked, within a second.
+5. Say "call me back when it's done" and hang up: it rings when the
+   answer is written, background work or not.
+6. In a session opened before this build, the same as 3 to 5: it still
+   works, by the transcript (slower by a few milliseconds, no difference
+   heard).
+
 **Codex and Pi sessions** (built 2026-12-12, not tried; in this order):
 
 1. Start Codex in a session in a small repository and call it. Say

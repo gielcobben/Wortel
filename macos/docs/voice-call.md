@@ -3443,8 +3443,22 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   or the conversation moves) asks for one look per burst of writes, by
   the same one-at-a-time rule. No timer, and nothing read until a write.
   It ends with the call or the callback. It reads the same undocumented
-  `turn_duration` line, as a fallback only: a Stop hook is the signal
-  meant for this moment. It rings as for a finished turn when the
+  `turn_duration` line, as a fallback only.
+- **Claude Code's Stop hook** (Debug builds, 2026-12-12; `AgentHooks`,
+  `AgentHookInbox`, `docs/agent-signals.md`): the signal meant for this
+  moment, for a Claude Code started in a shell opened since the build that
+  installs it. Each `Stop` (the answer written, background work or not, a
+  turn Claude carried on with by itself included) reaches
+  `VoiceCallback.stopped`: a callback armed before it rings, with
+  `last_assistant_message`; a call on with the session is told it once
+  while background work still runs (`VoiceCall.answeredByHook`,
+  `VoiceText.tellsHookAnswer`, `heldAnswerTold`), and with none says
+  nothing, since Claude Code's `done` comes within milliseconds and tells
+  it. A session whose Claude Code has given a hook record in this run of it
+  (`AgentHookInbox.usesHook`) skips the transcript looks and watch; the
+  last answer is kept, so a callback armed a moment after it still rings.
+  Logged as `hooks: an answer written, N background pieces running` and
+  `callback: an answer the hook told of`. It rings as for a finished turn when the
   turn ended after the arming (the transcript's `turn_duration` line;
   `VoiceText.callbackAnswered`, 5 s of slack for a state a moment old).
   One look at a time per session; a report during a look asks for one

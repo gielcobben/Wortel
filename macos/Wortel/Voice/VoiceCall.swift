@@ -1667,6 +1667,19 @@ final class VoiceCall {
         queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents))
     }
 
+    /// Claude Code's Stop hook: the answer is written (`VoiceCallback.stopped`).
+    /// With background work still running it is told now, once, as a held
+    /// answer is; with none, Claude Code's `done` follows within
+    /// milliseconds (it waits for the hook) and tells it, so this stays
+    /// quiet rather than say it twice.
+    func answeredByHook(_ reportingSession: Session, message: String?, running: Int) {
+        guard reportingSession === session, state != .ended, state != .ringing, VoiceSettings.announcesTurns,
+              VoiceText.tellsHookAnswer(running: running, message: message, told: heldAnswerTold) else { return }
+        heldAnswerTold = message
+        VoiceAudio.log.notice("update: answered while \(running, privacy: .public) background pieces run, from the hook, told")
+        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: running))
+    }
+
     /// What the mind is told of a report.
     private func updateText(kind: AttentionKind, body: String) async -> String? {
         switch kind {

@@ -1129,6 +1129,43 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertTrue(held.did(.mind(.dropReply)))
     }
 
+    /// 2026-12-13 call: the call's own judgement played a held reply a few
+    /// milliseconds before the core's confirm deadline. The voice's audible
+    /// came while the core still held it and was dropped, and the core
+    /// stayed thinking while the voice spoke. Kept, it speaks once the
+    /// core's judgement plays it.
+    func testAnAudibleBeforeTheCoresConfirmSpeaksWhenItPlays() {
+        var call = Self.thinking()
+        let id = call.id
+        call.on(.mindText(reply: id))
+        call.on(.mindDone(reply: id))
+        call.on(.gate(open: true))
+        call.on(.gate(open: false))
+        XCTAssertTrue(call.core.reply?.isHeld == true)
+        call.on(.voiceAudible(reply: id))
+        XCTAssertEqual(call.phase, .thinking, "held: not yet")
+        call.fire(.confirm)
+        XCTAssertTrue(call.did(.voice(.release)))
+        XCTAssertEqual(call.phase, .speaking)
+        XCTAssertNotNil(call.core.deadlines.reply)
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Words take the held reply back though it had sounded: the core
+    /// stops it, and a call that played it on differs, as it should.
+    func testAnAudibleWhileHeldDoesNotOutlastATakeBack() {
+        var call = Self.thinking()
+        let id = call.id
+        call.on(.gate(open: true))
+        call.on(.voiceAudible(reply: id))
+        call.on(.words(Words(inHand: 2)))
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertTrue(call.did(.mind(.dropReply)))
+        XCTAssertEqual(call.problems, [])
+    }
+
     func testRandomSequences() {
         let environment = ProcessInfo.processInfo.environment
         if let one = environment["VOICE_CORE_SEED"].flatMap(UInt64.init) {

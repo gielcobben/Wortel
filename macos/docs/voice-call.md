@@ -4378,6 +4378,23 @@ log show --last 2h --info --predicate \
   to drop the turn (`voice-call-states.md`, section 7); after a
   `recognition ended` mark, this pair would say it does.
 
+The owner's first five calls in shadow (2026-12-13, 2,158 events) broke
+no invariant and had nothing odd; the two kinds of difference they showed
+were the shadow's, not the call's, and are fixed:
+
+- `phase core=thinking call=speaking after=deadline-confirm`: a cough held
+  a reply, and the call's own look found it quiet and played it a few
+  milliseconds before the core's `confirm` deadline did. The voice's
+  audible came while the core still held the reply and was dropped, so
+  the core stayed thinking. It now keeps that audible
+  (`Reply.audibleWhileHeld`) and speaks once its own judgement plays the
+  reply; words that take the reply back still stop it.
+- `after-speaking core=none call=sleep after=kept-turn-ended`: after a
+  mute with words in hand, the call owes the mute as a sleep after the
+  reply (`afterSpeaking`), the core as the reply being muted-for
+  (`mutedForReply`, replying). Both mute once the reply is over; the
+  core's view now says it as the call does.
+
 A call-back armed before the call no longer differs: the owner decided it
 stays until the call tells the news (75ff1bff, "Call back" below), and
 the core models it (`callBackFromBefore`).

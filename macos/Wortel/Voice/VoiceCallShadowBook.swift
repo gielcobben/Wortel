@@ -68,10 +68,16 @@ extension VoiceCallCore {
         case .awaitingTurn?: .awaitingTurn
         case .replying?: .replying
         }
+        // The mute after a kept turn's reply: the call owes it as a sleep
+        // (`VoiceCall.turnEnded`, `setAfterSpeaking(.sleep)`), the core as
+        // that reply being muted-for (`mutedForReply`, `.replying`), and
+        // both are muted once the reply is over. A hang-up or sleep the
+        // reply asks for takes its place on both sides. (2026-12-13 calls:
+        // `differs after-speaking core=none call=sleep after=kept-turn-ended`.)
         let owed: Snapshot.Owed = switch afterSpeaking?.action {
-        case nil: .none
         case .callBack?: .callBack
         case .sleep?: .sleep
+        case nil: if case .replying? = mutedForReply { .sleep } else { .none }
         }
         return Snapshot(phase: phase, muting: muting, owed: owed,
                         reply: reply.map { !$0.speculative } ?? false, speculating: reply?.speculative == true,

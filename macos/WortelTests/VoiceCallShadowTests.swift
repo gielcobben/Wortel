@@ -32,6 +32,22 @@ final class VoiceCallShadowTests: XCTestCase {
         XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .muted, updates: 1))
     }
 
+    /// The mute after a kept turn's reply is owed as a sleep in the view,
+    /// as the call owes it (2026-12-13 calls, `after=kept-turn-ended`); a
+    /// call-back the reply arms takes its place, as in the call.
+    func testAKeptTurnsReplyOwesTheMuteAsASleep() {
+        var core = Core()
+        _ = core.handle(.connected, at: 0)
+        _ = core.handle(.words(.init(inHand: 4)), at: 0.1)
+        _ = core.handle(.press(.mic), at: 0.2)
+        _ = core.handle(.turn(.init(words: 4)), at: 0.3)
+        _ = core.handle(.keptTurnEnded, at: 0.31)
+        XCTAssertEqual(core.view(callBackArmed: false),
+                       Snapshot(phase: .thinking, muting: .replying, owed: .sleep, reply: true))
+        _ = core.handle(.mindTool(.callBack, reply: core.reply!.id), at: 0.4)
+        XCTAssertEqual(core.view(callBackArmed: true).owed, .callBack)
+    }
+
     func testDifferencesAreFieldByField() {
         let same = Snapshot(phase: .speaking, reply: true)
         XCTAssertEqual(Core.differences(core: same, call: same), [])

@@ -103,6 +103,14 @@ struct VoiceCallCore: Equatable {
         /// A backchannel was said over it: sent when it ends, if it was an
         /// answer to its closing question.
         var nod = false
+        /// The voice became audible while the core still held it: the
+        /// caller judged the sound first and played it, a moment before
+        /// the core's own judgement (`confirm`) came to the same place.
+        /// Speaking once that judgement plays it; never set when the core
+        /// drives the voice, as a held reply plays only on its `release`
+        /// (2026-12-13 call: the audible was dropped, and the core stayed
+        /// thinking while the voice spoke).
+        var audibleWhileHeld = false
 
         var isHeld: Bool {
             if case .held? = givingWay { return true }
@@ -685,7 +693,7 @@ struct VoiceCallCore: Equatable {
             if cutInThisTurn, phase == .listening, reply == nil { return .noWords }
             out.append(.mind(.turnDropped))
             if var reply, reply.givingWay != nil {
-                playOn(&reply, &out)
+                playOn(&reply, now, &out)
                 self.reply = reply
             }
             return nil
@@ -701,7 +709,7 @@ struct VoiceCallCore: Equatable {
         if var reply {
             guard turn.takesTurn else {
                 reply.nod = true
-                if reply.givingWay != nil { playOn(&reply, &out) }
+                if reply.givingWay != nil { playOn(&reply, now, &out) }
                 self.reply = reply
                 return nil
             }
@@ -799,12 +807,19 @@ struct VoiceCallCore: Equatable {
     }
 
     /// The sound came to nothing: the reply plays on.
-    private mutating func playOn(_ reply: inout Reply, _ out: inout [Effect]) {
+    private mutating func playOn(_ reply: inout Reply, _ now: Double, _ out: inout [Effect]) {
         guard let givingWay = reply.givingWay else { return }
         reply.givingWay = nil
         deadlines.confirm = nil
         switch givingWay {
-        case .held: out.append(.voice(.release))
+        case .held:
+            out.append(.voice(.release))
+            // Already sounding (`audibleWhileHeld`): it is being spoken.
+            if reply.audibleWhileHeld, phase == .thinking {
+                reply.audibleWhileHeld = false
+                phase = .speaking
+                watch(now)
+            }
         case .ducked: out.append(.voice(.resume))
         }
     }
@@ -895,7 +910,12 @@ struct VoiceCallCore: Equatable {
     }
 
     private mutating func voiceAudible(_ id: Int, _ now: Double) {
-        guard let reply, reply.id == id, !reply.speculative, !reply.isHeld else { return }
+        guard var reply, reply.id == id, !reply.speculative else { return }
+        if reply.isHeld {
+            reply.audibleWhileHeld = true
+            self.reply = reply
+            return
+        }
         switch phase {
         case .listening, .thinking:
             phase = .speaking
@@ -1019,7 +1039,7 @@ struct VoiceCallCore: Equatable {
                 deadlines.confirm = givingWay.giveUpAt
                 return
             }
-            playOn(&reply, &out)
+            playOn(&reply, now, &out)
             self.reply = reply
             considerBreakingIn(now, &out)
         case .speculation:

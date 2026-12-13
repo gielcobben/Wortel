@@ -1288,6 +1288,33 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(activity.lastStep, "running: Run the unit tests")
     }
 
+    /// A turn that ended with background agents still running reports
+    /// `working`, not `done`; the transcript's `turn_duration` line says
+    /// it is over and how many agents it left (2026-12-12, 21:22).
+    func testActivityKnowsATurnEndedWithAgentsRunning() {
+        let ended = turnTranscript([
+            ["type": "user", "message": ["role": "user", "content": "Start two research agents"]],
+            assistant([["type": "text", "text": "Both are running; I'll report back."]], at: "2026-12-12T02:20:03Z"),
+            ["type": "system", "subtype": "turn_duration", "durationMs": 5027, "pendingBackgroundAgentCount": 2,
+             "timestamp": "2026-12-13T02:20:04.000Z"],
+            ["type": "attachment", "timestamp": "2026-12-13T02:20:04.100Z"],
+        ])
+        let activity = VoiceText.claudeActivity(ended)
+        XCTAssertEqual(activity.ended?.agents, 2)
+        XCTAssertEqual(activity.ended?.at, ISO8601DateFormatter().date(from: "2026-12-13T02:20:04Z"))
+        XCTAssertEqual(activity.messageThisTurn, "Both are running; I'll report back.")
+
+        // A turn begun after it (a background agent's news) is running.
+        let again = turnTranscript([
+            ["type": "system", "subtype": "turn_duration", "pendingBackgroundAgentCount": 1,
+             "timestamp": "2026-12-13T02:20:04.000Z"],
+            ["type": "user", "message": ["role": "user", "content": "<task-notification>done</task-notification>"]],
+            assistant([["type": "tool_use", "id": "3", "name": "Read", "input": ["file_path": "/a/b.swift"]]],
+                      at: "2026-12-13T02:21:00Z"),
+        ])
+        XCTAssertNil(VoiceText.claudeActivity(again).ended)
+    }
+
     /// The wake rule (review of 2026-12-12, the cautious form): each
     /// phrase, wakes or not, and what is said after it.
     func testWakeRule() {

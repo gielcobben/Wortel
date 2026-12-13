@@ -2308,7 +2308,7 @@ final class VoiceCall {
         guard session.runningAgent == "claude" else { return status }
         // Answered, with background agents still running: its last message,
         // as for a session at rest, not what it has said so far this turn.
-        if session.isBusy, session.attention != .needsInput, held == nil {
+        if session.isBusy, session.attention != .needsInput, held == nil, (activity?.ended?.agents ?? 0) == 0 {
             guard let said = activity?.messageThisTurn else {
                 return status + "\nIt hasn't said anything yet this turn."
             }
@@ -2334,6 +2334,12 @@ final class VoiceCall {
         }
         if let held = manager.answeredWhileHeld(session) {
             return VoiceText.heldAnswerState(agents: held.pieces, ago: held.since.map { now.timeIntervalSince($0) })
+        }
+        // Busy by its own report, but its transcript says the turn is
+        // over, with background agents left running: Claude Code reports
+        // `working`, not `done`, there (`ClaudeActivity.ended`).
+        if session.isBusy, let ended = activity?.ended, ended.agents > 0 {
+            return VoiceText.heldAnswerState(agents: ended.agents, ago: ended.at.map { now.timeIntervalSince($0) })
         }
         if session.isBusy {
             var line = "Claude Code is working"

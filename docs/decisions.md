@@ -1830,6 +1830,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   Turn bar and a shorter hold on weak evidence were rejected: the model
   called every one of these endings incomplete, and the 9.7 s pause the
   hold exists for would be cut.
+- **2026-12-12. A voice call reads a turn's end from Claude Code's
+  transcript when its status still says `working`.** At turn ends that
+  left a background agent running, Claude Code reported its root
+  `working`, not `done` (21:20, 22:08, and 22:11 with no relaunch), so
+  `check_claude_code` said it was still working on an answer already
+  given. Its `turn_duration` line, with `pendingBackgroundAgentCount`,
+  now counts as the answer. How status is restored after a relaunch is
+  unchanged: nothing was lost there.
 - **2026-12-12. Nothing a voice call's reply writes after `stay_quiet` is
   said.** The tool's description and answer said to write nothing more,
   and in the owner's call at 21:38 the mind wrote a line 3.5 s after it

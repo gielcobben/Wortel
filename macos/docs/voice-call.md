@@ -633,6 +633,22 @@ talking. For Claude Code, the whole last message is read from its transcript
   while held did not stand, not told`, `update: the held turn ended with
   nothing new since the answer told`, and the `check_claude_code` line ends
   with `background agents holding N`.
+- **When Claude Code doesn't say `done`** (2026-12-12). In the owner's call
+  at 21:22 `check_claude_code` said "working, last step 2 min 41 s ago,
+  background agents holding 0": the turn had ended at 21:20:04 with one
+  background agent running, eight seconds after the app was replaced. No
+  `done` was lost in the relaunch: in the agent-status stream, the same
+  session's turn ends at 22:08:09 (again just after a relaunch) and at
+  22:11:28 (none) both came as the root saying `working`, not `done`, so
+  the held path never starts. Whether a shell a subagent started keeps it
+  `working` was not found out. The transcript knows: Claude Code writes a
+  `turn_duration` line at each turn's end, with
+  `pendingBackgroundAgentCount`. When that is the newest line of the
+  conversation, agents are left, and the session reads busy with nothing
+  held, `<session_state>` and `check_claude_code` say it has answered
+  (`VoiceText.ClaudeActivity.ended`, `heldAnswerState`) and give its last
+  message. The update when it answers still comes only by the `done`
+  path, so in such a turn the voice is not told the moment it answers.
 - Timing, once a turn, to the `voice-call` log category ("timing:" lines): gate
   to first words, how far the recogniser runs behind the audio (what was fed
   less the end of each result: for `SpeechTranscriber` a guess's end is the

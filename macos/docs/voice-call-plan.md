@@ -310,6 +310,9 @@ call's recording, not yet tried in a call). With Record This Call on:
    one still waits.
 9. After the voice has finished something, say "okay, thanks": nothing
    is said back, then or a few seconds later.
+10. Have Claude Code start a background agent and answer you, then ask
+    "is it done?": the voice says it has answered and an agent is still
+    running, not that it is still working.
 
 **An answer while background agents run** (built 2026-12-12, the rules
 tested, not yet tried in a call). With the log open: in a call, ask the

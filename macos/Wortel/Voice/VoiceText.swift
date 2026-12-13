@@ -3064,16 +3064,39 @@ enum VoiceText {
         var lastStep: String?
         var lastEntryAt: Date?
         var messageThisTurn: String?
+        /// The turn is over, and when it ended and how many background
+        /// agents it left running: the transcript's newest entry of the
+        /// conversation is Claude Code's own `turn_duration` line, which
+        /// carries `pendingBackgroundAgentCount`. Nil while a turn runs.
+        /// Claude Code ends a turn that leaves a background agent running
+        /// by reporting its root `working`, not `done` (seen 2026-12-12 at
+        /// 21:20 and 22:08, and at 22:11 with no relaunch), so the status
+        /// alone reads as a turn in progress.
+        var ended: (at: Date?, agents: Int)?
+
+        static func == (lhs: ClaudeActivity, rhs: ClaudeActivity) -> Bool {
+            lhs.lastStep == rhs.lastStep && lhs.lastEntryAt == rhs.lastEntryAt
+                && lhs.messageThisTurn == rhs.messageThisTurn
+                && lhs.ended?.at == rhs.ended?.at && lhs.ended?.agents == rhs.ended?.agents
+        }
     }
 
     /// The current turn of the transcript tail `data`, read back to the
     /// user's last message (a prompt, not a tool result).
     static func claudeActivity(_ data: Data) -> ClaudeActivity {
         var activity = ClaudeActivity()
+        var seenConversation = false
         for entry in AgentAnswer.entries(data) {
             if entry["isSidechain"] as? Bool == true || entry["isMeta"] as? Bool == true { continue }
             let type = entry["type"] as? String
+            if type == "system", entry["subtype"] as? String == "turn_duration", !seenConversation,
+               activity.ended == nil {
+                activity.ended = ((entry["timestamp"] as? String).flatMap(date),
+                                  entry["pendingBackgroundAgentCount"] as? Int ?? 0)
+                continue
+            }
             guard type == "assistant" || type == "user" else { continue }
+            seenConversation = true
             if activity.lastEntryAt == nil, let stamp = entry["timestamp"] as? String {
                 activity.lastEntryAt = date(stamp)
             }

@@ -43,9 +43,8 @@ struct VoiceCallCore: Equatable {
     /// (`VoiceCall.confirmBargeIn`'s `giveUpAt`).
     static let giveUpAfter: Double = 4
     /// How long the turn in hand at a mute may take to be handed on before
-    /// the call is muted without it. The listener's catch-up is a second at
-    /// most, but a gate that stays open keeps it waiting.
-    static let keptTurnLimit: Double = 4
+    /// the call is muted without it (`VoiceCall.muteAnsweringTurn`).
+    static let keptTurnLimit: Double = VoiceText.mutedTurnDeadline
     /// The soonest an update held back for words still on their way is
     /// looked at again (`VoiceCall.deliverUpdates`).
     static let retryAtLeast: Double = 0.05
@@ -443,9 +442,10 @@ struct VoiceCallCore: Equatable {
     /// A speculation on it is thrown away: the turn goes whole.
     private mutating func muteAnsweringTurn(_ now: Double, _ out: inout [Effect]) {
         if reply?.speculative == true { throwSpeculation(&out) }
-        // OWNER: a mute during a call-back's goodbye calls the call-back
-        // off, as today (`VoiceCall.muteAnsweringTurn`, `quietNow`).
-        dropAfterSpeaking(&out)
+        // A mute owed after the reply goes: this one replaces it. A
+        // call-back stays (the owner, 2026-12-13): only talking over the
+        // goodbye calls it off.
+        if afterSpeaking?.action == .sleep { dropAfterSpeaking(&out) }
         mutedForReply = .awaitingTurn
         deadlines.keptTurn = now + Self.keptTurnLimit
         out.append(.ears(.endTurnNow))
@@ -453,8 +453,14 @@ struct VoiceCallCore: Equatable {
 
     /// Muted or asleep at once, whatever the voice was doing.
     private mutating func goQuiet(_ quiet: VoiceText.Quiet, _ now: Double, _ out: inout [Effect]) {
+        // A mute or the moon during a call-back's goodbye doesn't call the
+        // call-back off (the owner, 2026-12-13): the goodbye is cut, and
+        // the call ends and rings back as promised.
+        if afterSpeaking?.action == .callBack {
+            if reply != nil { out.append(.voice(.stop)) }
+            return end(.callBack, &out)
+        }
         mutedForReply = nil
-        // OWNER: as above, the call-back goes with the goodbye.
         dropAfterSpeaking(&out)
         if let reply {
             if reply.speculative {
@@ -611,6 +617,14 @@ struct VoiceCallCore: Equatable {
         }
         if turn.echo {
             wokeThisTurn = false
+            out.append(.mind(.turnDropped))
+            return nil
+        }
+        // The turn kept at a mute and not one to answer (no words, fillers,
+        // a nod over the reply): no reply begins, the reply in progress is
+        // left alone, and the call is muted as any mute
+        // (`VoiceText.keptTurnAnswered`).
+        if answersMute, turn.words == 0 || turn.fillersOnly || (reply != nil && !turn.takesTurn) {
             out.append(.mind(.turnDropped))
             return nil
         }
@@ -815,16 +829,18 @@ struct VoiceCallCore: Equatable {
             out.append(.voice(.stop))
         }
         phase = .listening
-        // Muted for a reply: not said, and the call is muted as ever
-        // (`settle`); it used to stay muted-for-reply for good.
+        // Muted for a reply, the turn still ending or its reply playing:
+        // not said, and the call is muted at once; it used to stay
+        // muted-for-reply for good. A call-back the reply armed is carried
+        // out, as the error line would have (below).
         guard mutedForReply == nil else {
-            if after?.action == .callBack { out.append(.callback(armed: false)) }
-            return
+            if after?.action == .callBack { return end(.callBack, &out) }
+            return goQuiet(.muted, now, &out)
         }
         announce(line, now, &out)
-        // OWNER: a hang-up or mute the reply asked for is carried out after
-        // the error line if it plays to its end, as today; talked over, it
-        // is called off with the line (S7).
+        // A hang-up or mute the reply asked for is carried out after the
+        // error line if it plays to its end (the owner, 2026-12-13, as
+        // today); talked over, it is called off with the line (S7).
         if let after, let reply { afterSpeaking = AfterSpeaking(action: after.action, reply: reply.id) }
     }
 

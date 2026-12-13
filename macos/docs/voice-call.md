@@ -4063,12 +4063,18 @@ test named for it:
   line in `VoiceText` yet; the step that hands the reply over adds it.
 - Muted for a reply, no sound, word or device touches the reply, and any end
   of it (its finish, an error, the watchdog) leaves the call muted (S1, and
-  two of the five). The turn being kept at a mute has 4 s to be handed on,
-  then the call is muted without it.
+  two of the five). As `VoiceCall` since a694232c: the turn being kept at
+  a mute has 1.5 s to be handed on (`VoiceText.mutedTurnDeadline`), then
+  the call is muted without it; one that isn't a turn to answer (no words,
+  fillers, a nod over the reply) starts no reply; an error while the turn
+  is ending mutes at once.
 - The hang-up or mute a reply asked for belongs to that reply: taken back,
   talked over, or stopped any way but its finish, it goes, and a call-back
   is disarmed with it (S7). Unmuting during a muted reply calls off only the
-  mute, not a call-back the reply asked for.
+  mute, not a call-back the reply asked for. A mute or the moon during a
+  call-back's goodbye doesn't call it off either (the owner, 2026-12-13;
+  `VoiceCall` still does): the goodbye is cut and the call ends to ring
+  back, and so does an error during a muted reply that armed one.
 - Updates are looked at after every event: told as soon as the call is idle
   and nothing could still be the user's words (S2, S3).
 - A mute or sleep clears "you cut in" (S6); the end clears everything.
@@ -4102,18 +4108,17 @@ world goes quiet) in 4.3 s, and 1,000,000 in 44 s, no invariant broken and
 none stuck. The first long run did fail, at seed 2059, on the check itself:
 an update told once a wake by voice left the call idle is right, and I17
 now counts only the user's own words. Broken on purpose the way `VoiceCall`
-is (the device's duck over a muted reply, a muted reply's end not muting,
+was at 6402f2d5 (the device's duck over a muted reply, a muted reply's end not muting,
 the end leaving muted-for-reply set, an error keeping the reply's mute, a
 mute leaving "you cut in", a take-back keeping the hang-up, a call-off
 leaving the call-back armed, no look again for a held update), the random
 test caught each within the first 861 seeds (5 at the quickest), and the
 named test failed too.
 
-**Asked of the owner, modelled as today** (`// OWNER:` in the core): whether
-a mute or the moon during a call-back's goodbye should call the call-back
-off (today it does), and whether a goodbye cut by an error line should still
-hang up once the line has played (today it does; talked over, the core calls
-it off with the line).
+**Decided by the owner (2026-12-13).** A mute or the moon during a
+call-back's goodbye keeps the call-back (above). A goodbye cut by an error
+line still hangs up once the line has played, as today; talked over, the
+core calls it off with the line.
 
 `voice-call-states.md` has the map the core was built from: every state
 variable, the events, what each does in each state, the invariants and the

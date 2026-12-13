@@ -8,8 +8,8 @@ built from it (`voice-call.md`, "The call's core"), and its tests name the
 invariants (I1 to I17) and the suspects (S1 to S7) used here. Line numbers
 are `VoiceCall.swift`'s at that commit unless another file is named; they
 drift as the file changes, the names don't. "The five" are five defects
-that were being fixed in `VoiceCall` separately when this was written
-(listed at the end of section 5).
+fixed in `VoiceCall` separately, in a694232c (listed at the end of section
+5).
 
 Where this map and the code disagreed, the code won; what was found is under
 "Where the map was wrong", at the end.
@@ -334,7 +334,7 @@ the right thing for each, and a test named for it (`VoiceCallCoreTests`,
 - **S7.** An error said aloud keeps the reply's pending hang-up or mute;
   talked over, it is carried out at the end of the next reply.
 
-Being fixed in `VoiceCall` separately, and pinned in the core's tests too:
+Fixed in `VoiceCall` separately (a694232c), and pinned in the core's tests too:
 words after a mute joining the kept turn, a mind error during a muted reply
 stranding the call, an unmute during it disarming a call-back, `end` and
 `fail` leaving `muting` set, and a faint final dropped before the kept turn

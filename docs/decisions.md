@@ -5486,5 +5486,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   rest once the world goes quiet. `VoiceCall` doesn't use it yet: the next
   steps run it in shadow and compare, then hand it the quiet, the reply,
   the updates and the end, one at a time, so each can be tried alone.
-  `macos/docs/voice-call.md`, "The call's core"; the map it was built from
-  is `macos/docs/voice-call-states.md`.
+  Decided with it: a mute or the moon during a call-back's goodbye keeps
+  the call-back (the goodbye is cut, the call ends and rings back as
+  promised), and a goodbye cut by an error line still hangs up once the
+  line has played. `macos/docs/voice-call.md`, "The call's core"; the map
+  it was built from is `macos/docs/voice-call-states.md`.

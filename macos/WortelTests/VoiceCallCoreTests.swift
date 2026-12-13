@@ -861,8 +861,8 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
-    /// OWNER: an error line that cuts a goodbye and plays to its end still
-    /// carries the hang-up out, as today.
+    /// The owner, 2026-12-13: an error line that cuts a goodbye and plays
+    /// to its end still carries the hang-up out, as today.
     func testErrorLineLeftToPlayCarriesTheGoodbyeOut() {
         var call = Self.speaking()
         call.on(.mindTool(.callBack, reply: call.id))
@@ -874,14 +874,87 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
-    /// OWNER: a mute during a call-back's goodbye calls the call-back off,
-    /// as today.
-    func testMuteDuringAGoodbyeCallsTheCallBackOff() {
+    /// The owner, 2026-12-13: a mute or the moon during a call-back's
+    /// goodbye doesn't call the call-back off (`VoiceCall` did). The
+    /// goodbye is cut, and the call ends and rings back as promised.
+    func testMuteDuringAGoodbyeKeepsTheCallBack() {
+        for press: VoiceText.QuietButton in [.mic, .moon] {
+            var call = Self.speaking()
+            call.on(.mindTool(.callBack, reply: call.id))
+            call.on(.press(press))
+            XCTAssertFalse(call.did(.callback(armed: false)), "\(press)")
+            XCTAssertTrue(call.did(.voice(.stop)), "\(press)")
+            XCTAssertEqual(call.phase, .ended(.callBack), "\(press)")
+            XCTAssertTrue(call.armed, "\(press)")
+            XCTAssertEqual(call.problems, [], "\(press)")
+        }
+        // With words in hand: the goodbye plays on while the turn ends, and
+        // a kept turn that isn't one to answer mutes, which ends the call
+        // to ring back.
         var call = Self.speaking()
         call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 2, takesTurn: false)))
         call.on(.press(.mic))
-        XCTAssertTrue(call.did(.callback(armed: false)))
+        XCTAssertEqual(call.core.mutedForReply, .awaitingTurn)
+        XCTAssertEqual(call.core.afterSpeaking?.action, .callBack)
+        call.on(.turn(Turn(words: 2, fillersOnly: true)))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
         XCTAssertEqual(call.problems, [])
+        // Talking over the goodbye still calls it off (8a7a538b).
+        var over = Self.speaking()
+        over.on(.mindTool(.callBack, reply: over.id))
+        over.on(.gate(open: true))
+        over.on(.words(Words(inHand: 4)))
+        over.on(.press(.mic))
+        over.on(.turn(Turn(words: 4)))
+        XCTAssertFalse(over.armed)
+        XCTAssertEqual(over.problems, [])
+    }
+
+    /// a694232c: the turn kept at a mute that isn't one to answer (no
+    /// words, fillers, a nod over the reply) starts no reply; the call is
+    /// muted as by any mute.
+    func testKeptTurnNotOneToAnswerStartsNoReply_a694232c() {
+        for turn in [Turn(words: 0), Turn(words: 2, fillersOnly: true)] {
+            var call = Self.awaitingTurn()
+            call.on(.turn(turn))
+            XCTAssertNil(call.sent, "\(turn)")
+            XCTAssertEqual(call.phase, .quiet(.muted), "\(turn)")
+            XCTAssertEqual(call.problems, [], "\(turn)")
+        }
+        var nod = Self.speaking()
+        nod.on(.gate(open: true))
+        nod.on(.words(Words(inHand: 1, takesTurn: false)))
+        nod.on(.press(.mic))
+        nod.on(.turn(Turn(words: 1, takesTurn: false)))
+        XCTAssertNil(nod.sent)
+        XCTAssertEqual(nod.phase, .quiet(.muted))
+        XCTAssertEqual(nod.problems, [])
+    }
+
+    /// a694232c: a mind error while the kept turn is still ending mutes the
+    /// call at once; it used to leave it thinking.
+    func testErrorWhileTheTurnIsKeptMutesAtOnce_a694232c() {
+        var call = Self.speaking()
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 2, takesTurn: false)))
+        call.on(.press(.mic))
+        XCTAssertEqual(call.core.mutedForReply, .awaitingTurn)
+        call.on(.mindError(reply: call.id))
+        XCTAssertEqual(call.phase, .quiet(.muted))
+        XCTAssertNil(call.core.mutedForReply)
+        XCTAssertNil(call.announced)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// a694232c: the kept turn has 1.5 s to be handed on, so the call
+    /// always hears back about it.
+    func testKeptTurnHasItsOwnDeadline_a694232c() {
+        let call = Self.awaitingTurn()
+        XCTAssertEqual(Core.keptTurnLimit, VoiceText.mutedTurnDeadline)
+        XCTAssertEqual(call.core.deadlines[.keptTurn] ?? 0, call.now + 1.5, accuracy: 0.001)
     }
 
     // MARK: - Random sequences

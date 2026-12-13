@@ -26,7 +26,8 @@ import Foundation
 /// Left out of the sketch it was built from, as no invariant or effect
 /// needs them: whether the audio is switching (the device's events are
 /// acted on as they come, and the speaker defers its own finish),
-/// whether the call-back is armed (the effects say so; the tests track it),
+/// whether the call-back the mind arms is armed (the effects say so; the
+/// tests track it; one armed before the call is `callBackFromBefore`),
 /// hearing being lost and found again (the card's, changes no decision),
 /// and separate arm and cancel effects for the deadlines (the caller reads
 /// `deadlines` after each event).
@@ -209,14 +210,23 @@ struct VoiceCallCore: Equatable {
     /// A call-back, connected and waiting for its opening: updates held
     /// until it comes, and told with it in one message (`VoiceCall.connect`).
     private(set) var awaitingOpening: Bool
+    /// The owner started this call on a session whose call-back was still
+    /// armed (owner, 2026-12-13): it stays armed while the agent works,
+    /// and is used up once the call tells the session's news (an update
+    /// of `news`, sent to the mind). Untold at the end, it stays, and
+    /// rings with it. The mind's own call-back takes its place.
+    private(set) var callBackFromBefore: Bool
+    /// Among the updates waiting: news of the call's own session.
+    private(set) var newsPending = false
     private var nextReply = 1
 
     /// Ringing: a call-back Wortel rings (`VoiceCallback`); otherwise the
     /// call is starting. `callingBack`: it opens with what happened (rung,
     /// or a missed call returned), told as the first update.
-    init(ringing: Bool = false, callingBack: Bool = false) {
+    init(ringing: Bool = false, callingBack: Bool = false, callBackArmed: Bool = false) {
         phase = ringing ? .ringing : .starting
         awaitingOpening = callingBack
+        callBackFromBefore = callBackArmed
     }
 
     /// Muted, asleep, or neither, as the card and `VoiceText`'s rules see it.
@@ -297,8 +307,10 @@ struct VoiceCallCore: Equatable {
         case breakPoint(reply: Int)
         // Audio.
         case device(Device)
-        // Sessions and the call's edges.
-        case update, connected, startFailed
+        // Sessions and the call's edges. `news`: the update is the call's
+        // own session's (its answer, a question, an error), not another
+        // session's call waiting.
+        case update(news: Bool), connected, startFailed
         // Time.
         case deadline(Deadline)
     }
@@ -397,8 +409,8 @@ struct VoiceCallCore: Equatable {
             out += [.voice(.stopQuietly), .mind(.brokeIn)]
         case .device(let device):
             self.device(device, now, &out)
-        case .update:
-            update(now, &out)
+        case .update(let news):
+            update(news: news, now, &out)
         case .connected:
             guard phase == .starting else { break }
             // The mind stopped while the call prepared: `begin` throws.
@@ -797,6 +809,7 @@ struct VoiceCallCore: Equatable {
             end(.tool, &out)
         case .callBack:
             dropAfterSpeaking(&out)
+            callBackFromBefore = false
             afterSpeaking = AfterSpeaking(action: .callBack, reply: id)
             out.append(.callback(armed: true))
         case .sleep:
@@ -891,7 +904,11 @@ struct VoiceCallCore: Equatable {
 
     // MARK: Updates
 
-    private mutating func update(_ now: Double, _ out: inout [Effect]) {
+    private mutating func update(news: Bool, _ now: Double, _ out: inout [Effect]) {
+        switch phase {
+        case .ringing, .ended: break
+        default: newsPending = newsPending || news
+        }
         switch phase {
         case .ringing, .ended:
             // Ringing, the card says the latest and the call opens with it.
@@ -1018,6 +1035,10 @@ struct VoiceCallCore: Equatable {
         }
         deadlines.updateRetry = nil
         pendingUpdates = 0
+        // The session's news told: the call-back from before is used up.
+        // Not to a mind that is gone: the call says it stopped instead.
+        if newsPending, mindAlive { callBackFromBefore = false }
+        newsPending = false
         beginMindReply(.update, now, &out)
     }
 
@@ -1029,6 +1050,7 @@ struct VoiceCallCore: Equatable {
         mutedForReply = nil
         afterSpeaking = nil
         pendingUpdates = 0
+        newsPending = false
         heard = nil
         gateOpen = false
         cutInThisTurn = false

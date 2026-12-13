@@ -53,7 +53,9 @@ final class VoiceCallShadow {
     private var ending = false
     private var finished = false
 
-    init(ringing: Bool, callingBack: Bool) { core = Core(ringing: ringing, callingBack: callingBack) }
+    init(ringing: Bool, callingBack: Bool, callBackArmed: Bool = false) {
+        core = Core(ringing: ringing, callingBack: callingBack, callBackArmed: callBackArmed)
+    }
 
     /// An event at a site whose handler opens no other. The event is made
     /// when it is fed, so a reply's id is the one the events before it

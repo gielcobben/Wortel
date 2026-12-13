@@ -27,7 +27,7 @@ final class VoiceCallShadowTests: XCTestCase {
         _ = muted.handle(.words(.init(inHand: 2)), at: 0.1)
         _ = muted.handle(.press(.mic), at: 0.2)
         XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .listening, muting: .awaitingTurn))
-        _ = muted.handle(.update, at: 0.3)
+        _ = muted.handle(.update(news: true), at: 0.3)
         _ = muted.handle(.deadline(.keptTurn), at: 5)
         XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .muted, updates: 1))
     }
@@ -113,7 +113,7 @@ final class VoiceCallShadowTests: XCTestCase {
             .turn(.init(words: 1, late: true)), .keptTurnEnded, .speculate, .mindText(reply: 1),
             .mindToolStarting(reply: 1), .mindTool(.callBack, reply: 1), .mindDone(reply: 1), .mindError(reply: 1),
             .mindGone, .voiceAudible(reply: 1), .voicePlayed(reply: 1), .voiceFinished(reply: 1, nodAnswers: false),
-            .breakPoint(reply: 1), .device(.done), .update, .connected, .startFailed, .deadline(.keptTurn),
+            .breakPoint(reply: 1), .device(.done), .update(news: true), .connected, .startFailed, .deadline(.keptTurn),
         ]
         XCTAssertEqual(Set(events.map(\.kind)), Set(Core.EventKind.allCases))
         for event in events {
@@ -178,7 +178,7 @@ final class VoiceCallShadowTests: XCTestCase {
 
     func testAnEventFromTheWrongSiteIsOdd() {
         let shadow = shadow()
-        shadow.feed(.update, from: .press)
+        shadow.feed(.update(news: true), from: .press)
         XCTAssertEqual(lines, ["core: odd site-mismatch after=update"])
     }
 
@@ -188,8 +188,8 @@ final class VoiceCallShadowTests: XCTestCase {
         shadow.feed(.hangUp, from: .cardClosed)
         shadow.feed(.hangUp, from: .cardClosed)
         XCTAssertEqual(lines, [], "an end told twice is not stale")
-        shadow.feed(.update, from: .update)
-        shadow.feed(.update, from: .update)
+        shadow.feed(.update(news: true), from: .update)
+        shadow.feed(.update(news: true), from: .update)
         XCTAssertEqual(lines, ["core: odd stale-ended after=update"])
         callView.phase = .ended
         shadow.finish()

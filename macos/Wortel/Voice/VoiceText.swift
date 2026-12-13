@@ -3514,7 +3514,9 @@ enum VoiceText {
         /// No callback asked for this session, or it has run out.
         case ignore
         /// A call with this session is on already: it hears the report, as
-        /// any call does, and the callback is done.
+        /// any call does. The callback is done once the call has told it
+        /// (`VoiceCallback.told`), and rings with it if the call ends
+        /// first (owner, 2026-12-13).
         case intoCall
         /// Another session's call is ringing: this one rings after it. Or
         /// the call with this session is saying goodbye to call back: it

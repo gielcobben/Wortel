@@ -49,8 +49,9 @@ extension VoiceCallCore {
         var kind: String { "\(field.rawValue) core=\(core) call=\(call)" }
     }
 
-    /// The core's side, with whether the call-back is armed as its effects
-    /// said last (the core keeps no such field).
+    /// The core's side, with whether the mind's call-back is armed as its
+    /// effects said last (the core keeps no such field), or one from
+    /// before the call still is (`callBackFromBefore`).
     func view(callBackArmed: Bool) -> Snapshot {
         let phase: Snapshot.Phase = switch self.phase {
         case .ringing: .ringing
@@ -74,7 +75,7 @@ extension VoiceCallCore {
         }
         return Snapshot(phase: phase, muting: muting, owed: owed,
                         reply: reply.map { !$0.speculative } ?? false, speculating: reply?.speculative == true,
-                        updates: pendingUpdates, callBackArmed: callBackArmed)
+                        updates: pendingUpdates, callBackArmed: callBackArmed || callBackFromBefore)
     }
 
     /// Where the core and the call disagree, field by field. A count of

@@ -4557,7 +4557,28 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
 ### Edge cases, as a real call has them
 
 - **On a call with that session already:** nothing rings; the call hears
-  the report as any update, and the callback is used up.
+  the report as any update. Since 2026-12-13 (the owner's call) a
+  call-back armed before the owner started that call is used up only once
+  the call has told the session's news, sent to the mind
+  (`VoiceCallback.told`, from `VoiceCall.deliverUpdates`): its answer, a
+  held answer while background work runs, a question or an error. Queued
+  is not told. So:
+  - the call ends while the agent still works: the call-back stays armed,
+    and rings when the agent is done;
+  - the news came in the call and wasn't told before it ended (muted, or
+    the call ended at once): it stays armed and rings with that news, once
+    the call's end is over (`VoiceCallback.ended`; after End & Answer the
+    next call is on, so it is a call waiting);
+  - the news was told and the agent then went back to work in the same
+    call: that new work has no call-back, unless the mind arms one
+    (`call_back_when_done`, which takes the old one's place);
+  - another session's call waiting, told in the call, uses nothing up;
+  - a call-back's ring answered is its own path, unchanged: the ring used
+    the call-back up.
+  Before, starting the call left the call-back armed and the first report
+  routed into the call used it up when it came, told or not: an answer
+  held by a mute and never told was lost. The core models it (`VoiceCallCore.callBackFromBefore`, an
+  update's `news`), so the shadow compares the two.
 - **On a call with another session (call waiting):** the voice says so in a
   sentence, and the card's label says who is calling, with End & Answer and
   Later beside it.

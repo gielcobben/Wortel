@@ -5538,3 +5538,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   against what was actually said; the events file still holds no words,
   and the user's words are in no file. Swept with the recording after 30
   days. `macos/docs/voice-call.md`, "Recording a call".
+- **2026-12-13. A call the owner starts keeps the session's call-back
+  until it tells the news.** When the owner calls a session whose
+  call-back is still armed, the call-back stays armed while the agent
+  works, and is used up once the call has sent the session's news (its
+  answer, a held answer, a question, an error) to the mind. Told means
+  sent, not queued, so an answer a mute held when the call ended still
+  rings. New work after the answer has no call-back unless the mind arms
+  one. Before, the first report routed into the call used it up whether
+  it was told or not, so an answer held by a mute was lost.
+  `macos/docs/voice-call.md`, "Edge cases, as a real call has
+  them".

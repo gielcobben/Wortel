@@ -29,7 +29,9 @@ final class VoiceCallCoreTests: XCTestCase {
         var problems: [Core.Invariant] = []
         var armed = false
 
-        init(ringing: Bool = false) { core = Core(ringing: ringing) }
+        init(ringing: Bool = false, callBackArmed: Bool = false) {
+            core = Core(ringing: ringing, callBackArmed: callBackArmed)
+        }
 
         @discardableResult
         mutating func on(_ event: Event, after: Double = 0.01) -> [Effect] {
@@ -176,7 +178,7 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("the ring runs out", ringing, .ringRanOut, phase: .ended(.missed))
         cell("the mind stops", ringing, .mindGone, phase: .ended(.missed))
         cell("it can't start", ringing, .startFailed, phase: .ended(.missed))
-        for event: Event in [.press(.mic), .press(.moon), .toggle, .update, .connected, .gate(open: true),
+        for event: Event in [.press(.mic), .press(.moon), .toggle, .update(news: true), .connected, .gate(open: true),
                              .turn(Turn(words: 2)), .device(.began), .speculate] {
             cell("\(event) is nothing", ringing, event, phase: .ringing) { XCTAssertEqual($0.effects, []) }
         }
@@ -188,7 +190,7 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("it can't start", starting, .startFailed, phase: .ended(.failed))
         cell("hung up", starting, .hangUp, phase: .ended(.hungUp))
         cell("a press is nothing", starting, .press(.mic), phase: .starting) { XCTAssertEqual($0.effects, []) }
-        cell("an update waits", starting, .update, phase: .starting) { XCTAssertEqual($0.core.pendingUpdates, 1) }
+        cell("an update waits", starting, .update(news: true), phase: .starting) { XCTAssertEqual($0.core.pendingUpdates, 1) }
         var dead = starting
         dead.on(.mindGone)
         cell("the mind stopped while it prepared", dead, .connected, phase: .ended(.failed))
@@ -229,7 +231,7 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("moon with words in hand sleeps", inHand, .press(.moon), phase: .quiet(.asleep))
         cell("moon sleeps", listening, .press(.moon), phase: .quiet(.asleep))
         cell("the toggle sleeps", listening, .toggle, phase: .quiet(.asleep))
-        cell("an update is told", listening, .update, phase: .thinking) { XCTAssertEqual($0.sent, .update) }
+        cell("an update is told", listening, .update(news: true), phase: .thinking) { XCTAssertEqual($0.sent, .update) }
         cell("a speculation is held and sent", inHand, .speculate, phase: .listening) {
             XCTAssertEqual($0.core.reply?.speculative, true)
             XCTAssertTrue($0.did(.voice(.hold)))
@@ -300,7 +302,7 @@ final class VoiceCallCoreTests: XCTestCase {
             XCTAssertTrue($0.did(.voice(.stop)))
         }
         cell("moon sleeps and stops it", thinking, .press(.moon), phase: .quiet(.asleep))
-        cell("an update waits for the reply", thinking, .update, phase: .thinking) {
+        cell("an update waits for the reply", thinking, .update(news: true), phase: .thinking) {
             XCTAssertEqual($0.core.pendingUpdates, 1)
             XCTAssertNil($0.sent)
         }
@@ -358,11 +360,11 @@ final class VoiceCallCoreTests: XCTestCase {
         done.now += 2
         done.on(.mindDone(reply: id))
         cell("spoken to the end", done, .voiceFinished(reply: id, nodAnswers: false), phase: .listening)
-        cell("an update may break in", done, .update, phase: .speaking) {
+        cell("an update may break in", done, .update(news: true), phase: .speaking) {
             XCTAssertTrue($0.did(.voice(.considerBreakingIn)))
         }
         var breaking = done
-        breaking.on(.update)
+        breaking.on(.update(news: true))
         cell("and does at the sentence's end", breaking, .breakPoint(reply: id), phase: .thinking) {
             XCTAssertTrue($0.did(.voice(.stopQuietly)))
             XCTAssertTrue($0.did(.mind(.brokeIn)))
@@ -405,7 +407,7 @@ final class VoiceCallCoreTests: XCTestCase {
         }
         cell("moon wakes it", asleep, .press(.moon), phase: .listening)
         cell("the toggle wakes it", asleep, .toggle, phase: .listening)
-        cell("an update wakes it to be told", asleep, .update, phase: .thinking) {
+        cell("an update wakes it to be told", asleep, .update(news: true), phase: .thinking) {
             XCTAssertTrue($0.did(.ears(.forget)))
             XCTAssertEqual($0.sent, .update)
         }
@@ -427,14 +429,14 @@ final class VoiceCallCoreTests: XCTestCase {
         }
         cell("moon makes it a sleep", muted, .press(.moon), phase: .quiet(.asleep)) { XCTAssertEqual($0.effects, []) }
         cell("the toggle unmutes", muted, .toggle, phase: .listening)
-        cell("an update is held", muted, .update, phase: .quiet(.muted)) {
+        cell("an update is held", muted, .update(news: true), phase: .quiet(.muted)) {
             XCTAssertEqual($0.core.pendingUpdates, 1)
             XCTAssertNil($0.sent)
         }
         cell("the phrase unmutes", muted, .words(Words(inHand: 2, wakes: true)), phase: .listening)
         cell("the mind stopping is not said", muted, .mindGone, phase: .quiet(.muted)) { XCTAssertNil($0.announced) }
         var held = muted
-        held.on(.update)
+        held.on(.update(news: true))
         cell("held updates are told on unmuting", held, .press(.mic), phase: .thinking) {
             XCTAssertEqual($0.sent, .update)
         }
@@ -493,7 +495,7 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("moon sleeps, the reply stopped", replying, .press(.moon), phase: .quiet(.asleep)) {
             XCTAssertTrue($0.did(.voice(.stop)))
         }
-        cell("an update is held", replying, .update, phase: .speaking) {
+        cell("an update is held", replying, .update(news: true), phase: .speaking) {
             XCTAssertFalse($0.did(.voice(.considerBreakingIn)))
         }
         cell("hung up", replying, .hangUp, phase: .ended(.hungUp)) { XCTAssertNil($0.core.mutedForReply) }
@@ -507,7 +509,7 @@ final class VoiceCallCoreTests: XCTestCase {
                                .mindTool(.endCall, reply: 1), .mindDone(reply: 1), .mindError(reply: 1), .mindGone,
                                .voiceAudible(reply: 1), .voicePlayed(reply: 1),
                                .voiceFinished(reply: 1, nodAnswers: true), .breakPoint(reply: 1), .device(.began),
-                               .device(.failed), .update, .connected, .startFailed, .deadline(.reply)]
+                               .device(.failed), .update(news: true), .connected, .startFailed, .deadline(.reply)]
         for event in events {
             cell("\(event)", ended, event, phase: .ended(.hungUp)) { XCTAssertEqual($0.effects, []) }
         }
@@ -578,7 +580,7 @@ final class VoiceCallCoreTests: XCTestCase {
     /// a backchannel.
     func testYesWhileThinkingIsSent_8a7a538b() {
         var call = Self.listening()
-        call.on(.update)
+        call.on(.update(news: true))
         XCTAssertEqual(call.phase, .thinking)
         call.on(.turn(Turn(words: 1, takesTurn: false)))
         XCTAssertTrue(call.did(.mind(.dropReply)))
@@ -606,7 +608,7 @@ final class VoiceCallCoreTests: XCTestCase {
         let id = call.id
         call.on(.mindTool(.callBack, reply: id))
         call.on(.mindDone(reply: id))
-        call.on(.update)
+        call.on(.update(news: true))
         XCTAssertFalse(call.did(.voice(.considerBreakingIn)))
         call.on(.voiceFinished(reply: id, nodAnswers: false))
         XCTAssertEqual(call.phase, .ended(.callBack))
@@ -774,7 +776,7 @@ final class VoiceCallCoreTests: XCTestCase {
         var call = Self.listening()
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 0)))
-        call.on(.update)
+        call.on(.update(news: true))
         XCTAssertNil(call.sent)
         call.on(.gate(open: false))
         call.on(.turn(Turn(words: 0)))
@@ -788,7 +790,7 @@ final class VoiceCallCoreTests: XCTestCase {
     /// first reply's end.
     func testS3_UpdateWhileStartingIsToldAtConnect() {
         var call = Call()
-        call.on(.update)
+        call.on(.update(news: true))
         call.on(.connected)
         XCTAssertEqual(call.sent, .update)
         XCTAssertEqual(call.problems, [])
@@ -799,16 +801,16 @@ final class VoiceCallCoreTests: XCTestCase {
     func testCallBackTellsAnEarlyUpdateWithItsOpening_9023e38e() {
         var call = Call()
         call.core = Core(callingBack: true)
-        call.on(.update)
+        call.on(.update(news: true))
         call.on(.connected)
         XCTAssertNil(call.sent)
         XCTAssertEqual(call.core.pendingUpdates, 1)
-        call.on(.update)
+        call.on(.update(news: true))
         XCTAssertEqual(call.sent, .update)
         XCTAssertEqual(call.core.pendingUpdates, 0)
         // Its next update is an update as any.
         Self.finish(&call)
-        call.on(.update)
+        call.on(.update(news: true))
         XCTAssertEqual(call.sent, .update)
         XCTAssertEqual(call.problems, [])
     }
@@ -996,6 +998,55 @@ final class VoiceCallCoreTests: XCTestCase {
     /// on. After every event the invariants are checked; after the script,
     /// the world goes quiet but for what it always delivers (results,
     /// finishes, deadlines) and the call must come to rest.
+    // MARK: - A call-back armed before the call (owner, 2026-12-13)
+
+    /// The owner starts a call on a session whose call-back is armed: it
+    /// stays armed while the agent works, through the call's end.
+    func testACallBackFromBeforeStaysWhileTheAgentWorks() {
+        var call = Call(callBackArmed: true)
+        call.on(.connected)
+        call.hear(3)
+        call.on(.turn(Turn(words: 3)))
+        call.on(.hangUp)
+        XCTAssertTrue(call.ended)
+        XCTAssertTrue(call.core.callBackFromBefore)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// The call tells the session's news: the call-back is used up, and
+    /// work the agent starts after it has none.
+    func testACallBackFromBeforeIsUsedUpOnceItsNewsIsTold() {
+        var call = Call(callBackArmed: true)
+        call.on(.connected)
+        call.on(.update(news: true))
+        XCTAssertEqual(call.sent, .update)
+        XCTAssertFalse(call.core.callBackFromBefore)
+        call.on(.hangUp)
+        XCTAssertFalse(call.core.callBackFromBefore)
+    }
+
+    /// The news came and was held (muted) when the call ended: untold, so
+    /// the call-back stays and rings with it.
+    func testNewsUntoldAtTheEndKeepsTheCallBack() {
+        var call = Call(callBackArmed: true)
+        call.on(.connected)
+        call.on(.press(.mic))
+        call.on(.update(news: true))
+        XCTAssertNil(call.sent)
+        call.on(.hangUp)
+        XCTAssertTrue(call.core.callBackFromBefore)
+        XCTAssertFalse(call.core.newsPending)
+    }
+
+    /// Another session's call waiting, told, isn't this session's news.
+    func testAnotherSessionsUpdateLeavesTheCallBack() {
+        var call = Call(callBackArmed: true)
+        call.on(.connected)
+        call.on(.update(news: false))
+        XCTAssertEqual(call.sent, .update)
+        XCTAssertTrue(call.core.callBackFromBefore)
+    }
+
     func testRandomSequences() {
         let environment = ProcessInfo.processInfo.environment
         if let one = environment["VOICE_CORE_SEED"].flatMap(UInt64.init) {
@@ -1053,7 +1104,7 @@ final class VoiceCallCoreTests: XCTestCase {
             case turn(Turn)
             case speculate
             case device(fails: Bool)
-            case update
+            case update(news: Bool)
             case mindGone
         }
 
@@ -1110,7 +1161,7 @@ final class VoiceCallCoreTests: XCTestCase {
             case ..<0.80: return .answer
             case ..<0.803: return .cardReplaced
             case ..<0.83: return .device(fails: rng.chance(0.15))
-            case ..<0.90: return .update
+            case ..<0.90: return .update(news: rng.chance(0.8))
             case ..<0.906: return .mindGone
             default: return .gate(open: rng.chance(0.5))
             }
@@ -1120,6 +1171,9 @@ final class VoiceCallCoreTests: XCTestCase {
             case violation(Core.Invariant, after: String)
             case stuck(String)
             case livelock
+            /// The call-back from before the call went with no news told
+            /// and no call-back of the mind's in its place.
+            case callBackLost(after: String)
 
             /// What must stay the same while shrinking.
             var kind: String {
@@ -1127,6 +1181,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .violation(let invariant, _): "violation \(invariant.rawValue)"
                 case .stuck(let phase): "stuck \(phase)"
                 case .livelock: "livelock"
+                case .callBackLost: "call-back lost"
                 }
             }
 
@@ -1135,6 +1190,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .violation(let invariant, let after): "\(invariant.rawValue) after \(after)"
                 case .stuck(let state): "not at rest after the world went quiet: \(state)"
                 case .livelock: "more than 5000 events"
+                case .callBackLost(let after): "the call-back from before went untold after \(after)"
                 }
             }
         }
@@ -1205,7 +1261,9 @@ final class VoiceCallCoreTests: XCTestCase {
             var tracing = false
 
             init(_ script: Script) {
-                core = Core(ringing: script.ringing)
+                // A third of the calls the owner starts are on a session
+                // whose call-back is still armed.
+                core = Core(ringing: script.ringing, callBackArmed: !script.ringing && script.seed % 3 == 0)
                 seed = script.seed
             }
 
@@ -1253,7 +1311,7 @@ final class VoiceCallCoreTests: XCTestCase {
                     if rng.chance(0.2) { schedule(.device(.cutAgain), in: back + 0.1) }
                     schedule(fails ? .device(.failed) : .device(.done), in: back + rng.between(0.1, fails ? 8 : 1.5))
                     return .device(.began)
-                case .update: return .update
+                case .update(let news): return .update(news: news)
                 case .mindGone:
                     guard mindAlive else { return nil }
                     return .mindGone
@@ -1319,6 +1377,17 @@ final class VoiceCallCoreTests: XCTestCase {
                 if armed, !ended, core.afterSpeaking?.action != .callBack { problems.append(.callBackArmedWithoutGoodbye) }
                 if let first = problems.first, run.failure == nil {
                     run.failure = .violation(first, after: Sim.describe(event))
+                }
+                if before.callBackFromBefore, !core.callBackFromBefore {
+                    let told = effects.contains { if case .send(.update, _) = $0 { true } else { false } }
+                    if told {
+                        run.reached["call-back from before used up", default: 0] += 1
+                    } else if !effects.contains(.callback(armed: true)), run.failure == nil {
+                        run.failure = .callBackLost(after: Sim.describe(event))
+                    }
+                }
+                if ended, core.callBackFromBefore, before.phase != core.phase {
+                    run.reached["call-back from before kept at the end", default: 0] += 1
                 }
                 if case .mindText(let id) = event, voice?.id == id, mindAlive {
                     voice?.textCame = true

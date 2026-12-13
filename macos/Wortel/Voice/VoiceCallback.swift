@@ -49,6 +49,11 @@ final class VoiceCallback {
         let since: Date
     }
     private var armed: [Session.ID: Armed] = [:]
+    /// A session's news that came into a call with it while its call-back
+    /// was armed: the call-back stays armed until the call tells it
+    /// (`told`), and rings with it if the call ends first (owner,
+    /// 2026-12-13).
+    private var newsInCall: [Session.ID: (incoming: VoiceIncoming, at: Date)] = [:]
     /// The call ringing now, and when it stops being answerable.
     private weak var ringing: VoiceCall?
     private var ringTimer: Timer?
@@ -328,7 +333,20 @@ final class VoiceCallback {
         }.value
     }
 
+    /// The call with `session` told the mind its news (`VoiceCall.deliverUpdates`),
+    /// the first of it queued at `queuedAt`: a call-back armed before then
+    /// is used up (owner, 2026-12-13), as the call said what it would
+    /// have rung for. One armed after it, the mind's own, stays.
+    func told(_ session: Session, queuedAt: Date) {
+        newsInCall[session.id] = nil
+        guard let entry = armed[session.id], entry.since <= queuedAt else { return }
+        armed[session.id] = nil
+        VoiceAudio.log.notice("callback: used up, the call told the news")
+        watchTranscripts()
+    }
+
     /// A call with `session` started by the user: its missed call is answered.
+    /// Its call-back, if one is armed, stays armed (`told`, `ended`).
     /// The missed call's card is closed (a call starting takes its place;
     /// the phone keeps the red dot for another session's).
     func calling(_ session: Session) {
@@ -370,11 +388,17 @@ final class VoiceCallback {
             mayNotRing: isArmed && mayNotRing(),
             goodbyeToCallBack: call?.hangsUpToCallBack == true)
         guard route != .ignore else { return }
-        armed[session.id] = nil
-        watchTranscripts()
         let incoming = VoiceIncoming(session: session, sessionName: session.name,
                                      agent: VoiceText.agentName(session.runningAgent), kind: kind, body: body)
         VoiceAudio.log.notice("callback: \(String(describing: route), privacy: .public)")
+        if route == .intoCall {
+            // Still armed: used up once the call tells it, or rung with
+            // when the call ends before it does.
+            newsInCall[session.id] = (incoming, Date())
+            return
+        }
+        armed[session.id] = nil
+        watchTranscripts()
         switch route {
         case .ignore, .intoCall:
             break
@@ -460,6 +484,17 @@ final class VoiceCallback {
     /// waiting, which is then a missed call.
     func ended(_ call: VoiceCall, waiting: VoiceIncoming?) {
         if let waiting, waiting.session != nil { missed = waiting }
+        // News that came into the call and wasn't told: the call-back
+        // still armed for it rings with it, once this end is over (End &
+        // Answer starts the next call first: it is a call waiting then).
+        if call !== ringing, let session = call.session, let news = newsInCall.removeValue(forKey: session.id),
+           let entry = armed[session.id], entry.since <= news.at, let manager {
+            VoiceAudio.log.notice("callback: the call ended with the news untold, it rings")
+            DispatchQueue.main.async { [weak self, weak session] in
+                guard let self, let session else { return }
+                self.reported(session, kind: news.incoming.kind, body: news.incoming.body, manager: manager)
+            }
+        }
         guard call === ringing else {
             // A report that came while this call said goodbye to call back
             // (`CallbackRoute.queue`) rings now; not while a ring that ran

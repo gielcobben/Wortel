@@ -232,6 +232,8 @@ final class VoiceCall {
     private enum Asked { case turn(String), update(String) }
     private var asked: Asked?
     private var pendingUpdates: [String] = []
+    /// When the first of the session's own news among them was queued.
+    private var newsQueuedAt: Date?
     /// Claude Code's message as told when it answered while its background
     /// agents ran (`answeredWhileHeld`), until its turn's end is reported:
     /// that same message is not told again.
@@ -338,7 +340,8 @@ final class VoiceCall {
         self.manager = manager
         self.incoming = incoming
         self.panel = card ?? VoiceCallCard()
-        shadow = VoiceCallShadow(ringing: ringing, callingBack: incoming != nil)
+        shadow = VoiceCallShadow(ringing: ringing, callingBack: incoming != nil,
+                                 callBackArmed: !ringing && incoming == nil && VoiceCallback.shared.isArmed(session))
         panel.onClose = { [weak self] in
             self?.shadow.feed(.hangUp, from: .cardClosed)
             self?.end(by: "the card's button")
@@ -570,7 +573,7 @@ final class VoiceCall {
             Task {
                 let text = await callbackOpening(incoming)
                 guard state != .ended else { return }
-                queueUpdate(text)
+                queueUpdate(text, news: true)
             }
         }
     }
@@ -1916,13 +1919,13 @@ final class VoiceCall {
                 if told == message {
                     VoiceAudio.log.notice("update: the held turn ended with nothing new since the answer told")
                 }
-                queueUpdate(VoiceText.turnDoneUpdate(message: message, toldWhileHeld: told, agent: agentName))
+                queueUpdate(VoiceText.turnDoneUpdate(message: message, toldWhileHeld: told, agent: agentName), news: true)
             }
             return
         }
         Task {
             guard let text = await updateText(kind: kind, body: body), state != .ended else { return }
-            queueUpdate(text)
+            queueUpdate(text, news: true)
         }
     }
 
@@ -1952,7 +1955,7 @@ final class VoiceCall {
             }
             heldAnswerTold = message
             VoiceAudio.log.notice("update: answered while \(held.pieces, privacy: .public) background agents run, told (message \(message == nil ? "unread" : "read", privacy: .public))")
-            queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: held.pieces))
+            queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: held.pieces), news: true)
         }
     }
 
@@ -1967,7 +1970,7 @@ final class VoiceCall {
                                          message: message, told: heldAnswerTold) else { return }
         heldAnswerTold = message
         VoiceAudio.log.notice("update: answered while \(agents, privacy: .public) background agents run, found in the transcript, told")
-        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents))
+        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents), news: true)
     }
 
     /// Claude Code's Stop hook: the answer is written (`VoiceCallback.stopped`).
@@ -1980,7 +1983,7 @@ final class VoiceCall {
               VoiceText.tellsHookAnswer(running: running, message: message, told: heldAnswerTold) else { return }
         heldAnswerTold = message
         VoiceAudio.log.notice("update: answered while \(running, privacy: .public) background pieces run, from the hook, told")
-        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: running))
+        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: running), news: true)
     }
 
     /// What the mind is told of a report.
@@ -2023,16 +2026,20 @@ final class VoiceCall {
         queueUpdate("""
             Another Wortel session, \(name), reported: \(incoming.headline). The user asked to be called back about it. \
             Tell them in one short sentence, without details: they can switch to it with End and Answer on the card.
-            """)
+            """, news: false)
     }
 
     /// Asleep, an update wakes the voice to say it (asked for 2026-12-11):
     /// a finished turn, a question, an approval or an error. Muted, it is
     /// held and told on unmuting (`VoiceText.updateWakes`): the person is
     /// talking to someone in the room, and waking would listen to them.
-    private func queueUpdate(_ text: String) {
-        shadow.feed(.update, from: .update)
+    /// `news`: the call's own session's (its answer, a question, an
+    /// error), which uses up a call-back armed before the call once told
+    /// (`VoiceCallback.told`); not another session's call waiting.
+    private func queueUpdate(_ text: String, news: Bool) {
+        shadow.feed(.update(news: news), from: .update)
         pendingUpdates.append(text)
+        if news { newsQueuedAt = newsQueuedAt ?? Date() }
         listener.mark("update queued")
         if let quiet {
             guard VoiceText.updateWakes(quiet) else {
@@ -2081,6 +2088,15 @@ final class VoiceCall {
         }
         let text = pendingUpdates.joined(separator: "\n\n")
         pendingUpdates = []
+        // Sent to the mind is told, and uses up a call-back from before
+        // the call. Queued is not: a call can end with it held (muted), and
+        // the call-back then rings with it. `heldAnswerTold`, set when
+        // queued, only keeps one message from being queued twice.
+        // A mind that is gone hears nothing: the call says it stopped.
+        if let at = newsQueuedAt, let session {
+            newsQueuedAt = nil
+            if brain.isAlive { VoiceCallback.shared.told(session, queuedAt: at) }
+        }
         record.append(.init(at: Date(), who: .wortel, text: text))
         asked = .update(text)
         beginReply("update", end: nil)

@@ -1486,6 +1486,43 @@ enum VoiceText {
         seconds >= voiceTailGrace
     }
 
+    // MARK: - A change of device
+
+    /// A change notification this soon after the call's engine started,
+    /// with the default devices, their rates and the engine's formats as
+    /// before, is the engine answering its own start, not a new device
+    /// (`ownStop`). On 2026-12-12 a finished call's voice processing,
+    /// still alive, made each new engine stop 50 ms into its start, the
+    /// notification 150 ms later, and every rebuild was answered the same
+    /// way until the switch gave up 10 s later.
+    static let ownStart: TimeInterval = 0.5
+    /// How many of those a switch takes before it fails at once, rather
+    /// than build again into the same answer (`switchGivesUp`): the change
+    /// itself, the restart in place, and one new engine.
+    static let ownStopsLimit = 3
+
+    /// Whether a change is the engine stopping at its own start: nothing
+    /// changed (`same`), and it had run (`ranFor`, nil: never started)
+    /// less than `ownStart`.
+    static func ownStop(same: Bool, ranFor: TimeInterval?) -> Bool {
+        guard same, let ranFor else { return false }
+        return ranFor < ownStart
+    }
+
+    /// Whether a switch's next try starts the same engine again rather
+    /// than build a new one (`VoiceAudio.restart`): only when nothing
+    /// changed, and once a switch, so a restart that doesn't hold is
+    /// followed by a new engine.
+    static func restartsInPlace(same: Bool, restarted: Bool) -> Bool {
+        same && !restarted
+    }
+
+    /// Whether a switch fails now: the engine has stopped at its own
+    /// start `ownStopsLimit` times.
+    static func switchGivesUp(ownStops: Int) -> Bool {
+        ownStops >= ownStopsLimit
+    }
+
     /// How long a pause after `turn` ends it: the normal pause, or a longer
     /// one when the turn stops in the middle of a sentence ("so I want to",
     /// "and um,"), so a moment to think isn't taken for the end.

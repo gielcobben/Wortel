@@ -138,14 +138,23 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     #if DEBUG
     /// What the call is doing, and what can be done with it from here. The
     /// titles are the Session menu's (Start Voice Call, End Voice Call).
+    ///
+    /// Every item holds the call weakly. The menu is built when it opens
+    /// and kept until it opens again, and until 2026-12-13 its items held
+    /// the call: a call the owner had opened this menu in (to record it)
+    /// lived on after it ended, with its microphone's voice processing,
+    /// until the menu was next opened, in the next call. Letting it go
+    /// then stopped that call's engine and cost it two seconds of hearing,
+    /// and while it lived, new calls' engines stopped at each start until
+    /// the call ended (`docs/voice-call.md`, "A finished call's microphone").
     @available(macOS 26.0, *)
     private func addCallItems(to menu: NSMenu) {
         if let call = VoiceCall.current, call.state != .ended {
             if call.state == .ringing {
                 let name = call.incoming?.sessionName ?? "a session"
                 menu.addItem(Self.header("Incoming call about \u{201c}\(name)\u{201d}"))
-                menu.addItem(ClosureMenuItem(title: "Answer Voice Call") { call.answer() })
-                menu.addItem(ClosureMenuItem(title: "Decline Voice Call") { call.end(by: "the menu bar") })
+                menu.addItem(ClosureMenuItem(title: "Answer Voice Call") { [weak call] in call?.answer() })
+                menu.addItem(ClosureMenuItem(title: "Decline Voice Call") { [weak call] in call?.end(by: "the menu bar") })
                 return
             }
             let name = call.session?.leafName ?? "a session"
@@ -161,7 +170,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             // enables items itself, so `isEnabled` was set back and the item
             // could be clicked to no effect (2026-12-12 review).
             let sleep = call.state != .starting
-                ? ClosureMenuItem(title: sleepTitle) { call.toggleSleep() }
+                ? ClosureMenuItem(title: sleepTitle) { [weak call] in call?.toggleSleep() }
                 : NSMenuItem(title: sleepTitle, action: nil, keyEquivalent: "")
             menu.addItem(sleep)
             // Debug's recording of this call, for replaying its turns
@@ -170,11 +179,14 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             // which the menu greys (it enables items itself, so `isEnabled`
             // alone would be set back).
             let record = call.isRecording || call.mayRecord
-                ? ClosureMenuItem(title: "Record This Call") { call.setRecording(!call.isRecording) }
+                ? ClosureMenuItem(title: "Record This Call") { [weak call] in
+                    guard let call else { return }
+                    call.setRecording(!call.isRecording)
+                }
                 : NSMenuItem(title: "Record This Call", action: nil, keyEquivalent: "")
             record.state = call.isRecording ? .on : .off
             menu.addItem(record)
-            menu.addItem(ClosureMenuItem(title: "End Voice Call") { call.end(by: "the menu bar") })
+            menu.addItem(ClosureMenuItem(title: "End Voice Call") { [weak call] in call?.end(by: "the menu bar") })
             return
         }
         if let missed = VoiceCallback.shared.missedCall {

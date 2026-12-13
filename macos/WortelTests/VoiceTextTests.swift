@@ -614,6 +614,30 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(look("", smart: .complete), .notYet)
     }
 
+    // MARK: - A change of device
+
+    /// The loop of 2026-12-12 (23:55): each engine stopped 50 to 110 ms into
+    /// its start with nothing changed. The first of those is answered by
+    /// starting the same engine again, the second by a new engine, the
+    /// third ends the switch, where it used to rebuild until 10 s ran out.
+    func testAnEngineStoppingAtItsOwnStartIsRestartedOnceRebuiltOnceThenGivenUp() {
+        XCTAssertTrue(VoiceText.ownStop(same: true, ranFor: 0.110))
+        XCTAssertTrue(VoiceText.ownStop(same: true, ranFor: 0.150))
+        // A real change, or one long after the start, is not its own.
+        XCTAssertFalse(VoiceText.ownStop(same: false, ranFor: 0.110))
+        XCTAssertFalse(VoiceText.ownStop(same: true, ranFor: 15.3))
+        XCTAssertFalse(VoiceText.ownStop(same: true, ranFor: nil))
+
+        XCTAssertTrue(VoiceText.restartsInPlace(same: true, restarted: false))
+        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: true))
+        // Headphones plugged in: a new engine, as before.
+        XCTAssertFalse(VoiceText.restartsInPlace(same: false, restarted: false))
+
+        XCTAssertFalse(VoiceText.switchGivesUp(ownStops: 1))
+        XCTAssertFalse(VoiceText.switchGivesUp(ownStops: 2))
+        XCTAssertTrue(VoiceText.switchGivesUp(ownStops: 3))
+    }
+
     // MARK: - Smart Turn
 
     /// The pause that ends a turn by Smart Turn's policy, each branch: the

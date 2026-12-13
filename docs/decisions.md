@@ -5339,3 +5339,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   mute, under the input's lock. A take only after a longer silence was
   the other way: it would wait out a user who keeps talking, and still
   lose the start of the turn that ends it.
+- **2026-12-13. A voice call's engine goes when the call ends, and a
+  change that changed nothing starts the same engine again.** Opening the
+  menu bar item's menu to record a call made it hold that call after it
+  ended, engine and voice processing too, until the menu was opened in
+  the next call: letting it go then stopped the live engine (two seconds
+  of hearing lost, four recorded calls of seven), and while it lived two
+  calls in a row stopped at every start and ended themselves. The menu
+  now holds the call weakly, and `VoiceAudio.stop` lets the engine go
+  whatever holds the call. A change with the same devices, rates and
+  formats restarts the engine in place, once, instead of setting voice
+  processing up again on a new one, and a switch whose engine stops at
+  its own start three times ends at once instead of rebuilding for 10 s.
+  A rebuild stays the answer to a real change of device or rate: that is
+  what it protects against.

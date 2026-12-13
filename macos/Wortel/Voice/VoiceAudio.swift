@@ -96,6 +96,36 @@ final class VoiceAudio {
     /// carry through.
     private(set) var isStarted = false
 
+    /// The engine's input node has been made (and with it, voice
+    /// processing's unit): its tap can be removed, and the engine must be
+    /// let go at the end (`letGo`). A fresh engine's input node is made by
+    /// asking for it, so nothing asks before `build`.
+    private var built = false
+
+    /// The one call's audio that holds voice processing, process-wide. Two
+    /// voice-processing engines in one process fought on 2026-12-12: a
+    /// finished call's, kept alive by a menu, and each new call's, which
+    /// stopped itself at every start until the call ended. A build lets
+    /// go of a finished call's first (`build`), whatever keeps it.
+    nonisolated(unsafe) private static weak var voiceProcessing: VoiceAudio?
+
+    /// When the engine last started, and the devices and formats it was
+    /// built on: a change notification that comes soon after a start with
+    /// nothing changed is the engine answering its own start (`changed`).
+    private var startedAt: Date?
+    private var shape: Shape?
+
+    /// The default devices and the engine's formats, as a change is judged
+    /// by: the same on both sides means nothing a rebuild is for changed
+    /// (`tryRebuild`).
+    struct Shape: Equatable {
+        let input: AudioObjectID
+        let output: AudioObjectID
+        let inputRate: Double
+        let outputRate: Double
+        let formats: String
+    }
+
     func start() throws {
         isStarted = true
         try build()
@@ -105,10 +135,22 @@ final class VoiceAudio {
     /// at the microphone's rate, the player, both taps, started. At the
     /// call's start and after each change of device, on a new engine.
     private func build() throws {
+        // A finished call's voice processing, still held by whatever keeps
+        // that call (`voiceProcessing`): let go before this one is made.
+        if let other = Self.voiceProcessing, other !== self {
+            if other.isStarted {
+                Self.log.error("audio: another call's microphone is still on as this one starts")
+            } else {
+                Self.log.notice("audio: a finished call still held the microphone's voice processing, let go of it first")
+                other.letGo()
+            }
+        }
+        Self.voiceProcessing = self
         observeChanges()
         builds += 1
         let build = builds
         liveBuild.withLock { $0 = build }
+        built = true
         let input = engine.inputNode
         // Before the engine starts: voice processing can't be turned on while
         // it runs.
@@ -139,8 +181,20 @@ final class VoiceAudio {
         }
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: speakerFormat)
 
-        attachPlayer(build: build)
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+        try begin(build: build, format: format)
+    }
 
+    /// The taps on, and the engine started: the end of a build, and the
+    /// whole of a restart (`restart`).
+    private func begin(build: Int, format: AVAudioFormat) throws {
+        let input = engine.inputNode
+        player.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
+            guard let self, self.liveBuild.withLock({ $0 }) == build else { return }
+            let level = Self.loudness(of: buffer)
+            self.voiceLevel.withLock { $0 = level }
+        }
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self, self.liveBuild.withLock({ $0 }) == build, let mono = Self.firstChannel(of: buffer) else { return }
             self.micBuffers.withLock { $0 += 1 }
@@ -151,8 +205,39 @@ final class VoiceAudio {
         }
         engine.prepare()
         try engine.start()
+        startedAt = Date()
         formats = Formats(input: format, output: engine.outputNode.outputFormat(forBus: 0))
+        shape = currentShape()
         logInput(input)
+    }
+
+    /// The default devices, their rates, and the engine's formats now.
+    private func currentShape() -> Shape {
+        let input = Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
+        let output = Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
+        let now = Formats(input: engine.inputNode.outputFormat(forBus: 0), output: engine.outputNode.outputFormat(forBus: 0))
+        return Shape(input: input, output: output, inputRate: Self.nominalRate(input), outputRate: Self.nominalRate(output),
+                     formats: now.description)
+    }
+
+    private static func defaultDevice(_ selector: AudioObjectPropertySelector) -> AudioObjectID {
+        var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr
+        else { return AudioObjectID(kAudioObjectUnknown) }
+        return device
+    }
+
+    private static func nominalRate(_ device: AudioObjectID) -> Double {
+        guard device != kAudioObjectUnknown else { return 0 }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var rate: Float64 = 0
+        var size = UInt32(MemoryLayout<Float64>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate) == noErr else { return 0 }
+        return rate
     }
 
     /// What shapes the microphone's level before the gate hears it, read
@@ -211,26 +296,17 @@ final class VoiceAudio {
         }
     }
 
-    /// The player on the engine at `playFormat`, with its level tap.
-    private func attachPlayer(build: Int) {
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
-        player.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
-            guard let self, self.liveBuild.withLock({ $0 }) == build else { return }
-            let level = Self.loudness(of: buffer)
-            self.voiceLevel.withLock { $0 = level }
-        }
-    }
-
     /// Both taps off. The player's only while it is on an engine: on a
     /// node on none, removing a tap raises an exception ("NULL != engine",
     /// measured 2026-12-12), as for a call whose sound never started (a
     /// ring declined) or a build that failed before the player was on it.
     private func removeTaps() {
-        engine.inputNode.removeTap(onBus: 0)
+        if built { engine.inputNode.removeTap(onBus: 0) }
         if player.engine != nil { player.removeTap(onBus: 0) }
     }
 
+    /// The call's end: everything stopped, and the engine let go
+    /// (`letGo`), so nothing that keeps this call keeps its microphone.
     func stop() {
         isStarted = false
         switchWork?.cancel()
@@ -240,6 +316,29 @@ final class VoiceAudio {
         removeTaps()
         stopPlayer()
         engine.stop()
+        letGo()
+    }
+
+    /// The engine and its player let go for fresh ones never built, whose
+    /// input node is never asked for: the voice-processing unit goes with
+    /// the old engine, here, on main. Until 2026-12-13 a finished call's
+    /// engine lived as long as the call did, and a menu kept one call
+    /// alive into the next (`MenuBarItem.addCallItems`): letting go of it
+    /// then stopped the live call's engine, two seconds of hearing lost,
+    /// and while it lived new calls' engines stopped at each start.
+    private func letGo() {
+        guard built else { return }
+        stopObserving()
+        liveBuild.withLock { $0 = 0 }
+        removeTaps()
+        engine.stop()
+        engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
+        built = false
+        heldAtPause = nil
+        startedAt = nil
+        shape = nil
+        if Self.voiceProcessing === self { Self.voiceProcessing = nil }
     }
 
     // MARK: A change of device. Main thread.
@@ -281,6 +380,16 @@ final class VoiceAudio {
     /// still moving, so it is given longer before the next engine.
     static let settleAgain: TimeInterval = 1
     static let recentSwitch: TimeInterval = 5
+    /// The settle for a change after which the default devices, their
+    /// rates and the engine's formats read as before: long enough for the
+    /// notification that follows an engine found stopped by itself (98 to
+    /// 102 ms later on 2026-12-12), then the same engine is started again
+    /// (`restart`) instead of a new one built.
+    static let settleSame: TimeInterval = 0.25
+    /// How long a restarted engine has to hand over its first microphone
+    /// buffer before a new one is built instead: a started engine's first
+    /// buffer came 100 to 150 ms after its start on 2026-12-12.
+    static let microphoneWithinRestart: TimeInterval = 0.5
     /// How long the device must have been quiet (no change notification)
     /// before the voice carries on. AirPods connecting in the first call
     /// (2026-12-11) posted the change at 0, 0.115, 2.004 and 4.202 s: with
@@ -336,6 +445,15 @@ final class VoiceAudio {
         /// engine's microphone was heard, whether or not
         /// `waitForMicrophone` has looked yet.
         var heardAtRebuild: Int?
+        /// The last change found the default devices, their rates and the
+        /// engine's formats as before (`Shape`).
+        var same = false
+        /// The same engine was started again in this switch, and whether
+        /// the try under way is that (`restart`): once a switch.
+        var restarted = false
+        var restarting = false
+        /// Changes that came within `ownStart` of a start, nothing changed.
+        var ownStops = 0
     }
     /// When the last switch was done, for `settleAgain`.
     private var lastSwitchDone: Date?
@@ -387,11 +505,20 @@ final class VoiceAudio {
     private func changed(_ why: String) {
         guard isStarted else { return }
         switchWork?.cancel()
+        // Read before anything is cut: the devices and formats now against
+        // those the engine was built on, and how long it had run.
+        let same = shape.map { currentShape() == $0 } ?? false
+        let ran = startedAt.map { Date().timeIntervalSince($0) }
+        let own = VoiceText.ownStop(same: same, ranFor: ran)
+        let how = (same ? ", the same devices and formats" : "")
+            + (own ? ", \(Int((ran ?? 0) * 1000)) ms after the engine started" : "")
         let settle: TimeInterval
         if var current = switching {
             current.changes += 1
             current.failures = 0
             current.lastChange = Date()
+            current.same = same
+            if own { current.ownStops += 1 }
             // Its microphone heard, even if `waitForMicrophone` hasn't
             // looked yet: the listener has its buffers, and must be cut
             // too (until the review of 2026-12-12, only once it had).
@@ -400,18 +527,27 @@ final class VoiceAudio {
             current.microphoneBack = false
             current.heardAtRebuild = nil
             if wasBack { current.microphoneLastHeard = Date() }
-            settle = current.tries > 0 ? Self.settleAgain : Self.settle
+            settle = current.tries > 0 ? Self.settleAgain : same ? Self.settleSame : Self.settle
             switching = current
             // A new engine already up, waiting for its microphone or for
             // the quiet: down again too.
             cut()
-            VoiceAudio.log.notice("audio: another change in the switch (\(current.changes, privacy: .public) so far, \(why, privacy: .public)), building again in \(Int(settle * 1000), privacy: .public) ms")
+            VoiceAudio.log.notice("audio: another change in the switch (\(current.changes, privacy: .public) so far, \(why, privacy: .public)\(how, privacy: .public)), building again in \(Int(settle * 1000), privacy: .public) ms")
             if wasBack { onSwitch?(.cutAgain) }
+            // The engine answers each start by stopping, and nothing
+            // changed: another build would be answered the same way.
+            if VoiceText.switchGivesUp(ownStops: current.ownStops) {
+                switchWork?.cancel()
+                return giveUp("the engine stopped at its start \(current.ownStops) times, nothing changed")
+            }
         } else {
             let recent = lastSwitchDone.map { Date().timeIntervalSince($0) < Self.recentSwitch } ?? false
-            settle = recent ? Self.settleAgain : Self.settle
-            VoiceAudio.log.notice("audio: the device changed (\(why, privacy: .public), engine running: \(self.engine.isRunning ? "yes" : "no", privacy: .public)\(recent ? ", soon after the last switch" : "", privacy: .public)), switching from \(self.formats.description, privacy: .public)")
-            switching = Switching(began: Date(), before: formats, lastChange: Date(), microphoneLastHeard: Date())
+            settle = same ? Self.settleSame : recent ? Self.settleAgain : Self.settle
+            VoiceAudio.log.notice("audio: the device changed (\(why, privacy: .public), engine running: \(self.engine.isRunning ? "yes" : "no", privacy: .public)\(recent ? ", soon after the last switch" : "", privacy: .public)\(how, privacy: .public)), switching from \(self.formats.description, privacy: .public)")
+            var current = Switching(began: Date(), before: formats, lastChange: Date(), microphoneLastHeard: Date())
+            current.same = same
+            current.ownStops = own ? 1 : 0
+            switching = current
             cut()
             onSwitch?(.began)
         }
@@ -447,13 +583,59 @@ final class VoiceAudio {
         current.tries += 1
         let heard = micBuffers.withLock { $0 }
         current.heardAtRebuild = heard
+        // Nothing a new engine is for changed: the same one started again,
+        // once a switch, without the second of setting up voice processing
+        // (`restart`). Anything else, or that failing, builds a new one.
+        let inPlace = VoiceText.restartsInPlace(same: current.same, restarted: current.restarted)
+        current.restarted = current.restarted || inPlace
+        current.restarting = inPlace
         switching = current
+        if inPlace {
+            do {
+                try restart()
+                VoiceAudio.log.notice("audio: the same devices and formats, the engine started again in place")
+            } catch {
+                return restartFailed("error \((error as NSError).code)")
+            }
+            return waitForMicrophone(after: heard, since: Date())
+        }
         do {
             try rebuild()
         } catch {
             return failed(error is VoiceCallError ? "no usable format" : "error \((error as NSError).code)")
         }
         waitForMicrophone(after: heard, since: Date())
+    }
+
+    /// The same engine, taps on again and started (`begin`): what a change
+    /// that changed nothing is answered with. What a rebuild protects
+    /// against is a new device or a new rate under the engine: connections
+    /// made at the old rate raise an exception or fail to start (-10875),
+    /// and voice processing was set up for the old device. With the
+    /// default devices, their rates and the engine's formats as before,
+    /// neither is the case, and a rebuild costs 1.3 to 1.9 s of setting up
+    /// voice processing again (2026-12-12) with no microphone. The player
+    /// is stopped first, as a new one would be fresh.
+    private func restart() throws {
+        builds += 1
+        let build = builds
+        liveBuild.withLock { $0 = build }
+        player.stop()
+        heldAtPause = nil
+        let format = engine.inputNode.outputFormat(forBus: 0)
+        try Self.require(format, "microphone")
+        try begin(build: build, format: format)
+    }
+
+    /// The restart threw or its microphone stayed silent: a new engine
+    /// now, as for any other change, without counting it as a failed try.
+    private func restartFailed(_ why: String) {
+        guard var current = switching else { return }
+        current.restarting = false
+        switching = current
+        cut()
+        VoiceAudio.log.notice("audio: the restart in place failed (\(why, privacy: .public)), building a new engine")
+        later(0.05) { [weak self] in self?.tryRebuild() }
     }
 
     /// A new engine and player, built as at the call's start (`build`).
@@ -482,12 +664,14 @@ final class VoiceAudio {
             current.microphoneBack = true
             switching = current
             let took = Int(Date().timeIntervalSince(current.began) * 1000)
-            VoiceAudio.log.notice("audio: the microphone is back \(took, privacy: .public) ms after the change (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)), listening")
+            VoiceAudio.log.notice("audio: the microphone is back \(took, privacy: .public) ms after the change (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)\(current.restarting ? ", in place" : "", privacy: .public)), listening")
             onSwitch?(.microphoneBack)
             return waitForQuiet()
         }
-        let limit = engine.isRunning ? Self.microphoneWithinRunning : Self.microphoneWithin
+        let limit = current.restarting ? Self.microphoneWithinRestart
+            : engine.isRunning ? Self.microphoneWithinRunning : Self.microphoneWithin
         guard Date().timeIntervalSince(started) < limit else {
+            if current.restarting { return restartFailed("no microphone audio \(Int(limit * 1000)) ms after the start") }
             cut()
             return failed("no microphone audio \(Int(limit * 1000)) ms after the start")
         }

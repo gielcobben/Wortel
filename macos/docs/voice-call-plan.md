@@ -140,6 +140,25 @@ error code. On AirPods the rest
 of the Mac's sound drops to call quality while the call is on: expected
 (Apple's support article 102217).
 
+**Opening the menu bar menu mid-call** (built 2026-12-13, `voice-call.md`,
+"A finished call's microphone"). Two calls in a row, with the log open:
+
+1. In the first, open the menu bar item's menu and tick Record This Call;
+   talk a little; end the call.
+2. Start the second within a minute, open the same menu, tick Record This
+   Call, and keep talking while you do.
+
+No `audio: the device changed` line in either, no "Switching audio" on
+the card, and nothing you said while the menu was open is missing from
+the turn. Then three calls in quick succession (end one, start the next
+at once): each starts and hears, and none ends with "The microphone or
+speakers changed and the call could not carry on." If a change line does
+come, it now says whether the devices and formats were the same and how
+long after the engine's start, and a same-device change should read
+`the engine started again in place` and the microphone back within about
+half a second: note the time. Headphones in and out still switch as in
+the check above.
+
 **What the voice says and what stops it** (step F, built 2026-12-12,
 `voice-call.md`). Over a long reply, say "got it", then "okay okay": the
 voice carries on, and the card keeps the reply's words (your words don't

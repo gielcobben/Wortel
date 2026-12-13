@@ -2197,6 +2197,79 @@ built again and the call carries on.
   running when the notification comes. The owner's checks are in the
   plan.
 
+### A finished call's microphone (2026-12-13)
+
+**What the owner saw** (2026-12-12): in four of seven recorded calls, and
+in none of twelve unrecorded ones, a "device change" seconds into
+the call, two seconds of hearing lost, and a switch from "input 48000
+Hz 9 ch" to the same. Then two calls in a row ended by themselves: each
+new engine stopped about 50 ms into its start, the notification came 150
+ms later, every rebuild was answered the same way, and after 10 s "The
+microphone or speakers changed and the call could not carry on."
+
+**The cause, proven from the log** (AVAudioEngine's own `avae` lines
+beside the call's). The menu bar item's call items (`MenuBarItem`) held
+the call strongly in their closures, and the menu is kept until it is
+next opened. A call the owner opened that menu in, to tick Record This
+Call, therefore outlived its end, and with it its `VoiceAudio` and its
+engine, with voice processing set up on the input. At the next call the
+owner opened the menu again to record: 20 to 40 ms after the menu-bar
+menu opened (`NSMenuBarNavigateAction`) the old engine was let go (its
+second `stop, was running 0`), and 320 ms after that the live engine's
+I/O unit changed and it stopped (`iounit configuration changed >
+stopping the engine`), every time: 22:40:38, 23:46:58, 23:47:05,
+23:49:05, 23:52:09. "Recording: started" follows the switch because the
+owner clicked the item two seconds after opening the menu; the recording
+itself plays no part. Calls the menu was never opened in let go of their
+engine within 100 ms of their end. In the two calls that ended, the
+engine of the call at 23:52 (recorded, so kept) was still alive, and from
+23:55:23, three seconds after the next call ended, it posted a change of
+its own each time a new call's engine started or stopped: two voice
+processing units in one process, and the new one never ran for longer
+than 50 ms. Why the old unit started answering only then, and why the
+input read 7 channels instead of 9 while it did, is not known: that much
+is a reading, and Core Audio's side of it isn't logged.
+
+**What changed:**
+
+- The menu's items hold the call weakly: an ended call goes when it ends.
+- `VoiceAudio.stop` lets go of the engine and the player at the call's
+  end (`letGo`), for fresh ones whose input node is never asked for: no
+  call kept alive by anything holds voice processing. And a build lets
+  go of a finished call's voice processing first, should anything still
+  hold one (`VoiceAudio.voiceProcessing`, one per process).
+- A change after which the default devices, their nominal rates and the
+  engine's formats read as before is answered by starting the same
+  engine again (`restart`), after 0.25 s (`settleSame`) instead of 0.5,
+  once a switch. What a rebuild protects against is a new device or a
+  new rate under the engine (connections made at the old rate raise an
+  exception or fail with -10875, and voice processing was set up for the
+  old device); neither is the case then, and a rebuild costs 1.3 to 1.9 s
+  of setting voice processing up again with no microphone. A restart
+  whose microphone isn't heard within 0.5 s (`microphoneWithinRestart`),
+  or that throws, is followed at once by a new engine, without counting
+  as a failed try. A real change (headphones, AirPods: a new default
+  device or rate) takes the rebuild as before.
+- **The loop can't run on.** A change within 0.5 s of the engine's start
+  with nothing changed is the engine answering its own start
+  (`VoiceText.ownStop`). The first is answered with the restart, the
+  second with a new engine, and the third ends the switch at once
+  (`switchGivesUp`, tested), where it used to build again until 10 s ran
+  out. Its line: `audio: the switch failed (the engine stopped at its
+  start 3 times, nothing changed, ...)`.
+- The log's change lines say `, the same devices and formats` and `, N ms
+  after the engine started` when so, and `(N changes, try T, in place)`
+  when the microphone came back on a restart; a restart says `audio: the
+  same devices and formats, the engine started again in place`, and one
+  that failed `audio: the restart in place failed (...), building a new
+  engine`.
+
+**Checked**: the build, and the decisions' test. **Not checked** (no
+microphone here): that an engine stopped by a change that changed
+nothing starts again in place and hears, how long that takes, and that
+no change comes now when the menu is opened mid-call. The owner's check
+is in the plan.
+
 ## Any agent in the session, not only Claude Code (2026-12-12)
 
 A call starts with any session, and what it sends goes to whatever agent

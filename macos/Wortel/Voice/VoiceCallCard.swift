@@ -48,6 +48,8 @@ final class VoiceCallCard {
     /// the slot, so a second can't be.
     private static let slot = VoiceCardSlot<VoiceCallCard>()
     static var onScreen: VoiceCallCard? { slot.shown }
+    /// `card` if it is still the one on screen (`VoiceCardSlot.stillShown`).
+    static func stillShown(_ card: VoiceCallCard?) -> VoiceCallCard? { slot.stillShown(card) }
     private var host: CardHostingView?
     private var panel: NSPanel?
     private var dragFrom: (mouse: NSPoint, origin: NSPoint)?

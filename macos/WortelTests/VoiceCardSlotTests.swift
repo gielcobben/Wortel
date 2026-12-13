@@ -71,6 +71,63 @@ final class VoiceCardSlotTests: XCTestCase {
         XCTAssertNil(slot.open(Card("later")))
     }
 
+    /// A ring runs out while another session's report is queued: the
+    /// ringing card is handed on as the missed call while it is still the
+    /// one on screen, and only then does the next ring's card take the
+    /// slot. A card that has given way is never reused: Call Back on it
+    /// would be a live call nobody sees (2026-12-13 review).
+    func testAHandedOnCardIsReusedOnlyWhileItIsTheOneOnScreen() {
+        let slot = VoiceCardSlot<Card>()
+        let ringA = Card("A ringing")
+        _ = slot.open(ringA)
+        // A's ring ran out: its card is still the one, kept as the missed call.
+        XCTAssertTrue(slot.stillShown(ringA) === ringA)
+        // Then B rings, and its card takes the place of A's missed one.
+        let ringB = Card("B ringing")
+        XCTAssertTrue(slot.open(ringB) === ringA)
+        slot.closed(ringA)
+        // A's card, handed to Call Back now, is refused; B's is the card.
+        XCTAssertNil(slot.stillShown(ringA))
+        XCTAssertTrue(slot.stillShown(ringB) === ringB)
+        // Nothing handed on, nothing reused; a closed card neither.
+        XCTAssertNil(slot.stillShown(nil))
+        slot.closed(ringB)
+        XCTAssertNil(slot.stillShown(ringB))
+    }
+
+    /// The order in `VoiceCallback.ringMissed` that keeps the next ring
+    /// from starting inside the call's end, where its card closed the
+    /// missed one and the `stopRing` after it silenced the new ring for
+    /// good; and every reuse of a handed-on card going through
+    /// `stillShown`. Read from the source, as the callback is AppKit and
+    /// isn't compiled here.
+    func testARingThatRunsOutHandsOnBeforeTheNextRings() throws {
+        let voice = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Wortel/Voice")
+        let callback = try String(contentsOf: voice.appendingPathComponent("VoiceCallback.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(callback.range(of: "func ringMissed(_ call: VoiceCall) {"))
+        let end = try XCTUnwrap(callback.range(of: "\n    }\n", range: start.upperBound..<callback.endIndex))
+        let body = String(callback[start.upperBound..<end.lowerBound])
+        func at(_ text: String) throws -> String.Index { try XCTUnwrap(body.range(of: text), text).lowerBound }
+        XCTAssertLessThan(try at("stopRing()"), try at("handingOn = true"), "the ring stops after the call ends")
+        XCTAssertLessThan(try at("handingOn = true"), try at("call.endKeepingCard()"))
+        XCTAssertLessThan(try at("call.endKeepingCard()"), try at("handingOn = false"))
+        XCTAssertLessThan(try at("handingOn = false"), try at("showMissed(incoming, card: card)"))
+        XCTAssertLessThan(try at("showMissed(incoming, card: card)"), try at("ringNext()"),
+                          "the next rings before this card is the missed call")
+        XCTAssertTrue(callback.contains("if ringing == nil, !handingOn { ringNext() }"),
+                      "a call's end rings the next while a ring is being handed on")
+        XCTAssertTrue(callback.contains("if card != nil, VoiceCallCard.stillShown(card) == nil { return }"),
+                      "a missed call keeps a card that has given way")
+        let call = try String(contentsOf: voice.appendingPathComponent("VoiceCall.swift"), encoding: .utf8)
+        let back = try XCTUnwrap(call.range(of: "static func callBack("))
+        let made = try XCTUnwrap(call.range(of: "VoiceCall(session: session", range: back.upperBound..<call.endIndex))
+        XCTAssertNotNil(call.range(of: "let card = VoiceCallCard.stillShown(card)", range: back.upperBound..<made.lowerBound),
+                        "Call Back turns a card into the call without asking whether it is on screen")
+        XCTAssertEqual(call.components(separatedBy: "card: card)").count - 1, 1,
+                       "a call is made from a handed-on card somewhere other than callBack")
+    }
+
     /// The card's window is made in one place, `VoiceCallCard.open`, and
     /// only after that card has taken the slot, closing whatever card was
     /// up: no path (a click, a ring, a callback, a missed call) can put a

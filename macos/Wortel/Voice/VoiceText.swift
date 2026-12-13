@@ -3939,4 +3939,15 @@ final class VoiceCardSlot<Card: AnyObject> {
     func closed(_ card: Card) {
         if shown === card { shown = nil }
     }
+
+    /// `card`, if it is still the one on screen; nil once another has
+    /// taken its place (and closed it) or it has closed. A card handed on
+    /// (a ring's card kept as the missed call, a missed call's card turned
+    /// into the call) is reused only through this: a call turned into a
+    /// card that had given way went on live, microphone on, with no card
+    /// on screen (2026-12-13 review).
+    func stillShown(_ card: Card?) -> Card? {
+        guard let card, shown === card else { return nil }
+        return card
+    }
 }

@@ -58,6 +58,9 @@ final class VoiceCallback {
     private var missedCard: VoiceCallCard?
     /// The Dock icon bouncing while it rings.
     private var attention: Int?
+    /// A ring that ran out is ending its call (`ringMissed`): the next ring
+    /// waits until its card is the missed call.
+    private var handingOn = false
     /// Reports that came while another session's call was ringing: each
     /// rings after it, or is told in the call it opens.
     private var queue: [VoiceIncoming] = []
@@ -422,13 +425,25 @@ final class VoiceCallback {
 
     /// The ring went unanswered, or its call couldn't start: the call ends,
     /// and its card stays, as the missed call.
+    ///
+    /// In this order: this ring's sound, timer and Dock bounce stop; the
+    /// call ends without the next ring starting from inside it (`ended`,
+    /// `handingOn`); its card becomes the missed call while it is still the
+    /// one on screen; and only then does a report queued behind it ring.
+    /// The next ring used to start inside the call's end: its card took
+    /// the slot and closed this one, the `stopRing` after it silenced the
+    /// new ring and its timer, so that card sat in "Incoming call" for
+    /// good, and the closed card was kept as the missed call, whose Call
+    /// Back made a live call with no card (2026-12-13 review).
     func ringMissed(_ call: VoiceCall) {
         guard call === ringing else { return }
         VoiceAudio.log.notice("callback: missed")
         let incoming = call.incoming
         ringing = nil
-        let card = call.endKeepingCard()
         stopRing()
+        handingOn = true
+        let card = call.endKeepingCard()
+        handingOn = false
         if let incoming { showMissed(incoming, card: card) } else { card.close() }
         ringNext()
     }
@@ -451,8 +466,9 @@ final class VoiceCallback {
         if let waiting, waiting.session != nil { missed = waiting }
         guard call === ringing else {
             // A report that came while this call said goodbye to call back
-            // (`CallbackRoute.queue`) rings now.
-            if ringing == nil { ringNext() }
+            // (`CallbackRoute.queue`) rings now; not while a ring that ran
+            // out is ending, which rings the next itself (`ringMissed`).
+            if ringing == nil, !handingOn { ringNext() }
             return
         }
         VoiceAudio.log.notice("callback: declined")
@@ -475,6 +491,10 @@ final class VoiceCallback {
     /// microphone taken), a card opens where the call card goes.
     private func showMissed(_ incoming: VoiceIncoming, card: VoiceCallCard? = nil) {
         missed = incoming
+        // A handed-on card that is no longer the one on screen isn't kept
+        // (Call Back would turn it into a call nobody sees): the phone's
+        // red dot says there is a missed call.
+        if card != nil, VoiceCallCard.stillShown(card) == nil { return }
         if let card, card !== missedCard { closeMissedCard() }
         let shown = card ?? missedCard ?? VoiceCallCard()
         shown.onCallBack = { [weak self] in self?.returnMissed() }

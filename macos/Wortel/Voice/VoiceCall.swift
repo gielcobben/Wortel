@@ -282,6 +282,10 @@ final class VoiceCall {
             card?.close()
             return
         }
+        // Turned into the call only while it is the card on screen: one
+        // that gave way to another is closed, and the call opens its own.
+        // A call is never live without the one card.
+        let card = VoiceCallCard.stillShown(card)
         let call = VoiceCall(session: session, manager: manager, over: nil, incoming: incoming, card: card)
         current = call
         call.start()

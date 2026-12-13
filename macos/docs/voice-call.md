@@ -3768,6 +3768,15 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   it a missed call. No hold: one call at a time.
 - **Several at once:** one ring at a time. Others wait; they ring after a
   decline or a missed call, and are told in the call an answer opens.
+  A ring that runs out with another waiting goes in order
+  (`VoiceCallback.ringMissed`): its ring stops, its call ends, its card
+  becomes the missed call, and only then does the next ring, whose card
+  takes its place (the phone's red dot stays). The next used to ring from
+  inside the call's end: the stop after it silenced the new ring for good,
+  and the missed call kept a card that had closed, whose Call Back was a
+  live call with no card (2026-12-13 review). A card handed on is reused
+  only while it is the one on screen (`VoiceCardSlot.stillShown`);
+  otherwise Call Back opens a card of its own.
 - **On another app's call or meeting** (another app recording from a
   microphone, read from Core Audio's process list; a system daemon doesn't
   count): no ring at all, a missed call. A Mac doesn't ring over a call.

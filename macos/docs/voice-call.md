@@ -19,9 +19,9 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, forget what came before a point, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below). The third, NVIDIA's Nemotron, and its model's download are in `Wortel/Voice/VoiceNemotron.swift` and `VoiceNemotronDownload.swift` ("Nemotron, a third recogniser", below) |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
-| Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_claude_code` (types into the session and presses Return, as `wortel send --enter`), `check_claude_code`, `draft_for_claude_code`, `search_this_call`, `end_call` and `sleep` |
+| Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `sleep` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation or Nemotron, "Hearing" and "Nemotron", below), Nemotron's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when Claude Code finishes a turn (it always does when Claude Code needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation or Nemotron, "Hearing" and "Nemotron", below), Nemotron's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the call's language as a pull-down with the call's menu, then the mute, sleep and hang-up buttons |
@@ -382,8 +382,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   sends the block's id with the call over MCP, as
   `_meta["claudecode/toolUseId"]` (seen with 2.1.346: the same
   `toolu_...` id in both).
-  Tools that only read (`check_claude_code`, `search_this_call`,
-  `read_claude_code_session`) always run. Tools that act (typing into
+  Tools that only read (`check_agent`, `search_this_call`,
+  `read_agent_session`) always run. Tools that act (typing into
   Claude Code, a draft, hanging up, sleep, a callback, and any name not on
   the reading list) run only while their turn's reply is still wanted, and
   wait while it is held by a sound, or the voice is paused by one
@@ -599,9 +599,9 @@ talking. For Claude Code, the whole last message is read from its transcript
   Code working (for how long, and its latest step from the transcript, with
   its age), waiting for the user, or idle (since when). The voice used to
   answer "is it still working?" from the last session update, and
-  `check_claude_code` handed it the newest text in the transcript, which early
+  `check_agent` handed it the newest text in the transcript, which early
   in a turn was the previous turn's summary: it said "done" while Claude Code
-  was still working. `check_claude_code` now gives only what was said this
+  was still working. `check_agent` now gives only what was said this
   turn while it works (`VoiceText.claudeActivity`). The step is read off main
   when the user starts talking and when the session reports, so a turn never
   waits on the file; busy and its duration are live
@@ -619,22 +619,22 @@ talking. For Claude Code, the whole last message is read from its transcript
   `<session_state>` says it has answered, how long ago and how many agents
   run (`SessionManager.answeredWhileHeld`, `VoiceText.heldAnswerState`), in
   place of "working", the system prompt tells the mind to say it has
-  answered, and `check_claude_code` gives the last message as for a session
+  answered, and `check_agent` gives the last message as for a session
   at rest. Claude Code goes back to `working` when an agent reports and may
   say `done` again: a new message is told again, the same one never
   (`heldAnswerTold`). When the hold ends, the finished turn is told with its
   message if that is new, else in one short line that the agents finished
   and nothing new was said (`VoiceText.turnDoneUpdate`): the mind was told
   "it may add more", so the end of that is worth a sentence. "Say when
-  Claude Code finishes" governs it as it governs a finished turn; muted and asleep
+  the agent finishes" governs it as it governs a finished turn; muted and asleep
   it goes through `queueUpdate` like any update. Its log lines: `update:
   answered while N background agents run, told (message read)`, `update:
   answered again while held, nothing new, not told`, `update: the answer
   while held did not stand, not told`, `update: the held turn ended with
-  nothing new since the answer told`, and the `check_claude_code` line ends
+  nothing new since the answer told`, and the `check_agent` line ends
   with `background agents holding N`.
 - **When Claude Code doesn't say `done`** (2026-12-12). In the owner's call
-  at 21:22 `check_claude_code` said "working, last step 2 min 41 s ago,
+  at 21:22 `check_agent` said "working, last step 2 min 41 s ago,
   background agents holding 0": the turn had ended at 21:20:04 with one
   background agent running, eight seconds after the app was replaced. No
   `done` was lost in the relaunch: in the agent-status stream, the same
@@ -645,7 +645,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   `turn_duration` line at each turn's end, with
   `pendingBackgroundAgentCount`. When that is the newest line of the
   conversation, agents are left, and the session reads busy with nothing
-  held, `<session_state>` and `check_claude_code` say it has answered
+  held, `<session_state>` and `check_agent` say it has answered
   (`VoiceText.ClaudeActivity.ended`, `heldAnswerState`) and give its last
   message. The update when it answers still comes only by the `done`
   path, so in such a turn the voice is not told the moment it answers.
@@ -907,7 +907,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   session reports ("Call back"). If the mind's process stops while the
   call is muted or asleep, the card shows it and the call stays quiet; the
   first turn after waking says it (2026-12-12 review: it was said at once,
-  and woke or unmuted the call). `read_claude_code_session` reads back
+  and woke or unmuted the call). `read_agent_session` reads back
   through the whole conversation in the session's Claude Code (the user's
   messages and its replies, not its tool calls, up to the transcript's last
   32 MB): the messages matching a query, or the latest. Measured 2026-12-11
@@ -926,7 +926,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   read them were left set, and were then called about 760,000 times a
   second each, a core busy until Wortel quit, after every call whose mind
   ended (measured in a scratch program, 2026-12-12 review).
-  `draft_for_claude_code` types into the agent's input without pressing
+  `draft_for_agent` types into the agent's input without pressing
   Return, for the user to change and send. Still to come: switching session,
   reading the terminal aloud, stopping Claude Code.
 - A turn's boundary in the recognizer's audio (`VoiceText.Heard`), measured 2026-12-11 with a test program feeding spoken
@@ -1243,7 +1243,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   first call on the phase 1 build: the voice said "I'll ask Claude Code to
   say hello back", the message was typed and sent before any of that
   sentence had been heard, and "no, stop" came too late). A tool that types
-  into the session (`ask_claude_code`, `draft_for_claude_code`, and any
+  into the session (`ask_agent`, `draft_for_agent`, and any
   acting tool not listed) waits until everything the reply said before the
   call has been played to the end, then `VoiceText.cancelWindow` (0.7 s, a
   first value: about 0.3 s to react, 0.1 s of sound for the gate to open
@@ -1264,7 +1264,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   (`VoiceText.actsOnceSpoken`); `end_call` doesn't either, as it ends the
   call at once. The row shows the state while it waits
   ("Thinking", then "Speaking" through the sentence and the window), and
-  "Sending to Claude Code" only once it goes. The cost: a request reaches
+  "Sending to the agent" only once it goes. The cost: a request reaches
   Claude Code later by the length of its sentence plus the window, and the
   mind's next words come that much later too (the prompt already asks for
   none after a send). "I'll ask Claude Code to run the tests." took 3.3 s
@@ -2144,6 +2144,45 @@ built again and the call carries on.
   running when the notification comes. The owner's checks are in the
   plan.
 
+## Any agent in the session, not only Claude Code (2026-12-12)
+
+A call starts with any session, and what it sends goes to whatever agent
+runs there. Its state comes from the agent's own reports
+(`docs/agent-signals.md`: Claude Code, Codex and Pi all report working,
+blocked, done and error), so updates and a call back work for each.
+
+**Named, never assumed.** The mind is told the agent's name in every
+`<session_state>` note ("Codex is working, for 2 minutes.", "Pi is
+idle, waiting for a message."), in every update and in the tools'
+answers, from one place: `VoiceText.agentName`, which is
+`WelcomeModel.displayName` ("Claude Code", "Codex", "Pi", "OpenCode",
+"Gemini CLI"), or "the agent" when none runs. It is read afresh each
+time, since the user can quit one agent and start another in the same
+session during a call, and a mind kept for the next call can come back
+to a session running another. The system prompt and the tools' descriptions
+name no agent: they say "the agent", say that the state note names it,
+and say that the newest note is the truth. The voice itself stays Claude.
+The ring of a call back names the agent too; the card's activity line
+("Sending to the agent") and the Settings switch ("Say when the agent
+finishes") say "the agent".
+
+**Tool names.** `ask_agent`, `check_agent`, `draft_for_agent` and
+`read_agent_session` (until 2026-12-12 `ask_claude_code`,
+`check_claude_code`, `draft_for_claude_code`, `read_claude_code_session`).
+The log lines follow: `status: check_agent called`.
+
+**An agent that doesn't report** (Gemini CLI, goose, aider): the call
+starts and sends as with any other. Its state is never "idle", which
+nothing says: the note reads "Gemini CLI is running, but it doesn't report
+its state, so whether it is working or waiting for a message isn't known"
+(`VoiceText.unreportedState`), unless Wortel's other signs say it is
+working. Before this, such a session read "idle, waiting for a message"
+whatever it was doing.
+
+**Claude Code only:** an answer given while background agents still run
+("An answer while background agents run", and its reading of the
+transcript's `turn_duration` line). Codex and Pi report no such state.
+
 ## What the session is told about a call (2026-12-12)
 
 The agent in the session is on the other end of everything the voice
@@ -2167,7 +2206,7 @@ who was in the kitchen. Two things now say so.
   (`EXCLUDED_SOURCE_FILE_NAMES`) and installs the skill as it was, so on a
   Mac where both run, whichever launched last has written its own.
 - **The voice starts what it sends with "From the voice call:"**
-  (`VoiceBrain.tools`, the description of `ask_claude_code`), and writes a
+  (`VoiceBrain.tools`, the description of `ask_agent`), and writes a
   name it is unsure of as heard, saying so. It did this by itself in most
   messages before, in several wordings; the section names those too.
 
@@ -3218,7 +3257,7 @@ the answers the owner gave; not yet tried by the owner in a call.
 A call asleep (the moon, or the titlebar's call button) wakes by itself on
 any update from its session (a finished turn, a question, an approval, an
 error) and says it (`VoiceCall.queueUpdate`). A finished turn only when
-Settings, Voice, "Say when Claude Code finishes" is on, as when awake. The
+Settings, Voice, "Say when the agent finishes" is on, as when awake. The
 call never closed, so nothing rings. A muted call doesn't: the update is
 held and told when it is unmuted (2026-12-12, "Muted" above). A break
 asked for out loud, through the `sleep` tool, is a mute since then, so

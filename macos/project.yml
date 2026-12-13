@@ -894,6 +894,8 @@ targets:
       - path: Wortel/Ghostty/ProgramStatusWatch.swift
       # What such a report comes to: a spinner, a dot, a banner, or nothing.
       - path: Wortel/Sessions/ReportedStatus.swift
+      # The agents' display names, which VoiceText names the session's agent by.
+      - path: Wortel/Sessions/AgentNames.swift
       # Which version of an agent is running, read from its path: whether a
       # silent agent is told to update. A misread tells someone with a new
       # enough version to update, as 2.1.335 was.

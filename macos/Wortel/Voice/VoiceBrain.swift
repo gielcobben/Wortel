@@ -268,7 +268,7 @@ final class VoiceBrain {
     }
 
     /// Whether a block's tool, as the stream names it
-    /// (`mcp__wortel__ask_claude_code`), is the tool a call names.
+    /// (`mcp__wortel__ask_agent`), is the tool a call names.
     private static func sameTool(_ streamed: String, _ called: String) -> Bool {
         streamed == called || streamed == "mcp__\(VoiceToolServer.name)__\(called)"
     }
@@ -727,38 +727,40 @@ final class VoiceBrain {
 extension VoiceBrain {
     // MARK: Tools
 
-    /// Claude Code's live state, opening every message the mind gets.
+    /// The live state of the session's agent, opening every message the
+    /// mind gets. It names the agent each time: the user may start
+    /// another during the call.
     static func stateNote(_ state: String) -> String {
         "<session_state>\(state)</session_state>\n"
     }
 
 
-    static let askTool = "ask_claude_code"
-    static let checkTool = "check_claude_code"
+    static let askTool = "ask_agent"
+    static let checkTool = "check_agent"
     static let searchTool = "search_this_call"
     static let endTool = "end_call"
     static let sleepTool = "sleep"
-    static let draftTool = "draft_for_claude_code"
+    static let draftTool = "draft_for_agent"
     static let callBackTool = "call_back_when_done"
-    static let readSessionTool = "read_claude_code_session"
+    static let readSessionTool = "read_agent_session"
     static let quietTool = "stay_quiet"
 
     static let tools: [[String: Any]] = [
         [
             "name": askTool,
             "description": """
-                Send a message to Claude Code, the coding agent running in this session's terminal, \
-                as if the user had typed it and pressed Return. Use it for anything that needs the \
-                code, files, commands, git or the web. Write the request in full, with what you know \
-                from the call, so it stands on its own. Start it with "From the voice call:", so \
-                Claude Code knows the words were spoken and heard by speech recognition, and write a \
-                name or a term you are not sure you heard right as you heard it, saying so. \
-                Claude Code works in the background; \
+                Send a message to the coding agent running in this session's terminal (the \
+                <session_state> note names it: Claude Code, Codex, Pi or another), as if the user had \
+                typed it and pressed Return. Use it for anything that needs the code, files, commands, \
+                git or the web. Write the request in full, with what you know from the call, so it stands \
+                on its own. Start it with "From the voice call:", so the agent knows the words were \
+                spoken and heard by speech recognition, and write a name or a term you are not sure you \
+                heard right as you heard it, saying so. The agent works in the background; \
                 you'll get a session update when it finishes or needs something.
                 """,
             "input_schema": [
                 "type": "object",
-                "properties": ["message": ["type": "string", "description": "The message for Claude Code."]],
+                "properties": ["message": ["type": "string", "description": "The message for the agent."]],
                 "required": ["message"],
                 "additionalProperties": false,
             ],
@@ -766,10 +768,10 @@ extension VoiceBrain {
         [
             "name": checkTool,
             "description": """
-                Claude Code's live state in this session, right now: working (for how long, and its \
+                The live state of the agent in this session, right now: working (for how long, and its \
                 latest step), waiting for the user, or idle; and what it has said so far this turn, or \
                 its last message, in full, once it is done. Call it before answering a question about \
-                Claude Code's progress when the <session_state> note doesn't settle it.
+                the agent's progress when the <session_state> note doesn't settle it.
                 """,
             "input_schema": [
                 "type": "object",
@@ -780,7 +782,7 @@ extension VoiceBrain {
         [
             "name": draftTool,
             "description": """
-                Type a message into Claude Code's input box in this session without sending it, so the \
+                Type a message into the agent's input box in this session without sending it, so the \
                 user can read it, change it and send it themselves with Return. Use it when the user asks \
                 you to draft, write down or prepare a message rather than send it. Anything already in the \
                 box stays, and this goes after it.
@@ -814,7 +816,7 @@ extension VoiceBrain {
                 Use it when the user wants a break but to keep the call, such as give me a minute, hold on, \
                 or mute. Tell them in a few words that they can say hey Claude or press the mute button to \
                 carry on; the call is muted once that has been spoken. While muted nothing the user says \
-                reaches you, and an update from Claude Code (finished, a question, an approval, an error) \
+                reaches you, and an update from the agent (finished, a question, an approval, an error) \
                 is told to you once they are back.
                 """,
             "input_schema": [
@@ -842,10 +844,10 @@ extension VoiceBrain {
         [
             "name": readSessionTool,
             "description": """
-                Read back through the whole conversation in this session's Claude Code: the user's messages \
+                Read back through the whole conversation with the agent in this session: the user's messages \
                 to it and its replies, from the start, without its tool calls. With a query, the messages \
-                that mention it; without one, the latest messages. Use it when the user asks what Claude \
-                Code said or did earlier, what they asked it, or about anything older than its last message. \
+                that mention it; without one, the latest messages. Use it when the user asks what the agent \
+                said or did earlier, what they asked it, or about anything older than its last message. \
                 It is for you to read; tell the user the gist.
                 """,
             "input_schema": [
@@ -860,7 +862,7 @@ extension VoiceBrain {
         [
             "name": callBackTool,
             "description": """
-                Hang up now and call the user back later: Wortel rings them when Claude Code in this session \
+                Hang up now and call the user back later: Wortel rings them when the agent in this session \
                 finishes its turn, asks a question, needs an approval or stops with an error. Use it when the \
                 user asks to be called back, or wants to go away and hear when the work is done. Say a short \
                 goodbye that says you'll call, in the same reply; the call ends once it has been spoken. The \
@@ -876,7 +878,7 @@ extension VoiceBrain {
             "name": searchTool,
             "description": """
                 Search what has been said in this call so far: the user's words, your own replies as far \
-                as the user heard them, Wortel's session updates, and what you sent Claude Code. Use it \
+                as the user heard them, Wortel's session updates, and what you sent the agent. Use it \
                 when the user asks whether something came up earlier in the call, or what was said about \
                 it, rather than answering from memory. Only this call is kept, and the one before it if \
                 this call carried on from it within 30 minutes. With no \

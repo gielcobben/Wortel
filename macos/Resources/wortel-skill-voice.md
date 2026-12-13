@@ -27,9 +27,9 @@ What it changes for you:
   the voice assistant tells them you are waiting, and nothing moves until
   they are back. Never work around a prompt because of that, but don't open
   one for something a plain question would settle.
-- **Answer first, then keep working.** They are told when your turn ends,
-  and also when you have answered while background work of yours still
-  runs. Don't hold an answer back until that work is done.
+- **Answer first, then keep working.** They are told when your turn ends
+  (and in Claude Code, also when you have answered while background agents
+  of yours still run). Don't hold an answer back until that work is done.
 - **A call ends when the app restarts.** Their sessions come back, the call
   does not. If they ask you from a call to restart or replace Wortel, say
   that it will end the call, and do it when they say so.

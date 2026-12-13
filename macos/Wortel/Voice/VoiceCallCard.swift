@@ -1492,9 +1492,9 @@ final class VoiceCallModel {
         case sending, drafting, checking, reading, searching
         var label: String {
             switch self {
-            case .sending: "Sending to Claude Code"
-            case .drafting: "Typing for Claude Code"
-            case .checking: "Checking on Claude Code"
+            case .sending: "Sending to the agent"
+            case .drafting: "Typing for the agent"
+            case .checking: "Checking on the agent"
             case .reading: "Reading the session"
             case .searching: "Searching this call"
             }

@@ -575,20 +575,9 @@ final class WelcomeModel {
 
     // ---- words ---------------------------------------------------------------
 
-    /// What an agent is called, for a tile.
+    /// What an agent is called, for a tile (`AgentNames`).
     static func displayName(_ command: String) -> String {
-        if let known = ReportedStatus.knownReporters[command] {
-            return command == "opencode" ? "OpenCode" : known.name
-        }
-        switch command {
-        case "gemini": return "Gemini CLI"
-        case "cursor-agent": return "Cursor"
-        case "goose": return "Goose"
-        case "aider": return "Aider"
-        case "cline": return "Cline"
-        case "amp": return "Amp"
-        default: return command
-        }
+        AgentNames.displayName(command)
     }
 
     /// A folder as listed: its name, and where it is under the home folder.

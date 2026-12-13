@@ -39,7 +39,7 @@ final class VoiceCardLanguageTests: XCTestCase {
         XCTAssertEqual(VoiceText.labelForms("Couldn\u{2019}t switch to Dutch"),
                        ["Couldn\u{2019}t switch to Dutch", "Couldn\u{2019}t switch\u{2026}", "Couldn\u{2019}t\u{2026}"])
         XCTAssertEqual(VoiceText.labelForms("Listening"), ["Listening"])
-        for text in ["Muted. Say \u{201C}Hey Claude\u{201D} to unmute", "Waiting for you to go on", "Sending to Claude Code"] {
+        for text in ["Muted. Say \u{201C}Hey Claude\u{201D} to unmute", "Waiting for you to go on", "Sending to the agent"] {
             let words = Set(text.replacingOccurrences(of: ".", with: "").split(separator: " ").map(String.init))
             for form in VoiceText.labelForms(text) {
                 for word in form.replacingOccurrences(of: "\u{2026}", with: "").replacingOccurrences(of: ".", with: "")

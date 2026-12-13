@@ -1843,6 +1843,13 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   Turn bar and a shorter hold on weak evidence were rejected: the model
   called every one of these endings incomplete, and the 9.7 s pause the
   hold exists for would be cut.
+- **2026-12-12. A voice call names the session's agent, whichever it is.**
+  The mind's state note, updates and tool answers say "Codex", "Pi" or
+  "Claude Code" (`WelcomeModel.displayName`), read afresh each time, and
+  the prompt and tools say "the agent", since the agent can change during
+  a call. The tools are renamed `ask_agent`, `check_agent`,
+  `draft_for_agent` and `read_agent_session`. An agent that doesn't report
+  its state reads as not known, never idle.
 - **2026-12-12. A voice call reads a turn's end from Claude Code's
   transcript when its status still says `working`.** At turn ends that
   left a background agent running, Claude Code reported its root

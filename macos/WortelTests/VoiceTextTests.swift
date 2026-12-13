@@ -426,7 +426,7 @@ final class VoiceTextTests: XCTestCase {
     /// (2026-12-12, the owner's call at 21:38).
     func testNothingIsSaidAfterStayingQuiet() {
         XCTAssertTrue(VoiceText.speaksAfter(tools: []))
-        XCTAssertTrue(VoiceText.speaksAfter(tools: ["check_claude_code", "read_session"]))
+        XCTAssertTrue(VoiceText.speaksAfter(tools: ["check_agent", "read_session"]))
         XCTAssertFalse(VoiceText.speaksAfter(tools: ["stay_quiet"]))
         XCTAssertFalse(VoiceText.speaksAfter(tools: ["read_session", "stay_quiet"]))
     }
@@ -1115,10 +1115,10 @@ final class VoiceTextTests: XCTestCase {
 
     /// Reading tools are harmless and always run; anything else acts.
     func testWhichToolsOnlyRead() {
-        for name in ["check_claude_code", "search_this_call", "read_claude_code_session"] {
+        for name in ["check_agent", "search_this_call", "read_agent_session"] {
             XCTAssertEqual(VoiceText.toolKind(name), .reading, name)
         }
-        for name in ["ask_claude_code", "draft_for_claude_code", "end_call", "sleep", "call_back_when_done",
+        for name in ["ask_agent", "draft_for_agent", "end_call", "sleep", "call_back_when_done",
                      "a_tool_nobody_listed", ""] {
             XCTAssertEqual(VoiceText.toolKind(name), .acting, name)
         }
@@ -1223,11 +1223,11 @@ final class VoiceTextTests: XCTestCase {
     /// callback already wait for the voice to finish; reading never waits;
     /// an unknown tool does.
     func testWhichToolsWaitToBeHeard() {
-        for name in ["ask_claude_code", "draft_for_claude_code", "a_tool_nobody_listed"] {
+        for name in ["ask_agent", "draft_for_agent", "a_tool_nobody_listed"] {
             XCTAssertTrue(VoiceText.waitsToBeHeard(name), name)
         }
-        for name in ["end_call", "sleep", "call_back_when_done", "check_claude_code", "search_this_call",
-                     "read_claude_code_session"] {
+        for name in ["end_call", "sleep", "call_back_when_done", "check_agent", "search_this_call",
+                     "read_agent_session"] {
             XCTAssertFalse(VoiceText.waitsToBeHeard(name), name)
         }
     }
@@ -2564,7 +2564,7 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(found.contains("5 min ago, the user said: Could you hang up"), found)
 
         let tab = VoiceText.searchCall(entries, for: "voice tab", now: now)
-        XCTAssertTrue(tab.contains("you sent Claude Code: Move the Voice tab"), tab)
+        XCTAssertTrue(tab.contains("you sent the session's agent: Move the Voice tab"), tab)
         XCTAssertTrue(tab.contains("the user said: Let's look at the settings tab."), tab)
         // Oldest first.
         XCTAssertLessThan(tab.range(of: "settings tab")!.lowerBound, tab.range(of: "Move the Voice")!.lowerBound)
@@ -2617,6 +2617,33 @@ final class VoiceTextTests: XCTestCase {
             XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)
             XCTAssertFalse(text.contains("working"), text)
         }
+    }
+
+    /// The mind is told the name of the agent running in the session,
+    /// whichever it is, and "the agent" when none runs (2026-12-12).
+    func testTheMindNamesTheSessionsAgent() {
+        XCTAssertEqual(VoiceText.agentName("claude"), "Claude Code")
+        XCTAssertEqual(VoiceText.agentName("codex"), "Codex")
+        XCTAssertEqual(VoiceText.agentName("pi"), "Pi")
+        XCTAssertEqual(VoiceText.agentName("gemini"), "Gemini CLI")
+        XCTAssertEqual(VoiceText.agentName(nil), "the agent")
+        XCTAssertEqual(VoiceText.capitalised("the agent"), "The agent")
+        XCTAssertEqual(VoiceText.turnDoneUpdate(message: "Done.", toldWhileHeld: nil, agent: "Codex"),
+                       "Codex finished its turn. Its last message:\nDone.")
+        XCTAssertEqual(VoiceText.turnDoneUpdate(message: "Done.", toldWhileHeld: nil, agent: "the agent"),
+                       "The agent finished its turn. Its last message:\nDone.")
+        let messages = [VoiceText.SessionMessage(at: nil, fromUser: true, text: "Fix the build"),
+                        VoiceText.SessionMessage(at: nil, fromUser: false, text: "Fixed it.")]
+        let read = VoiceText.readSession(messages, query: "", last: 6, now: Date(), agent: "Pi")
+        XCTAssertTrue(read.hasPrefix("The latest 2 of 2 messages in this Pi session"), read)
+        XCTAssertTrue(read.contains("[2] Pi, earlier: Fixed it."), read)
+        XCTAssertEqual(VoiceText.readSession([], query: "", last: 6, now: Date(), agent: "Codex"),
+                       "Nothing has been said in this Codex session yet.")
+        let unknown = VoiceText.unreportedState(agent: "Gemini CLI")
+        XCTAssertTrue(unknown.hasPrefix("Gemini CLI is running"), unknown)
+        XCTAssertTrue(unknown.contains("isn't known"), unknown)
+        XCTAssertFalse(unknown.contains("idle"), unknown)
+        XCTAssertEqual(VoiceText.readingTools, ["check_agent", "search_this_call", "read_agent_session"])
     }
 
     /// The turn's end after that: the message again only if it is new.

@@ -93,8 +93,8 @@ struct VoiceRows: View {
                     MenuRow(title: "Voice", note: appleVoiceNote, value: voiceValue) { voiceChoices }
                 }
                 Hairline()
-                SwitchRow(title: "Say when Claude Code finishes",
-                          note: "It always says when Claude Code needs you.",
+                SwitchRow(title: "Say when the agent finishes",
+                          note: "It always says when the agent needs you.",
                           isOn: $announcesTurns)
             }
         }

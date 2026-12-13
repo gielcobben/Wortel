@@ -11,15 +11,19 @@ import os
 struct VoiceIncoming {
     weak var session: Session?
     let sessionName: String
+    /// The agent that reported, as the call names it
+    /// (`VoiceText.agentName`).
+    var agent = "the agent"
     var kind: AttentionKind
     var body: String
 
     /// What the ring says happened, in a few words.
     var headline: String {
-        switch kind {
-        case .needsInput: "Claude Code needs you"
-        case .failed: "Claude Code stopped with an error"
-        case .turnDone, .finished: "Claude Code finished"
+        let agent = VoiceText.capitalised(agent)
+        return switch kind {
+        case .needsInput: "\(agent) needs you"
+        case .failed: "\(agent) stopped with an error"
+        case .turnDone, .finished: "\(agent) finished"
         }
     }
 }
@@ -202,7 +206,8 @@ final class VoiceCallback {
         guard route != .ignore else { return }
         armed[session.id] = nil
         watchArmed()
-        let incoming = VoiceIncoming(session: session, sessionName: session.name, kind: kind, body: body)
+        let incoming = VoiceIncoming(session: session, sessionName: session.name,
+                                     agent: VoiceText.agentName(session.runningAgent), kind: kind, body: body)
         VoiceAudio.log.notice("callback: \(String(describing: route), privacy: .public)")
         switch route {
         case .ignore, .intoCall:

@@ -1046,7 +1046,7 @@ enum VoiceText {
         case .user: who = "the user said"
         case .voice: who = "you said"
         case .wortel: who = "Wortel told you"
-        case .sent: who = "you sent Claude Code"
+        case .sent: who = "you sent the session's agent"
         }
         return "- \(when), \(who): \(excerpt(entry.text, around: terms))"
     }
@@ -1211,9 +1211,9 @@ enum VoiceText {
     static func quietDetail(_ quiet: Quiet, recording: Bool, updateHeld: Bool) -> String {
         let rest = switch quiet {
         case .muted: updateHeld
-            ? "Claude Code has news, told when you unmute."
-            : "Ignores the room until you unmute. What Claude Code reports meanwhile is told when you do."
-        case .asleep: "Wakes by itself when Claude Code is done or needs you."
+            ? "The session has news, told when you unmute."
+            : "Ignores the room until you unmute. What the session reports meanwhile is told when you do."
+        case .asleep: "Wakes by itself when the session is done or needs you."
         }
         return recording ? "Recording this call. " + rest : rest
     }
@@ -2493,7 +2493,7 @@ enum VoiceText {
     /// The tools that only read. Every other name acts, so a tool added or
     /// renamed without being listed here gets the stricter rule, never the
     /// looser one.
-    static let readingTools: Set<String> = ["check_claude_code", "search_this_call", "read_claude_code_session"]
+    static let readingTools: Set<String> = ["check_agent", "search_this_call", "read_agent_session"]
 
     static func toolKind(_ name: String) -> ToolKind {
         readingTools.contains(name) ? .reading : .acting
@@ -2582,7 +2582,7 @@ enum VoiceText {
 
     /// The longest an acting tool call without an id waits for the answer
     /// of an identical call that claimed its block (`VoiceBrain`): what
-    /// ask_claude_code takes to type and send, with room. Past it, it is
+    /// ask_agent takes to type and send, with room. Past it, it is
     /// refused, as before.
     static let identicalAnswerLimit: TimeInterval = 30
 
@@ -3010,19 +3010,19 @@ enum VoiceText {
         return messages
     }
 
-    /// What `read_claude_code_session` answers: the messages matching
+    /// What `read_agent_session` answers: the messages matching
     /// `query`, or with none the latest `last`, oldest first, each cut to
     /// `perMessage` and the whole to `updateLimit`.
     static func readSession(_ messages: [SessionMessage], query: String, last: Int, now: Date,
-                            perMessage: Int = 1500) -> String {
-        guard !messages.isEmpty else { return "Nothing has been said in this Claude Code session yet." }
+                            agent: String = "Claude Code", perMessage: Int = 1500) -> String {
+        guard !messages.isEmpty else { return "Nothing has been said in this \(agent) session yet." }
         let terms = Set(words(query.lowercased()).filter { $0.count > 2 && !searchFiller.contains($0) }.map(stem))
         var picked: [Int]
         var heading: String
         if terms.isEmpty {
             let count = min(max(last, 1), 50)
             picked = Array(messages.indices.suffix(count))
-            heading = "The latest \(picked.count) of \(messages.count) messages in this Claude Code session, oldest first:"
+            heading = "The latest \(picked.count) of \(messages.count) messages in this \(agent) session, oldest first:"
         } else {
             let scored = messages.enumerated().compactMap { index, message -> (index: Int, score: Int)? in
                 let text = message.text.lowercased()
@@ -3030,11 +3030,11 @@ enum VoiceText {
                 return score > 0 ? (index, score) : nil
             }
             guard !scored.isEmpty else {
-                return "Nothing in this Claude Code session mentions \(terms.sorted().joined(separator: ", ")) (\(messages.count) messages searched)."
+                return "Nothing in this \(agent) session mentions \(terms.sorted().joined(separator: ", ")) (\(messages.count) messages searched)."
             }
             picked = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.index > $1.index }
                 .prefix(min(max(last, 1), 20)).map(\.index).sorted()
-            heading = "\(picked.count) of \(messages.count) messages in this Claude Code session match, oldest first:"
+            heading = "\(picked.count) of \(messages.count) messages in this \(agent) session match, oldest first:"
         }
         // Newest first into the budget, so what is cut is the oldest.
         var budget = updateLimit
@@ -3044,7 +3044,7 @@ enum VoiceText {
             let when = message.at.map { "\(spokenDuration(max(0, now.timeIntervalSince($0)))) ago" } ?? "earlier"
             var text = message.text
             if text.count > perMessage { text = String(text.prefix(perMessage)) + " (cut)" }
-            let line = "[\(index + 1)] \(message.fromUser ? "The user" : "Claude Code"), \(when): \(text)"
+            let line = "[\(index + 1)] \(message.fromUser ? "The user" : agent), \(when): \(text)"
             guard line.count <= budget else { break }
             budget -= line.count
             lines.insert(line, at: 0)
@@ -3199,11 +3199,34 @@ enum VoiceText {
     /// already passed on when it answered while its background agents ran
     /// (`heldAnswerUpdate`); a turn that ends with that same message has
     /// nothing new to tell, so it is one short line, not the message again.
-    static func turnDoneUpdate(message: String, toldWhileHeld: String?) -> String {
+    static func turnDoneUpdate(message: String, toldWhileHeld: String?, agent: String = "Claude Code") -> String {
         if let toldWhileHeld, toldWhileHeld == message {
-            return "Claude Code's background agents have finished, and it has said nothing new since the answer you were told."
+            return "\(agent)'s background agents have finished, and it has said nothing new since the answer you were told."
         }
-        return "Claude Code finished its turn. Its last message:\n\(message)"
+        return "\(capitalised(agent)) finished its turn. Its last message:\n\(message)"
+    }
+
+    // MARK: The session's agent
+
+    /// What the mind calls the agent running in the session: "Claude
+    /// Code", "Codex", "Pi", the name Wortel gives any other
+    /// (`AgentNames.displayName`), or "the agent" when none runs. Read
+    /// afresh each time: the user can quit one and start another during
+    /// a call.
+    static func agentName(_ command: String?) -> String {
+        guard let command, !command.isEmpty else { return "the agent" }
+        return AgentNames.displayName(command)
+    }
+
+    /// The `<session_state>` line for an agent that doesn't report its
+    /// state and shows no sign of working: not "idle", which nothing says.
+    static func unreportedState(agent: String) -> String {
+        "\(capitalised(agent)) is running, but it doesn't report its state, so whether it is working or waiting for a message isn't known."
+    }
+
+    /// `name` to open a sentence with: "the agent" as "The agent".
+    static func capitalised(_ name: String) -> String {
+        name.prefix(1).uppercased() + name.dropFirst()
     }
 
     // MARK: Calling back

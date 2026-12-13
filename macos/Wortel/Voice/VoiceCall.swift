@@ -1382,6 +1382,8 @@ final class VoiceCall {
         replyText = ""
         replyEntry = nil
         unspoken = ""
+        replyTools = []
+        unsaidAfterQuiet = 0
         firstPieceOfReply = true
         speaker.beginReply()
         speaker.hold()
@@ -1460,6 +1462,8 @@ final class VoiceCall {
         replyText = ""
         replyEntry = nil
         unspoken = ""
+        replyTools = []
+        unsaidAfterQuiet = 0
         settled()
     }
 
@@ -1487,6 +1491,8 @@ final class VoiceCall {
         replyText = ""
         replyEntry = nil
         unspoken = ""
+        replyTools = []
+        unsaidAfterQuiet = 0
         firstPieceOfReply = true
         speaker?.beginReply()
         state = .thinking
@@ -1505,9 +1511,21 @@ final class VoiceCall {
         VoiceAudio.log.notice("timing: reply \(VoiceText.timingLine(clock, outcome: outcome), privacy: .public)")
     }
 
+    /// The tools of the reply in progress that change what of it is said
+    /// (`VoiceText.speaksAfter`), and how much it wrote after them that
+    /// wasn't said. Both start again with each reply (`beginReply`).
+    private var replyTools: [String] = []
+    private var unsaidAfterQuiet = 0
+
     private func streamed(_ text: String) {
         // A speculation's text is made into audio too, and held.
         guard state == .thinking || state == .speaking || speculation != nil, let speaker else { return }
+        // Stayed quiet: what the reply writes after that isn't said, nor
+        // kept as said (`VoiceText.speaksAfter`).
+        guard VoiceText.speaksAfter(tools: replyTools) else {
+            unsaidAfterQuiet += text.count
+            return
+        }
         if clock?.firstTextAt == nil { clock?.firstTextAt = Date() }
         unspoken += text
         replyText += text
@@ -1538,6 +1556,10 @@ final class VoiceCall {
 
     private func replyDone() {
         guard state != .ended, let speaker else { return }
+        if unsaidAfterQuiet > 0 {
+            VoiceAudio.log.notice("turn: \(self.unsaidAfterQuiet, privacy: .public) characters written after staying quiet, not said")
+            unsaidAfterQuiet = 0
+        }
         if let last = VoiceText.lastPiece(unspoken) { speaker.say(last) }
         let said = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
         if speculation != nil {
@@ -1869,10 +1891,11 @@ final class VoiceCall {
             // the timing line and the log say so; the card shows nothing.
             if brain?.isWanted(turn) == true {
                 clock?.silent = true
+                replyTools.append(name)
                 VoiceAudio.log.notice("turn: answered with silence")
                 listener.mark("turn silent")
             }
-            return "Nothing was said, and the call is listening again. Write nothing more in this reply."
+            return "Nothing was said, and the call is listening again. Your reply ends here: nothing you write after this is spoken, so write nothing more."
         case VoiceBrain.readSessionTool:
             let query = input["query"] as? String ?? ""
             // `Int(_:)` of a Double traps past Int's range and on NaN: the

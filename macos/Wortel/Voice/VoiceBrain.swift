@@ -830,7 +830,8 @@ extension VoiceBrain {
                 something you finished; a remark to themselves or to someone else in the room; thinking aloud. \
                 Never when your last reply ended in a question or an offer, or you were waiting for their \
                 go-ahead, or your last reply was cut off: then a short okay, yes or go on is their answer, and \
-                you act on it. Write no words before or after it; nothing is spoken, and the call goes on listening.
+                you act on it. Write no words before or after it: your reply ends with it, nothing after it is \
+                spoken, and the call goes on listening.
                 """,
             "input_schema": [
                 "type": "object",

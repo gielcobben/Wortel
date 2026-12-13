@@ -2185,9 +2185,17 @@ long, and often wanted the last word.
   (`VoiceText.actsOnceSpoken`). The call logs `turn: answered with
   silence` (`turn silent` in the events), the timing line's outcome is
   `silent` (`ReplyTiming.silent`, when no words came), and the tool's
-  result tells the mind to write nothing more. Nothing else is special:
-  the reply ends as any reply does, so the card goes back to Listening,
-  and the next turn or update is handled as after any other.
+  result tells the mind its reply ends there. What the reply writes after
+  it is not said and not kept as said (`VoiceText.speaksAfter`); the log
+  counts it: `turn: N characters written after staying quiet, not said`.
+  In the owner's call of 2026-12-12 at 21:38 the mind called the tool,
+  the call logged the silent answer, and 3.5 s later it wrote a line
+  anyway, which was spoken (the timing line: tool at 1361 ms, text at
+  4853 ms, outcome `done`). It was the only silent answer that evening.
+  The day's other one, at 15:24, also had text after the tool (at 2499
+  ms, the tool at 1237), though none of it was made into sound. Nothing else is special: the reply ends as any
+  reply does, so the card goes back to Listening, and the next turn or
+  update is handled as after any other.
 - **No listener rule for backchannels.** Dropping "okay" or "thanks"
   after a reply that didn't end in a question, before the mind sees it,
   was left out: a silent answer from the mind sounds the same, so it

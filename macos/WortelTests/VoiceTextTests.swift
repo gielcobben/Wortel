@@ -422,6 +422,15 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.fadeToPause, 0.03)
     }
 
+    /// Once a reply has stayed quiet, what it writes after isn't said
+    /// (2026-12-12, the owner's call at 21:38).
+    func testNothingIsSaidAfterStayingQuiet() {
+        XCTAssertTrue(VoiceText.speaksAfter(tools: []))
+        XCTAssertTrue(VoiceText.speaksAfter(tools: ["check_claude_code", "read_session"]))
+        XCTAssertFalse(VoiceText.speaksAfter(tools: ["stay_quiet"]))
+        XCTAssertFalse(VoiceText.speaksAfter(tools: ["read_session", "stay_quiet"]))
+    }
+
     /// Only a word a sentence can't stop on holds a turn; a hand-over that
     /// sounds unfinished, or a word a sentence often ends on, doesn't
     /// (2026-12-12, the owner's call at 21:22).

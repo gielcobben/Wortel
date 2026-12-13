@@ -2611,6 +2611,15 @@ enum VoiceText {
     /// reply in silence (2026-12-12).
     static let actsOnceSpoken: Set<String> = ["end_call", "sleep", "call_back_when_done", "stay_quiet"]
 
+    /// Whether the reply's words after its tool calls `tools` (in order)
+    /// are spoken: not once it has stayed quiet. The tool says the reply
+    /// ends there, and the mind once went on anyway: in the owner's call
+    /// of 2026-12-12 at 21:38 it called `stay_quiet`, the call logged a
+    /// silent answer, and 3.5 s later it said a line after all.
+    static func speaksAfter(tools: [String]) -> Bool {
+        !tools.contains("stay_quiet")
+    }
+
     /// Whether an acting tool waits for the words before it to be heard:
     /// every acting tool but those that act once the voice has finished
     /// anyway. A name nobody listed waits.

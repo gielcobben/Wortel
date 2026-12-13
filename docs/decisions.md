@@ -1830,6 +1830,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   Turn bar and a shorter hold on weak evidence were rejected: the model
   called every one of these endings incomplete, and the 9.7 s pause the
   hold exists for would be cut.
+- **2026-12-12. Nothing a voice call's reply writes after `stay_quiet` is
+  said.** The tool's description and answer said to write nothing more,
+  and in the owner's call at 21:38 the mind wrote a line 3.5 s after it
+  anyway, which the voice spoke. The call now drops the rest of that
+  reply's text, and the tool's answer says the reply ends there.
 - **2026-12-12. Nothing said while a voice call is muted or asleep is
   ever heard.** In the owner's fifth call a sentence said muted was sent
   to the mind when the card unmuted: recognition runs on for the wake

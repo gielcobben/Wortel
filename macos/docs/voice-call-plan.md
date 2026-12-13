@@ -308,6 +308,8 @@ call's recording, not yet tried in a call). With Record This Call on:
    from": each is answered within about 2 s, and the card never says
    "Waiting for you to go on". Then say "so I want to" and stop: that
    one still waits.
+9. After the voice has finished something, say "okay, thanks": nothing
+   is said back, then or a few seconds later.
 
 **An answer while background agents run** (built 2026-12-12, the rules
 tested, not yet tried in a call). With the log open: in a call, ask the

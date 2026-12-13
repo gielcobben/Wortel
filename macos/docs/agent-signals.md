@@ -146,9 +146,9 @@ and the owner loosened "nothing installed into an agent" for it
 (`docs/decisions.md`, 2026-12-12). What is installed, and where: at launch the
 app writes a plugin, `wortel`, into its data folder (`agent-plugin/wortel`:
 `.claude-plugin/plugin.json`, `hooks/hooks.json` registering `Stop` alone, and
-`hooks/stop.sh`), rewriting a file only when its content differs, and adds
-that folder to `CLAUDE_CODE_PLUGIN_DIRS` in every new shell, after any value
-the person has. Nothing goes into `~/.claude`, and a Claude Code started
+`hooks/stop.sh`), rewriting a file only when its content differs, and sets
+`CLAUDE_CODE_PLUGIN_DIRS` to that folder alone in every new shell. Nothing goes
+into `~/.claude`, and a Claude Code started
 outside Wortel never loads it. The data folder is never moved under a running
 session, which a plugin needs: with its folder gone every turn says "hook
 failed". The script, `sh` with `head` and `mv` only, exits at once without
@@ -179,6 +179,34 @@ What it drives is the voice call's and the callback's news alone: OSC 7501
 stays the only authority on busy, needs-you and done, and the sidebar, dots
 and notifications don't read it. A shell opened before the hook was installed
 has no hook: its sessions keep the reports' looks and the transcript watch.
+
+**A person's own `CLAUDE_CODE_PLUGIN_DIRS`.** Not kept, and not added to. The
+app inherits nothing of it: `InheritedEnvironment` scrubs every `CLAUDE_CODE_`
+variable at launch, and letting this one through was weighed and left out.
+What the app inherits comes from the shell that launched it, which when
+Wortel is built and tried from a Wortel shell is another Wortel's plugin
+folder (the installed app's, a test copy's), whose hook would then run in
+every shell here; a person's own setting lives in their rc files, which the
+scrub can't touch. An `export CLAUDE_CODE_PLUGIN_DIRS=...` there is run by
+the login shell after Wortel set the variable, so it wins: that session's
+Claude Code has no Wortel hook, and the voice call falls back to hearing the
+transcript. The log says so: `callback: hearing the transcript of N
+sessions, no hook record from this one's Claude Code`. A record that reaches
+the folder and is dropped says why at debug level (`hooks: a record
+refused, ...`: made before this launch, its process carries no Wortel
+session or another one's, it is not a Claude Code with a process file, not
+a Stop Wortel can read, its session is gone, or its session is not running
+Claude Code by Wortel's marker, as when `claude` runs under a relay or was
+typed after `clear;` on one line). **Open, for the phase that reaches
+everyone:** add Wortel's folder from the shell integration, after the rc
+files have run, to whatever value they set: three copies kept in step (zsh,
+bash, fish, and fish can't be tried here). Not built.
+
+**Claude Code's `done` waits for the slowest Stop hook of any plugin**
+(measured 2026-12-12, 2.1.346): with two other plugins' Stop hooks installed,
+the turn end came 164 to 207 ms after the answer, while Wortel's own hook
+took 14 to 19 ms by Claude Code's own line. A person's other plugins set
+that delay, not this one.
 
 **How it is read.** libghostty ignores the sequence, and Wortel owns the pty,
 so `ProgramStatusWatch` reads it off the output on its way to the terminal

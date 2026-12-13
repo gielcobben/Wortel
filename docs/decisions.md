@@ -1322,7 +1322,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   builds.** The 2026-11-19 "nothing installed into an agent" is loosened by
   the owner for one thing: a plugin Wortel writes into its own data folder
   and loads only in Claude Code started in Wortel's shells, through
-  `CLAUDE_CODE_PLUGIN_DIRS` added to the person's own value. Nothing goes
+  `CLAUDE_CODE_PLUGIN_DIRS` set to Wortel's folder (a person's own export of
+  it in an rc file wins, and that session falls back to the transcript; the
+  inherited value is scrubbed, being the launching shell's). Nothing goes
   into `~/.claude`. Debug builds only until it has been used. What must stay
   true: the hook is `Stop` alone, costs milliseconds (9.5 ms measured), prints
   nothing and always exits 0; it is believed only from the session's own

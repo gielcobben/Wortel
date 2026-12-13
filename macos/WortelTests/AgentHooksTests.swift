@@ -55,11 +55,25 @@ final class AgentHooksTests: XCTestCase {
         XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)-4242.json"))
         XCTAssertNil(AgentHooks.parseName("stop-not-a-session-4242-777.json"))
         XCTAssertNil(AgentHooks.parseName("stop-\(session.uuidString)--1-777.json"))
-        // Believed only from this session's own Claude Code.
-        XCTAssertTrue(AgentHooks.belongs(session: session, tag: session, isClaude: true))
-        XCTAssertFalse(AgentHooks.belongs(session: session, tag: UUID(), isClaude: true), "another session's process")
-        XCTAssertFalse(AgentHooks.belongs(session: session, tag: nil, isClaude: true), "a process without the tag")
-        XCTAssertFalse(AgentHooks.belongs(session: session, tag: session, isClaude: false), "not Claude Code")
+        // Believed only from this session's own Claude Code, and each
+        // refusal says which check failed.
+        let launch = Date()
+        let stop = AgentHooks.Stop(message: "Done.", running: 0)
+        func refusal(made: TimeInterval = 1, tag: UUID?, isClaude: Bool = true,
+                     stop: AgentHooks.Stop? = AgentHooks.Stop(message: "Done.", running: 0)) -> AgentHooks.Refusal? {
+            AgentHooks.refusal(session: session, madeAt: launch.addingTimeInterval(made), launchedAt: launch,
+                               tag: tag, isClaude: isClaude, stop: stop)
+        }
+        XCTAssertNil(refusal(tag: session))
+        XCTAssertEqual(refusal(made: -5, tag: session), .old)
+        XCTAssertEqual(refusal(tag: UUID()), .otherSession)
+        XCTAssertEqual(refusal(tag: nil), .notTagged)
+        XCTAssertEqual(refusal(tag: session, isClaude: false), .notClaude)
+        XCTAssertEqual(refusal(tag: session, stop: nil), .unreadable)
+        _ = stop
+        for why in [AgentHooks.Refusal.old, .notTagged, .otherSession, .notClaude, .unreadable, .noSession, .otherAgent] {
+            XCTAssertFalse(why.rawValue.contains("\u{2014}") || why.rawValue.contains("\u{2013}"))
+        }
     }
 
     func testARecordFromBeforeLaunchIsNotNews() throws {
@@ -85,12 +99,13 @@ final class AgentHooksTests: XCTestCase {
         XCTAssertFalse(AgentHooks.isNews(madeAt: nil, launchedAt: launch))
     }
 
-    func testTheShellGetsThePluginBesideThePersonsOwn() {
-        XCTAssertEqual(AgentHooks.environment(plugin: "/w/p", inherited: [:]), ["CLAUDE_CODE_PLUGIN_DIRS": "/w/p"])
-        XCTAssertEqual(AgentHooks.environment(plugin: "/w/p", inherited: ["CLAUDE_CODE_PLUGIN_DIRS": "/mine"]),
-                       ["CLAUDE_CODE_PLUGIN_DIRS": "/mine:/w/p"])
-        XCTAssertEqual(AgentHooks.environment(plugin: "/w/p", inherited: ["CLAUDE_CODE_PLUGIN_DIRS": "/mine:/w/p"]),
-                       ["CLAUDE_CODE_PLUGIN_DIRS": "/mine:/w/p"])
+    /// The shell gets Wortel's folder alone: what the app inherited is a
+    /// leftover of the shell that launched it, and is scrubbed at launch.
+    func testTheShellGetsThePluginAlone() {
+        XCTAssertEqual(AgentHooks.environment(plugin: "/w/p"), ["CLAUDE_CODE_PLUGIN_DIRS": "/w/p"])
+        let changes = InheritedEnvironment.scrub(["CLAUDE_CODE_PLUGIN_DIRS": "/another/wortel/agent-plugin/wortel"],
+                                                 temporaryDirectory: "/var/folders/x/T/")
+        XCTAssertTrue(changes.removed.contains("CLAUDE_CODE_PLUGIN_DIRS"))
     }
 
     func testThePluginRegistersStopAlone() throws {

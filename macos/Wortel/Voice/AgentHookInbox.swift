@@ -61,6 +61,7 @@ final class AgentHookInbox {
         let pid: pid_t
         let madeAt: Date?
         let stop: AgentHooks.Stop?
+        let refusal: AgentHooks.Refusal?
     }
 
     /// Every record in the folder, read and deleted off main, one pass at a
@@ -77,17 +78,19 @@ final class AgentHookInbox {
                 let fm = FileManager.default
                 var found: [Found] = []
                 for name in ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted() {
+                    // A part being written, or anything else: not a record.
                     guard let parsed = AgentHooks.parseName(name) else { continue }
                     let url = folder.appendingPathComponent(name)
                     let made = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
                     let data = try? Data(contentsOf: url)
                     try? fm.removeItem(at: url)
-                    guard AgentHooks.isNews(madeAt: made, launchedAt: launchedAt),
-                          AgentHooks.belongs(session: parsed.session, tag: ProcessTable.sessionTag(of: parsed.pid),
-                                             isClaude: AgentResumeStore.claudeConversationID(pid: parsed.pid) != nil)
-                    else { continue }
-                    found.append(Found(session: parsed.session, pid: parsed.pid, madeAt: made,
-                                       stop: data.flatMap(AgentHooks.decodeStop)))
+                    let news = AgentHooks.isNews(madeAt: made, launchedAt: launchedAt)
+                    let stop = data.flatMap(AgentHooks.decodeStop)
+                    let refusal = AgentHooks.refusal(
+                        session: parsed.session, madeAt: made, launchedAt: launchedAt,
+                        tag: news ? ProcessTable.sessionTag(of: parsed.pid) : nil,
+                        isClaude: news && AgentResumeStore.claudeConversationID(pid: parsed.pid) != nil, stop: stop)
+                    found.append(Found(session: parsed.session, pid: parsed.pid, madeAt: made, stop: stop, refusal: refusal))
                 }
                 return found
             }.value
@@ -101,8 +104,17 @@ final class AgentHookInbox {
     }
 
     private func take(_ record: Found) {
-        guard let manager, let session = manager.sessions.first(where: { $0.id == record.session }),
-              session.runningAgent == "claude", let stop = record.stop else { return }
+        // Every refusal is logged, at debug, by which check failed: a record
+        // dropped is otherwise indistinguishable from one never written.
+        func refuse(_ why: AgentHooks.Refusal) {
+            VoiceAudio.log.debug("hooks: a record refused, \(why.rawValue, privacy: .public)")
+        }
+        if let refusal = record.refusal { return refuse(refusal) }
+        guard let manager, let session = manager.sessions.first(where: { $0.id == record.session }) else {
+            return refuse(.noSession)
+        }
+        guard session.runningAgent == "claude" else { return refuse(.otherAgent) }
+        guard let stop = record.stop else { return refuse(.unreadable) }
         hookedPID[session.id] = record.pid
         VoiceAudio.log.notice("hooks: an answer written, \(stop.running, privacy: .public) background pieces running, message \(stop.message == nil ? "none" : "read", privacy: .public)")
         VoiceCallback.shared.stopped(session, at: record.madeAt ?? Date(), message: stop.message,

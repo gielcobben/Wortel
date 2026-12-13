@@ -231,7 +231,9 @@ final class VoiceCallback {
             self.watches[id] = nil
             self.watchTranscripts()
         })
-        VoiceAudio.log.notice("callback: hearing the transcript of \(self.watches.count, privacy: .public) sessions")
+        // Said, so a hook that never answered (an rc file's own
+        // CLAUDE_CODE_PLUGIN_DIRS, a shell opened before the hook) shows.
+        VoiceAudio.log.notice("callback: hearing the transcript of \(self.watches.count, privacy: .public) sessions, no hook record from this one's Claude Code")
     }
 
     /// The answer has landed while work it started goes on: a held `done`

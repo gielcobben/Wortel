@@ -6,8 +6,8 @@ import Foundation
 ///
 /// A plugin of Wortel's, written by the app into its data folder and loaded
 /// only by a Claude Code started in a Wortel shell, through
-/// `CLAUDE_CODE_PLUGIN_DIRS` (`forNewShell`, added to a value the person
-/// already has). Nothing is written into `~/.claude`, and a Claude Code
+/// `CLAUDE_CODE_PLUGIN_DIRS` (`forNewShell`; a person's own export of it
+/// in an rc file wins, and that session falls back to the transcript). Nothing is written into `~/.claude`, and a Claude Code
 /// started anywhere else never sees it. Its one hook, `Stop`, is a `sh`
 /// script that hands Claude Code's input to the app as a file in
 /// `agent-hooks/` and prints nothing (`stopScript`); `AgentHookInbox` reads
@@ -132,13 +132,23 @@ enum AgentHooks {
 
     // MARK: The shell
 
-    /// What a new shell gets: Wortel's plugin folder added to the plugin
-    /// folders the person already has. Nothing when the plugin isn't there.
-    static func environment(plugin: String, inherited: [String: String]) -> [String: String] {
-        let mine = inherited[pluginDirsVariable] ?? ""
-        let parts = mine.split(separator: ":").map(String.init)
-        if parts.contains(plugin) { return [pluginDirsVariable: mine] }
-        return [pluginDirsVariable: (parts + [plugin]).joined(separator: ":")]
+    /// What a new shell gets: Wortel's plugin folder, alone.
+    ///
+    /// Nothing the app inherited is kept: `InheritedEnvironment` scrubs every
+    /// `CLAUDE_CODE_` variable at launch, this one included, and it is right
+    /// to. What the app inherits comes from the shell that launched it, not
+    /// from the person's settings: launched from a Wortel shell (how it is
+    /// built and tried), that is another Wortel's plugin folder, a test
+    /// copy's or the installed app's, whose hook would then run in every
+    /// shell here. A person's own `export CLAUDE_CODE_PLUGIN_DIRS=...` in an
+    /// rc file is not lost by the scrub, since the login shell sets it again,
+    /// but it then replaces this value: that session's Claude Code has no
+    /// Wortel hook, and the voice call falls back to hearing the transcript
+    /// (`VoiceTranscriptWatch`), saying so in the log. Adding Wortel's folder
+    /// after the rc files have run, from the shell integration, is the open
+    /// item for the phase that reaches everyone (`docs/agent-signals.md`).
+    static func environment(plugin: String) -> [String: String] {
+        [pluginDirsVariable: plugin]
     }
 
     #if DEBUG
@@ -146,10 +156,10 @@ enum AgentHooks {
     nonisolated(unsafe) static var installed = false
     #endif
 
-    static func forNewShell(inherited: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+    static func forNewShell() -> [String: String] {
         #if DEBUG
         guard installed else { return [:] }
-        return environment(plugin: pluginFolder.path, inherited: inherited)
+        return environment(plugin: pluginFolder.path)
         #else
         return [:]
         #endif
@@ -185,14 +195,6 @@ enum AgentHooks {
         return Stop(message: message?.isEmpty == false ? message : nil, running: running)
     }
 
-    /// Whether a record is believed: the process named in it carries the
-    /// session's id in its environment (`tag`, set at exec) and is a Claude
-    /// Code with its own process file. A record naming another session's
-    /// Claude Code, or any other process, is refused.
-    static func belongs(session: UUID, tag: UUID?, isClaude: Bool) -> Bool {
-        tag == session && isClaude
-    }
-
     /// Records left from before this launch, deleted unread, and parts a
     /// killed hook left half written.
     static func sweep(folder: URL, before: Date) {
@@ -203,6 +205,30 @@ enum AgentHooks {
             let made = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
             if !isNews(madeAt: made, launchedAt: before) { try? fm.removeItem(at: url) }
         }
+    }
+
+    /// Why a record was read and dropped, in fixed words for the log: a
+    /// record lost is then told from one never written.
+    enum Refusal: String, Equatable {
+        case old = "made before this launch"
+        case notTagged = "its process carries no Wortel session"
+        case otherSession = "its process belongs to another session"
+        case notClaude = "its process is not a Claude Code with a process file"
+        case unreadable = "not a Stop Wortel can read"
+        case noSession = "its session is gone"
+        case otherAgent = "its session is not running Claude Code"
+    }
+
+    /// The checks made off main, in order: news, then whose process, then
+    /// what it says. Nil when the record is believed so far.
+    static func refusal(session: UUID, madeAt: Date?, launchedAt: Date, tag: UUID?, isClaude: Bool,
+                        stop: Stop?) -> Refusal? {
+        guard isNews(madeAt: madeAt, launchedAt: launchedAt) else { return .old }
+        guard let tag else { return .notTagged }
+        guard tag == session else { return .otherSession }
+        guard isClaude else { return .notClaude }
+        guard stop != nil else { return .unreadable }
+        return nil
     }
 
     /// Whether a record is news: made since this launch. One left from

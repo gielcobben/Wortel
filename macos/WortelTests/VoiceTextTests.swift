@@ -2811,4 +2811,50 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "Ik wil dat je naar de"), VoiceText.longTurnPause)
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "ik denk dat het"), VoiceText.longTurnPause)
     }
+
+    // MARK: Nemotron
+
+    /// Its words lie from the first token with a letter to the last, moved
+    /// earlier by how late it places them, and never before its stretch.
+    func testNemotronSpan() {
+        typealias T = VoiceText.NemotronToken
+        let tokens = [T(text: " Run", start: 1.20, end: 1.28), T(text: " the", start: 1.52, end: 1.60),
+                      T(text: " tests", start: 1.84, end: 1.92), T(text: ".", start: 2.00, end: 2.08)]
+        let span = VoiceText.nemotronSpan(of: tokens, floor: 0)
+        XCTAssertEqual(span?.start ?? 0, 1.20 - VoiceText.nemotronStartsLate, accuracy: 1e-9)
+        XCTAssertEqual(span?.end ?? 0, 1.92 - VoiceText.nemotronEndsLate, accuracy: 1e-9)
+        // A word just after a reset is not placed before it.
+        XCTAssertEqual(VoiceText.nemotronSpan(of: [T(text: " Yes", start: 0.10, end: 0.18)], floor: 0)?.start, 0)
+        // Punctuation alone is no words.
+        XCTAssertNil(VoiceText.nemotronSpan(of: [T(text: ".", start: 1, end: 1.08)], floor: 0))
+        XCTAssertNil(VoiceText.nemotronSpan(of: [], floor: 0))
+    }
+
+    /// A final of its own only once it has gone well past its last word:
+    /// never within a pause a turn can end on, and never with no words.
+    func testNemotronMakesAFinalOfItsOwnOnlyAfterALongQuiet() {
+        XCTAssertFalse(VoiceText.nemotronMakesFinal(lastWordEnd: nil, decodedThrough: 60))
+        XCTAssertFalse(VoiceText.nemotronMakesFinal(lastWordEnd: 10, decodedThrough: 10 + VoiceText.longTurnPause + 0.25))
+        XCTAssertTrue(VoiceText.nemotronMakesFinal(lastWordEnd: 10, decodedThrough: 10 + VoiceText.nemotronFinalGap))
+        XCTAssertGreaterThan(VoiceText.nemotronFinalGap, VoiceText.longTurnPause + VoiceText.Gate.closeAfter)
+    }
+
+    /// Its 25 languages are listed as Apple's recognisers list theirs, so
+    /// the card's menu shows each once, and a session's own region is kept.
+    func testNemotronLanguages() {
+        XCTAssertEqual(VoiceText.nemotronLanguages.count, 25)
+        XCTAssertEqual(Set(VoiceText.nemotronLanguages.map(VoiceText.languageCode)).count, 25)
+        XCTAssertEqual(VoiceText.nearestLocale("nl", in: VoiceText.nemotronLanguages, region: nil), "nl_NL")
+        XCTAssertEqual(VoiceText.nearestLocale("en_GB", in: VoiceText.nemotronLanguages, region: nil), "en_US")
+        XCTAssertNil(VoiceText.nearestLocale("ja_JP", in: VoiceText.nemotronLanguages, region: nil))
+        let menu = VoiceText.menuLanguages(installed: [["en_US", "nl_NL"], VoiceText.nemotronLanguages], current: "nl_NL") { $0 }
+        XCTAssertEqual(menu.filter { VoiceText.languageCode($0) == "nl" }, ["nl_NL"])
+        // Speech recognition first, then dictation, then Nemotron, when the
+        // one chosen doesn't hear the language.
+        let lists = [["en_US"], ["en_US", "nl_NL"], VoiceText.nemotronLanguages]
+        XCTAssertEqual(VoiceText.recogniser(for: "nl_NL", preferred: 0, supported: lists), 1)
+        XCTAssertEqual(VoiceText.recogniser(for: "nl_NL", preferred: 2, supported: lists), 2)
+        XCTAssertEqual(VoiceText.recogniser(for: "mt_MT", preferred: 0, supported: lists), 2)
+        XCTAssertEqual(VoiceText.recogniser(for: "nl_NL", preferred: 2, supported: [["en_US"], ["en_US", "nl_NL"], []]), 1)
+    }
 }

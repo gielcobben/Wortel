@@ -223,7 +223,8 @@ enum VoiceSupertonicModel {
     /// up: in a Debug build it mirrors everything to the console.
     private static let configured: Void = {
         ModelRegistry.baseURL = "https://huggingface.co"
-        ModelRegistry.revisionOverrides = [repository: revision]
+        // Added to, never replaced: Nemotron pins its own the same way.
+        ModelRegistry.revisionOverrides[repository] = revision
         AppLogger.minimumLevel = .warning
         AppLogger.mirrorsToConsole = false
     }()

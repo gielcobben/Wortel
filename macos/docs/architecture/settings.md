@@ -46,8 +46,9 @@ above: the call is a prototype that never ships, and the tab is for trying it
 different ways. Before the call could ship, each of its rows would have to be
 argued for like any other, and most would go. Its rows are in three boxes, Hearing,
 Speaking and Thinking (Speaking starts with the engine, and for Supertonic 3
-a row for its model's download, `VoiceModelRow`: the only row in Settings
-that fetches something, and only on its button), and are defaults: a session's language is chosen on
+a row for its model's download, `VoiceModelRow`; Hearing has the same row
+under the recogniser for Nemotron's. They are the only rows in Settings
+that fetch something, and only on their button), and are defaults: a session's language is chosen on
 the call's card and kept in the app's defaults by session id, never in the
 session file (`docs/decisions.md` at the root, 2026-12-12).
 

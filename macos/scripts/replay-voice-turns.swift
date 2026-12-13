@@ -4,15 +4,15 @@
 // mid-thought and the time from the last sound to each turn's end.
 // `docs/voice-call.md`, "Recording a call", has the whole of it.
 //
-// Run it with its wrapper, which compiles it with the app's own voice files
+// Run it with its wrapper, which builds it with the app's own voice files
 // (`Wortel/Voice/VoiceText.swift`, `VoiceAudio.swift`, `VoiceListener.swift`
-// and what they need), so the gate and the turn's end are the app's, not a
-// copy:
+// and what they need) and FluidAudio, so the gate and the turn's end are the
+// app's, not a copy:
 //
 //   scripts/replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>]
 //                                 [--pause short|normal|long] [--words] [--smart]
-//                                 [--recogniser speech|dictation] [--language <id>]
-//                                 [--rules]
+//                                 [--recogniser speech|dictation|nemotron]
+//                                 [--language <id>] [--models <folder>] [--rules]
 //
 // The recordings are in the app's data folder, in `voice-recordings/`:
 // `~/Library/Application Support/Wortel Dev/voice-recordings/` for a Debug
@@ -48,6 +48,19 @@
 // `setup` line says (`recogniser=`, `language=`), or speech recognition in
 // en-US with no events file; a recording made before 2026-12-12 has no
 // `recogniser=` and was heard by speech recognition.
+//
+// --recogniser nemotron hears it with Nemotron (`NemotronRecogniser`), the
+// app's own, loaded from `--models <folder>` (the folder FluidAudio keeps
+// `nemotron-labs-unified-asr/coreml` in) or else from the app's data folder
+// once Settings has made it ready. Its first load on a Mac compiles the
+// model for the Neural Engine, which takes minutes.
+//
+// With --words, a turn whose words looked whole before it ended
+// (`VoiceListener.onProbablyFinished`) says what a speculation on them
+// would have come to (`VoiceText.speculationStep`): kept, or thrown away
+// as revised or as the user going on, up to `speculationsPerTurn` a turn.
+// Whether the call would have started one at all (the mind free, the voice
+// quiet) a replay can't know: these are the most there could have been.
 //
 // --rules (with --words): under each turn, what the call's own word rules
 // make of its words (`VoiceText`): a wake phrase (`afterWake`), a stop
@@ -118,6 +131,8 @@ struct TurnEnd {
     let kind: String
     let words: Int?
     var text: String?
+    /// What speculations on its words came to (`--words`), if any.
+    var speculation: String?
 }
 
 struct Mark {
@@ -485,7 +500,39 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             }
         }
     }
+    // Speculations as the call would start and judge them (`--words`).
+    var speculation: (words: String, gateOpened: Bool)?
+    var tries = 0
+    var outcomes: [String] = []
+    var speculations: [String] = []
+    listener.onProbablyFinished = { finished in
+        guard speculation == nil, tries < VoiceText.speculationsPerTurn, !VoiceText.words(finished.words).isEmpty,
+              !VoiceText.onlyFillers(finished.words) else { return }
+        tries += 1
+        speculation = (finished.words, false)
+    }
+    listener.onTalkingChanged = { talking in
+        if talking { speculation?.gateOpened = true }
+    }
+    listener.onWords = { words in
+        guard let spec = speculation else { return }
+        if case .abort(let why) = VoiceText.speculationStep(.words(words), spoken: spec.words, gateOpenedSince: spec.gateOpened) {
+            outcomes.append("thrown, \(why.rawValue)")
+            speculation = nil
+        }
+    }
     listener.onTurn = { turn, _ in
+        if let spec = speculation {
+            switch VoiceText.speculationStep(.turnEnded(turn), spoken: spec.words, gateOpenedSince: spec.gateOpened) {
+            case .commit: outcomes.append("kept")
+            case .abort(let why): outcomes.append("thrown, \(why.rawValue)")
+            case .keep: break
+            }
+        }
+        speculations.append(outcomes.joined(separator: "; "))
+        speculation = nil
+        tries = 0
+        outcomes = []
         texts.append(turn)
         // `turn end` is marked just before the turn is handed on.
         let at = turns.last?.at ?? 0
@@ -493,10 +540,11 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             listener.turnWasTheUsers()
         }
     }
+    let preparing = Date()
     do {
         let used = try await listener.prepare(locale: Locale(identifier: language), hints: ["Claude Code", "Claude", "Wortel"],
                                               kind: recogniser) { print("Downloading the model for \(language).") }
-        print("\(recogniser.name) ready for \(used.identifier). Feeding \(seconds(Double(samples.count) / rate)) s in real time.")
+        print("\(recogniser.name) ready for \(used.identifier) in \(seconds(Date().timeIntervalSince(preparing))) s. Feeding \(seconds(Double(samples.count) / rate)) s in real time.")
     } catch {
         fail("Speech recognition didn't start: \(error.localizedDescription)")
     }
@@ -548,6 +596,7 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         var next = 0
         for index in turns.indices where turns[index].kind != "empty" && next < texts.count {
             turns[index].text = texts[next]
+            turns[index].speculation = speculations[next].isEmpty ? nil : speculations[next]
             next += 1
         }
     }
@@ -616,6 +665,7 @@ func report(_ result: Replay, events: Events, length: Double, marks: [Mark]?, ru
         if let text = turn.text {
             print("        \"\(text)\"")
             if rules { print("        rules: " + wordRules(text)) }
+            if let speculation = turn.speculation { print("        speculation: " + speculation) }
         }
         while let next = judged.first, next.close <= turn.at + 1e-9 {
             judged = judged.dropFirst()
@@ -739,9 +789,12 @@ enum ReplayVoiceTurns {
                 clickHeldAfter = value
             case "--recogniser":
                 guard let value = arguments.first, VoiceRecogniserKind(rawValue: value) != nil else {
-                    fail("--recogniser is speech or dictation.")
+                    fail("--recogniser is speech, dictation or nemotron.")
                 }
                 recogniserName = arguments.removeFirst()
+            case "--models":
+                guard !arguments.isEmpty else { fail("--models needs the folder Nemotron's model is in.") }
+                VoiceNemotronModel.rootOverride = URL(fileURLWithPath: arguments.removeFirst())
             case "--language":
                 guard !arguments.isEmpty else { fail("--language needs a language, such as nl-NL.") }
                 languageName = arguments.removeFirst()
@@ -754,7 +807,7 @@ enum ReplayVoiceTurns {
                 }
                 pause = arguments.removeFirst()
             case "-h", "--help":
-                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation] [--language <id>] [--rules] [--click-held <seconds>]")
+                print("replay-voice-turns.sh <recording.caf> [--gate-only] [--marks <file>] [--pause short|normal|long] [--words] [--smart] [--recogniser speech|dictation|nemotron] [--language <id>] [--models <folder>] [--rules] [--click-held <seconds>]")
                 exit(0)
             default:
                 guard recording == nil, !argument.hasPrefix("-") else { fail("Unknown argument: \(argument)") }
@@ -796,6 +849,7 @@ enum ReplayVoiceTurns {
                                 recogniser: recogniser, language: language)
         }
         report(result, events: events, length: length, marks: marks, rules: rules)
+        if let summary = NemotronRecogniser.lastSummary { print("\nNemotron: " + summary + ".") }
         exit(0)
     }
 }

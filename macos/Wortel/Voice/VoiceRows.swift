@@ -15,7 +15,12 @@ import SwiftUI
 ///
 /// The language here is every session's default: a session keeps its own,
 /// chosen on the call card's microphone (`VoiceCall.chooseLanguage`), and
-/// that may be one only the other recogniser hears.
+/// that may be one only another recogniser hears.
+///
+/// Nemotron is a download (`VoiceNemotron`): choosing it fetches nothing.
+/// The row under the Recogniser, while it is chosen, shows its size and
+/// licence and a Download button, then how far it is (`VoiceModelRow`, the
+/// same row as Supertonic's).
 @available(macOS 26.0, *)
 struct VoiceRows: View {
     @AppStorage(VoiceSettings.Key.model) private var model = VoiceSettings.defaultModel
@@ -34,6 +39,7 @@ struct VoiceRows: View {
     /// language menu offers the Mac's own language meanwhile.
     @State private var supported: [VoiceRecogniserKind: [String]] = [:]
     @State private var installed: [VoiceRecogniserKind: Set<String>] = [:]
+    private var nemotron: VoiceNemotron { VoiceNemotron.shared }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -43,6 +49,12 @@ struct VoiceRows: View {
                     VoiceRecogniserKind.allCases.map { option in
                         MenuRow.Choice(title: option.name, isOn: option == kind) { choose(option) }
                     }
+                }
+                // Nemotron's model: what it costs, then getting it, then
+                // having it, as Supertonic's under Engine.
+                if kind == .nemotron {
+                    Hairline()
+                    VoiceModelRow(nemotron: nemotron)
                 }
                 Hairline()
                 MenuRow(title: "Language", note: "What it listens for, and speaks.", value: localeValue) {
@@ -118,6 +130,7 @@ struct VoiceRows: View {
     /// shown at once in the Language row: a call never fails on it.
     private func choose(_ option: VoiceRecogniserKind) {
         recogniser = option.rawValue
+        if option != .nemotron { nemotron.cancelDownload() }
         guard let list = supported[option], !list.isEmpty else { return }
         let wanted = locale.isEmpty ? Locale.current.identifier : locale
         if let same = VoiceText.nearestLocale(wanted, in: list, region: nil),
@@ -245,7 +258,9 @@ struct VoiceRows: View {
                 locale = ""
             })
         }
-        let here = installed[kind] ?? []
+        // Nemotron's languages all come with its one model, shown in its
+        // own row: none is fetched at a call.
+        let here = kind == .nemotron ? Set(list.map(VoiceText.localeKey)) : installed[kind] ?? []
         let sorted = list.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
         let onMac = sorted.filter { here.contains(VoiceText.localeKey($0)) }
         let toFetch = sorted.filter { !here.contains(VoiceText.localeKey($0)) }
@@ -283,18 +298,52 @@ struct VoiceRows: View {
     }
 }
 
-/// Supertonic 3's model, under the Engine row while it is the one chosen:
-/// its size and licence before anything is fetched, and Download; then how
+/// A model the call downloads, under the row that chose it while it is the
+/// one chosen: Supertonic 3's under Engine, Nemotron's under Recogniser.
+/// Its size and licence before anything is fetched, and Download; then how
 /// far it is, with Cancel; Preparing while Core ML sets it up for this Mac;
 /// then Remove, which puts it in the Trash. A failure says why in the
 /// line and offers Try Again, which goes on from what came down. Until it
-/// is ready, a call speaks with Apple's voice. Buttons in the pop-ups'
-/// shape: 28pt, 8pt corners, a field's fill and line.
+/// is ready, a call uses Apple's. Buttons in the pop-ups' shape: 28pt, 8pt
+/// corners, a field's fill and line.
 @available(macOS 26.0, *)
 struct VoiceModelRow: View {
-    let speaking: VoiceSpeaking
+    /// For VoiceOver: "Downloading Supertonic 3".
+    let name: String
+    let state: VoiceSpeaking.State
+    let bytes: Int64
+    /// One sentence on its licence, with the link in Markdown: shown before
+    /// the download, and once it is here.
+    let licence: String
+    let download: () -> Void
+    let cancel: () -> Void
+    let remove: () -> Void
 
-    private var size: String { VoiceSpeaking.size(VoiceSupertonicModel.downloadBytes) }
+    init(speaking: VoiceSpeaking) {
+        let link = VoiceSpeaking.engines.first { $0.id == VoiceSpeaking.supertonic }?.licenceLink
+        self.init(name: "Supertonic 3", state: speaking.supertonicState, bytes: VoiceSupertonicModel.downloadBytes,
+                  licence: link.map { "Its [licence](\($0.absoluteString)) rules out some uses." } ?? "",
+                  download: { speaking.download() }, cancel: { speaking.cancelDownload() }, remove: { speaking.remove() })
+    }
+
+    init(nemotron: VoiceNemotron) {
+        self.init(name: "Nemotron", state: nemotron.state, bytes: VoiceNemotronModel.downloadBytes,
+                  licence: "NVIDIA\u{2019}s [licence](\(VoiceNemotronModel.licence.absoluteString)) allows any use.",
+                  download: { nemotron.download() }, cancel: { nemotron.cancelDownload() }, remove: { nemotron.remove() })
+    }
+
+    init(name: String, state: VoiceSpeaking.State, bytes: Int64, licence: String,
+         download: @escaping () -> Void, cancel: @escaping () -> Void, remove: @escaping () -> Void) {
+        self.name = name
+        self.state = state
+        self.bytes = bytes
+        self.licence = licence
+        self.download = download
+        self.cancel = cancel
+        self.remove = remove
+    }
+
+    private var size: String { VoiceSpeaking.size(bytes) }
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -306,7 +355,7 @@ struct VoiceModelRow: View {
     }
 
     private var title: String {
-        switch speaking.supertonicState {
+        switch state {
         case .notDownloaded: "Not downloaded"
         case .downloading: "Downloading"
         case .preparing: "Preparing"
@@ -318,16 +367,13 @@ struct VoiceModelRow: View {
     /// One or two short lines, the licence a link where it is shown: before
     /// the download, and once it is here.
     private var note: AttributedString {
-        let licence = VoiceSpeaking.engines.first { $0.id == VoiceSpeaking.supertonic }?.licenceLink
-        let link = licence.map { "Its [licence](\($0.absoluteString)) rules out some uses." } ?? ""
         let text: String
-        switch speaking.supertonicState {
-        case .notDownloaded: text = "\(size). " + link
+        switch state {
+        case .notDownloaded: text = "\(size). " + licence
         case .downloading(let done):
-            text = done.map { "\(VoiceSpeaking.size(Int64($0 * Double(VoiceSupertonicModel.downloadBytes)))) of \(size)." }
-                ?? "Starting."
+            text = done.map { "\(VoiceSpeaking.size(Int64($0 * Double(bytes)))) of \(size)." } ?? "Starting."
         case .preparing: text = "Setting it up for this Mac."
-        case .ready: text = "\(size), on this Mac. " + link
+        case .ready: text = "\(size), on this Mac. " + licence
         case .failed(let why): text = why
         }
         return (try? AttributedString(markdown: text)) ?? AttributedString(text)
@@ -347,14 +393,14 @@ struct VoiceModelRow: View {
     }
 
     private var isFailed: Bool {
-        if case .failed = speaking.supertonicState { return true }
+        if case .failed = state { return true }
         return false
     }
 
     @ViewBuilder private var control: some View {
-        switch speaking.supertonicState {
+        switch state {
         case .notDownloaded:
-            RowButton(title: "Download") { speaking.download() }
+            RowButton(title: "Download", action: download)
         case .downloading(let done):
             // A bar once there is a count; a spinner, as for preparing,
             // until then: an empty bar that doesn't move reads as stuck.
@@ -362,18 +408,18 @@ struct VoiceModelRow: View {
                 ProgressView(value: done)
                     .progressViewStyle(.linear)
                     .controlSize(.small)
-                    .accessibilityLabel("Downloading Supertonic 3")
+                    .accessibilityLabel("Downloading \(name)")
             } else {
                 Spinner(label: "Starting the download")
             }
-            RowButton(title: "Cancel") { speaking.cancelDownload() }
+            RowButton(title: "Cancel", action: cancel)
         case .preparing:
-            Spinner(label: "Preparing Supertonic 3")
+            Spinner(label: "Preparing \(name)")
         case .ready:
-            RowButton(title: "Remove") { speaking.remove() }
+            RowButton(title: "Remove", action: remove)
         case .failed:
-            RowButton(title: "Remove") { speaking.remove() }
-            RowButton(title: "Try Again") { speaking.download() }
+            RowButton(title: "Remove", action: remove)
+            RowButton(title: "Try Again", action: download)
         }
     }
 }
@@ -439,6 +485,7 @@ extension VoiceRecogniserKind {
         switch self {
         case .speech: "Quick, and best with technical words. No Dutch."
         case .dictation: "More languages, Dutch among them. Weaker on technical words."
+        case .nemotron: "Steady, and good with Dutch and 24 other languages. Downloaded once."
         }
     }
 }

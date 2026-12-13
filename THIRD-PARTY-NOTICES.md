@@ -29,6 +29,7 @@ and `spm.ref` for Ghostty. When a pin changes, check this file.
 | [herdr](#herdr) | Apache-2.0 | Two word lists in `macos/Wortel/Git/GitWorktree.swift` |
 | [Smart Turn](#smart-turn) | BSD-2-Clause, with Whisper's MIT | The voice call's model, `macos/Resources/SmartTurn.mlpackage`: Debug builds only, not in a release |
 | [FluidAudio and Supertonic 3](#fluidaudio-and-supertonic-3) | Apache-2.0, with BSD-2-Clause parts; the weights OpenRAIL-M | The voice call's second voice: linked into Debug builds only, not in a release; the weights are downloaded on demand, not shipped |
+| [Nemotron](#nemotron) | OpenMDW-1.1 (the weights) | The voice call's third recogniser, through FluidAudio: Debug builds only; the weights are downloaded on demand, not shipped |
 | [Photos on the website](#photos-on-the-website) | Unsplash License | `web/public/img`, not in the app |
 
 Full texts of the longer licences are at the end: [Apache License 2.0](#apache-license-20),
@@ -2409,7 +2410,9 @@ Supertone's Supertonic 3, run through FluidAudio by FluidInference
 (full text [below](#apache-license-20)). FluidAudio publishes no NOTICE file
 of its own. A Debug build links it with the parts it brings: fastcluster
 (BSD-2-Clause, below), FluidInference's `text-processing-rs` v0.3.4
-(Apache-2.0, with Apache-2.0 and MIT parts) and a resource bundle of LuxTTS
+(Apache-2.0, with Apache-2.0 and MIT parts; its prebuilt
+`NemoTextProcessing.xcframework`, which neither the voice nor Nemotron
+calls) and a resource bundle of LuxTTS
 pronunciation data, which Wortel doesn't use and FluidAudio lists as derived
 from eSpeak NG (GPL-3.0-or-later) and FrequencyWords (CC-BY-SA-4.0). A
 release links none of it and carries no bundle (`macos/docs/building.md`).
@@ -2453,6 +2456,24 @@ Attachment A), is at
 https://huggingface.co/FluidInference/supertonic-3-coreml/blob/2b5b939dfa1bca362c5212dcafeb8aadde90b1bc/LICENSE,
 and anyone using the voice through Wortel agrees to keep to those
 restrictions. Supertone claims no rights in what is said with it.
+
+## Nemotron
+
+The voice call (a Debug build's feature, not in a release) can hear with
+NVIDIA's Nemotron-Labs-Unified-ASR 0.6B
+(https://huggingface.co/nvidia/nemotron-labs-unified-asr-0.6b), Copyright
+(c) 2026 NVIDIA Corporation & Affiliates, run through FluidAudio (above) from
+FluidInference's Core ML conversion
+(https://huggingface.co/FluidInference/nemotron-labs-unified-asr-0.6b-coreml,
+revision `bd13ddde81d3134719c520845346b3252daf3175`), under the OpenMDW
+License 1.1. Wortel doesn't include the weights: when the person downloads
+them in Settings, their Mac fetches them from that revision into Wortel's
+data folder. The licence grants use without restriction; whoever
+distributes the weights must keep the licence and NVIDIA's notices with
+them, and the grant ends for anyone who sues claiming the model infringes
+a patent or copyright. It places nothing on what is transcribed with it.
+Its text is at
+https://huggingface.co/FluidInference/nemotron-labs-unified-asr-0.6b-coreml/blob/bd13ddde81d3134719c520845346b3252daf3175/LICENSE.md.
 
 ## Photos on the website
 

@@ -104,7 +104,7 @@ final class VoiceListener {
     let voiceIsSpeaking = LockedFlag()
 
     /// What hears the words (`VoiceRecogniser`): Apple's speech
-    /// recognition, or its dictation, chosen per call
+    /// recognition, its dictation, or Nemotron, chosen per call
     /// (`VoiceRecognition.choose`).
     private var recogniser: VoiceRecogniser?
     /// Its way in, which the feeder hands each buffer to on the audio
@@ -541,7 +541,7 @@ final class VoiceListener {
             let downloaded = downloadStarted.map { Date().timeIntervalSince($0) }
             VoiceAudio.log.notice("timing: speech recognition ready in \(Self.ms(total), privacy: .public) (model download \(downloaded.map(Self.ms) ?? "not needed", privacy: .public))")
         }
-        let recogniser = AppleRecogniser(kind: kind)
+        let recogniser = VoiceRecognition.make(kind)
         let (supported, format) = try await recogniser.prepare(locale: locale, hints: hints) {
             downloadStarted = Date()
             downloading()
@@ -575,7 +575,7 @@ final class VoiceListener {
     func prepareNext(locale: Locale, hints: [String], kind: VoiceRecogniserKind,
                      downloading: @escaping () -> Void) async throws -> (VoiceRecogniser, Locale) {
         let began = Date()
-        let next = AppleRecogniser(kind: kind)
+        let next = VoiceRecognition.make(kind)
         let (supported, _) = try await next.prepare(locale: locale, hints: hints, downloading: downloading)
         VoiceAudio.log.notice("timing: next speech recognition ready in \(Self.ms(Date().timeIntervalSince(began)), privacy: .public)")
         return (next, supported)
@@ -1021,6 +1021,8 @@ final class VoiceListener {
         pauseFrom = nil
         let fed = fedSeconds
         heardFrom = fed
+        // Nemotron's stretch would otherwise run on across this point.
+        recogniser?.forget(before: fed)
         _ = heard.handOn(fed: fed, through: fed, remember: false)
         turnStart = nil
         latestWords = nil

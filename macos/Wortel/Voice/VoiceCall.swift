@@ -388,7 +388,8 @@ final class VoiceCall {
         readyVoice = speaker.voiceName
         let voiceDetail = chosenVoice == nil ? "\(readyVoice) (\(Self.qualityName(speaker.voice)))"
             : "\(readyVoice) once it has loaded, \(speaker.voice?.name ?? "Apple's voice") until then"
-        readyDetail = "Hearing \(VoiceRecognition.name(used.identifier)) with \(recogniserKind.name.lowercased()), speaking with \(voiceDetail), thinking with \(mind)."
+        let until = nemotronLoading ? " until Nemotron has loaded" : nemotronNotReady ? " until Nemotron is downloaded" : ""
+        readyDetail = "Hearing \(VoiceRecognition.name(used.identifier)) with \(recogniserKind.inSentence)\(until), speaking with \(voiceDetail), thinking with \(mind)."
         prepared = true
         // Ringing: the rest waits for Answer (`answer`).
         guard state != .ended, state != .ringing else { return }
@@ -420,7 +421,11 @@ final class VoiceCall {
         VoiceRecorder.queue.async { VoiceRecorder.sweep() }
         try audio.start()
         guard state != .ended else { return audio.stop() }
-        panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
+        if nemotronNotReady {
+            panel.status("Nemotron isn\u{2019}t ready yet", detail: "Hearing with \(recogniserKind.inSentence) until it is downloaded, in Settings, Voice.", for: 4)
+        } else {
+            panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
+        }
         state = .listening
         learnLanguages()
         if let incoming {
@@ -2509,6 +2514,12 @@ final class VoiceCall {
     fileprivate var languageChanges = 0
     /// The languages the mic's menu offers (`learnLanguages`).
     fileprivate var menuLanguages: [String] = []
+    /// Nemotron is loading for this call, to take over from the
+    /// recogniser it started with (`takeNemotron`).
+    fileprivate var nemotronLoading = false
+    /// Nemotron was chosen and its model isn't ready: the card says so as
+    /// the call connects.
+    fileprivate var nemotronNotReady = false
 
     /// Speech recognition for this call: the session's language, heard by
     /// the recogniser chosen in Settings, or by the other when only it has
@@ -2516,7 +2527,20 @@ final class VoiceCall {
     /// first, and the card says so rather than waiting in silence.
     private func prepareRecognition() async throws -> Locale {
         let locale = Locale(identifier: language)
-        let kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser)
+        var kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser)
+        if kind == .nemotron {
+            // Its model loads beside the rest of the call's start and never
+            // holds it up: the call hears with the recogniser it would
+            // otherwise use until then (`takeNemotron`).
+            takeNemotron(locale)
+            kind = await VoiceRecognition.choose(for: locale, preferred: .speech, without: .nemotron)
+        } else if VoiceSettings.recogniser == .nemotron,
+                  VoiceText.nearestLocale(locale.identifier, in: VoiceText.nemotronLanguages, region: nil) != nil {
+            // Chosen and not ready: the call hears with the one it would
+            // otherwise use, and says so. Nothing is fetched: the download
+            // waits for its button in Settings.
+            nemotronNotReady = true
+        }
         recogniserKind = kind
         let name = VoiceRecognition.shortName(locale.identifier)
         VoiceAudio.log.notice("call: hearing \(locale.identifier, privacy: .public) with \(kind.rawValue, privacy: .public)")
@@ -2654,6 +2678,45 @@ extension VoiceCall {
                 self.pendingLanguage = nil
                 VoiceAudio.log.error("call: couldn't switch to \(target, privacy: .public)")
                 self.panel.status("Couldn\u{2019}t switch to \(name)", detail: error.localizedDescription, for: 4)
+            }
+        }
+    }
+
+    /// Nemotron for this call, chosen in Settings and its model ready:
+    /// loaded now, beside the call's start (a warm load, `docs/voice-call.md`,
+    /// "Nemotron"), and handed the call at the first moment nothing of a
+    /// turn is in hand and the voice is quiet, as a change of language is
+    /// (`chooseLanguage`). Until then the call hears with the recogniser it
+    /// would otherwise use. A language chosen meanwhile wins, and a call
+    /// that ends first stops it. If it can't load, the call goes on as it
+    /// began, and the card says so.
+    fileprivate func takeNemotron(_ locale: Locale) {
+        nemotronLoading = true
+        let change = languageChanges
+        let hints = self.hints()
+        Task { [weak self, listener] in
+            let began = Date()
+            do {
+                let (next, used) = try await listener.prepareNext(locale: locale, hints: hints, kind: .nemotron) {}
+                VoiceAudio.log.notice("call: nemotron loaded in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public)")
+                while let self, self.languageChanges == change, self.state != .ended,
+                      !(self.listener.isBetweenTurns && self.speaker?.isSpeaking == false
+                        && (self.state == .listening || self.state == .sleeping)) {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                guard let self, self.languageChanges == change, self.state != .ended else { return next.stop() }
+                self.nemotronLoading = false
+                self.listener.take(next, language: used)
+                self.recogniserKind = .nemotron
+                self.panel.status("Hearing with Nemotron", detail: VoiceRecognition.name(used.identifier), for: 2)
+                self.learnLanguages()
+            } catch {
+                VoiceAudio.log.error("call: nemotron didn't load (\(VoiceNemotronModel.reason(error), privacy: .public))")
+                guard let self, self.state != .ended else { return }
+                self.nemotronLoading = false
+                guard self.languageChanges == change else { return }
+                self.panel.status("Nemotron couldn\u{2019}t load",
+                                  detail: "Hearing with \(self.recogniserKind.inSentence) for this call.", for: 4)
             }
         }
     }

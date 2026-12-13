@@ -3295,8 +3295,8 @@ extension VoiceText {
 
     // MARK: - Languages
 
-    /// A locale identifier as both of Apple's recognisers write theirs
-    /// ("nl_NL"): "nl-NL" and "nl_NL" are the same language.
+    /// A locale identifier as the recognisers write theirs ("nl_NL"):
+    /// "nl-NL" and "nl_NL" are the same language.
     static func localeKey(_ identifier: String) -> String {
         identifier.replacingOccurrences(of: "-", with: "_")
     }
@@ -3397,5 +3397,68 @@ extension VoiceText {
     static func languageNote(_ name: String, changed: Bool) -> String {
         changed ? "(The user switched this call to \(name). From now on speak \(name), and expect to hear it.)"
             : "(This call is in \(name). Speak \(name), and expect to hear it.)"
+    }
+
+    // MARK: - Nemotron
+
+    /// The 25 languages Nemotron hears (its model card), each with the
+    /// region Apple's recognisers list it under, so the card's menu shows
+    /// one Dutch, not "Dutch" beside "Dutch (Netherlands)". The model
+    /// itself knows no regions: a session in en_GB is heard as English.
+    static let nemotronLanguages = [
+        "bg_BG", "cs_CZ", "da_DK", "de_DE", "el_GR", "en_US", "es_ES", "et_EE", "fi_FI", "fr_FR", "hr_HR", "hu_HU",
+        "it_IT", "lt_LT", "lv_LV", "mt_MT", "nl_NL", "pl_PL", "pt_PT", "ro_RO", "ru_RU", "sk_SK", "sl_SI", "sv_SE",
+        "uk_UA",
+    ]
+
+    /// One token of Nemotron's, in its own seconds since its last reset:
+    /// where the model emitted it, and a frame after (`NemotronRecogniser`).
+    struct NemotronToken: Equatable {
+        let text: String
+        let start: Double
+        let end: Double
+    }
+
+    /// How much later than the sound Nemotron places a word, against
+    /// speech recognition on the owner's calls (2026-12-12, research): its
+    /// starts by 0.28 s (median; 0.12 to 0.54 for the middle 80%), its
+    /// ends by 0.12 s (-0.14 to 0.26). Taken off every time it gives, so
+    /// the rules that place a result against the loudness, the voice and
+    /// a mute read its results as they read Apple's.
+    static let nemotronStartsLate = 0.28
+    static let nemotronEndsLate = 0.12
+
+    /// Where the words among `tokens` lie, in the same seconds, moved
+    /// earlier by how late Nemotron places them, and never before `floor`
+    /// (where its stretch began: nothing before a reset is in it). From
+    /// the first token with a letter or digit to the end of the last;
+    /// nil when there is none.
+    static func nemotronSpan(of tokens: [NemotronToken], floor: Double) -> (start: Double, end: Double)? {
+        func isWord(_ token: NemotronToken) -> Bool { token.text.contains { $0.isLetter || $0.isNumber } }
+        guard let first = tokens.first(where: isWord), let last = tokens.last(where: isWord) else { return nil }
+        let start = max(floor, first.start - nemotronStartsLate)
+        let end = max(start, last.end - nemotronEndsLate)
+        return (start, end)
+    }
+
+    /// How long Nemotron goes past its last word, heard and decoded,
+    /// before it makes a final of its own (`nemotronMakesFinal`). Apple's
+    /// recognisers end a stretch by themselves after a pause; Nemotron
+    /// never does, and its stretch would run until the next turn's end,
+    /// carrying words the call dropped (echo, someone across the room) at
+    /// its start. Longer than the pauses a turn ends on (`longTurnPause`
+    /// from the close, itself `Gate.closeAfter` after the sound), so a
+    /// turn's own end finalizes first. A turn held for more words
+    /// (`smartTurnHoldWait`) may get one meanwhile: it only ends the
+    /// stretch, the words after it start the next, and the turn takes both
+    /// (`Heard`).
+    static let nemotronFinalGap: Double = 3.0
+
+    /// Whether Nemotron's stretch is over on its own: words in it, and
+    /// `nemotronFinalGap` decoded since the last ended (`decodedThrough`,
+    /// in its own seconds: the audio given it less what it holds back).
+    static func nemotronMakesFinal(lastWordEnd: Double?, decodedThrough: Double) -> Bool {
+        guard let lastWordEnd else { return false }
+        return decodedThrough - lastWordEnd >= nemotronFinalGap
     }
 }

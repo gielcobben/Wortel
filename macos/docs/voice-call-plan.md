@@ -44,7 +44,7 @@ of each phase, with the list under "The owner checks" for that phase.
 | 4. Polish | G | The card's empty state, and sleep's cost | small | Needs the owner's answer on the empty state |
 | | H | Scroll back: a real trackpad, the record, Copy | small | Built; needs the owner's hand |
 | 5. Languages | 1 | A second recogniser (dictation), Settings in Hearing and Speaking, a language per session, the mic's menu, Dutch in what the app says | large | Built 2026-12-12 (`voice-call.md`, "Hearing"); the owner's checks below |
-| | 2 | NVIDIA's Nemotron through FluidAudio, as a third recogniser behind the same seam | large | Not built: a 600 MB model and a new package, each asked for first |
+| | 2 | NVIDIA's Nemotron through FluidAudio, as a third recogniser behind the same seam | large | Built 2026-12-12 (`voice-call.md`, "Nemotron"), proved on the owner's recordings through the replay, never in a call; the owner's checks below |
 | Parked | 7 | Voices per session, and a receptionist | large | See its section |
 
 Sonnet stays the default model throughout (`docs/decisions.md`,
@@ -386,6 +386,45 @@ voice"). With the log open (`log stream --level debug --predicate
 7. With VoiceOver on the mic: its actions include "Language and Voice".
 8. Record This Call in a Dutch call: the events file's first line says
    `language=nl_NL recogniser=dictation`; send it with the log.
+
+**After languages, step 2: Nemotron** (built 2026-12-12, proved on the
+owner's recordings through the replay, never with a microphone;
+`voice-call.md`, "Nemotron"). With the log open (`log stream --level debug
+--predicate 'category == "voice-call"'`), in the order to try them:
+
+1. Settings, Voice, Hearing, Recogniser: Nemotron. A "Not downloaded" row
+   under it shows 620.9 MB and the licence link, like Supertonic's under
+   Engine, and nothing is fetched yet. Start a call: it hears with speech
+   recognition, the card says "Nemotron isn't ready yet", and nothing is
+   downloaded. End it.
+2. Download: a bar with megabytes; Cancel, then Download again goes on
+   from where it was; then Preparing, while Core ML sets the encoder up
+   (7 s in the replay the first time); then "Downloaded". It is in
+   the data folder's `voice-models/nemotron-labs-unified-asr`, and only
+   huggingface.co and its CDN were asked.
+3. Start a call: it starts at once with speech recognition, the start's
+   detail says "until Nemotron has loaded", the log says `call: nemotron
+   loaded in N` and the card "Hearing with Nemotron" at the first quiet
+   moment. Worth writing down: N (under a tenth of a second in the
+   replay once Core ML had set it up).
+4. Talk as in a real call: short answers ("yes", "no"), a long request, a
+   pause mid-thought. Turns end as soon as before, and the words on the
+   card are as right as speech recognition's, or better. At the end the
+   log's `nemotron: ... a word given back N s after its end, median` line
+   says whether it kept up: well under a second is; over one, it ran on
+   the CPU, and the call was late (`voice-call.md`, "On a Mac short of disk").
+5. Dutch from the mic's menu: still Nemotron (it hears Dutch), "Hearing
+   Dutch" within about a second of a quiet moment. Then the Dutch checks
+   of step 1 (stop, wake, "dat is het"), which were proved with dictation's
+   writing of them, not Nemotron's.
+6. Mute for a while and talk, then unmute and say something short: only
+   what came after the unmute reaches Claude.
+7. "Stop." while it speaks, and the wake phrase while asleep.
+8. With Supertonic 3 speaking too: replies as quick as with Apple's voice,
+   and no turn ending later (the two were measured together in a harness,
+   never in a call).
+9. Remove: the folder is in the Trash, the row says "Not downloaded", and
+   the next call hears with speech recognition and says so.
 
 ---
 

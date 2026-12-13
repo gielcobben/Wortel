@@ -5156,3 +5156,24 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   symbols as before. The package is still fetched and compiled, about 45 s
   of a release build, rather than a second project or a Debug-only
   package, which XcodeGen can't express without either.
+- **2026-12-12. A voice call can hear with NVIDIA's Nemotron, a third
+  recogniser, downloaded on a button of its own.** Speech recognition has
+  no Dutch and dictation is weak on technical words; Nemotron-Labs-Unified-ASR
+  0.6B hears 25 languages, Dutch among them, streams, and never rewrote a
+  word it had given in the research. It runs through FluidAudio, already
+  linked for Supertonic 3, at the same pin (0.18.7). Its model (620.9 MB,
+  OpenMDW-1.1) is fetched as Supertonic's is: never by choosing it, only on
+  the Download button under it, after its size and its licence. A call
+  never waits for it: it starts with Apple's recogniser and hands over to
+  Nemotron between turns once it has loaded, and until it is downloaded
+  it is Apple's, said on the card. A final is made by finishing and
+  resetting the model at the listener's `finalize`, with the samples
+  counted so none is lost or given twice, and by itself after 3 s decoded
+  past its last word. No hints: FluidAudio's vocabulary boosting needs an
+  English-only second model and a second pass at every turn's end.
+  Measured on the owner's seven recordings (`macos/docs/voice-call.md`):
+  turns end as soon as dictation's (1.16 s after the sound, median), a
+  word comes back 0.5 s after it is said, and it threw 3 speculations as
+  revised where speech recognition threw 28. It is a choice, not the
+  default: a 620 MB download, and on a Mac whose Neural Engine can't take
+  it (a full disk did that) it falls seconds behind.

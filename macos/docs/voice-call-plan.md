@@ -381,6 +381,27 @@ voice"). With the log open (`log stream --level debug --predicate
 3. Ask for something with a name said unclearly. It finds the near match
    or asks, and does not act on a name that matches nothing.
 
+**Codex and Pi sessions** (built 2026-12-12, not tried; in this order):
+
+1. Start Codex in a session in a small repository and call it. Say
+   "what's running here?": the voice says Codex, never Claude Code.
+2. Say "ask it to list the files in this folder and tell me which is the
+   biggest". It says it has sent it to Codex. While Codex works, say "what
+   is it doing?": the voice names a step ("reading ...", "running a
+   command") or what Codex has said so far, not "working" alone.
+3. When Codex finishes, the voice tells you its whole answer, not a
+   one-line summary. Ask "what did it say exactly?": the same answer.
+4. Say "what did I ask it earlier?": the voice reads back your request
+   from the conversation, without Codex's own notes about the folder.
+5. Quit Codex in that session and start Pi in it, still in the same call.
+   Say "is it still Codex?": the voice says Pi is running now. Repeat 2 to
+   4 with Pi; while Pi works, a step shows once Pi has asked for it.
+6. Say "call me back when it's done" to Pi on a longer request: it rings
+   at Pi's `done`, and the ring says "Pi finished".
+7. In a session running an agent that doesn't report (Gemini CLI, for
+   one), call and say "is it working?": the voice says its state isn't
+   known, never that it is idle, and that its progress can't be read.
+
 **A callback while background agents run** (built 2026-12-12, not tried):
 
 1. In a session whose Claude Code has a background agent running, give

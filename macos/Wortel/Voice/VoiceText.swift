@@ -3354,7 +3354,7 @@ enum VoiceText {
         return formatter.date(from: stamp)
     }
 
-    private static func cut(_ text: String) -> String {
+    static func cut(_ text: String) -> String {
         text.count > updateLimit ? String(text.prefix(updateLimit)) + "\n(cut here: the rest is in the terminal)" : text
     }
 }

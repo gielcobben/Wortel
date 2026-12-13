@@ -1846,6 +1846,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   Turn bar and a shorter hold on weak evidence were rejected: the model
   called every one of these endings incomplete, and the 9.7 s pause the
   hold exists for would be cut.
+- **2026-12-12. A voice call reads Codex's and Pi's own files as it reads
+  Claude Code's.** Their whole last answer, their progress while working
+  and their conversation come from Codex's rollout and Pi's session file,
+  found the way a finished turn's answer is and read as a tail off main.
+  Any other agent's progress and words are said to be unreadable, never
+  guessed.
 - **2026-12-12. A voice call names the session's agent, whichever it is.**
   The mind's state note, updates and tool answers say "Codex", "Pi" or
   "Claude Code" (`WelcomeModel.displayName`), read afresh each time, and

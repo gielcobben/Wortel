@@ -2190,9 +2190,41 @@ its state, so whether it is working or waiting for a message isn't known"
 working. Before this, such a session read "idle, waiting for a message"
 whatever it was doing.
 
+**Read from each agent's own files.** What the call reads of Claude
+Code's transcript it reads of Codex's rollout and Pi's session file too
+(`VoiceAgentReading.swift`, the layouts read on 2026-12-12 from Codex
+0.174.0 and Pi 0.82.1): the whole last answer at a turn's end and in
+`check_agent` (`lastCodexMessage`, `lastPiMessage`, cut to `updateLimit`
+as Claude Code's), what it has said so far this turn and its latest step
+while it works (`codexActivity`, `piActivity`), and `read_agent_session`
+in the same shape (`codexMessages`, `piMessages`). The file is found as a
+finished turn's answer is (`AgentConversation.Codex.file`,
+`AgentConversation.Pi.file`; Codex with no known id: the folder's newest
+rollout of the last twelve hours no other session owns), and its tail
+read off main.
+
+- **Codex** writes each step as it happens: its commentary is a message
+  (`phase` `commentary`), a command a `custom_tool_call` (`exec`) or an
+  older `function_call` (`exec_command`), and a finished one an
+  `item_completed` saying what kind it was (`parsed_cmd`: read, search,
+  list_files) or which files it changed. A turn runs from `task_started`.
+  What Codex adds as user messages itself (the folder's context,
+  AGENTS.md, an interruption, each in a tag of its own) is not the user's
+  and is left out.
+- **Pi** writes each message whole once it ends: a step shows once Pi has
+  asked for it, and a reply being written only once it is done. A turn
+  runs from the user's last message. A failed turn with no words is told
+  as Pi's error. A branch Pi left (`/tree`) is read as part of the line.
+- **Another agent** (OpenCode, Gemini CLI, and the rest): its state is
+  what it reports, and `check_agent` says "its progress can't be read",
+  or that its messages can't, rather than guessing; `read_agent_session`
+  says its conversation can't be read.
+
 **Claude Code only:** an answer given while background agents still run
-("An answer while background agents run", and its reading of the
-transcript's `turn_duration` line). Codex and Pi report no such state.
+("An answer while background agents run", its reading of the transcript's
+`turn_duration` line, and the callback's look on a `working` report).
+Codex and Pi have no background agents and say `done` at every turn's end
+(`docs/agent-signals.md`).
 
 ## What the session is told about a call (2026-12-12)
 

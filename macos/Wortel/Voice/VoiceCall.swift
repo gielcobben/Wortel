@@ -2319,7 +2319,7 @@ final class VoiceCall {
         await refreshActivity()
         let status = sessionState()
         let held = manager.answeredWhileHeld(session)
-        VoiceAudio.log.notice("status: check_agent called (busy \(session.isBusy, privacy: .public), last step \(self.activityAge(), privacy: .public) ago, background agents holding \(held?.pieces ?? 0, privacy: .public))")
+        VoiceAudio.log.notice("status: check_agent called (busy \(session.isBusy, privacy: .public), last step \(self.activityAge(), privacy: .public) ago, background agents holding \(held?.pieces ?? 0, privacy: .public), transcript ended with \(self.activity?.ended.map { String($0.agents) } ?? "none", privacy: .public) left)")
         // Codex's and Pi's own files are read as Claude Code's are; another
         // agent's progress and words are not known, and the answer says so.
         guard let agent = session.runningAgent, Self.readableAgents.contains(agent) else {

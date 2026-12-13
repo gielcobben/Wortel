@@ -71,6 +71,11 @@ final class VoiceCallback {
     /// announces (`look`), and those asked for one more look meanwhile.
     private var looking: Set<Session.ID> = []
     private var lookAgain: Set<Session.ID> = []
+    /// The transcripts heard being written (`VoiceTranscriptWatch`), one per
+    /// session with a callback armed or a call on, while its agent is
+    /// Claude Code (`watchTranscripts`).
+    private var watches: [Session.ID: VoiceTranscriptWatch] = [:]
+    private var resolving: Set<Session.ID> = []
     private var screensAsleep = false
     private var observers: [NSObjectProtocol] = []
 
@@ -82,6 +87,11 @@ final class VoiceCallback {
             },
             center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.screensAsleep = false }
+            },
+            // A call starting, ending or changing state: which transcripts
+            // are heard follows it.
+            NotificationCenter.default.addObserver(forName: VoiceCallNotice.changed, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.watchTranscripts() }
             },
         ]
     }
@@ -96,6 +106,7 @@ final class VoiceCallback {
         armed[session.id] = Armed(session: session, since: Date())
         VoiceAudio.log.notice("callback: armed")
         look(session, retry: false)
+        watchTranscripts()
     }
 
     /// "Call me back" called off: the user talked over the goodbye, and the
@@ -106,6 +117,7 @@ final class VoiceCallback {
         queue.removeAll { $0.session === session }
         guard armed.removeValue(forKey: session.id) != nil else { return }
         VoiceAudio.log.notice("callback: disarmed, the hang-up was called off")
+        watchTranscripts()
     }
 
     // MARK: An answer no report announces
@@ -134,6 +146,67 @@ final class VoiceCallback {
         let call = VoiceCall.current.flatMap { $0.state == .ended || $0.state == .ringing ? nil : $0 }
         guard armed[session.id] != nil || call?.sessionIs(session) == true else { return }
         look(session, retry: true)
+        // The agent may have just started, or moved to another
+        // conversation: the transcript to hear follows it.
+        watchTranscripts()
+    }
+
+    // MARK: Hearing the transcript
+
+    /// The sessions whose transcript is heard: those with a callback armed
+    /// and the one a call is on with, while Claude Code runs there. Every
+    /// other watch ends. Each burst of writes asks for one look
+    /// (`VoiceTranscriptWatch`), which closes the gap the reports leave: a
+    /// turn that never had words ends with no report at all.
+    private func watchTranscripts() {
+        let call = VoiceCall.current.flatMap { $0.state == .ended || $0.state == .ringing ? nil : $0 }
+        var wanted: [Session.ID: Session] = [:]
+        for entry in armed.values {
+            if let session = entry.session { wanted[session.id] = session }
+        }
+        if let session = call?.session { wanted[session.id] = session }
+        wanted = wanted.filter { $0.value.runningAgent == "claude" }
+        for id in Array(watches.keys) where wanted[id] == nil {
+            watches.removeValue(forKey: id)?.cancel()
+        }
+        for (id, session) in wanted where !resolving.contains(id) {
+            guard let conversation = session.liveConversationID,
+                  let cwd = session.runningCwd ?? session.cwd else {
+                watches.removeValue(forKey: id)?.cancel()
+                continue
+            }
+            resolving.insert(id)
+            Task {
+                let url = await Task.detached(priority: .utility) {
+                    AgentResumeStore.claudeTranscript(id: conversation, cwd: cwd)
+                }.value
+                resolving.remove(id)
+                hear(session, at: url)
+            }
+        }
+    }
+
+    /// Hear `session`'s transcript at `url`, unless it already is, or it is
+    /// no longer wanted.
+    private func hear(_ session: Session, at url: URL?) {
+        let id = session.id
+        let call = VoiceCall.current.flatMap { $0.state == .ended || $0.state == .ringing ? nil : $0 }
+        let wanted = (armed[id] != nil || call?.sessionIs(session) == true) && session.runningAgent == "claude"
+        guard wanted, let url else {
+            watches.removeValue(forKey: id)?.cancel()
+            return
+        }
+        if watches[id]?.url == url { return }
+        watches.removeValue(forKey: id)?.cancel()
+        watches[id] = VoiceTranscriptWatch(url: url, wrote: { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.look(session, retry: false)
+        }, replaced: { [weak self] in
+            guard let self else { return }
+            self.watches[id] = nil
+            self.watchTranscripts()
+        })
+        VoiceAudio.log.notice("callback: hearing the transcript of \(self.watches.count, privacy: .public) sessions")
     }
 
     /// The answer has landed while work it started goes on: a held `done`
@@ -161,7 +234,10 @@ final class VoiceCallback {
     private func look(_ session: Session, retry: Bool) {
         let id = session.id
         guard session.runningAgent == "claude" else { return }
-        if let entry = armed[id], !VoiceText.callbackArmed(since: entry.since, now: Date()) { armed[id] = nil }
+        if let entry = armed[id], !VoiceText.callbackArmed(since: entry.since, now: Date()) {
+            armed[id] = nil
+            watchTranscripts()
+        }
         guard !looking.contains(id) else {
             lookAgain.insert(id)
             return
@@ -200,7 +276,9 @@ final class VoiceCallback {
         return await Task.detached(priority: .utility) {
             guard let url = AgentResumeStore.claudeTranscript(id: conversation, cwd: cwd),
                   let data = ClaudeTranscriptTail.readTail(of: url) else { return (nil, nil) }
-            return (VoiceText.claudeActivity(data).ended, VoiceText.lastClaudeMessage(data))
+            // Mid-turn, as most writes are, the message isn't needed.
+            guard let ended = VoiceText.claudeActivity(data).ended else { return (nil, nil) }
+            return (ended, VoiceText.lastClaudeMessage(data))
         }.value
     }
 
@@ -208,6 +286,7 @@ final class VoiceCallback {
     /// The missed call's card is closed (a call starting takes its place;
     /// the phone keeps the red dot for another session's).
     func calling(_ session: Session) {
+        defer { watchTranscripts() }
         closeMissedCard()
         if missed?.session === session { missed = nil }
     }
@@ -232,7 +311,10 @@ final class VoiceCallback {
         self.manager = manager
         let since = armed[session.id]?.since
         let isArmed = since.map { VoiceText.callbackArmed(since: $0, now: Date()) } ?? false
-        if since != nil, !isArmed { armed[session.id] = nil }
+        if since != nil, !isArmed {
+            armed[session.id] = nil
+            watchTranscripts()
+        }
         let call = VoiceCall.current.flatMap { $0.state == .ended ? nil : $0 }
         let route = VoiceText.callbackRoute(
             armed: isArmed,
@@ -243,6 +325,7 @@ final class VoiceCallback {
             goodbyeToCallBack: call?.hangsUpToCallBack == true)
         guard route != .ignore else { return }
         armed[session.id] = nil
+        watchTranscripts()
         let incoming = VoiceIncoming(session: session, sessionName: session.name,
                                      agent: VoiceText.agentName(session.runningAgent), kind: kind, body: body)
         VoiceAudio.log.notice("callback: \(String(describing: route), privacy: .public)")

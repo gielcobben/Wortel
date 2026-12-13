@@ -1318,6 +1318,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
+- **2026-12-12. A voice call and an armed callback hear the transcript
+  being written.** A turn that never had words ends with no report at
+  all, and a live call missed one at 23:42. While a call is on with a
+  Claude Code session or a callback is armed for it, a file-system event
+  source on its transcript asks for one look per burst of writes: no
+  timer, no read until a write, ended with the call. It reads Claude
+  Code's undocumented `turn_duration` line, so it is the fallback for a
+  shell without the Stop hook, never the authority on busy or done.
 - **2026-12-12. An armed callback looks for its answer when a report
   comes, not on a timer.** "Call me back when it's done" never rang when
   the turn ended with a background agent still running: Claude Code

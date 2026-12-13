@@ -133,7 +133,9 @@ records did not change at those moments. Nothing is built on the missing
 words: a voice call and an armed callback take any root `working`, and any
 child record opening or clearing, as the cue to look in the transcript
 (`VoiceCallback.reportedWorking`, `docs/voice-call.md`), which narrows the
-silent turn's gap without closing it. Claude Code's
+silent turn's gap without closing it; a write to the transcript, heard by a
+file-system event source while a call or a callback needs it
+(`VoiceTranscriptWatch`), closes it. Claude Code's
 documented signal for this moment is its Stop hook's `background_tasks` field
 (https://code.claude.com/docs/en/hooks.md#stop-input), not used because
 nothing is installed into an agent (`docs/decisions.md`, 2026-11-19). The

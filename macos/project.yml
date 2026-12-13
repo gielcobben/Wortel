@@ -786,6 +786,8 @@ targets:
       - path: Wortel/Voice/VoiceText.swift
       # What a voice call reads of Codex's rollout and Pi's session file.
       - path: Wortel/Voice/VoiceAgentReading.swift
+      # Which file-system events end a transcript watch.
+      - path: Wortel/Voice/VoiceTranscriptWatch.swift
       # Where the speech is in a piece's samples, and the quiet around and
       # inside it cut to Apple's shape (Supertonic's pieces). A wrong cut is
       # a clipped consonant or a long gap, heard and not seen. Foundation only.

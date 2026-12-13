@@ -3434,9 +3434,17 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   end shows as the words being dropped (5 of 5 turns that had words),
   and a turn that never had words ends with no root report at all (1
   seen). The look on a record's change and the look at arming narrow
-  that gap but don't close it: such a turn rings at the next record's
-  change, or at the real `done`. A Stop hook is the signal meant for
-  this moment, and this the fallback for a session without it. It rings as for a finished turn when the
+  that gap but don't close it. A live call missed one at 23:42 (a
+  10 s reply with no tool step, one long background agent whose record
+  never changed). So the transcript is heard as well
+  (`VoiceTranscriptWatch`): while a call is on with a Claude Code session
+  or a callback is armed for it, a file-system event source on its
+  transcript (on main, `O_EVTONLY`, opened again when the file is replaced
+  or the conversation moves) asks for one look per burst of writes, by
+  the same one-at-a-time rule. No timer, and nothing read until a write.
+  It ends with the call or the callback. It reads the same undocumented
+  `turn_duration` line, as a fallback only: a Stop hook is the signal
+  meant for this moment. It rings as for a finished turn when the
   turn ended after the arming (the transcript's `turn_duration` line;
   `VoiceText.callbackAnswered`, 5 s of slack for a state a moment old).
   One look at a time per session; a report during a look asks for one

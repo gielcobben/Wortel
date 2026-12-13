@@ -2719,6 +2719,37 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.callbackLooksAgainAfter, 0.3)
     }
 
+    /// A transcript watch hears writes and ends when the file is replaced.
+    func testATranscriptWatchEndsWhenTheFileIsReplaced() {
+        XCTAssertFalse(VoiceTranscriptWatch.isReplaced([.write]))
+        XCTAssertFalse(VoiceTranscriptWatch.isReplaced([.write, .extend]))
+        XCTAssertTrue(VoiceTranscriptWatch.isReplaced([.rename]))
+        XCTAssertTrue(VoiceTranscriptWatch.isReplaced([.extend, .delete]))
+        XCTAssertTrue(VoiceTranscriptWatch.isReplaced([.revoke]))
+    }
+
+    /// A real file: an append is heard, a rename ends the watch.
+    @MainActor
+    func testATranscriptWatchHearsAWriteAndARename() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("t.jsonl")
+        try Data("{}\n".utf8).write(to: file)
+        let wrote = expectation(description: "wrote")
+        wrote.assertForOverFulfill = false
+        let replaced = expectation(description: "replaced")
+        let watch = try XCTUnwrap(VoiceTranscriptWatch(url: file, wrote: { wrote.fulfill() }, replaced: { replaced.fulfill() }))
+        let handle = try FileHandle(forWritingTo: file)
+        handle.seekToEndOfFile()
+        handle.write(Data("{\"type\":\"system\"}\n".utf8))
+        try handle.close()
+        wait(for: [wrote], timeout: 5)
+        try FileManager.default.moveItem(at: file, to: dir.appendingPathComponent("u.jsonl"))
+        wait(for: [replaced], timeout: 5)
+        watch.cancel()
+    }
+
     /// A callback rings for an answer no report announced: a turn that
     /// ended, or an answer held open, after it was armed, and not one that
     /// was already there.

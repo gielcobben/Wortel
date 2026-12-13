@@ -416,6 +416,10 @@ voice"). With the log open (`log stream --level debug --predicate
    agent, and wait. When the answer is written the voice tells you, once,
    unasked, that it answered and agents still run; when they finish it
    says only what is new.
+5. With a background agent still running from before, ask a question it
+   answers in words alone ("what branch are we on?", nothing to run): the
+   voice tells you its answer, unasked, within a second of it showing in
+   the terminal (the 23:42 case).
 
 **A quiet start and a quiet end** (built 2026-12-12, not tried):
 

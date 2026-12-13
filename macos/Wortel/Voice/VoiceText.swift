@@ -485,6 +485,52 @@ enum VoiceText {
         "te", "omdat", "want", "zodat", "als", "toen",
     ]
 
+    /// Of `continuing`, the words a sentence truly can't stop on: an
+    /// article or a possessive, "to", a conjunction that needs its clause,
+    /// a modal or "was" with nothing after, "I" and "we", a contraction
+    /// that opens a clause, a thinking sound. Only these hold a turn for
+    /// the user to go on (`smartTurnHold`, `endsMidSentence`).
+    ///
+    /// Left out, though a turn on them still gets the long pause: the ways
+    /// people hand a turn over sounding unfinished ("so", "but", "or",
+    /// "then", "like", "maybe", "also", "maar", "dus", "of"), and words a
+    /// finished sentence ends on often ("that", "this", "which", "het",
+    /// "dat", "die", a preposition left at the end: "where it comes
+    /// from", "what do you mean by that"). In the owner's call of
+    /// 2026-12-12 at 21:22 every hold the owner had to talk again to end,
+    /// or that ran its 12 s, ended on one of those ("I guess so", "when I
+    /// say so", "where it comes from", "what do you mean by that?"), while
+    /// over the day's recordings every hold that the user went on from by
+    /// themselves ended on one of these, a comma, or fillers alone.
+    private static let cannotEnd: Set<String> = [
+        "and", "because", "the", "a", "an", "to", "if", "is", "are", "was", "my", "your",
+        "um", "uh", "uhm", "eh", "ehm", "en", "de", "een", "van", "met",
+        "could", "would", "should", "can", "will", "must", "might", "may", "shall", "than",
+        "although", "unless", "until", "whether", "nor", "cause", "i", "we", "i'm", "we're",
+        "it's", "that's", "there's", "they're", "you're", "let's", "gonna", "wanna", "ik",
+        "wij", "te", "omdat", "want", "zodat", "als", "toen",
+    ]
+
+    /// Dutch verbs "ik" closes a hand-over with: "denk ik", "vind ik".
+    private static let closingVerbsBeforeIk: Set<String> = ["denk", "vind", "weet", "geloof", "hoop", "zeg", "bedoel"]
+
+    /// Whether `turn` stops where a sentence can't: on a word of
+    /// `cannotEnd`, after "and then" ("en dan"), or on a comma not after a
+    /// hand-over ("I guess so," is over). What a hold goes by, with Smart
+    /// Turn hearing it incomplete: "so" or "I guess" at the end is the
+    /// user handing the turn over, and the turn ends at the word rule's
+    /// pause, 1.5 s for "so", without the note that they trailed off.
+    static func endsMidSentence(_ turn: String) -> Bool {
+        let trimmed = turn.trimmingCharacters(in: .whitespacesAndNewlines)
+        let heard = words(trimmed)
+        guard let last = heard.last else { return false }
+        let before = heard.count > 1 ? heard[heard.count - 2] : ""
+        if last == "ik", closingVerbsBeforeIk.contains(before) { return false }
+        if ["then", "dan"].contains(last), ["and", "en"].contains(before) { return true }
+        if cannotEnd.contains(last) { return true }
+        return trimmed.hasSuffix(",") && !continuing.contains(last)
+    }
+
     // MARK: - Giving way
 
     /// How loud the voice plays while a sound over it is judged: a fifth

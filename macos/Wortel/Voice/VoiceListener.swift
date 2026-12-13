@@ -1799,7 +1799,10 @@ final class VoiceListener {
         judging?.started = started
         judging?.rule = rule
         judging?.policy = pause
-        judging?.wordsUnfinished = unfinished
+        // A hold goes by the words a sentence can't stop on, not every
+        // word the long pause is for: "so" or "I guess" at the end hands
+        // the turn over (2026-12-12, `VoiceText.endsMidSentence`).
+        judging?.wordsUnfinished = VoiceText.endsMidSentence(turn)
         judging?.policyAt = Date()
         return judging?.ends?.end
     }

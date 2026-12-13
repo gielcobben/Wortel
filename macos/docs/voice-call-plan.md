@@ -304,6 +304,10 @@ call's recording, not yet tried in a call). With Record This Call on:
    review of 2026-12-12: the first click used to do nothing).
 7. Put the call to sleep, then say "hey Claude, what's 2 plus 2": the
    mind gets the whole question, the number kept.
+8. End a few turns on "so", "I guess", "I guess so" and "where it comes
+   from": each is answered within about 2 s, and the card never says
+   "Waiting for you to go on". Then say "so I want to" and stop: that
+   one still waits.
 
 **An answer while background agents run** (built 2026-12-12, the rules
 tested, not yet tried in a call). With the log open: in a call, ask the

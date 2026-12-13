@@ -1818,6 +1818,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   day's six recordings: 2 turn ends newly called unfinished out of 77,
   both really unfinished. Dutch modals stay out, as Dutch sentences end
   on them.
+- **2026-12-12. A voice call holds a turn only on a word a sentence can't
+  stop on, not on "so".** In the owner's call at 21:22 every hold that
+  was wrong ended on a hand-over or a word finished sentences end on ("I
+  guess so", "where it comes from", "by that?"), and Smart Turn called
+  each incomplete, so the owner had to prod it or it ran its 12 s. Such
+  a turn now waits the long pause, 1.5 s, and is never held; articles,
+  "to", modals, "I", "we" and the like still hold for 12 s. Replayed over
+  the day's eight recordings: 18 holds to 12, the mid-sentence ones kept,
+  two the owner went on from after "this." and "So" lost. A lower Smart
+  Turn bar and a shorter hold on weak evidence were rejected: the model
+  called every one of these endings incomplete, and the 9.7 s pause the
+  hold exists for would be cut.
 - **2026-12-12. Nothing said while a voice call is muted or asleep is
   ever heard.** In the owner's fifth call a sentence said muted was sent
   to the mind when the card unmuted: recognition runs on for the wake

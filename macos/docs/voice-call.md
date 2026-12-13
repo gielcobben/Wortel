@@ -2394,6 +2394,48 @@ incomplete but ended in 0.7 to 1.5 s were finished sentences (one of them
 no words), so not holding them was right. All six recordings are English;
 the Dutch words are untested on a call.
 
+**"So" hands the turn over** (2026-12-12, the call at 21:22). The owner
+ends a turn on "so", "I guess so" or a word a sentence often ends on, and
+the call held it 12 s: "I guess so", "for example when I say so", "where
+it actually comes from", "what do you mean by that?". Smart Turn hears
+all of those incomplete (p 0.008 to 0.141), so the model is no help
+there. Each time the owner waited and then spoke again to prod it ("Why
+are you waiting", "you're waiting now", "Oh, is it waiting again?", "Why
+is it waiting on me?") 4.2 to 7.4 s after the close, and the one nobody
+prodded ran its 12 s and went with the note that they trailed off, which
+was false. Three more pauses before the recording began were prodded the
+same way (words unknown). Of the 23 held pauses in the log from 21:21 to
+21:28, 15 ended with the owner going on by themselves within 1.7 s.
+
+A hold now goes by a narrower list than the long pause does
+(`VoiceText.endsMidSentence`, `cannotEnd`): an article or a possessive,
+"to", "and", "because", "if", a modal, "is"/"are"/"was", "I", "we", a
+contraction that opens a clause, a thinking sound, "and then", their
+Dutch counterparts, and a comma that doesn't follow a hand-over. A turn
+that ends on a hand-over ("so", "but", "or", "then", "like", "maybe",
+"also", "dus", "maar") or on a word finished sentences end on ("that",
+"this", "which", a stranded preposition) still waits the long pause,
+1.5 s, but is never held, so it goes without the note. Phrases like "I
+guess", "I think", "you know", "or something", "and stuff", "anyway",
+"though", "right", "denk ik", "zeg maar", "of zo", "toch" end on words in
+neither list, so they end at 0.7 s as before. Smart Turn's bar is
+unchanged: on the day's recordings it called every turn that ended on one
+of these words incomplete, held or not, so a lower bar would change
+nothing, and a shorter hold on weaker evidence would have cut the 9.7 s
+pause the hold was built for.
+
+Replayed over the day's eight recordings, holds went from 18 to 12. All
+four in the call at 21:22 are gone, and in it no turn with words ends
+more than 1.99 s after its last sound (before, one ended 12.4 s after).
+The holds the rule was built for stay: "I want to" in the third call, "a
+note from the uh, I..." (9.7 s), "so I was thinking we could" and "I was
+thinking," in the fifth. Two holds the owner went on from by themselves
+are lost: "Yeah, this." (went on 3.8 s after the close) and "That's also
+weird. So" (6.5 s after); each now goes as a turn of its own after 1.5 s,
+and what follows is a new turn. Speaking again during a hold still joins
+the held turn ("I guess so. Why are you waiting"); only a closing phrase
+or a click sends it.
+
 - **What it hears.** `VoiceTurnDetector` keeps the last 12 s of what speech
   recognition is fed, in a ring made once: the feeder copies each buffer
   in on the audio thread right after the recorder has it, under a lock,

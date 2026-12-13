@@ -422,6 +422,24 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.fadeToPause, 0.03)
     }
 
+    /// Only a word a sentence can't stop on holds a turn; a hand-over that
+    /// sounds unfinished, or a word a sentence often ends on, doesn't
+    /// (2026-12-12, the owner's call at 21:22).
+    func testOnlyAWordASentenceCantStopOnHoldsATurn() {
+        for turn in ["So I want to", "a note from the uh, I", "but when I'm um", "So I was thinking we could.",
+                     "I said, I was thinking,", "and then", "Ik wil het in de", "En toen zei ik", "So I was"] {
+            XCTAssertTrue(VoiceText.endsMidSentence(turn), turn)
+        }
+        for turn in ["I guess so", "for example when I say so", "where it actually comes from",
+                     "What do you mean by that?", "I guess", "I think", "you know", "or something", "and stuff",
+                     "anyway", "it is fine though", "right", "but", "or", "I guess so,", "Dat is het", "Dat denk ik",
+                     "zeg maar", "of zo", "toch", "dus", "Is that right", ""] {
+            XCTAssertFalse(VoiceText.endsMidSentence(turn), turn)
+        }
+        // The hand-overs still get the long pause, never the hold.
+        XCTAssertEqual(VoiceText.pauseToEndTurn(after: "I guess so"), VoiceText.longTurnPause)
+    }
+
     /// A turn that stops mid-sentence waits longer for the rest.
     func testATurnThatStopsMidSentenceWaitsLonger() {
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "Can you run the tests?"), 0.7)

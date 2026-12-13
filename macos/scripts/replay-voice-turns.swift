@@ -491,7 +491,9 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     // shows (`VoiceListener.sendHeldTurn`), once per hold.
     listener.onHolding = { holding in
         let shown = replaySeconds()
-        notes.append((shown, "holding \(holding ? "shown" : "gone")"))
+        // With --words, the words it holds on, to sort the holds by how
+        // the turn stopped.
+        notes.append((shown, "holding \(holding ? "shown" : "gone")" + (holding && words ? ": \"\(listener.currentTurn)\"" : "")))
         guard holding, let after = clickHeldAfter else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + after) {
             MainActor.assumeIsolated {

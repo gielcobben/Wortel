@@ -126,6 +126,18 @@ enum ReportedStatus {
         return before?.answeredWhileHeld != true
     }
 
+    /// A report that says nothing by itself but may mean an answer has
+    /// landed: the program's own record saying `working`, repeats
+    /// included. Claude Code ends a turn that leaves background agents
+    /// running with one (no `done`; measured 2026-12-12), so a voice call
+    /// and an armed callback look in the transcript once on each
+    /// (`VoiceCallback.reportedWorking`). Never a replayed one: that is the
+    /// past.
+    static func asksForALook(_ report: ProgramStatusReport, replayed: Bool) -> Bool {
+        guard !replayed, case .status(let status) = report else { return false }
+        return status.id == nil && status.state == .working
+    }
+
     /// The longest a program's own line is shown at. It may send 2048 bytes;
     /// a banner holds a sentence.
     static let bannerLength = 180

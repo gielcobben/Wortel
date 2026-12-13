@@ -1318,15 +1318,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
-- **2026-12-12. An armed callback reads the transcript for its answer.**
-  "Call me back when it's done" never rang when the turn ended with a
-  background agent still running: Claude Code reports `working` there,
-  not `done`. Status is left alone (the sidebar is right that work goes
-  on); the callback, which exists only because the person asked for it,
-  looks every 3 s in the session's transcript for a turn that ended after
-  it was armed. Reading a file on a timer is otherwise not done here: it
-  is allowed because its cost belongs to one explicit request and ends
-  with it.
+- **2026-12-12. An armed callback looks for its answer when a report
+  comes, not on a timer.** "Call me back when it's done" never rang when
+  the turn ended with a background agent still running: Claude Code
+  reports `working` there, not `done`. Status is left alone (the sidebar
+  is right that work goes on). Each root `working` from a session with a
+  callback armed or a call on reads its transcript's tail once, and the
+  transcript's `turn_duration` line confirms the turn ended; a call on
+  with the session is told the answer then. A first version read the
+  file every 3 s while armed; the owner did not want a file read on a
+  timer, and the report comes 3 to 8 ms after the turn ends anyway.
+  Claude Code's Stop hook (`background_tasks`) would say it outright, but
+  nothing is installed into an agent (2026-11-19).
 - **2026-12-12. Asked to hang up, the voice hangs up, at once and without
   a goodbye.** The goodbye was there so a misheard "hang up" could be
   talked over. The owner, from a call: no goodbye, no "hanging up now",

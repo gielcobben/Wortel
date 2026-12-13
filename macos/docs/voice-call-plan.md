@@ -387,10 +387,14 @@ voice"). With the log open (`log stream --level debug --predicate
    it something that takes a minute and say "call me back when it's
    done". It says it will, and hangs up.
 2. When its answer is written, with the agent still running and the
-   sidebar still showing it working, Wortel rings within a few seconds.
-   Answer: the voice tells you what it said.
+   sidebar still showing it working, Wortel rings at once (within a
+   second). Answer: the voice tells you what it said.
 3. Say "call me back when it's done" over an answer that is already
    there: it does not ring at once, it rings when the next turn ends.
+4. Stay on the call instead: ask for something that starts a background
+   agent, and wait. When the answer is written the voice tells you, once,
+   unasked, that it answered and agents still run; when they finish it
+   says only what is new.
 
 **A quiet start and a quiet end** (built 2026-12-12, not tried):
 

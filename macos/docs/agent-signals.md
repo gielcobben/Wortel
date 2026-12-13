@@ -120,6 +120,23 @@ So three things no title or screen could tell are said outright: a turn that
 failed, a finished turn that is still waiting on its own background work, and
 why a program is blocked.
 
+**Claude Code's turn end with background agents still running**, measured on
+2026-12-12 with Claude Code 2.1.346 (the app's debug stream beside the
+session's transcript, twice): the answer is reported as the root's `working`
+with no `msg`, 3 and 8 ms after the transcript's `turn_duration` line (which
+carries `pendingBackgroundAgentCount`), following root `working` reports that
+had one; no `done` came, and none comes until that work has ended (the
+table). Child records did not change at that moment. Whether a `working`
+without words also comes in the middle of a turn was not seen either way, so
+nothing is built on the missing words: a voice call and an armed callback
+take any root `working` as the cue to look in the transcript
+(`VoiceCallback.reportedWorking`, `docs/voice-call.md`). Claude Code's
+documented signal for this moment is its Stop hook's `background_tasks` field
+(https://code.claude.com/docs/en/hooks.md#stop-input), not used because
+nothing is installed into an agent (`docs/decisions.md`, 2026-11-19). The
+transcript's `turn_duration` and `pendingBackgroundAgentCount` are Claude
+Code's own and may change; if they go, the callback rings at the real `done`.
+
 **How it is read.** libghostty ignores the sequence, and Wortel owns the pty,
 so `ProgramStatusWatch` reads it off the output on its way to the terminal
 (`ProgramSignalScanner`: outside a match it only looks for the next ESC). It

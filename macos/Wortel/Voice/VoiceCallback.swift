@@ -67,10 +67,10 @@ final class VoiceCallback {
         didSet { NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil) }
     }
     private weak var manager: SessionManager?
-    /// Looks for an answer no report announces, while anything is armed
-    /// (`lookForAnswers`), and the sessions whose transcript is being read.
-    private var watch: Timer?
+    /// The sessions whose transcript is being read for an answer no report
+    /// announces (`look`), and those asked for one more look meanwhile.
     private var looking: Set<Session.ID> = []
+    private var lookAgain: Set<Session.ID> = []
     private var screensAsleep = false
     private var observers: [NSObjectProtocol] = []
 
@@ -89,12 +89,13 @@ final class VoiceCallback {
     // MARK: Arming
 
     /// "Call me back": the next report from `session` rings, or its answer
-    /// found in its transcript when no report says so (`lookForAnswers`).
+    /// found in its transcript when a report says nothing (`look`). One
+    /// look now too: the turn may have ended a moment before.
     func arm(_ session: Session, manager: SessionManager? = nil) {
         if let manager { self.manager = manager }
         armed[session.id] = Armed(session: session, since: Date())
         VoiceAudio.log.notice("callback: armed")
-        watchArmed()
+        look(session, retry: false)
     }
 
     /// "Call me back" called off: the user talked over the goodbye, and the
@@ -105,65 +106,98 @@ final class VoiceCallback {
         queue.removeAll { $0.session === session }
         guard armed.removeValue(forKey: session.id) != nil else { return }
         VoiceAudio.log.notice("callback: disarmed, the hang-up was called off")
-        watchArmed()
     }
 
     // MARK: An answer no report announces
 
     /// Claude Code ends a turn that leaves a background agent running by
-    /// reporting itself `working`, not `done` (`VoiceText.ClaudeActivity`),
-    /// or its `done` is held open by a record of work still going
-    /// (`SessionManager.answeredWhileHeld`). Either way no report reaches
-    /// `reported`, and a callback armed for that turn never rang: the owner
-    /// was told "I'll call you back", the answer landed 40 seconds later,
-    /// and nothing happened (2026-12-12, 22:38). So while a callback is
-    /// armed, its session's transcript is read every few seconds, off main,
-    /// for a turn that ended after the arming. The cost is the armed
-    /// callback's, and stops with it.
-    private func watchArmed() {
-        if armed.isEmpty {
-            watch?.invalidate()
-            watch = nil
-        } else if watch == nil {
-            let timer = Timer(timeInterval: VoiceText.callbackLooksEvery, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.lookForAnswers() }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            watch = timer
+    /// reporting itself `working`, not `done` (measured 2026-12-12: a root
+    /// `working` without words, 3 to 8 ms after the transcript's
+    /// `turn_duration` line), or its `done` is held open by a record of
+    /// work still going (`SessionManager.answeredWhileHeld`). Neither
+    /// reaches `reported`, and a callback armed for that turn never rang:
+    /// the owner was told "I'll call you back", the answer landed 40
+    /// seconds later, and nothing happened (2026-12-12, 22:38).
+    ///
+    /// So the report is the trigger and the transcript confirms: each root
+    /// `working` from a session with a callback armed or a call on
+    /// (`ReportedStatus.asksForALook`) reads the tail of its transcript
+    /// once, off main. No timer: a `working` in the middle of a turn costs
+    /// one small read and rings nothing. Claude Code only: Codex and Pi say
+    /// `done` at every turn's end.
+    func reportedWorking(_ session: Session, manager: SessionManager) {
+        self.manager = manager
+        let call = VoiceCall.current.flatMap { $0.state == .ended || $0.state == .ringing ? nil : $0 }
+        guard armed[session.id] != nil || call?.sessionIs(session) == true else { return }
+        look(session, retry: true)
+    }
+
+    /// The answer has landed while work it started goes on: a held `done`
+    /// (`ReportedStatus.answersWhileHeld`). That is the answer the callback
+    /// was asked for, if it landed after the arming; the file is read only
+    /// for its words.
+    func answeredWhileHeld(_ session: Session, manager: SessionManager) {
+        self.manager = manager
+        guard let entry = armed[session.id], VoiceText.callbackArmed(since: entry.since, now: Date()) else { return }
+        let since = entry.since
+        Task {
+            let message = await Self.read(session).message
+            guard armed[session.id]?.since == since, let session = entry.session else { return }
+            VoiceAudio.log.notice("callback: answered while work goes on, from its report")
+            reported(session, kind: .turnDone, body: message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "",
+                     manager: manager)
         }
     }
 
-    private func lookForAnswers() {
-        let now = Date()
-        for (id, entry) in armed {
-            guard let session = entry.session, VoiceText.callbackArmed(since: entry.since, now: now) else {
-                armed[id] = nil
-                continue
-            }
-            guard let manager, session.runningAgent == "claude", !looking.contains(id),
-                  let conversation = session.liveConversationID,
-                  let cwd = session.runningCwd ?? session.cwd else { continue }
-            let since = entry.since
-            let held = manager.answeredWhileHeld(session)
-            looking.insert(id)
-            Task {
-                let found: (answered: Bool, message: String?) = await Task.detached(priority: .utility) {
-                    guard let url = AgentResumeStore.claudeTranscript(id: conversation, cwd: cwd),
-                          let data = ClaudeTranscriptTail.readTail(of: url) else { return (false, nil) }
-                    let answered = VoiceText.callbackAnswered(
-                        armedSince: since, turnEndedAt: VoiceText.claudeActivity(data).ended?.at,
-                        held: held != nil, heldSince: held?.since)
-                    return (answered, answered ? VoiceText.lastClaudeMessage(data) : nil)
-                }.value
-                looking.remove(id)
-                // Still the same arming: a report may have rung meanwhile.
-                guard found.answered, armed[id]?.since == since, let session = entry.session else { return }
-                VoiceAudio.log.notice("callback: an answer no report announced, found in the transcript")
-                let body = found.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? ""
-                reported(session, kind: .turnDone, body: body, manager: manager)
-            }
+    /// One read of `session`'s transcript: does the callback have its
+    /// answer, and is a call with it owed one? A look asked for while one
+    /// runs is one more after it. `retry`: a look that finds the turn still
+    /// running looks once more `callbackLooksAgainAfter` later, since the
+    /// report can beat the file by a few milliseconds.
+    private func look(_ session: Session, retry: Bool) {
+        let id = session.id
+        guard session.runningAgent == "claude" else { return }
+        if let entry = armed[id], !VoiceText.callbackArmed(since: entry.since, now: Date()) { armed[id] = nil }
+        guard !looking.contains(id) else {
+            lookAgain.insert(id)
+            return
         }
-        watchArmed()
+        looking.insert(id)
+        Task {
+            let found = await Self.read(session)
+            looking.remove(id)
+            defer {
+                if lookAgain.remove(id) != nil { look(session, retry: false) }
+            }
+            let ended = found.ended
+            let since = armed[id]?.since
+            let held = manager?.answeredWhileHeld(session)
+            if let call = VoiceCall.current, call.sessionIs(session), let ended {
+                call.answeredInTranscript(session, endedAt: ended.at, agents: ended.agents, message: found.message)
+            }
+            if retry, ended == nil {
+                try? await Task.sleep(for: .seconds(VoiceText.callbackLooksAgainAfter))
+                look(session, retry: false)
+                return
+            }
+            guard let since, armed[id]?.since == since, let manager,
+                  VoiceText.callbackAnswered(armedSince: since, turnEndedAt: ended?.at,
+                                             held: held != nil, heldSince: held?.since) else { return }
+            VoiceAudio.log.notice("callback: an answer no report announced, found in the transcript")
+            let body = found.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? ""
+            reported(session, kind: .turnDone, body: body, manager: manager)
+        }
+    }
+
+    /// The transcript's turn end and last message, read off main.
+    private static func read(_ session: Session) async -> (ended: (at: Date?, agents: Int)?, message: String?) {
+        guard let conversation = session.liveConversationID,
+              let cwd = session.runningCwd ?? session.cwd else { return (nil, nil) }
+        return await Task.detached(priority: .utility) {
+            guard let url = AgentResumeStore.claudeTranscript(id: conversation, cwd: cwd),
+                  let data = ClaudeTranscriptTail.readTail(of: url) else { return (nil, nil) }
+            return (VoiceText.claudeActivity(data).ended, VoiceText.lastClaudeMessage(data))
+        }.value
     }
 
     /// A call with `session` started by the user: its missed call is answered.
@@ -205,7 +239,6 @@ final class VoiceCallback {
             goodbyeToCallBack: call?.hangsUpToCallBack == true)
         guard route != .ignore else { return }
         armed[session.id] = nil
-        watchArmed()
         let incoming = VoiceIncoming(session: session, sessionName: session.name,
                                      agent: VoiceText.agentName(session.runningAgent), kind: kind, body: body)
         VoiceAudio.log.notice("callback: \(String(describing: route), privacy: .public)")

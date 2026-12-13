@@ -130,6 +130,9 @@ final class VoiceCall {
     /// agents ran (`answeredWhileHeld`), until its turn's end is reported:
     /// that same message is not told again.
     private var heldAnswerTold: String?
+    /// When this call began, so an answer found in the transcript is told
+    /// only if it landed during the call (`answeredInTranscript`).
+    private let began = Date()
     /// One more try at `deliverUpdates`, once the words of a sound can no
     /// longer be on their way.
     private var updateRetry: DispatchWorkItem?
@@ -1650,6 +1653,20 @@ final class VoiceCall {
             VoiceAudio.log.notice("update: answered while \(held.pieces, privacy: .public) background agents run, told (message \(message == nil ? "unread" : "read", privacy: .public))")
             queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: held.pieces))
         }
+    }
+
+    /// The same news, found in the transcript on a report that announces
+    /// nothing (`VoiceCallback.reportedWorking`): Claude Code reports a turn
+    /// that ends with background agents running as `working`, with no
+    /// `done` (measured 2026-12-12), so `answeredWhileHeld` never comes for
+    /// it. Told once, as that is: never the message already told.
+    func answeredInTranscript(_ reportingSession: Session, endedAt: Date?, agents: Int, message: String?) {
+        guard reportingSession === session, state != .ended, state != .ringing, VoiceSettings.announcesTurns,
+              VoiceText.tellsAnswerFound(endedAt: endedAt, agents: agents, callSince: began,
+                                         message: message, told: heldAnswerTold) else { return }
+        heldAnswerTold = message
+        VoiceAudio.log.notice("update: answered while \(agents, privacy: .public) background agents run, found in the transcript, told")
+        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents))
     }
 
     /// What the mind is told of a report.

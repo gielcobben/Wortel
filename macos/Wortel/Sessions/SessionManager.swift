@@ -4849,6 +4849,14 @@ final class SessionManager {
             after \(before?.effective?.state.rawValue ?? "nothing", privacy: .public) \
             id=\(id.uuidString, privacy: .public)
             """)
+        #if DEBUG
+        // A report that says nothing by itself, which may stand for an
+        // answer only the transcript shows (`VoiceCallback.reportedWorking`).
+        // Before repeats are dropped: Claude Code's turn end is one.
+        if #available(macOS 26.0, *), ReportedStatus.asksForALook(report, replayed: replayed) {
+            VoiceCallback.shared.reportedWorking(session, manager: self)
+        }
+        #endif
         let gone = report == .clear
         var after = before
         if gone {
@@ -4947,9 +4955,9 @@ final class SessionManager {
         #if DEBUG
         // The answer has landed while background agents run: news for a
         // voice call alone (`ReportedStatus.answersWhileHeld`).
-        if #available(macOS 26.0, *), let call = VoiceCall.current,
-           ReportedStatus.answersWhileHeld(from: before, to: after, replayed: replayed) {
-            call.answeredWhileHeld(session)
+        if #available(macOS 26.0, *), ReportedStatus.answersWhileHeld(from: before, to: after, replayed: replayed) {
+            VoiceCall.current?.answeredWhileHeld(session)
+            VoiceCallback.shared.answeredWhileHeld(session, manager: self)
         }
         #endif
         updateAgentActivityAssertion()

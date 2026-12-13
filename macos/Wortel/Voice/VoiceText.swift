@@ -3186,6 +3186,15 @@ enum VoiceText {
         return text
     }
 
+    /// Whether a live call is told an answer the transcript shows, found on
+    /// a report that announces nothing (`VoiceCall.answeredInTranscript`):
+    /// the turn ended with background agents still running, during this
+    /// call, and the message isn't the one already told.
+    static func tellsAnswerFound(endedAt: Date?, agents: Int, callSince: Date, message: String?, told: String?) -> Bool {
+        guard agents > 0, let endedAt, endedAt >= callSince.addingTimeInterval(-callbackAnswerSlack) else { return false }
+        return message == nil || message != told
+    }
+
     /// The `<session_state>` line while it is so, in place of "working":
     /// `ago` is how long since it answered, nil when not known (heard only
     /// in a replay).
@@ -3274,9 +3283,10 @@ enum VoiceText {
         now.timeIntervalSince(since) < callbackLasts
     }
 
-    /// How often an armed callback reads its session's transcript for an
-    /// answer no report announces (`VoiceCallback.lookForAnswers`).
-    static let callbackLooksEvery: TimeInterval = 3
+    /// A report can come a few milliseconds before the transcript line it
+    /// stands for: a look that finds the turn still running looks once more
+    /// this much later, then stops (`VoiceCallback.look`).
+    static let callbackLooksAgainAfter: TimeInterval = 0.3
     /// A turn that ended this long before the arming still counts: the
     /// voice said "I'll call you back" on a state a moment old.
     static let callbackAnswerSlack: TimeInterval = 5
@@ -3284,7 +3294,8 @@ enum VoiceText {
     /// Whether a callback armed at `armedSince` has its answer, with no
     /// report having said so: the transcript's turn ended after the arming
     /// (`ClaudeActivity.ended`), or the answer is held open by work still
-    /// going and landed after it. An answer that was already there when
+    /// going and landed after it. Asked when a report comes that rings
+    /// nothing by itself (`VoiceCallback.look`). An answer that was already there when
     /// the callback was asked for is not it: "call me back when it's done"
     /// said over a finished answer means the work still running, and that
     /// ends in a turn of its own.

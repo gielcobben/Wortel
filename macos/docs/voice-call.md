@@ -3276,19 +3276,38 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   Talking over the goodbye keeps the call, and the report is told in it.
 - **An answer no report announces rings too** (2026-12-12). Claude Code
   ends a turn that leaves a background agent running by reporting itself
-  `working`, not `done`, and a `done` can be held open by work still
-  going: neither reaches `reported`, so a callback armed for that turn
-  never rang (the owner, 22:38: "I'll call you back", the answer 40 s
-  later, nothing). While a callback is armed for a Claude Code session,
-  `VoiceCallback.lookForAnswers` reads the tail of its transcript every
-  3 s, off main, and rings as for a finished turn when the turn ended
-  after the arming (the transcript's `turn_duration` line), or an answer
-  held open landed after it (`VoiceText.callbackAnswered`; 5 s of slack
-  for a state a moment old). An answer already there when the callback
+  `working`, not `done` (`docs/agent-signals.md`), and a `done` can be
+  held open by work still going: neither reaches `reported`, so a
+  callback armed for that turn never rang (the owner, 22:38: "I'll call
+  you back", the answer 40 s later, nothing). The report is the trigger
+  and the transcript confirms; there is no timer. Each root `working`
+  from a Claude Code session with a callback armed or a call on
+  (`ReportedStatus.asksForALook`, tapped where every report is logged,
+  repeats included) has `VoiceCallback.look` read the tail of its
+  transcript once, off main. It rings as for a finished turn when the
+  turn ended after the arming (the transcript's `turn_duration` line;
+  `VoiceText.callbackAnswered`, 5 s of slack for a state a moment old).
+  One look at a time per session; a report during a look asks for one
+  more after it; a look that finds the turn still running looks once
+  more 0.3 s later (`callbackLooksAgainAfter`: the report comes 3 to 8 ms
+  after the line, and can beat the write), then stops. A `working` in the
+  middle of a turn costs one small read and rings nothing. There is one
+  look when the callback is armed, too, for a turn that ended just
+  before. A held `done` (`ReportedStatus.answersWhileHeld`) rings
+  straight from the report (`VoiceCallback.answeredWhileHeld`), reading
+  the file only for the words. An answer already there when the callback
   was asked for doesn't ring: "call me when it's done" then means the
-  work still running, which ends in a turn of its own. The reading stops
-  with the callback. Logged as `callback: an answer no report announced,
-  found in the transcript`. **Not checked**: a real ring from it.
+  work still running, which ends in a turn of its own. Logged as
+  `callback: an answer no report announced, found in the transcript` or
+  `callback: answered while work goes on, from its report`. The same look
+  tells a call on with the session, once, when the turn ended during the
+  call with agents still running (`VoiceCall.answeredInTranscript`,
+  `VoiceText.tellsAnswerFound`, `heldAnswerUpdate`; never the message
+  already told, `heldAnswerTold`), so the voice announces the answer when
+  it lands and not only when asked. If Claude Code drops `turn_duration`
+  or `pendingBackgroundAgentCount` (internal, not documented), nothing is
+  found and the callback rings at the real `done`. **Not checked**: a
+  real ring from it.
 - **What rings.** The session's next report, the same ones a call hears
   (`SessionManager.raiseReported`): a finished turn, a question or an
   approval, an error. A plain command finishing doesn't.

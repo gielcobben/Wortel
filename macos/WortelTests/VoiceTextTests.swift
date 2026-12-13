@@ -2686,6 +2686,35 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.callbackArmed(since: armed, now: armed.addingTimeInterval(7_200)))
     }
 
+    /// What makes a callback or a call look in the transcript: the
+    /// program's own `working`, repeats and words or none, never a record of
+    /// a piece of its work, never a replay. And what a call is then told:
+    /// an answer that landed during the call, with agents still running,
+    /// once.
+    func testAWorkingReportAsksForOneLook() {
+        let root = ProgramStatusReport.status(ProgramStatus(state: .working))
+        XCTAssertTrue(ReportedStatus.asksForALook(root, replayed: false))
+        XCTAssertFalse(ReportedStatus.asksForALook(root, replayed: true))
+        var piece = ProgramStatus(state: .working)
+        piece.id = "b4112lxa5"
+        XCTAssertFalse(ReportedStatus.asksForALook(.status(piece), replayed: false))
+        XCTAssertFalse(ReportedStatus.asksForALook(.status(ProgramStatus(state: .done)), replayed: false))
+        XCTAssertFalse(ReportedStatus.asksForALook(.clear, replayed: false))
+
+        let began = Date(timeIntervalSince1970: 1_000_000)
+        func tells(ended: TimeInterval?, agents: Int = 2, message: String? = "Done.", told: String? = nil) -> Bool {
+            VoiceText.tellsAnswerFound(endedAt: ended.map { began.addingTimeInterval($0) }, agents: agents,
+                                       callSince: began, message: message, told: told)
+        }
+        XCTAssertTrue(tells(ended: 30))
+        XCTAssertFalse(tells(ended: nil))
+        XCTAssertFalse(tells(ended: 30, agents: 0))
+        XCTAssertFalse(tells(ended: -600))
+        XCTAssertFalse(tells(ended: 30, told: "Done."))
+        XCTAssertTrue(tells(ended: 30, message: "Both agree.", told: "Done."))
+        XCTAssertEqual(VoiceText.callbackLooksAgainAfter, 0.3)
+    }
+
     /// A callback rings for an answer no report announced: a turn that
     /// ended, or an answer held open, after it was armed, and not one that
     /// was already there.

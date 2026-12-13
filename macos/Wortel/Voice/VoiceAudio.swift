@@ -620,6 +620,9 @@ final class VoiceAudio {
         builds += 1
         let build = builds
         liveBuild.withLock { $0 = build }
+        // A tone cut short is over: its completion mustn't stop the player
+        // again once the voice is back on it.
+        toneAlone = false
         player.stop()
         heldAtPause = nil
         let format = engine.inputNode.outputFormat(forBus: 0)
@@ -647,6 +650,11 @@ final class VoiceAudio {
     private func rebuild() throws {
         stopObserving()
         removeTaps()
+        // Stopped before it goes, so what it had scheduled calls back (a
+        // tone's completion says the voice is quiet again); a node let go
+        // playing may never call.
+        toneAlone = false
+        player.stop()
         engine.stop()
         engine = AVAudioEngine()
         player = AVAudioPlayerNode()

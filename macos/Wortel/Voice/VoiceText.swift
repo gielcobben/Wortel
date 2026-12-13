@@ -3979,7 +3979,9 @@ extension VoiceText {
     }
 
     /// One word of a pass: its text with its punctuation, where it lies,
-    /// and how sure the model was of its least sure token.
+    /// and how sure the model was of its least sure token with a letter or
+    /// digit: a full stop after "Stop" can be far less sure than the word,
+    /// and would make it look like sound (`parakeetHeard`).
     struct ParakeetWord: Equatable {
         var text: String
         let start: Double
@@ -4000,12 +4002,16 @@ extension VoiceText {
             let begins = words.isEmpty || token.text.hasPrefix(" ") || token.text.hasPrefix("\u{2581}")
             let text = begins ? token.text.trimmingCharacters(in: CharacterSet(charactersIn: " \u{2581}")) : token.text
             if begins {
-                words.append(ParakeetWord(text: text, start: token.start, end: token.end, confidence: token.confidence))
+                // A word begun with a mark alone is as sure as its letters.
+                words.append(ParakeetWord(text: text, start: token.start, end: token.end,
+                                          confidence: hasLetters(text) ? token.confidence : 1))
                 continue
             }
             words[words.count - 1].text += text
-            words[words.count - 1].confidence = min(words[words.count - 1].confidence, token.confidence)
-            if hasLetters(text) { words[words.count - 1].end = token.end }
+            if hasLetters(text) {
+                words[words.count - 1].confidence = min(words[words.count - 1].confidence, token.confidence)
+                words[words.count - 1].end = token.end
+            }
         }
         return words.filter { hasLetters($0.text) }
     }

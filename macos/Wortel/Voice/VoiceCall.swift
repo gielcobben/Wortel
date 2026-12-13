@@ -119,9 +119,10 @@ final class VoiceCall {
 
     // MARK: The call's two tones
 
-    /// The microphone came on for this call (`connect`): only such a call
-    /// has a hang-up tone. A ring declined or missed, or a call that failed
-    /// before it heard anything, never opened, and closes without one.
+    /// The call's engine started (`connect`). Only one whose microphone
+    /// then gave a buffer has a hang-up tone (`hangUpTone`). A ring declined
+    /// or missed, or a call that failed before it heard anything, never
+    /// opened, and closes without one.
     private var connected = false
     /// The ready tone has had its one chance this call: played, or passed
     /// over. Never again: not at a wake, a recogniser taking over, or a
@@ -180,6 +181,10 @@ final class VoiceCall {
     private func hangUpTone() {
         guard connected else { return }
         connected = false
+        guard audio.micBuffers.withLock({ $0 }) > 0 else {
+            VoiceAudio.log.notice("call: no sound ever came from the microphone, no hang-up tone")
+            return
+        }
         let player = try? AVAudioPlayer(data: VoiceText.wav(VoiceText.callToneSamples(.hangUp, rate: 44_100)))
         Self.hangUpPlayer = player
         player?.play()
@@ -675,6 +680,10 @@ final class VoiceCall {
             statusBeforeSwitch = panel.model.status.flatMap { $0.timed ? nil : ($0, state) }
             speaker?.cut()
             listener.cut()
+            // Audible as the voice really is: a ready tone cut by the
+            // change may never say it ended, and the first words after
+            // it would be judged as said over the voice.
+            listener.setVoiceAudible(speaker?.isAudible ?? false)
             panel.status(Self.switchingLabel, detail: "The microphone or speakers changed.")
         case .microphoneBack:
             // Listening carries on at once; the voice waits for the device

@@ -665,14 +665,14 @@ owner's recordings through the replay, never with a microphone;
    after is heard right.
 4. Short answers ("yes", "no", "okay"), a long request, a pause
    mid-thought. The words should be the best of the four, and turns end
-   about as soon as with Nemotron (1.15 s after the last sound in the
+   about as soon as with Nemotron (1.17 s after the last sound in the
    replay, Nemotron 1.07). At the end the log's `parakeet: N reads, ...`
    line: a word given back about 0.35 s after its end, reading about a
    quarter of the audio's time, under half a second waiting after a read.
 5. While it speaks, stay silent through a long reply: no turn of its own
    from the voice's echo (a "yeah" or "okay" nobody said), and the voice
    is never cut off. This is the one to watch: in the replay Parakeet
-   heard words under the voice that would have stopped it 26 times in
+   heard words under the voice that would have stopped it 24 times in
    seven recordings, Nemotron 3, and only a call says how many of them
    the echo test drops (`echo: dropped` and `barge-in:` lines). Then a real "yeah" over it: kept as a nod, the voice
    carries on. Then "stop": it stops.

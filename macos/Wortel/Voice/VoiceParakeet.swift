@@ -95,6 +95,8 @@ final class ParakeetRecogniser: VoiceRecogniser {
     static var lastSummary: String?
     /// For the replay: each result as it is handed on, with its words.
     static var watch: ((VoiceRecognised, [VoiceText.ParakeetWord]) -> Void)?
+    /// The replay's: every read's tokens, as the model gave them.
+    static var tokenWatch: (([VoiceText.ParakeetToken]) -> Void)?
 
     func prepare(locale: Locale, hints: [String], downloading: @escaping () -> Void) async throws -> (locale: Locale, format: AVAudioFormat) {
         guard kind.hearsLanguage(of: locale) else {
@@ -199,9 +201,15 @@ final class ParakeetRecogniser: VoiceRecogniser {
                 hand(isFinal: false)
             }
             if read.words.isEmpty, !lastGuess.isEmpty {
-                // Words shown, then read away: the stretch ends with no
-                // words, so the guess doesn't stand.
-                await finishStretch(why: "own")
+                // Words shown, then read away: an empty final, so the guess
+                // doesn't stand, but the audio stays as after any read with
+                // no words (its last second, read again whole next time): a
+                // word read away early, "Hang" under the floor for a read,
+                // comes back once the model is surer of it.
+                if forgetAt == nil { hand(isFinal: true) }
+                finals.own += 1
+                drop(VoiceText.parakeetDrop(count: stretch.count, hasWords: false, rate: Self.rate))
+                newStretch(read: 0)
             } else if VoiceText.makesOwnFinal(lastWordEnd: read.words.last?.end, decodedThrough: Double(read.samples) / Self.rate) {
                 await finishStretch(why: "own")
             } else {
@@ -239,6 +247,7 @@ final class ParakeetRecogniser: VoiceRecogniser {
         let tokens = (result.tokenTimings ?? []).map {
             VoiceText.ParakeetToken(text: $0.token, start: $0.startTime, end: $0.endTime, confidence: Double($0.confidence))
         }
+        Self.tokenWatch?(tokens)
         let words = VoiceText.parakeetHeard(VoiceText.parakeetWords(tokens))
         let heard = Double(covered) / Self.rate
         for word in words.dropFirst(read.words.count) { behind.append(heard - word.end + took) }

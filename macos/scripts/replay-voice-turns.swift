@@ -459,6 +459,26 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     // --results: what the call is told of the words, and Parakeet's results.
     var results: [String] = []
     if resultsFile != nil {
+        // How often a punctuation mark is less sure than 0.4, and how
+        // often counting it would have made a read of one or two words
+        // into no words (`VoiceText.parakeetWords`): counts only.
+        ParakeetRecogniser.tokenWatch = { tokens in
+            func letters(_ text: String) -> Bool { text.contains { $0.isLetter || $0.isNumber } }
+            var all: [Double] = []
+            for token in tokens {
+                let begins = all.isEmpty || token.text.hasPrefix(" ") || token.text.hasPrefix("\u{2581}")
+                if !letters(token.text) {
+                    punctuation.marks += 1
+                    if token.confidence < VoiceText.parakeetLeastSure { punctuation.unsure += 1 }
+                }
+                if begins { all.append(token.confidence) } else { all[all.count - 1] = min(all[all.count - 1], token.confidence) }
+            }
+            let words = VoiceText.parakeetWords(tokens)
+            if all.count == words.count, (1...2).contains(words.count),
+               all.allSatisfy({ $0 < VoiceText.parakeetLeastSure }), !VoiceText.parakeetHeard(words).isEmpty {
+                punctuation.saved += 1
+            }
+        }
         ParakeetRecogniser.watch = { result, heard in
             let least = heard.map(\.confidence).min() ?? 0
             let mean = heard.isEmpty ? 0 : heard.map(\.confidence).reduce(0, +) / Double(heard.count)
@@ -822,6 +842,9 @@ func replaySeconds() -> Double {
 }
 /// --click-held: seconds after the waiting line shows that it is clicked.
 nonisolated(unsafe) var clickHeldAfter: Double?
+/// Parakeet's punctuation marks over a replay (`tokenWatch`).
+nonisolated(unsafe) var punctuation = (marks: 0, unsure: 0, saved: 0)
+
 /// --results: where the words and Parakeet's results are written.
 nonisolated(unsafe) var resultsFile: URL?
 
@@ -922,6 +945,9 @@ enum ReplayVoiceTurns {
         report(result, events: events, length: length, marks: marks, rules: rules)
         if let summary = NemotronRecogniser.lastSummary { print("\nNemotron: " + summary + ".") }
         if let summary = ParakeetRecogniser.lastSummary { print("\nParakeet: " + summary + ".") }
+        if punctuation.marks > 0 {
+            print("Parakeet's marks: \(punctuation.marks) in its reads, \(punctuation.unsure) of them under \(VoiceText.parakeetLeastSure); \(punctuation.saved) reads of one or two words that counting them would have made no words.")
+        }
         exit(0)
     }
 }

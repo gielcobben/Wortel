@@ -5422,8 +5422,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   for; and over the voice's echo and in quiet it writes a word or two at
   a time, so a read of one or two words none surer than 0.4 is no words.
   On 55 short real turns that drops 4, all heard wrong anyway; in the
-  replay it took turns with no sound of the user's from 220 to 57. Still
+  replay it took turns with no sound of the user's from 220 to 57 (85
+  once a word's punctuation no longer counted against it and a word read
+  away for one read could come back, review of 2026-12-13). Still
   open: it hears much more under the voice than Nemotron (words that
-  would stop the voice 26 times in the seven recordings, Nemotron 3), and
+  would stop the voice 24 to 26 times in the seven recordings, Nemotron 3), and
   how much of that the call's echo test removes is known only from a
   call. It is a choice, not the default.

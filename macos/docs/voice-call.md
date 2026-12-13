@@ -1568,7 +1568,13 @@ again, so the first reply starts on a clock at 0 as before; if the voice
 were to start in the 0.29 s, it plays on after the tone.
 
 It plays once a call. A wake, a recogniser taking over and a change of
-device go nowhere near `connect`, so they never play it again. A call
+device go nowhere near `connect`, so they never play it again. A change
+of device while it plays cuts it: the player is stopped before a rebuild
+lets it go (stopped, it calls back; let go playing it may never), and the
+switch's start sets the voice as audible only if the voice really is
+(`VoiceSpeaker.isAudible`), so a tone that never said it ended can't
+leave the first words after it judged as said over the voice (review of
+2026-12-13). A call
 Wortel rings, or one that returns a missed call or is switched to
 (`incoming`), has no ready tone: it opens by saying what happened, which
 says the same at once, and the tone would only put the voice later. A
@@ -1582,7 +1588,9 @@ here" is), after the tone and with the microphone already listening.
 
 **Hang-up.** After `audio.stop()` in `end` and `fail`, the engine let go:
 a plain `AVAudioPlayer` on the default output (the ring's way), kept in a
-static until it has played. Every end of a call whose microphone came on:
+static until it has played. Every end of a call whose microphone came on
+(gave its first buffer, the ready tone's test too; until the review of
+2026-12-13 an engine that started was enough):
 "hang up" in words (the mind's `end_call`), the card's button, the menu
 bar, a failure (a change of device given up). Not for a ring declined or
 missed, or a call that failed before its microphone came on: those never
@@ -3704,6 +3712,11 @@ next sample starts a new stretch. Its own final is Nemotron's: 3 s read
 past its last word (`VoiceText.ownFinalGap`). A read with no words keeps
 only the last second (`VoiceText.parakeetKeepsBeforeWords`), so quiet
 isn't read again and again and a word just begun is read whole. A
+guess the next read takes away again is answered with an empty final, so
+it doesn't stand, and the stretch keeps its last second the same way,
+read again whole: until the review of 2026-12-13 the whole stretch went,
+so a word read away for one read ("Hang" under the floor below) never
+came back when the model was surer of it. A
 `forget(before:)` drops what came before its point and starts afresh
 there. Reads shorter than 0.3 s are padded with silence, as the model
 needs.
@@ -3711,14 +3724,19 @@ needs.
 **Where its words are.** A word ends at its last letter or digit, not at
 the end of a punctuation token after it, which runs to the end of the
 audio read: "Yeah." read at the end of a stretch ended seconds after the
-word did (`VoiceText.parakeetWords`).
+word did (`VoiceText.parakeetWords`). How sure it is of a word is its
+least sure token with a letter or digit: the punctuation after it can be
+far less sure ("Stop" 0.92, its full stop 0.31), and counted, it made a
+"Stop." look like sound to the floor below. In the seven recordings'
+replay, 318 of 8,160 marks in its reads were under 0.4, and 64 reads of
+one or two words would have been no words for a mark alone.
 
 **What changes after it is shown.** Read again, a word can change: in the
 research 15% of words changed after they first showed, and in the
-replays below 590 of 1,714 of Parakeet's guesses changed a word already
+replays below 615 of 1,818 of Parakeet's guesses changed a word already
 shown. Every rule that acts on a guess reads it as it reads Apple's,
 whose guesses change too: a speculation is thrown away when the words
-differ (36 thrown as revised, against Nemotron's
+differ (45 thrown as revised, against Nemotron's
 4 and speech recognition's 28), a stop over the voice needs the gate open or a final
 with the gate shut (`VoiceText.ungatedStop` keeps a guess waiting), the
 wake phrase is looked for in finals only, and nods and the words that
@@ -3740,6 +3758,13 @@ harness, each heard alone from 1 s before): 4 turns lose every word, all
 (below), turns with no sound of the user's went from 178 over the voice
 and 42 in quiet to 54 and 3, and turns ended 1.15 s after the last
 sound (median) instead of 1.54: those guesses had held the pause open.
+The review of 2026-12-13 made two words count that the floor had wrongly
+taken (a mark's doubt, and a word read away for one read), and they cost
+some of that back: 72 and 13, turns ending 1.17 s after (2.81 s at the
+90th, from 2.05). At most 13 of them began within a second of a read
+taken away, so most of the rise is words no longer doubted for their
+mark. 0.4 was chosen with the marks counted; it has not been chosen
+again without them.
 
 **Language.** Parakeet tells which of its languages is spoken itself. The
 `Language` FluidAudio takes only says which script its words may be
@@ -3767,8 +3792,8 @@ same three tries.
 **Keeping up.** The same rule as Nemotron's, the same code (`VoiceKeepUp`):
 the audio waiting in the feed after each read, more than 2 s at every
 read for 5 s and it ends, "Parakeet fell behind" on the card. In the
-replays a read took 58 to 75 ms (median, per recording), reading took 24
-to 30% of the audio's time, and at most 0.5 s of audio waited after a
+replays a read took 65 to 80 ms (median, per recording), reading took 25
+to 31% of the audio's time, and at most 0.5 s of audio waited after a
 read.
 
 **A call with it** is as with Nemotron: the call starts with Apple's,
@@ -3786,15 +3811,17 @@ count what the call's echo test would mostly drop):
 
 | | Nemotron | Parakeet, no floor | Parakeet |
 | --- | --- | --- | --- |
-| Turns with the user's sound (their words) | 95 (1196) | 95 (2543) | 87 (2324) |
-| Their end after the last sound, median and 90th | 1.07 s, 1.83 s | 1.54 s, 2.57 s | 1.15 s, 2.05 s |
-| Turns with no sound of the user's: over the voice, in quiet | 1, 0 | 178, 42 | 54, 3 |
-| Speculations kept, thrown as revised, thrown as the user went on | 74, 4, 12 | 44, 50, 12 | 53, 36, 6 |
-| Words over the voice that would stop it: gate open, gate shut | 1, 2 | 25, 10 | 21, 5 |
-| A word given back after its end, median per recording | 0.49 to 0.52 s | 0.22 to 0.44 s | 0.34 to 0.40 s |
-| Its share of the audio's time | 20 to 21% | 20 to 27% | 24 to 30% |
+| Turns with the user's sound (their words) | 95 (1196) | 95 (2543) | 88 (2552) |
+| Their end after the last sound, median and 90th | 1.07 s, 1.83 s | 1.54 s, 2.57 s | 1.17 s, 2.81 s |
+| Turns with no sound of the user's: over the voice, in quiet | 1, 0 | 178, 42 | 72, 13 |
+| Speculations kept, thrown as revised, thrown as the user went on | 74, 4, 12 | 44, 50, 12 | 48, 45, 6 |
+| Words over the voice that would stop it: gate open, gate shut | 1, 2 | 25, 10 | 20, 4 |
+| A word given back after its end, median per recording | 0.49 to 0.52 s | 0.22 to 0.44 s | 0.36 to 0.47 s |
+| Its share of the audio's time | 20 to 21% | 20 to 27% | 25 to 31% |
 
-The last column ran after Smart Turn began deciding the pauses it is
+The last column is after the review of 2026-12-13 (with the floor alone
+it was 87 turns (2324 words), 1.15 s and 2.05 s, 54 and 3, 53, 36 and 6,
+21 and 5). It ran after Smart Turn began deciding the pauses it is
 sure of ("Smart Turn decides the unsure pauses", above), which only ever
 makes a pause longer; the other two before it. Parakeet hears far more
 under the voice than Nemotron does: words in sound too quiet to open the

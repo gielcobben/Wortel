@@ -3228,6 +3228,13 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.parakeetWords([token("Yeah", 0.1, 0.3), token(".", 0.3, 2.0)]).first?.end, 0.3)
         XCTAssertTrue(VoiceText.parakeetWords([]).isEmpty)
         XCTAssertTrue(VoiceText.parakeetWords([token(".", 0, 1)]).isEmpty)
+        // A mark less sure than its word doesn't make the word unsure: a
+        // "Stop." whose full stop the model doubts still counts.
+        let stop = VoiceText.parakeetWords([token("\u{2581}Stop", 0.2, 0.5, 0.92), token(".", 0.5, 2.0, 0.31)])
+        XCTAssertEqual(stop.map(\.text), ["Stop."])
+        XCTAssertEqual(stop.first?.confidence, 0.92)
+        XCTAssertEqual(VoiceText.parakeetHeard(stop).count, 1)
+        XCTAssertEqual(VoiceText.parakeetWords([token("\u{2581}\u{BF}", 0.1, 0.2, 0.2), token("Qu\u{E9}", 0.2, 0.4, 0.7)]).first?.confidence, 0.7)
     }
 
     /// Parakeet is told the script of the call's language: plain Latin for

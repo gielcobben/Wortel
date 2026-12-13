@@ -797,6 +797,11 @@ targets:
       # of random calls. A state that never clears is a call stuck on
       # Thinking or muted for good. Foundation and VoiceText only.
       - path: Wortel/Voice/VoiceCallCore.swift
+      # The core run beside the call (shadow mode): what the two are
+      # compared on, where each event comes from, the log's bookkeeping, and
+      # the adapter itself. A wrong comparison is a call judged by noise.
+      - path: Wortel/Voice/VoiceCallShadowBook.swift
+      - path: Wortel/Voice/VoiceCallShadow.swift
       # A session's ten ports. A block handed out twice, or one that moves
       # between launches, is two dev servers fighting over a port with nothing
       # on screen saying why. Foundation and Darwin only.

@@ -123,6 +123,10 @@ final class VoiceCallback {
         watchTranscripts()
     }
 
+    /// Whether a call-back is armed for `session`: read by the voice call's
+    /// shadow core only (`VoiceCallShadow`).
+    func isArmed(_ session: Session) -> Bool { armed[session.id] != nil }
+
     /// "Call me back" called off: the user talked over the goodbye, and the
     /// call stays open. Nothing rings for `session` when it later ends.
     func disarm(_ session: Session) {

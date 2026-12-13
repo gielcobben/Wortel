@@ -5508,3 +5508,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   promised), and a goodbye cut by an error line still hangs up once the
   line has played. `macos/docs/voice-call.md`, "The call's core"; the map
   it was built from is `macos/docs/voice-call-states.md`.
+- **2026-12-13. The voice call's core shadows the call before it drives
+  it.** `VoiceCall` feeds `VoiceCallCore` the events it handles, at the
+  place it handles them, applies none of the core's effects, and logs in
+  fixed words where the two disagree for more than a second, the core's
+  broken invariants, and a summary at each call's end, also into the
+  recording's events. Real calls judge the core this way before any
+  decision is handed to it, and a disagreement can never change the call.
+  The second's grace is because the core decides at once what the call
+  decides on timers of its own; shorter, every sound's judgement would be a
+  line. `macos/docs/voice-call.md`, "The core in shadow"; the wiring is
+  section 7 of `macos/docs/voice-call-states.md`.

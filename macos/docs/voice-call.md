@@ -4079,11 +4079,11 @@ the end of an unrelated reply, an update never told. `VoiceCallCore`
 decisions those states live in, as one value type that can be run against
 any sequence of events.
 
-**It doesn't drive the call yet.** `VoiceCall` is untouched and decides
-everything itself. The next steps run the core beside it, comparing the two
-after every handler and logging where they differ, then hand the decisions
-over one area at a time: the quiet, the reply's lifecycle, the updates, the
-end.
+**It doesn't drive the call yet: it shadows it** (below, "The core in
+shadow"). `VoiceCall` decides everything itself and feeds the core the same
+events; the log says where the two differ. Once real calls have judged it,
+the decisions are handed over one area at a time: the quiet, the reply's
+lifecycle, the updates, the end.
 
 **What it holds.** The phase (ringing, starting, listening, thinking,
 speaking, muted or asleep, ended), the reply in progress (its id, whether it
@@ -4099,29 +4099,34 @@ Time is passed in, and a deadline fires as an event when the caller's clock
 reaches it. Every reply has an id, and an event about another one (a late
 result of an interrupted turn) is ignored.
 
-**What it does differently from `VoiceCall` today.** Each is pinned by a
-test named for it:
+**What it does.** `VoiceCall` has caught up with most of it since the core
+was built (a694232c, d14fce27, 9023e38e), and each is pinned by a test named
+for it:
 
-- A reply that hears nothing from the mind or the voice for 30 s is given
-  up, and the voice says it is taking too long (S4, S5). There is no such
-  line in `VoiceText` yet; the step that hands the reply over adds it.
 - Muted for a reply, no sound, word or device touches the reply, and any end
   of it (its finish, an error, the watchdog) leaves the call muted (S1, and
-  two of the five). As `VoiceCall` since a694232c: the turn being kept at
-  a mute has 1.5 s to be handed on (`VoiceText.mutedTurnDeadline`), then
-  the call is muted without it; one that isn't a turn to answer (no words,
-  fillers, a nod over the reply) starts no reply; an error while the turn
-  is ending mutes at once.
+  two of the five). The turn being kept at a mute has 1.5 s to be handed on
+  (`VoiceText.mutedTurnDeadline`), then the call is muted without it; one
+  that isn't a turn to answer (no words, fillers, a nod over the reply)
+  starts no reply; an error while the turn is ending mutes at once.
 - The hang-up or mute a reply asked for belongs to that reply: taken back,
-  talked over, or stopped any way but its finish, it goes, and a call-back
-  is disarmed with it (S7). Unmuting during a muted reply calls off only the
-  mute, not a call-back the reply asked for. A mute or the moon during a
-  call-back's goodbye doesn't call it off either (the owner, 2026-12-13;
-  `VoiceCall` still does): the goodbye is cut and the call ends to ring
-  back, and so does an error during a muted reply that armed one.
+  talked over (its own error line too), or stopped any way but its finish,
+  it goes, and a call-back is disarmed with it (S7). Unmuting during a muted
+  reply calls off only the mute, not a call-back the reply asked for. A mute
+  or the moon while a call-back's goodbye is owed hangs up at once, the
+  call-back kept armed (`VoiceText.pressHangsUpForCallBack`), words in hand
+  or not; so does a mind error during a muted reply that armed one
+  (`VoiceText.mutedErrorHangsUp`).
 - Updates are looked at after every event: told as soon as the call is idle
-  and nothing could still be the user's words (S2, S3).
+  and nothing could still be the user's words (S2, S3), and held while muted
+  for a reply. A call-back holds them for its opening and tells them with
+  it, in one message.
 - A mute or sleep clears "you cut in" (S6); the end clears everything.
+
+Where the core still differs from `VoiceCall`, and its shadow will say so:
+a reply that hears nothing from the mind or the voice for 30 s is given up,
+and the voice says it is taking too long (S4, S5). There is no such line in
+`VoiceText` yet; the step that hands the reply over adds it.
 
 **The tests** (`WortelTests/VoiceCallCoreTests.swift`): each event in each
 state (one test per state, 142 cells), one test per past bug by
@@ -4160,13 +4165,90 @@ test caught each within the first 861 seeds (5 at the quickest), and the
 named test failed too.
 
 **Decided by the owner (2026-12-13).** A mute or the moon during a
-call-back's goodbye keeps the call-back (above). A goodbye cut by an error
-line still hangs up once the line has played, as today; talked over, the
-core calls it off with the line.
+call-back's goodbye hangs up at once and keeps the call-back. A goodbye cut
+by an error line still hangs up once the line has played; talked over, it is
+called off with the line. An error during a muted reply that armed a
+call-back ends the call to ring back.
 
 `voice-call-states.md` has the map the core was built from: every state
 variable, the events, what each does in each state, the invariants and the
-suspects, as `VoiceCall` was at 6402f2d5.
+suspects, as `VoiceCall` was at 6402f2d5, with what has been fixed since.
+
+### The core in shadow (2026-12-13)
+
+`VoiceCallShadow` (`Wortel/Voice/VoiceCallShadow.swift`) runs a core beside
+every call, deciding nothing. Each place in `VoiceCall` that handles one of
+its events feeds the core the same event, judged as the handler judged it
+(the table is section 7 of `voice-call-states.md`, and a test checks it
+against the code). The core's effects are read only for the reply ids and
+the call-back they carry; none is applied. After the events of one turn of
+the main loop, the two are compared on the phase, muted-for-reply, the
+hang-up or mute owed, whether a reply is open, a speculation, the updates
+held and the call-back armed (`VoiceCallCore.differences`). The core's own
+deadlines fire from one timer of the shadow's that does nothing else.
+
+A difference counts once it has lasted a second: the core decides at once
+what the call decides after a timer of its own (a sound's judgement, an
+update's look again), and the two can be a moment apart on the way to the
+same place. Nothing about a difference touches the call: no assertion, no
+effect. A handler's event is fed once the handler is done, in the order
+handlers began, so an event raised inside another (a send to a stopped mind
+erring at once) comes after it.
+
+**The lines**, in the `voice-call` log at notice level, and in the
+recording's events when Record This Call is on. Fixed words and codes only,
+never a word of the call; each kind once a call, then counted:
+
+- `core: differs <field> core=<value> call=<value> after=<event>`: the two
+  disagreed for a second, from the event named.
+- `core: breaks <invariant> after=<event>`: the core broke one of its own
+  invariants (`VoiceCallCore.Invariant`).
+- `core: odd <what> after=<event>`: `stale-ended` (the core ended, the call
+  goes on and events keep coming), `site-mismatch` (a site fed an event it
+  isn't wired for), `mind-without-reply` or `voice-without-reply` (an event
+  of the mind's or the voice's with no reply of the core's to belong to).
+- `core: summary events=<n> differs=[...] breaks=[...] odd=[...]`: at the
+  call's end, each kind with its count.
+
+```sh
+log show --last 2h --info --predicate \
+  'subsystem == "com.gielcobben.Wortel" AND category == "voice-call" AND eventMessage BEGINSWITH "core: "'
+```
+
+**Differences to expect.**
+
+- `phase core=listening call=thinking after=deadline-reply` (or `speaking`):
+  the mind or the voice went quiet for 30 s (S4, S5). The core is the one
+  that is right.
+- `call-back core=no call=yes after=connected`: a call to a
+  session whose call-back from an earlier call is still armed. Starting a
+  call doesn't use the call-back up (`VoiceCallback.calling`), so it rings
+  after this call too; whether it should is a question, not yet asked.
+- Not known yet, and worth a look if it shows: `updates core=1 call=0` with
+  `phase core=listening call=thinking`. The core holds updates while it
+  takes a turn to be in hand (words came and no turn ended), and a turn the
+  listener drops without ending would hold them in the core only.
+
+**Tested and not.** The comparison, the bookkeeping, the table and the
+adapter (its order, timers and odd moments) are tested
+(`VoiceCallShadowTests`). Nothing drives `VoiceCall` itself in a test, and
+the replay tool drives the listener alone: whether each site judges its
+event as the handler did, and whether the call's side of the comparison
+(`VoiceCall.shadowView`) reads its state right, is first seen in a real
+call. In that call, each of these should end with a summary saying
+`differs=[none] breaks=[none] odd=[none]`, and no `core: ` line before it:
+
+1. Talk, let the reply finish; talk again and cut it off mid-sentence.
+2. Cough while it thinks (the reply is held, then plays).
+3. Press mute mid-sentence (words in hand): the sentence is answered, then
+   muted. Unmute. Press mute with nothing said. Unmute.
+4. Mute mid-sentence, and unmute while its reply plays.
+5. The moon, then a click back ("I'm here"); the moon, then "hey Claude".
+6. Ask it to call back, let the goodbye play: the call ends. Again, and
+   press mute during the goodbye: the call ends at once.
+7. Change the output (headphones in or out) while it speaks.
+8. Have the agent finish a turn while the voice talks, and while muted.
+9. Hang up from the card.
 
 ## What was measured
 

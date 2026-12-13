@@ -1,4 +1,4 @@
-# The voice call's states (at 6402f2d5)
+# The voice call's states (mapped at 6402f2d5)
 
 A map of `VoiceCall` as it was at commit 6402f2d5 (2026-12-13): every state
 variable that decides behaviour, the 33 events that reach the call, what each
@@ -10,6 +10,16 @@ are `VoiceCall.swift`'s at that commit unless another file is named; they
 drift as the file changes, the names don't. "The five" are five defects
 fixed in `VoiceCall` separately, in a694232c (listed at the end of section
 5).
+
+**Since the map was made** (to 9023e38e, 2026-12-13): a694232c fixed the
+five; d14fce27 fixed S1, S2, S3, S6 and S7, held updates while muted for a
+reply, and made a mute or the moon during a call-back's goodbye hang up at
+once with the call-back kept armed; 9023e38e made a mind error during a
+muted reply that armed a call-back do the same, and a call-back tell an
+update that came while it started with its opening. Each "Broken" below says whether it is
+fixed. S4 and S5 are still open in `VoiceCall`: the core gives such a reply
+up after 30 s, and its shadow says so (section 7). Section 7 is where each
+event the call handles is fed to the core.
 
 Where this map and the code disagreed, the code won; what was found is under
 "Where the map was wrong", at the end.
@@ -33,11 +43,11 @@ every place that resets it; a place not listed does not touch it.
 | --- | --- | --- | --- |
 | `state` (61): ringing, starting, listening, thinking, speaking, sleeping, ended | init (ringing), `answer` (starting), `connect` (listening, 534), `beginReply` / `commitSpeculation` (thinking), `onFirstAudio` (speaking, 779), `goToSleep` (sleeping), `wake` / `onFinished` / `interrupt` / `takeBack` / `onError` / `breakIn` (listening), `end` / `fail` (ended) | each of those | thinking or speaking with nothing in flight: card on Thinking, updates never told (`deliverUpdates` needs listening), speculation off, language switch never taken. See invariants I1 to I3 |
 | `muted` (78) | `goToSleep(muted:)` (2371) | `goToSleep`, `muteBecomesSleep` (2326), state's didSet whenever state isn't sleeping (69) | can't outlive a sleep: the didSet clears it |
-| `muting` (91): muted while the reply to the words in hand at the mute plays | `muteAnsweringTurn` (2271) only | `backFromTheCard` (2295), `quietNow` (2333), `goToSleep` (2374). **Not** by `end`, `fail`, `interrupt`, `takeBack`, `onError`, `breakIn` | the call ignores every sound, word and turn (`talkingChanged` 867, `wordsArrived` 1016, `turnEnded` 1154), the card's mic is lit, `quiet` says muted so errors are only shown (841) and updates held (1860). Only a press gets out. **The bug family's centre** |
+| `muting` (91): muted while the reply to the words in hand at the mute plays | `muteAnsweringTurn` (2271) only | `backFromTheCard` (2295), `quietNow` (2333), `goToSleep` (2374). **Not** by `end`, `fail`, `interrupt`, `takeBack`, `onError`, `breakIn` (at 6402f2d5; since a694232c `end` and `fail` clear it, and `onError` mutes at once) | the call ignores every sound, word and turn (`talkingChanged` 867, `wordsArrived` 1016, `turnEnded` 1154), the card's mic is lit, `quiet` says muted so errors are only shown (841) and updates held (1860). Only a press gets out. **The bug family's centre** |
 | `keptTurnPending` (99) | `muteAnsweringTurn` (2272) | `keptTurnEnded` (2281, from the listener's `endingNow`), `quietNow` (2334) | `turnEnded` lets every turn through as the kept one while muting (1154); an unmute keeps what was heard (2297). Depends on `VoiceListener.endingNow` being called, which `forgetHeard` and `discardHeard` clear without calling (VoiceListener 1131, 1159) |
 | `keptTurnLast` (102) | `turnEnded` (1162, = muting) | `turnEnded` (1155) | harmless while not muting (guard checks `muting` first) |
 | `quiet` (105, derived) | from `state`, `muted`, `muting` | | |
-| `afterSpeaking` (245): `.callBack` or `.sleep`, done when the voice finishes | `setAfterSpeaking` (2222) from the `call_back_when_done` tool (2030), the `sleep` tool (2040), a muted turn's reply (1300) | `dropAfterSpeaking` (2433) via `callOffAfterSpeaking` (interrupt 1410, takeBack 1467; both skip while `muting`), `muteAnsweringTurn` (2270), `backFromTheCard` (2296), `quietNow` (2335), `end_call` (2022), `setAfterSpeaking` itself; `carryOutAfterSpeaking` (2437). **Not** by `onError`, by an own line stopped (1401-1407), `end`, `fail` | carried out at the end of whatever reply next finishes, however unrelated; blocks speculation (1495) and break-ins (1918); `hangsUpToCallBack` routes this session's reports to the callback queue (VoiceCallback 367) |
+| `afterSpeaking` (245): `.callBack` or `.sleep`, done when the voice finishes | `setAfterSpeaking` (2222) from the `call_back_when_done` tool (2030), the `sleep` tool (2040), a muted turn's reply (1300) | `dropAfterSpeaking` (2433) via `callOffAfterSpeaking` (interrupt 1410, takeBack 1467; both skip while `muting`), `muteAnsweringTurn` (2270), `backFromTheCard` (2296), `quietNow` (2335), `end_call` (2022), `setAfterSpeaking` itself; `carryOutAfterSpeaking` (2437). **Not** by `onError`, by an own line stopped (1401-1407), `end`, `fail` (at 6402f2d5; since d14fce27 an own line talked over calls it off, every new reply drops one an earlier reply owed (`dropEarlierOwed`), and a mute or the moon with a call-back owed hangs up) | carried out at the end of whatever reply next finishes, however unrelated; blocks speculation (1495) and break-ins (1918); `hangsUpToCallBack` routes this session's reports to the callback queue (VoiceCallback 367) |
 | `afterSpeakingEntry` (250) | `setAfterSpeaking` | `dropAfterSpeaking`, `carryOutAfterSpeaking` | record only |
 | `wokeThisTurn` (253) | `wake(byVoice:)` (2422) | `turnEnded` (1212, 1220), `wordsArrived` echo (1031), `wake` again | blocks speculation (1495); the next turn is sent with the "you were asleep" note |
 | `wokeFromMute` (255) | `wake` (2423) | `wake` | note wording only |
@@ -191,13 +201,13 @@ with a confirm check pending (`confirmInterruption`, 4 s); the speaker is
 making or playing a finished reply. Motivated by beff5745 (a wordless reply
 whose end came during a switch stayed Thinking) and b52dc7b2 (a turn sent to a
 dead process waited for ever). **Broken:** there is no deadline on a mind turn
-at all (S4); an error delivered while muted leaves Thinking with nothing open
-(in the five being fixed).
+at all (S4, still open); an error delivered while muted leaves Thinking with
+nothing open (one of the five, fixed in a694232c).
 
 **I2. Speaking is something playing or about to.** `state == .speaking`
 implies `speaker.isInReply || speaker.isGivingWay || brain.isResponding`.
-Holds, except when an engine never ends a piece (S5): then `isInReply` stays
-true with nothing coming.
+Holds, except when an engine never ends a piece (S5, still open): then
+`isInReply` stays true with nothing coming.
 
 **I3. Nothing the agent reported is left untold while the call is idle.**
 `state == .listening && quiet == nil && speculation == nil && !brain.isResponding
@@ -206,20 +216,21 @@ is scheduled (`updateRetry`) or happens before the next event returns.
 Motivated by 0e87c844 (a report during a call-back goodbye lost) and the
 2026-12-11 decision that a cough must not keep an update back. **Broken:** an
 update queued while a turn is in hand, when that turn is then dropped (S2);
-an update queued while the call is starting (S3).
+an update queued while the call is starting (S3). Both fixed in d14fce27.
 
 **I4. Muted-for-reply is always on its way out.** `muting` implies either
 `keptTurnPending` with the listener's `endingNow` set and its catch-up bounded,
 or `afterSpeaking == .sleep` and a reply in progress (`brain.isResponding ||
 speaker.isInReply || speaker.isUndecided`). Motivated by b04500a3 and the
 reviews after it. **Broken:** a device change's carry-on ducks and interrupts
-the muted reply (S1); an error during it (in the five); a gate that never
-closes keeps `endingNow` waiting (near the five).
+the muted reply (S1, fixed in d14fce27); an error during it (one of the
+five, fixed in a694232c); a gate that never closes keeps `endingNow` waiting
+(fixed in a694232c: the kept turn has 1.5 s).
 
 **I5. Muted-for-reply ignores the room entirely.** While `muting`, no listener
 or device event changes the speaker or the mind except the kept turn and its
 late words. **Broken:** `audioSwitched(.done)` ducks, pauses and may stop the
-reply on the room's talking (719-725, S1).
+reply on the room's talking (719-725, S1). Fixed in d14fce27.
 
 **I6. A pending hang-up or sleep belongs to the reply being made.**
 `afterSpeaking != nil` implies a reply of the mind's is in progress or held
@@ -228,14 +239,16 @@ reply on the room's talking (719-725, S1).
 up), 8a7a538b (a called-off call-back stayed armed; a held reply with nothing
 to play hung up mid-sound). **Broken:** a mind error says its line with
 `afterSpeaking` still set, and talking over that line leaves it set for the
-next reply (S7).
+next reply (S7). Fixed in d14fce27; the line still carries it if it plays to
+its end, as decided.
 
 **I7. Every `afterSpeaking` ends by a named event.** It is carried out
 (`carryOutAfterSpeaking`, at the voice's finish or the reply's end) or dropped
 (`dropAfterSpeaking`, by talking over, take-back, a mute with words, the mic
 while muted-for-reply, a mute or the moon, `end_call`, another tool). A stop
 of the speaker that is none of these (an error's `speaker.stop`, an own line
-stopped) must drop it or keep a reply to carry it. **Broken:** S7.
+stopped) must drop it or keep a reply to carry it. **Broken:** S7, fixed in
+d14fce27.
 
 **I8. A call-back is armed during a call only while its goodbye is pending.**
 `VoiceCallback.armed[session] != nil && call live` implies `afterSpeaking ==
@@ -273,14 +286,15 @@ without it. Motivated by 636470d5 and ec48c5d5. Holds (tested).
 let go, recognition stopped, the mind kept (idle, callbacks cleared) or ended,
 no acting tool waiting, `current !== self`, and no flag that would act if the
 object lived on: `muting == false`, `speculation == nil`. Holds except
-`muting` (in the five). Pending `duckCheck` and `updateRetry` work items
+`muting` (one of the five, fixed in a694232c). Pending `duckCheck` and `updateRetry` work items
 outlive it but guard on state: harmless, worth cancelling for the invariant's
 sake.
 
 **I16. A "you cut in" belongs to this turn.** `cutInThisTurn` implies the
 voice was stopped or the reply taken back since the last turn ended.
 **Broken:** a mute or sleep that interrupts the reply, with no turn ending
-while quiet, carries it into the first turn after coming back (S6).
+while quiet, carries it into the first turn after coming back (S6). Fixed in
+d14fce27.
 
 **I17. Nothing the user says while quiet reaches the mind.** A message is
 sent only when `quiet == nil`, or for the kept turn of a mute, or for a wake
@@ -295,17 +309,17 @@ state, the events that bring it back, and whether one may never come.
 | --- | --- | --- |
 | Ringing | Answer, Decline, or the ring's 30 s timer (`VoiceCallback`) | No |
 | Starting | `begin` finishing (permissions, recognition, the mind), or End | Yes, a permission prompt left unanswered or a model download that stalls; the person can always hang up. By design |
-| Listening + turn in hand | the listener's pause, hold (12 s max), catch-up (1 s max) | No for the turn; **yes for an update queued meanwhile** if the turn is dropped (S2) |
+| Listening + turn in hand | the listener's pause, hold (12 s max), catch-up (1 s max) | No for the turn; **yes for an update queued meanwhile** if the turn is dropped (S2, fixed in d14fce27) |
 | Listening + speculation | commit, a drop, or 4 s | No |
-| Thinking | the mind's result | **Yes: no deadline** (S4). The person can talk (take-back) or press, so it is not a trap, but the card says Thinking and every update waits |
+| Thinking | the mind's result | **Yes: no deadline** (S4, still open). The person can talk (take-back) or press, so it is not a trap, but the card says Thinking and every update waits |
 | Thinking + held reply | the confirm check, 4 s | No |
-| Speaking | the speaker's finish, then the mind's result if still responding | **Yes**: the mind (S4), and a piece Apple's engine never ends (S5) |
+| Speaking | the speaker's finish, then the mind's result if still responding | **Yes**: the mind (S4), and a piece Apple's engine never ends (S5), both still open |
 | Speaking + ducked / paused | the confirm check, 4 s | No |
 | Any + device switch | `.done` within the 30 s cap, or `.failed` after 10 s without a microphone | No |
 | Any + hearing restarting | `hearAgain` taking a recogniser, or `lost` | Not determined: `prepareNext` has no timeout of the call's (U3) |
-| Muted-for-reply, before hand-on | the kept turn's catch-up (1 s) | **Yes if the gate stays open**: the catch-up is undone by the user talking on, and the turn then waits for the gate to close (near the five) |
-| Muted-for-reply, replying | the reply's end, then muted | **Yes**: after S1's interrupt or an error (the five) no reply ends; only a press gets out |
-| Listening + stale `afterSpeaking` (S7) | the next reply's end, which then hangs up or mutes | Comes, but does the wrong thing |
+| Muted-for-reply, before hand-on | the kept turn's catch-up (1 s) | **Yes if the gate stays open**: the catch-up is undone by the user talking on, and the turn then waits for the gate to close. Fixed in a694232c: 1.5 s at most |
+| Muted-for-reply, replying | the reply's end, then muted | **Yes**: after S1's interrupt or an error (the five) no reply ends; only a press gets out. Fixed: the error in a694232c, S1 in d14fce27 |
+| Listening + stale `afterSpeaking` (S7) | the next reply's end, which then hangs up or mutes | Comes, but does the wrong thing. Fixed in d14fce27 |
 | Acting tool waiting | timers and settles (I12) | No |
 | Asleep, muted | the person (wake phrase, card, menu bar), an update (asleep only) | By design. With hearing lost, the card only |
 
@@ -313,7 +327,8 @@ state, the events that bring it back, and whether one may never come.
 
 Each was read along its whole path at 6402f2d5, none was run. The core does
 the right thing for each, and a test named for it (`VoiceCallCoreTests`,
-`testS1_...` to `testS7_...`) pins that.
+`testS1_...` to `testS7_...`) pins that. `VoiceCall` fixed S1, S2, S3, S6
+and S7 in d14fce27; S4 and S5 are still open there.
 
 - **S1.** A device change during a muted reply ducks it (`audioSwitched(.done)`
   has no `muting` check, `talkingChanged` has), and a turn the room takes
@@ -360,3 +375,51 @@ Found while building the core, the code read again:
   wake turn" leaves out session updates: woken by voice with an update held,
   telling it once the call is idle is right, and the random test first
   flagged it as a breach.
+
+## 7. The core in shadow: where each event is fed
+
+`VoiceCallShadow` runs the core beside the call (`voice-call.md`, "The
+call's core"). Each place in `VoiceCall.swift` that handles one of the
+call's events feeds the core one event (`VoiceCallCore.Site`); the mind's
+error feeds the process gone the first time its message says it stopped,
+and an error of the reply otherwise. The core's own deadlines are fed by
+the shadow's timer, from no site. `VoiceCallShadowTests` checks this table
+against the code: each site is fed from one place in `VoiceCall.swift`,
+and listed here with its kinds.
+
+| Site (`VoiceCall`) | Core event | What it carries |
+| --- | --- | --- |
+| `VoiceCall.toggle` | `hang-up` | ⌃⌘T or the titlebar on a call going (ringing, it answers: `answer`) |
+| `answer` | `answer` | |
+| `answer (connect threw)` | `start-failed` | |
+| `start (begin threw)` | `start-failed` | |
+| `init (panel.onClose)` | `hang-up` | the card's button, Decline too |
+| `init (panel.onReplaced)` | `card-replaced` | |
+| `end (keepingWaiting: false)` | `hang-up` | End & Answer (`VoiceCallback.switchTo`) |
+| `endKeepingCard` | `ring-ran-out` | a ring missed (`VoiceCallback.ringMissed`) |
+| `connect` | `connected` | |
+| `audioSwitched` | `device` | began, microphone back, cut again, done, failed |
+| `talkingChanged` | `gate` | open or shut |
+| `wordsArrived` | `words` | the turn in hand's word count; echo, takes the turn, a wake, keeps the speculation, an ungated stop, as the handler judged them. Words still undecided as echo feed nothing |
+| `turnEnded` | `turn` | words without the echo, echo, fillers alone, takes the turn, late, wakes, words after the wake, matches the speculation, trailed off |
+| `speculate` | `speculate` | fed only once the call's own start rule passed |
+| `keptTurnEnded` | `kept-turn-ended` | |
+| `wire (brain.onText)` | `mind-text` | the reply last sent |
+| `wire (brain.onToolStarting)` | `mind-tool-starting` | |
+| `tool` | `mind-tool` | end call, call back, sleep, stay quiet, other; of the reply last sent while its turn is wanted, of none after. Fed once an acting tool may act |
+| `replyDone` | `mind-done` | |
+| `wire (brain.onError)` | `mind-error`, `mind-gone` | |
+| `wire (speaker.onFirstAudio)` | `voice-audible` | the reply last begun or announced |
+| `wire (speaker.onPlayed)` | `voice-played` | |
+| `wire (speaker.onFinished)` | `voice-finished` | whether a nod kept over it answered its question (`VoiceText.nodAnswers`), judged at the finish |
+| `wire (speaker.onBreakPoint)` | `break-point` | |
+| `queueUpdate` | `update` | |
+| `press` | `press` | the mic or the moon |
+| `toggleSleep` | `toggle` | the menu bar's item |
+
+What the call handles and the core has no event for, as it decides nothing
+the core keeps: hearing lost and found, the recording switched, a turn held
+for the user to go on, the mind idle, the speaker's first chunk, audible
+flag and settle, the language, and the call's own timers (a sound's
+judgement, the pause after a duck, a speculation's limit, an update's look
+again), which the core keeps as deadlines of its own.

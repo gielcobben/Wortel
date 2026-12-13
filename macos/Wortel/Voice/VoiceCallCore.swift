@@ -206,12 +206,17 @@ struct VoiceCallCore: Equatable {
     /// at once (`VoiceBrain.send`).
     private(set) var mindAlive = true
     private(set) var deadlines = Deadlines()
+    /// A call-back, connected and waiting for its opening: updates held
+    /// until it comes, and told with it in one message (`VoiceCall.connect`).
+    private(set) var awaitingOpening: Bool
     private var nextReply = 1
 
     /// Ringing: a call-back Wortel rings (`VoiceCallback`); otherwise the
-    /// call is starting.
-    init(ringing: Bool = false) {
+    /// call is starting. `callingBack`: it opens with what happened (rung,
+    /// or a missed call returned), told as the first update.
+    init(ringing: Bool = false, callingBack: Bool = false) {
         phase = ringing ? .ringing : .starting
+        awaitingOpening = callingBack
     }
 
     /// Muted, asleep, or neither, as the card and `VoiceText`'s rules see it.
@@ -423,6 +428,13 @@ struct VoiceCallCore: Equatable {
     }
 
     private mutating func step(_ step: VoiceText.QuietStep, _ now: Double, _ out: inout [Effect]) {
+        // Mute or the moon while a call-back's goodbye is owed: the call
+        // ends now, as it was about to, the call-back kept armed (the
+        // owner, 2026-12-13; `VoiceCall.carryOut`). Words in hand too.
+        if VoiceText.pressHangsUpForCallBack(step, callBackOwed: afterSpeaking?.action == .callBack) {
+            if reply != nil { out.append(.voice(.stop)) }
+            return end(.callBack, &out)
+        }
         switch step {
         case .mute:
             if VoiceText.muteTurn(.mute, wordsInHand: heard ?? 0) == .answered {
@@ -884,12 +896,18 @@ struct VoiceCallCore: Equatable {
         case .ringing, .ended:
             // Ringing, the card says the latest and the call opens with it.
             return
-        case .starting, .listening, .thinking:
+        case .starting:
+            pendingUpdates += 1
+        case .listening, .thinking:
+            // The first update once a call-back is live is its opening.
+            awaitingOpening = false
             pendingUpdates += 1
         case .speaking:
+            awaitingOpening = false
             pendingUpdates += 1
             considerBreakingIn(now, &out)
         case .quiet(let quiet):
+            awaitingOpening = false
             pendingUpdates += 1
             // Asleep, an update wakes the call to say it; muted, it is held.
             if VoiceText.updateWakes(quiet) {
@@ -988,7 +1006,8 @@ struct VoiceCallCore: Equatable {
         if reply?.givingWay == nil { deadlines.confirm = nil }
         if reply?.speculative != true { deadlines.speculation = nil }
         if mutedForReply != .awaitingTurn { deadlines.keptTurn = nil }
-        guard pendingUpdates > 0, phase == .listening, reply == nil, mutedForReply == nil, heard == nil else {
+        guard pendingUpdates > 0, phase == .listening, reply == nil, mutedForReply == nil, heard == nil,
+              !awaitingOpening else {
             deadlines.updateRetry = nil
             return
         }
@@ -1080,7 +1099,7 @@ struct VoiceCallCore: Equatable {
                 || deadlines.speculation == nil { found.append(.speculationShowing) }
         }
         if phase == .listening, mutedForReply == nil, reply == nil, heard == nil, pendingUpdates > 0,
-           deadlines.updateRetry == nil { found.append(.updateUntoldWhileIdle) }
+           !awaitingOpening, deadlines.updateRetry == nil { found.append(.updateUntoldWhileIdle) }
         switch mutedForReply {
         case nil:
             break

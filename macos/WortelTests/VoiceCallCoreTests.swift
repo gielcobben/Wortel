@@ -794,6 +794,38 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
+    /// 9023e38e: a call-back tells an update that came while it started
+    /// with its opening, in one message, not on its own first.
+    func testCallBackTellsAnEarlyUpdateWithItsOpening_9023e38e() {
+        var call = Call()
+        call.core = Core(callingBack: true)
+        call.on(.update)
+        call.on(.connected)
+        XCTAssertNil(call.sent)
+        XCTAssertEqual(call.core.pendingUpdates, 1)
+        call.on(.update)
+        XCTAssertEqual(call.sent, .update)
+        XCTAssertEqual(call.core.pendingUpdates, 0)
+        // Its next update is an update as any.
+        Self.finish(&call)
+        call.on(.update)
+        XCTAssertEqual(call.sent, .update)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// 9023e38e: a mind error while muted for a reply that had armed a
+    /// call-back hangs up with the call-back kept, as a press during its
+    /// goodbye does; it used to mute and disarm it.
+    func testMutedErrorWithACallBackHangsUp_9023e38e() {
+        var call = Self.mutedReplySpeaking()
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.mindError(reply: call.id))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
+        XCTAssertFalse(call.did(.callback(armed: false)))
+        XCTAssertEqual(call.problems, [])
+    }
+
     /// S4: a mind turn had no deadline.
     func testS4_StalledMindIsGivenUp() {
         var call = Self.thinking()
@@ -874,10 +906,11 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
-    /// The owner, 2026-12-13: a mute or the moon during a call-back's
-    /// goodbye doesn't call the call-back off (`VoiceCall` did). The
-    /// goodbye is cut, and the call ends and rings back as promised.
-    func testMuteDuringAGoodbyeKeepsTheCallBack() {
+    /// The owner, 2026-12-13, as built in d14fce27: a mute or the moon
+    /// during a call-back's goodbye hangs up at once, the call-back kept
+    /// armed (`VoiceText.pressHangsUpForCallBack`); it used to disarm it
+    /// silently and leave the call muted. With words in hand too.
+    func testMuteDuringAGoodbyeHangsUpForTheCallBack() {
         for press: VoiceText.QuietButton in [.mic, .moon] {
             var call = Self.speaking()
             call.on(.mindTool(.callBack, reply: call.id))
@@ -888,28 +921,24 @@ final class VoiceCallCoreTests: XCTestCase {
             XCTAssertTrue(call.armed, "\(press)")
             XCTAssertEqual(call.problems, [], "\(press)")
         }
-        // With words in hand: the goodbye plays on while the turn ends, and
-        // a kept turn that isn't one to answer mutes, which ends the call
-        // to ring back.
-        var call = Self.speaking()
-        call.on(.mindTool(.callBack, reply: call.id))
-        call.on(.gate(open: true))
-        call.on(.words(Words(inHand: 2, takesTurn: false)))
-        call.on(.press(.mic))
-        XCTAssertEqual(call.core.mutedForReply, .awaitingTurn)
-        XCTAssertEqual(call.core.afterSpeaking?.action, .callBack)
-        call.on(.turn(Turn(words: 2, fillersOnly: true)))
-        XCTAssertEqual(call.phase, .ended(.callBack))
-        XCTAssertTrue(call.armed)
-        XCTAssertEqual(call.problems, [])
-        // Talking over the goodbye still calls it off (8a7a538b).
+        var inHand = Self.speaking()
+        inHand.on(.mindTool(.callBack, reply: inHand.id))
+        inHand.on(.gate(open: true))
+        inHand.on(.words(Words(inHand: 2, takesTurn: false)))
+        inHand.on(.press(.mic))
+        XCTAssertFalse(inHand.did(.ears(.endTurnNow)))
+        XCTAssertEqual(inHand.phase, .ended(.callBack))
+        XCTAssertTrue(inHand.armed)
+        XCTAssertEqual(inHand.problems, [])
+        // Talked over first, the goodbye is called off (8a7a538b), and the
+        // mute is a mute.
         var over = Self.speaking()
         over.on(.mindTool(.callBack, reply: over.id))
         over.on(.gate(open: true))
-        over.on(.words(Words(inHand: 4)))
-        over.on(.press(.mic))
-        over.on(.turn(Turn(words: 4)))
+        over.on(.words(Words(inHand: 4, takesTurn: true)))
         XCTAssertFalse(over.armed)
+        over.on(.press(.mic))
+        XCTAssertEqual(over.core.mutedForReply, .awaitingTurn)
         XCTAssertEqual(over.problems, [])
     }
 

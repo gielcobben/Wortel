@@ -1,0 +1,253 @@
+import XCTest
+
+/// The core run beside the call (`VoiceCallShadow`): the comparison as a
+/// pure rule, the log's bookkeeping, the wiring table against
+/// `VoiceCall.swift` and `voice-call-states.md`, and the adapter's ordering,
+/// timers and odd moments.
+@MainActor
+final class VoiceCallShadowTests: XCTestCase {
+    typealias Core = VoiceCallCore
+    typealias Snapshot = VoiceCallCore.Snapshot
+
+    // MARK: - The comparison
+
+    func testTheCoresViewOfItsStates() {
+        var core = Core()
+        XCTAssertEqual(core.view(callBackArmed: false), Snapshot(phase: .starting))
+        _ = core.handle(.connected, at: 0)
+        XCTAssertEqual(core.view(callBackArmed: false), Snapshot(phase: .listening))
+        _ = core.handle(.words(.init(inHand: 3)), at: 0.1)
+        _ = core.handle(.turn(.init(words: 3)), at: 0.2)
+        XCTAssertEqual(core.view(callBackArmed: false), Snapshot(phase: .thinking, reply: true))
+        _ = core.handle(.mindTool(.callBack, reply: core.reply!.id), at: 0.3)
+        XCTAssertEqual(core.view(callBackArmed: true),
+                       Snapshot(phase: .thinking, owed: .callBack, reply: true, callBackArmed: true))
+        var muted = Core()
+        _ = muted.handle(.connected, at: 0)
+        _ = muted.handle(.words(.init(inHand: 2)), at: 0.1)
+        _ = muted.handle(.press(.mic), at: 0.2)
+        XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .listening, muting: .awaitingTurn))
+        _ = muted.handle(.update, at: 0.3)
+        _ = muted.handle(.deadline(.keptTurn), at: 5)
+        XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .muted, updates: 1))
+    }
+
+    func testDifferencesAreFieldByField() {
+        let same = Snapshot(phase: .speaking, reply: true)
+        XCTAssertEqual(Core.differences(core: same, call: same), [])
+        let call = Snapshot(phase: .listening, muting: .replying, owed: .sleep, reply: false, speculating: true,
+                            updates: 7, callBackArmed: true)
+        let found = Core.differences(core: same, call: call)
+        XCTAssertEqual(found.map(\.field), Core.Field.allCases)
+        XCTAssertEqual(found.map(\.kind), [
+            "phase core=speaking call=listening",
+            "muted-for-reply core=none call=replying",
+            "after-speaking core=none call=sleep",
+            "reply core=yes call=no",
+            "speculation core=no call=yes",
+            "updates core=0 call=3+",
+            "call-back core=no call=yes",
+        ])
+    }
+
+    // MARK: - The log's bookkeeping
+
+    func testADifferenceIsToldOnceItHasLasted() {
+        var book = VoiceCallShadowBook()
+        let phase = Core.Difference(field: .phase, core: "thinking", call: "listening")
+        var result = book.compared([phase], at: 10, after: "turn")
+        XCTAssertEqual(result.lines, [])
+        XCTAssertEqual(result.lookAgainAt, 11)
+        result = book.compared([phase], at: 10.5, after: "mind-text")
+        XCTAssertEqual(result.lines, [])
+        result = book.compared([phase], at: 11, after: "mind-text")
+        XCTAssertEqual(result.lines, ["core: differs phase core=thinking call=listening after=turn"])
+        XCTAssertNil(result.lookAgainAt)
+        // Still the same stretch: not counted again.
+        XCTAssertEqual(book.compared([phase], at: 12, after: "x").lines, [])
+        // Gone and back: counted again, not told again.
+        XCTAssertEqual(book.compared([], at: 13, after: "x").lines, [])
+        _ = book.compared([phase], at: 14, after: "x")
+        XCTAssertEqual(book.compared([phase], at: 15, after: "x").lines, [])
+        XCTAssertEqual(book.differs["phase core=thinking call=listening"], 2)
+        // A moment's difference that clears in time is never counted.
+        _ = book.compared([Core.Difference(field: .updates, core: "1", call: "0")], at: 20, after: "update")
+        _ = book.compared([], at: 20.4, after: "x")
+        XCTAssertNil(book.differs["updates core=1 call=0"])
+    }
+
+    func testBreaksAndOddMomentsAreToldOnceAndCounted() {
+        var book = VoiceCallShadowBook()
+        XCTAssertEqual(book.broke(.replyWithoutWatchdog, after: "turn"), "core: breaks replyWithoutWatchdog after=turn")
+        XCTAssertNil(book.broke(.replyWithoutWatchdog, after: "turn"))
+        XCTAssertEqual(book.met(.staleEnded, after: "update"), "core: odd stale-ended after=update")
+        XCTAssertNil(book.met(.staleEnded, after: "update"))
+        book.count()
+        book.count()
+        XCTAssertEqual(book.ended([Core.Difference(field: .phase, core: "muted", call: "ended"),
+                                   Core.Difference(field: .updates, core: "1", call: "0")], after: "press-mic"),
+                       ["core: differs phase core=muted call=ended after=press-mic"])
+        XCTAssertEqual(book.summary, "core: summary events=2 differs=[phase core=muted call=ended:1] "
+                       + "breaks=[replyWithoutWatchdog:2] odd=[stale-ended:2]")
+        XCTAssertEqual(VoiceCallShadowBook().summary, "core: summary events=0 differs=[none] breaks=[none] odd=[none]")
+    }
+
+    // MARK: - The wiring
+
+    /// Every event the core takes comes from a site of the call's, or from
+    /// the shadow's own timer (deadlines), and every site feeds one kind
+    /// (the mind's error two: gone, or an error).
+    func testEveryEventKindHasASite() {
+        var fed = Set(Core.Site.allCases.flatMap(\.kinds))
+        fed.insert(.deadline)
+        XCTAssertEqual(fed, Set(Core.EventKind.allCases))
+        for site in Core.Site.allCases where site != .mindError {
+            XCTAssertEqual(site.kinds.count, 1, "\(site)")
+        }
+    }
+
+    func testEveryEventSaysItsKindInItsCode() {
+        let events: [Core.Event] = [
+            .press(.mic), .press(.moon), .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate(open: true),
+            .gate(open: false), .words(.init(inHand: 1)), .words(.init(inHand: 1, echo: true)), .turn(.init(words: 1)),
+            .turn(.init(words: 1, late: true)), .keptTurnEnded, .speculate, .mindText(reply: 1),
+            .mindToolStarting(reply: 1), .mindTool(.callBack, reply: 1), .mindDone(reply: 1), .mindError(reply: 1),
+            .mindGone, .voiceAudible(reply: 1), .voicePlayed(reply: 1), .voiceFinished(reply: 1, nodAnswers: false),
+            .breakPoint(reply: 1), .device(.done), .update, .connected, .startFailed, .deadline(.keptTurn),
+        ]
+        XCTAssertEqual(Set(events.map(\.kind)), Set(Core.EventKind.allCases))
+        for event in events {
+            XCTAssertTrue(event.code.hasPrefix(event.kind.rawValue), "\(event.code)")
+            XCTAssertTrue(event.code.allSatisfy { $0.isLowercase || $0 == "-" }, "\(event.code)")
+        }
+    }
+
+    private static func source(_ path: String) throws -> String {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    /// Each site is fed from exactly one place in `VoiceCall.swift`, so the
+    /// table is the wiring.
+    func testEachSiteIsWiredOnceInVoiceCall() throws {
+        let source = try Self.source("Wortel/Voice/VoiceCall.swift")
+        for site in Core.Site.allCases {
+            let name = String(describing: site)
+            let uses = source.components(separatedBy: "from: .\(name))").count - 1
+                + source.components(separatedBy: "open(.\(name))").count - 1
+            XCTAssertEqual(uses, 1, "\(name)")
+        }
+    }
+
+    /// `voice-call-states.md` lists every site with its function and kinds.
+    func testTheStatesDocListsEverySite() throws {
+        let doc = try Self.source("docs/voice-call-states.md")
+        for site in Core.Site.allCases {
+            let kinds = site.kinds.map(\.rawValue).sorted().map { "`\($0)`" }.joined(separator: ", ")
+            XCTAssertTrue(doc.contains("| `\(site.rawValue)` | \(kinds) |"), "\(site.rawValue): \(kinds)")
+        }
+    }
+
+    // MARK: - The adapter
+
+    private var lines: [String] = []
+    private var callView = Snapshot(phase: .listening)
+
+    private func shadow(ringing: Bool = false) -> VoiceCallShadow {
+        let shadow = VoiceCallShadow(ringing: ringing, callingBack: false)
+        shadow.log = { [unowned self] in self.lines.append($0) }
+        shadow.callView = { [unowned self] in self.callView }
+        return shadow
+    }
+
+    private func spin(_ seconds: Double) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    /// A send to a stopped mind errs inside the turn's handler: the error
+    /// is fed after the turn, with the id of the reply the turn began.
+    func testAnEventInsideAnotherComesAfterIt() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        let slot = shadow.open(.turnEnded)
+        shadow.feed(.mindError(reply: shadow.mindID), from: .mindError)
+        shadow.close(slot, .turn(.init(words: 3)))
+        XCTAssertEqual(shadow.core.reply?.kind, .ownLine(.error))
+        XCTAssertEqual(lines.filter { $0.contains("breaks") || $0.contains("odd") }, [])
+    }
+
+    func testAnEventFromTheWrongSiteIsOdd() {
+        let shadow = shadow()
+        shadow.feed(.update, from: .press)
+        XCTAssertEqual(lines, ["core: odd site-mismatch after=update"])
+    }
+
+    func testACoreEndedWhileTheCallGoesOnIsStale() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        shadow.feed(.hangUp, from: .cardClosed)
+        shadow.feed(.hangUp, from: .cardClosed)
+        XCTAssertEqual(lines, [], "an end told twice is not stale")
+        shadow.feed(.update, from: .update)
+        shadow.feed(.update, from: .update)
+        XCTAssertEqual(lines, ["core: odd stale-ended after=update"])
+        callView.phase = .ended
+        shadow.finish()
+        XCTAssertEqual(lines.last, "core: summary events=2 differs=[none] breaks=[none] odd=[stale-ended:2]")
+    }
+
+    func testAMindEventWithNoReplyIsOdd() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        shadow.feed(.mindText(reply: shadow.mindID), from: .mindText)
+        XCTAssertEqual(lines, ["core: odd mind-without-reply after=connected"])
+    }
+
+    /// The core's own deadline fires from the shadow's timer, and a
+    /// difference that lasts is told, with the event it began after.
+    func testDeadlinesFireAndALastingDifferenceIsTold() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        shadow.feed(.words(.init(inHand: 2)), from: .wordsArrived)
+        shadow.feed(.press(.mic), from: .press)
+        XCTAssertEqual(shadow.core.mutedForReply, .awaitingTurn)
+        // The call, say, never took the turn in hand.
+        spin(VoiceText.mutedTurnDeadline + 0.3)
+        XCTAssertEqual(shadow.core.phase, .quiet(.muted))
+        XCTAssertTrue(lines.contains("core: differs muted-for-reply core=awaiting-turn call=none after=press-mic"), "\(lines)")
+        callView.phase = .ended
+        shadow.feed(.hangUp, from: .cardClosed)
+        shadow.finish()
+        XCTAssertTrue(lines.last?.hasPrefix("core: summary events=5 ") == true, "\(lines)")
+    }
+
+    /// What feeding costs a handler: the event made, the core's step, its
+    /// invariants, the ids read off its effects, and the timer looked at.
+    /// Printed; bounded loosely, as Debug builds are slow and machines vary.
+    func testFeedingCostsMicroseconds() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        let count = 20_000
+        let began = ProcessInfo.processInfo.systemUptime
+        for index in 0..<count {
+            let slot = shadow.open(.wordsArrived)
+            shadow.close(slot, .words(.init(inHand: index % 5)))
+            shadow.feed(.gate(open: index % 2 == 0), from: .talkingChanged)
+        }
+        let each = (ProcessInfo.processInfo.systemUptime - began) / Double(count * 2) * 1_000_000
+        print("voice shadow: \(String(format: "%.1f", each)) µs an event")
+        XCTAssertLessThan(each, 100)
+    }
+
+    /// The finish inside a handler waits for the handler's event.
+    func testTheFinishWaitsForTheHandlerItIsIn() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        let slot = shadow.open(.press)
+        callView.phase = .ended
+        shadow.finish()
+        XCTAssertEqual(lines, [])
+        shadow.close(slot, .press(.mic))
+        XCTAssertTrue(lines.last?.hasPrefix("core: summary events=2 ") == true, "\(lines)")
+    }
+}

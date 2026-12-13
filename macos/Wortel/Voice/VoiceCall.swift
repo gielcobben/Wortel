@@ -33,6 +33,7 @@ final class VoiceCall {
         if let call = current {
             // Ringing: ⌃⌘T answers, as the card's green button does.
             if call.state == .ringing { return call.answer() }
+            call.shadow.feed(.hangUp, from: .toggleCommand)
             call.end(by: "the Start Voice Call command")
             return
         }
@@ -140,6 +141,8 @@ final class VoiceCall {
     /// End without closing the card: a ring missed, the card staying as a
     /// missed call (`endKeepingCard`).
     private var keepCard = false
+    /// The call's core, run beside it and deciding nothing (`VoiceCallShadow`).
+    private let shadow: VoiceCallShadow
 
     // MARK: The call's two tones
 
@@ -327,12 +330,19 @@ final class VoiceCall {
         self.manager = manager
         self.incoming = incoming
         self.panel = card ?? VoiceCallCard()
-        panel.onClose = { [weak self] in self?.end(by: "the card's button") }
+        shadow = VoiceCallShadow(ringing: ringing, callingBack: incoming != nil)
+        panel.onClose = { [weak self] in
+            self?.shadow.feed(.hangUp, from: .cardClosed)
+            self?.end(by: "the card's button")
+        }
         // Another card opening takes this one's place (`VoiceCallCard.open`):
         // never while this call goes on, as every way to a new card waits
         // for no call to be going; were one to, this call ends with its
         // card rather than going on without one.
-        panel.onReplaced = { [weak self] in self?.end(by: "another card opening") }
+        panel.onReplaced = { [weak self] in
+            self?.shadow.feed(.cardReplaced, from: .cardReplaced)
+            self?.end(by: "another card opening")
+        }
         panel.onSleep = { [weak self] in self?.press(.moon) }
         panel.onMute = { [weak self] in self?.press(.mic) }
         panel.callMenu = { [weak self] in self?.callMenu() }
@@ -361,6 +371,7 @@ final class VoiceCall {
             panel.open(title: session.name, over: area)
         }
         if ringing { state = .ringing }
+        wireShadow()
     }
 
     /// A callback ringing, with no call going (`VoiceCallback.ring`).
@@ -400,6 +411,7 @@ final class VoiceCall {
             do {
                 try await begin()
             } catch {
+                shadow.feed(.startFailed, from: .startFailed)
                 fail(error.localizedDescription)
             }
         }
@@ -538,6 +550,7 @@ final class VoiceCall {
             panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
         }
         state = .listening
+        shadow.feed(.connected, from: .connect)
         connected = true
         readyTone()
         learnLanguages()
@@ -556,6 +569,7 @@ final class VoiceCall {
 
     /// Answer, on the card or the titlebar's phone, or ⌃⌘T.
     func answer() {
+        shadow.feed(.answer, from: .answer)
         guard state == .ringing else { return }
         VoiceAudio.log.notice("callback: answered")
         panel.connect()
@@ -566,6 +580,7 @@ final class VoiceCall {
         do {
             try connect()
         } catch {
+            shadow.feed(.startFailed, from: .answerFailed)
             fail(error.localizedDescription)
         }
     }
@@ -577,6 +592,8 @@ final class VoiceCall {
     /// ended under the owner in the middle of a sentence, and the log
     /// could say only that a click had done it, not on what.
     func end(keepingWaiting: Bool = true, by: StaticString = "the call itself") {
+        // End & Answer on a call waiting (`VoiceCallback.switchTo`).
+        if !keepingWaiting { shadow.feed(.hangUp, from: .endAndAnswer) }
         // Ended already by a failure, its card still saying why: closing
         // the card is what is left.
         guard state != .ended else { return panel.close() }
@@ -600,6 +617,7 @@ final class VoiceCall {
         if !keepCard { panel.close() }
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: keepingWaiting ? waiting : nil)
+        shadow.finish()
     }
 
     // MARK: The mind between calls
@@ -659,6 +677,7 @@ final class VoiceCall {
     /// A ring that ran out: the call ends, and its card is handed on, to
     /// stay as the missed call (`VoiceCallback`).
     func endKeepingCard() -> VoiceCallCard {
+        shadow.feed(.ringRanOut, from: .ringMissed)
         keepCard = true
         end()
         return panel
@@ -687,6 +706,7 @@ final class VoiceCall {
         state = .ended
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: waiting)
+        shadow.finish()
     }
 
     // MARK: A change of device
@@ -704,6 +724,8 @@ final class VoiceCall {
     /// from the start of the piece that was cut (`VoiceSpeaker.cut`). A
     /// ringing or missed call has no engine, and hears none of this.
     private func audioSwitched(_ event: VoiceAudio.SwitchEvent) {
+        let shadowSlot = shadow.open(.audioSwitched)
+        defer { shadow.close(shadowSlot, .device(Self.shadowDevice(event))) }
         guard state != .ended else { return }
         switch event {
         case .began:
@@ -791,7 +813,9 @@ final class VoiceCall {
             if self?.clock?.firstChunkAt == nil { self?.clock?.firstChunkAt = Date() }
         }
         speaker.onFirstAudio = { [weak self] in
-            guard let self, self.state != .ended else { return }
+            guard let self else { return }
+            self.shadow.feed(.voiceAudible(reply: self.shadow.voiceID), from: .voiceAudible)
+            guard self.state != .ended else { return }
             self.state = .speaking
             if self.clock?.firstSoundAt == nil { self.clock?.firstSoundAt = Date() }
         }
@@ -801,10 +825,19 @@ final class VoiceCall {
             // came meanwhile may break in now.
             self?.considerBreakingIn()
         }
-        speaker.onBreakPoint = { [weak self] in self?.breakIn() ?? false }
+        speaker.onBreakPoint = { [weak self] in
+            guard let self else { return false }
+            let shadowSlot = self.shadow.open(.breakPoint)
+            defer { self.shadow.close(shadowSlot, .breakPoint(reply: self.shadow.voiceID)) }
+            return self.breakIn()
+        }
         // A kept speculation's acting tool waits for this (`mayAct`).
         listener.onLateJoinChanged = { [weak self] in self?.settled() }
-        speaker.onPlayed = { [weak self] in self?.settled() }
+        speaker.onPlayed = { [weak self] in
+            guard let self else { return }
+            self.shadow.feed(.voicePlayed(reply: self.shadow.voiceID), from: .voicePlayed)
+            self.settled()
+        }
         // The one source of whether the voice is heard: sound really coming
         // out, not the reply being under way (`VoiceSpeaker.isAudible`).
         speaker.onAudible = { [weak self] audible in
@@ -812,7 +845,11 @@ final class VoiceCall {
             self.listener.setVoiceAudible(audible)
         }
         speaker.onFinished = { [weak self] in
-            guard let self, self.state != .ended else { return }
+            guard let self else { return }
+            let shadowSlot = self.shadow.open(.voiceFinished)
+            let nodAnswers = self.nod.map(self.shadowNodAnswers) ?? false
+            defer { self.shadow.close(shadowSlot, .voiceFinished(reply: self.shadow.voiceID, nodAnswers: nodAnswers)) }
+            guard self.state != .ended else { return }
             self.panel.model.endClaudeLine()
             let nod = self.nod
             self.nod = nil
@@ -825,9 +862,14 @@ final class VoiceCall {
             }
         }
 
-        brain.onText = { [weak self] text in self?.streamed(text) }
+        brain.onText = { [weak self] text in
+            guard let self else { return }
+            self.shadow.feed(.mindText(reply: self.shadow.mindID), from: .mindText)
+            self.streamed(text)
+        }
         brain.onToolStarting = { [weak self] in
             guard let self else { return }
+            self.shadow.feed(.mindToolStarting(reply: self.shadow.mindID), from: .mindToolStarting)
             if self.clock?.toolAt == nil { self.clock?.toolAt = Date() }
             self.speakWhatIsHeld()
             // A send whose call came first waits for this (`mayAct`).
@@ -839,6 +881,11 @@ final class VoiceCall {
         brain.onIdle = { [weak self] in self?.listener.considerWhole() }
         brain.onError = { [weak self] message in
             guard let self else { return }
+            // Stopped, it is the process gone the first time; after that,
+            // as every send to it errs so, an error of the reply.
+            let gone = message == VoiceBrain.stoppedMessage && self.shadow.mindAlive
+            let shadowSlot = self.shadow.open(.mindError)
+            defer { self.shadow.close(shadowSlot, gone ? .mindGone : .mindError(reply: self.shadow.mindID)) }
             // Ringing, there is no call to say it in: a missed call (`fail`).
             if self.state == .ringing { return self.fail(message) }
             // A speculation's error is not said: nothing of it was to be
@@ -896,6 +943,7 @@ final class VoiceCall {
     // MARK: The user
 
     private func talkingChanged(_ nowTalking: Bool) {
+        shadow.feed(.gate(open: nowTalking), from: .talkingChanged)
         guard state != .ended, !muting, let speaker else { return }
         guard nowTalking else { return }
         // Read now, so the turn this starts carries a fresh state.
@@ -1045,10 +1093,14 @@ final class VoiceCall {
     }
 
     private func wordsArrived(_ words: String) {
+        let shadowSlot = shadow.open(.wordsArrived)
+        var shadowWords: VoiceCallCore.Words? = .init(inHand: VoiceText.words(listener.currentTurn).count)
+        defer { shadow.close(shadowSlot, shadowWords.map { .words($0) }) }
         guard !muting, let speaker else { return }
         let said = speaker.recentlySaid
         if !said.isEmpty, isEcho(words, of: said) {
             // The voice's own words, heard back: not the user's turn.
+            shadowWords?.echo = true
             logEcho("words", words)
             // A stop word in them with the gate shut: the ungated stop was
             // never asked. Counted, to see whether a real "stop" is lost here.
@@ -1071,10 +1123,14 @@ final class VoiceCall {
         // Ducked, a guess only the any-word test would drop: neither the
         // user's nor echo until its final says where it began
         // (`VoiceText.echoVerdict`). Nothing shown, the voice stays down.
-        if listener.echoUndecided { return }
+        if listener.echoUndecided {
+            shadowWords = nil
+            return
+        }
         // Words held undecided and then joined by the user's own in the same
         // stretch: only the user's are shown and acted on.
         let words = listener.withoutEcho(words)
+        shadowWords?.takesTurn = VoiceText.takesTurn(words)
         // The piece playing as the words came, if no sound opened the gate.
         if soundBeganOver == nil { soundBeganOver = speaker.pieceInPlay }
         // Asleep: only a wake phrase matters, and it is looked for when the
@@ -1083,7 +1139,10 @@ final class VoiceCall {
             // Woken the moment the phrase is heard in a final, not when the
             // turn ends; never by a guess, which may be part of the sleep
             // line's echo (the tail test needs the whole words).
-            if listener.latestWordsFinal, wakes(words, stretches: listener.stretches) { wake(byVoice: true) }
+            if listener.latestWordsFinal, wakes(words, stretches: listener.stretches) {
+                shadowWords?.wakes = true
+                wake(byVoice: true)
+            }
             return
         }
         // Shown once they are known to take the turn. Shown at once, a
@@ -1101,6 +1160,7 @@ final class VoiceCall {
             show()
             if case .abort(let why) = VoiceText.speculationStep(.words(words), spoken: spec.words,
                                                                 gateOpenedSince: spec.gateOpened) {
+                shadowWords?.keepsSpeculation = false
                 abandonSpeculation(why)
             }
             return
@@ -1157,6 +1217,7 @@ final class VoiceCall {
             return
         }
         VoiceAudio.log.notice("barge-in: words with the gate shut, stopped it \(numbers, privacy: .public)")
+        shadowWords?.stopsUngated = true
         show()
         interrupt()
     }
@@ -1179,6 +1240,9 @@ final class VoiceCall {
     }
 
     private func turnEnded(_ turn: String, end: VoiceListener.TurnEnd) {
+        let shadowSlot = shadow.open(.turnEnded)
+        var shadowTurn = VoiceCallCore.Turn(words: VoiceText.words(turn).count, late: end.late, trailedOff: end.trailedOff)
+        defer { shadow.close(shadowSlot, .turn(shadowTurn)) }
         guard state != .ended, let speaker, let brain else { return }
         // Muted for a reply: only the turn in hand at the mute (or its late
         // words, handed on again) is the call's.
@@ -1202,10 +1266,12 @@ final class VoiceCall {
             let said = speaker.recentlySaid
             if !said.isEmpty, isEcho(turn, of: said, turnOver: true) {
                 // Dropped as echo below, as without it.
+                shadowTurn.echo = true
                 abandonSpeculation(.echo)
             } else {
                 switch VoiceText.speculationStep(.turnEnded(turn), spoken: spec.words, gateOpenedSince: spec.gateOpened) {
                 case .commit:
+                    shadowTurn.matchesSpeculation = true
                     return commitSpeculation(turn, end: end)
                 case .abort(let why):
                     // The turn ended with other words: sent below as it is,
@@ -1233,21 +1299,27 @@ final class VoiceCall {
                 }
                 return
             }
+            shadowTurn.wakes = true
             wake(byVoice: true)
         }
         let said = speaker.recentlySaid
         let echo = !said.isEmpty && isEcho(turn, of: said, turnOver: true)
+        shadowTurn.echo = echo
         // Woken by words that are the voice's own: not answered as a wake.
         if echo { wokeThisTurn = false }
         // The user's words, without the voice's before them in the same
         // stretch (`VoiceListener.withoutEcho`).
         let turn = listener.withoutEcho(turn)
+        shadowTurn.words = VoiceText.words(turn).count
+        shadowTurn.fillersOnly = VoiceText.onlyFillers(turn)
+        shadowTurn.takesTurn = VoiceText.takesTurn(turn)
         // What the voice was saying as this turn's sound began, for a nod.
         let over = soundBeganOver
         soundBeganOver = nil
         if wokeThisTurn {
             wokeThisTurn = false
             let rest = VoiceText.afterWake(turn, stretches: stretches) ?? turn
+            shadowTurn.restAfterWake = !rest.isEmpty
             record.append(.init(at: Date(), who: .user, text: turn))
             panel.you(turn)
             // Only the phrase: answered here at once, without the mind.
@@ -1408,6 +1480,13 @@ final class VoiceCall {
     /// opening, or its first words if the gate never opened.
     private var soundBeganOver: (number: Int, text: String)?
 
+    /// What `answered` will say of the nod, without its log: for the core.
+    private func shadowNodAnswers(_ nod: (turn: String, over: (number: Int, text: String)?, end: VoiceListener.TurnEnd)) -> Bool {
+        let goingOn = listener.isTalking || !listener.currentTurn.isEmpty
+        return !VoiceText.words(nod.turn).isEmpty
+            && VoiceText.nodAnswers(over: nod.over, lastPiece: speaker?.piecesSaid ?? 0, userGoingOn: goingOn)
+    }
+
     /// The reply ended with a backchannel kept from over it: sent as the
     /// user's turn if it answered the reply (`VoiceText.nodAnswers`),
     /// shown and recorded like any turn; otherwise dropped, as a nod.
@@ -1557,6 +1636,7 @@ final class VoiceCall {
         guard !VoiceText.words(finished.words).isEmpty, !VoiceText.onlyFillers(finished.words) else { return }
         let said = speaker.recentlySaid
         if !said.isEmpty, isEcho(finished.words, of: said) { return }
+        shadow.feed(.speculate, from: .speculate)
         tally.tried += 1
         if tally.firstAt == nil { tally.firstAt = Date() }
         // A check of a sound from before can't judge this hold.
@@ -1742,6 +1822,7 @@ final class VoiceCall {
     }
 
     private func replyDone() {
+        shadow.feed(.mindDone(reply: self.shadow.mindID), from: .mindDone)
         guard state != .ended, let speaker else { return }
         if unsaidAfterQuiet > 0 {
             VoiceAudio.log.notice("turn: \(self.unsaidAfterQuiet, privacy: .public) characters written after staying quiet, not said")
@@ -1914,6 +1995,7 @@ final class VoiceCall {
     /// held and told on unmuting (`VoiceText.updateWakes`): the person is
     /// talking to someone in the room, and waking would listen to them.
     private func queueUpdate(_ text: String) {
+        shadow.feed(.update, from: .update)
         pendingUpdates.append(text)
         if let quiet {
             guard VoiceText.updateWakes(quiet) else {
@@ -2063,6 +2145,7 @@ final class VoiceCall {
             }
         }
         if brain?.isWanted(turn) == true { clock?.tools += 1 }
+        shadowTool(name, wanted: brain?.isWanted(turn) == true)
         switch name {
         case VoiceBrain.askTool:
             let message = (input["message"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2293,6 +2376,7 @@ final class VoiceCall {
     /// The titlebar's call button and the menu bar's item: asleep at once,
     /// whatever the voice was doing, or back again, from a sleep or a mute.
     func toggleSleep() {
+        shadow.feed(.toggle, from: .toggleSleep)
         guard state != .ended, state != .starting, state != .ringing else { return }
         carryOut(VoiceText.toggleStep(quiet: quiet))
     }
@@ -2301,6 +2385,7 @@ final class VoiceCall {
     /// once, a mute turned into a sleep, or back again. Nothing while
     /// ringing, starting or over, as the moon always was.
     func press(_ button: VoiceText.QuietButton) {
+        shadow.feed(.press(button), from: .press)
         guard state != .ended, state != .starting, state != .ringing else { return }
         carryOut(VoiceText.quietStep(button, quiet: quiet))
     }
@@ -2364,6 +2449,7 @@ final class VoiceCall {
     /// not (no words after all, echo, fillers, a nod), it is muted now, as
     /// any mute.
     private func keptTurnEnded(handed: Bool) {
+        shadow.feed(.keptTurnEnded, from: .keptTurnEnded)
         keptTurnPending = false
         if VoiceText.keptTurnEndHearsAgain(unmutedWhileEnding: unmutedWhileEnding, mutingNow: muting) {
             listener.forgetHeard("unmute")
@@ -2786,6 +2872,62 @@ final class VoiceCall {
             }
         default: return nil
         }
+    }
+
+    // MARK: The core, in shadow
+
+    /// The core beside the call (`VoiceCallShadow`): what it compares the
+    /// call by, and where its lines go.
+    private func wireShadow() {
+        let listener = self.listener
+        shadow.callView = { [weak self] in self?.shadowView() ?? .init(phase: .ended) }
+        shadow.log = { line in VoiceAudio.log.notice("\(line, privacy: .public)") }
+        shadow.mark = { line in listener.mark(line) }
+    }
+
+    /// The call's own state as the core says its own
+    /// (`VoiceCallCore.Snapshot`).
+    private func shadowView() -> VoiceCallCore.Snapshot {
+        let phase: VoiceCallCore.Snapshot.Phase = switch state {
+        case .ringing: .ringing
+        case .starting: .starting
+        case .listening: .listening
+        case .thinking: .thinking
+        case .speaking: .speaking
+        case .sleeping: muted ? .muted : .asleep
+        case .ended: .ended
+        }
+        let inReply = speaker.map { $0.isInReply || $0.isGivingWay } ?? false
+        return .init(phase: phase,
+                     muting: !muting ? .none : keptTurnPending ? .awaitingTurn : .replying,
+                     owed: afterSpeaking.map { $0 == .callBack ? .callBack : .sleep } ?? .none,
+                     reply: speculation == nil && (inReply || state == .thinking),
+                     speculating: speculation != nil,
+                     updates: pendingUpdates.count,
+                     callBackArmed: session.map { VoiceCallback.shared.isArmed($0) } ?? false)
+    }
+
+    private static func shadowDevice(_ event: VoiceAudio.SwitchEvent) -> VoiceCallCore.Device {
+        switch event {
+        case .began: .began
+        case .microphoneBack: .microphoneBack
+        case .cutAgain: .cutAgain
+        case .done: .done
+        case .failed: .failed
+        }
+    }
+
+    /// A tool of the mind's that is going ahead, for the core: of the reply
+    /// it last sent while its turn is still wanted, of none (0) after.
+    private func shadowTool(_ name: String, wanted: Bool) {
+        let tool: VoiceCallCore.Tool = switch name {
+        case VoiceBrain.endTool: .endCall
+        case VoiceBrain.callBackTool: .callBack
+        case VoiceBrain.sleepTool: .sleep
+        case VoiceBrain.quietTool: .stayQuiet
+        default: .other
+        }
+        shadow.feed(.mindTool(tool, reply: wanted ? self.shadow.mindID : 0), from: .mindTool)
     }
 
     // MARK: Recording (Debug's Record This Call)

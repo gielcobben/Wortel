@@ -1314,6 +1314,16 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
+- **2026-12-12. The skill tells an agent about voice calls, in a Debug
+  build.** The owner asked for it from a call: the session should know a
+  request was spoken and may be misheard, and that they may be away from
+  the screen. It is a section of the `wortel` skill and not a note typed
+  into each session or a line in every message: the skill is already the
+  one place Wortel explains itself to an agent, only its description costs
+  anything in a conversation that never has a call, and a message that
+  says "From the voice call:" is what makes the agent read the rest. The
+  section is a file of its own that a release leaves out, since a release
+  has no call to explain.
 - **2026-12-12. A voice call is told Claude Code's answer while its
   background agents still run; the sidebar is not.** In a call Claude
   Code wrote its answer and said `done`, but two subagents it had started

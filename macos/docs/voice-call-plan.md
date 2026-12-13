@@ -360,6 +360,18 @@ voice"). With the log open (`log stream --level debug --predicate
 10. Worth writing down: N from step 4, any `couldn't make a piece` line
     (Apple's voice says that piece), and whether a reply ever mixed voices.
 
+**What the session is told about a call** (built 2026-12-12, not tried):
+
+1. After the build is running, open `~/.claude/skills/wortel/SKILL.md`: it
+   ends with "When a voice call drives this session". (If you ever edited
+   that file, Wortel has left yours alone and the section is not there.)
+2. In a new Claude Code session, on a call, ask for something that needs
+   the code. The message in the terminal starts with "From the voice
+   call:", and the answer starts with two or three plain sentences before
+   any table or code.
+3. Ask for something with a name said unclearly. It finds the near match
+   or asks, and does not act on a name that matches nothing.
+
 **After phase 4**: listed with its steps.
 
 **After languages, step 1**, in the order to try them:

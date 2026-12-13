@@ -750,7 +750,10 @@ extension VoiceBrain {
                 Send a message to Claude Code, the coding agent running in this session's terminal, \
                 as if the user had typed it and pressed Return. Use it for anything that needs the \
                 code, files, commands, git or the web. Write the request in full, with what you know \
-                from the call, so it stands on its own. Claude Code works in the background; \
+                from the call, so it stands on its own. Start it with "From the voice call:", so \
+                Claude Code knows the words were spoken and heard by speech recognition, and write a \
+                name or a term you are not sure you heard right as you heard it, saying so. \
+                Claude Code works in the background; \
                 you'll get a session update when it finishes or needs something.
                 """,
             "input_schema": [

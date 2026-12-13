@@ -2118,6 +2118,38 @@ built again and the call carries on.
   running when the notification comes. The owner's checks are in the
   plan.
 
+## What the session is told about a call (2026-12-12)
+
+The agent in the session is on the other end of everything the voice
+sends, and until now knew nothing of it: a request arrived as typed text,
+with misheard names in it, and the answer came back as a table for someone
+who was in the kitchen. Two things now say so.
+
+- **The skill** (`AgentSkill`, `Resources/wortel-skill.md`) is the context
+  Wortel gives every agent: its description is in every conversation. A
+  Debug build adds a section to it, `Resources/wortel-skill-voice.md`,
+  "When a voice call drives this session", and a clause to the description
+  so the agent reads the section when a message says it comes from the
+  voice call (`AgentSkill.withVoiceCall`, `voiceCallTrigger`). The section
+  says: the words are second-hand (spoken, recognised, written out by the
+  voice), so read for what was meant and never guess on something hard to
+  undo; the person may not see the screen, so a turn ends on a message
+  that stands alone and starts with what matters, sayable aloud; a
+  question is one thing with its choices named; a terminal prompt waits
+  for the keyboard; answer first and keep working; an app restart ends the
+  call; write to the person, not the voice. A release leaves the file out
+  (`EXCLUDED_SOURCE_FILE_NAMES`) and installs the skill as it was, so on a
+  Mac where both run, whichever launched last has written its own.
+- **The voice starts what it sends with "From the voice call:"**
+  (`VoiceBrain.tools`, the description of `ask_claude_code`), and writes a
+  name it is unsure of as heard, saying so. It did this by itself in most
+  messages before, in several wordings; the section names those too.
+
+**Checked**: the composed skill against the real files (description 650
+characters of 1,024, one plain YAML line, the skill's own text unchanged,
+the section once), in `AgentSkillTests`. **Not checked**: an agent reading
+it in a real session, and the voice's messages in a real call.
+
 ## Shorter replies, silence, and breaking in for an update (2026-12-12)
 
 After the owner's third and fourth calls: the voice was ducked or stopped

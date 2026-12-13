@@ -95,4 +95,34 @@ final class AgentSkillTests: XCTestCase {
         XCTAssertFalse(text.contains("\u{2014}"))
         XCTAssertFalse(text.contains("\u{2013}"))
     }
+
+    /// A Debug build's skill: the bundled one with the section on voice
+    /// calls at its end, and a description that says when to read it, still
+    /// one plain YAML line under the limit.
+    func testTheSkillWithTheVoiceCall() throws {
+        let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources")
+        let skill = try String(contentsOf: resources.appendingPathComponent("wortel-skill.md"), encoding: .utf8)
+        let section = try String(contentsOf: resources.appendingPathComponent("wortel-skill-voice.md"),
+                                 encoding: .utf8)
+        let text = AgentSkill.withVoiceCall(skill, section: section)
+        XCTAssertTrue(text.hasPrefix("---\nname: wortel\ndescription: "))
+        let lines = text.components(separatedBy: "\n")
+        let description = lines[2].dropFirst("description: ".count)
+        XCTAssertLessThan(description.count, 1024)
+        XCTAssertTrue(description.hasSuffix("voice call is driving this session)."))
+        XCTAssertFalse(description.contains(": "), "a colon and a space end a plain YAML value")
+        XCTAssertFalse(description.contains(" #"))
+        XCTAssertEqual(lines[3], "---")
+        // Everything the skill had, then the section.
+        let body = try XCTUnwrap(skill.range(of: "\n---\n")).upperBound
+        XCTAssertTrue(text.contains(skill[body...].trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n## When"))
+        XCTAssertTrue(text.hasSuffix(section.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"))
+        XCTAssertTrue(text.contains("\n\n## When a voice call drives this session\n"))
+        XCTAssertTrue(text.contains("From the voice call"))
+        XCTAssertFalse(text.contains("\u{2014}"))
+        XCTAssertFalse(text.contains("\u{2013}"))
+        // Said twice, it is added once.
+        XCTAssertEqual(AgentSkill.withVoiceCall(text, section: section).components(separatedBy: "\n")[2], lines[2])
+    }
 }

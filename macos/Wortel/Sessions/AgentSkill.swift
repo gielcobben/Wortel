@@ -144,14 +144,52 @@ enum AgentSkill {
         return yes ? sync(home: home, defaults: defaults) : true
     }
 
+    /// The skill as this build ships it. A Debug build adds the section on
+    /// voice calls (`Resources/wortel-skill-voice.md`), which a release
+    /// doesn't carry, as it doesn't carry the call.
+    static func bundled(in bundle: Bundle = .main) -> Data? {
+        guard let url = bundle.url(forResource: "wortel-skill", withExtension: "md"),
+              let skill = try? Data(contentsOf: url) else { return nil }
+        #if DEBUG
+        if let voice = bundle.url(forResource: "wortel-skill-voice", withExtension: "md"),
+           let section = try? String(contentsOf: voice, encoding: .utf8),
+           let text = String(data: skill, encoding: .utf8) {
+            return Data(withVoiceCall(text, section: section).utf8)
+        }
+        #endif
+        return skill
+    }
+
+    /// What the description gains with the voice section: the description is
+    /// the only part of a skill in every conversation, so it is what makes an
+    /// agent read the section when a message comes from a call. No colon and
+    /// space in it: the description is a plain YAML value.
+    static let voiceCallTrigger =
+        ", or when a message says it comes from the voice call (a Wortel voice call is driving this session)"
+
+    /// The skill with the section on voice calls at its end and the
+    /// description saying when to read it. A skill whose description is not
+    /// where it is expected gets the section alone.
+    static func withVoiceCall(_ skill: String, section: String) -> String {
+        var lines = skill.components(separatedBy: "\n")
+        if let at = lines.firstIndex(where: { $0.hasPrefix("description: ") }),
+           !lines[at].contains(voiceCallTrigger) {
+            var line = lines[at]
+            let stop = line.hasSuffix(".")
+            if stop { line.removeLast() }
+            lines[at] = line + voiceCallTrigger + (stop ? "." : "")
+        }
+        var text = lines.joined(separator: "\n")
+        while text.hasSuffix("\n") { text.removeLast() }
+        return text + "\n\n" + section.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+    }
+
     /// Install or update each copy that is Wortel's to. Off the main thread at
     /// launch: a few small file reads. Returns false when a write failed.
     @discardableResult
     static func sync(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                      defaults: UserDefaults = .standard) -> Bool {
-        guard applies,
-              let url = Bundle.main.url(forResource: "wortel-skill", withExtension: "md"),
-              let bundled = try? Data(contentsOf: url) else { return true }
+        guard applies, let bundled = bundled() else { return true }
         var ok = true
         for destination in Destination.allCases {
             let root = home.appendingPathComponent(destination.root, isDirectory: true)

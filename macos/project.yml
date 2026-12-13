@@ -173,6 +173,11 @@ targets:
       # The skill, written to the agents' folders on a yes (`AgentSkill`).
       - path: Resources/wortel-skill.md
         buildPhase: resources
+      # Its section on voice calls, added to the skill by a Debug build only
+      # (`AgentSkill.bundled`): the Release configuration leaves it out
+      # (EXCLUDED_SOURCE_FILE_NAMES below), as it does the call.
+      - path: Resources/wortel-skill-voice.md
+        buildPhase: resources
       # The mark in the menu bar (`MenuBarItem`): the app icon's w and cursor in
       # one colour, exported from AppIcon.icon by scripts/export-menu-bar-icon.py.
       - path: Resources/MenuBarIcon.svg
@@ -282,7 +287,7 @@ targets:
         # libraries, and fastcluster's code), and the script below takes out
         # the resource bundle Xcode copies in regardless.
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: SmartTurn.mlpackage FluidAudio.o FastClusterWrapper.o MachTaskSelfWrapper.o LuxTtsG2pResources.o
+          EXCLUDED_SOURCE_FILE_NAMES: SmartTurn.mlpackage wortel-skill-voice.md FluidAudio.o FastClusterWrapper.o MachTaskSelfWrapper.o LuxTtsG2pResources.o
         # A Debug build is another app from the installed one, with its own
         # UserDefaults, until this Mac opts in: see scripts/debug-bundle-id.sh
         # and DataDirectory.

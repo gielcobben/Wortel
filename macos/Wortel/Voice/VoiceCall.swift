@@ -117,6 +117,74 @@ final class VoiceCall {
     /// missed call (`endKeepingCard`).
     private var keepCard = false
 
+    // MARK: The call's two tones
+
+    /// The microphone came on for this call (`connect`): only such a call
+    /// has a hang-up tone. A ring declined or missed, or a call that failed
+    /// before it heard anything, never opened, and closes without one.
+    private var connected = false
+    /// The ready tone has had its one chance this call: played, or passed
+    /// over. Never again: not at a wake, a recogniser taking over, or a
+    /// change of device, which start nothing here.
+    private var readyToneDone = false
+    /// How long the ready tone waits for the microphone's first buffer:
+    /// past it the call is listening without one, and says so in the log.
+    static let readyToneWaitsFor: TimeInterval = 1
+    /// The hang-up tone's player, kept until it has played: the engine is
+    /// gone by then, so it is a plain player on the default output.
+    private static var hangUpPlayer: AVAudioPlayer?
+
+    /// The ready tone, once the microphone's first buffer has come: the
+    /// call is really listening. Through the call's own engine and player
+    /// (`VoiceAudio.playTone`), and counted as the voice playing while it
+    /// does (`voice audible` and `voice quiet` in the events), so the gate
+    /// and the echo rules treat it as they treat the voice. Not for a call
+    /// Wortel rang or that opens with what happened (`incoming`): that
+    /// call opens speaking, which says the same at once, and the tone
+    /// would only start the voice later.
+    private func readyTone(since: Date = Date()) {
+        guard !readyToneDone, state != .ended else { return }
+        guard incoming == nil else {
+            readyToneDone = true
+            return
+        }
+        guard audio.micBuffers.withLock({ $0 }) > 0 else {
+            guard Date().timeIntervalSince(since) < Self.readyToneWaitsFor else {
+                readyToneDone = true
+                VoiceAudio.log.notice("call: no sound from the microphone in a second, the ready tone didn't play")
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.readyTone(since: since) }
+            return
+        }
+        readyToneDone = true
+        let played = audio.playTone(VoiceText.callToneSamples(.ready)) { [weak self] in
+            guard let self, self.state != .ended else { return }
+            self.listener.setVoiceAudible(self.speaker?.isAudible ?? false)
+            // A spoken greeting, if one is ever wanted, goes here: after
+            // the tone, the microphone listening (`speaker.announce`).
+        }
+        guard played else {
+            VoiceAudio.log.notice("call: the ready tone didn't play, the player was busy or the engine down")
+            return
+        }
+        listener.setVoiceAudible(true)
+        let after = Int(Date().timeIntervalSince(since) * 1000)
+        VoiceAudio.log.notice("call: the ready tone played, \(after, privacy: .public) ms after the microphone started")
+    }
+
+    /// The hang-up tone, once the microphone has closed and the engine is
+    /// let go: the ready tone falling. Every end of a call that opened:
+    /// in words, from the card or the menu, the mind's `end_call`, a
+    /// failure. Not when Wortel quits, which ends no call.
+    private func hangUpTone() {
+        guard connected else { return }
+        connected = false
+        let player = try? AVAudioPlayer(data: VoiceText.wav(VoiceText.callToneSamples(.hangUp, rate: 44_100)))
+        Self.hangUpPlayer = player
+        player?.play()
+    }
+
     /// Text of the reply not yet cut into a piece to speak.
     private var unspoken = ""
     private var firstPieceOfReply = true
@@ -441,6 +509,8 @@ final class VoiceCall {
             panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
         }
         state = .listening
+        connected = true
+        readyTone()
         learnLanguages()
         if let incoming {
             Task {
@@ -491,6 +561,7 @@ final class VoiceCall {
         settled()
         listener.stop()
         audio.stop()
+        hangUpTone()
         if !keepCard { panel.close() }
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: keepingWaiting ? waiting : nil)
@@ -575,6 +646,7 @@ final class VoiceCall {
         settled()
         listener.stop()
         audio.stop()
+        hangUpTone()
         state = .ended
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: waiting)

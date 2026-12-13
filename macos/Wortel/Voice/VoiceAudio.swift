@@ -725,7 +725,39 @@ final class VoiceAudio {
     var isPlaying: Bool { switching == nil && player.isPlaying }
 
     func schedule(_ buffer: AVAudioPCMBuffer, whenPlayed: @escaping AVAudioPlayerNodeCompletionHandler) {
+        toneAlone = false
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack, completionHandler: whenPlayed)
+    }
+
+    /// The ready tone is all the player has had since it started: once it
+    /// has played, the player is stopped again, so the voice's first
+    /// reply starts on a clock at 0 as it always has.
+    private var toneAlone = false
+
+    /// The call's ready tone (`VoiceText.callToneSamples`), through the
+    /// voice's own player: out of the speakers the call uses, measured by
+    /// the player's tap as the voice is, and in what voice processing
+    /// takes away from the microphone. False when it can't play now (the
+    /// engine down, the voice already playing). `played` on main once it
+    /// has, or once it was dropped.
+    func playTone(_ samples: [Float], played: @escaping () -> Void) -> Bool {
+        guard isRunning, !player.isPlaying, !samples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = buffer.floatChannelData?[0] else { return false }
+        samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        toneAlone = true
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return played() }
+                // The voice came meanwhile: it plays on after the tone.
+                if self.toneAlone, self.isRunning { self.stopPlayer() }
+                self.toneAlone = false
+                played()
+            }
+        }
+        playPlayer()
+        return true
     }
 
     /// Plays, at its volume: full, or ducked. From a pause the mixer fades

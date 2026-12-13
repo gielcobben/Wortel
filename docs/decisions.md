@@ -5380,5 +5380,25 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   its own start three times ends at once instead of rebuilding for 10 s.
   A rebuild stays the answer to a real change of device or rate: that is
   what it protects against.
-
-**2026-12-13. Smart Turn makes a pause it is sure of longer, and never ends a turn sooner.** On the owner's 15 recordings of 2026-12-12 (369 pauses, 155 turn ends), Smart Turn's own policy (0.5 s on "complete", 3 s on "not complete") would have cut off 25 turns where today's word rule cut off 20, and answered 24 finished turns 2.3 s later. Waiting on every "not complete" kept more but cost every false one; the model's "complete" can't be trusted to end a turn sooner (it heard 10 of the 20 cut-offs complete). So the call waits 1.5 s instead of 0.7 only where the model is sure (p under 0.2) and answered in time: 13 cut-offs, 17 finished turns answered 0.8 s later, none sooner. With no answer the word rule decides exactly as before. `macos/docs/voice-call.md`, "Smart Turn decides the unsure pauses".
+- **2026-12-13. Smart Turn makes a pause it is sure of longer, and never
+  ends a turn sooner.** On the owner's 15 recordings of 2026-12-12 (369
+  pauses, 155 turn ends), Smart Turn's own policy (0.5 s on "complete",
+  3 s on "not complete") would have cut off 25 turns where today's word
+  rule cut off 20, and answered 24 finished turns 2.3 s later. Waiting
+  on every "not complete" kept more but cost every false one; the
+  model's "complete" can't be trusted to end a turn sooner (it heard 10
+  of the 20 cut-offs complete). So the call waits 1.5 s instead of 0.7
+  only where the model is sure (p under 0.2) and answered in time: 13
+  cut-offs, 17 finished turns answered 0.8 s later, none sooner. With no
+  answer the word rule decides exactly as before.
+  `macos/docs/voice-call.md`, "Smart Turn decides the unsure pauses".
+- **2026-12-13. A voice call still opens without a word, and now with a
+  tone.** The 2026-12-12 decision stands: no "I'm listening", nothing to
+  talk over. A soft pair of notes rising (0.29 s, about -18 dBFS) plays
+  once the microphone's first buffer has come, through the call's own
+  player so it is on the call's speakers and in the echo canceller's
+  reference, and counts as the voice for the gate while it plays; the
+  same pair falling plays once a call that opened has closed. Made in
+  code, no sound file. No ready tone on a call Wortel rang or that opens
+  with what happened: its first words say the same.
+  `macos/docs/voice-call.md`, "Two tones: ready and hang-up".

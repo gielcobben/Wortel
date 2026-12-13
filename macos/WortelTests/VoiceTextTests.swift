@@ -2901,6 +2901,43 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.ringsFor.truncatingRemainder(dividingBy: VoiceText.ringCycle), 0)
     }
 
+    /// The call's two tones (2026-12-13): short, soft, never clipped, from
+    /// silence to silence, the first rising and the second falling.
+    func testTheCallTonesAreShortSoftAndEndInSilence() {
+        for rate in [16_000.0, 44_100.0, 48_000.0] {
+            for tone in [VoiceText.CallTone.ready, .hangUp] {
+                let samples = VoiceText.callToneSamples(tone, rate: rate)
+                XCTAssertEqual(Double(samples.count) / rate, VoiceText.callToneLength, accuracy: 1 / rate)
+                XCTAssertLessThan(VoiceText.callToneLength, 0.5)
+                let peak = samples.map(abs).max() ?? 0
+                XCTAssertEqual(peak, VoiceText.callTonePeak, accuracy: 0.0001)
+                // Quieter than the voice and the ring: about -18 dBFS.
+                XCTAssertLessThan(20 * log10(peak), -17)
+                XCTAssertLessThan(VoiceText.callTonePeak, VoiceText.ringPeak)
+                XCTAssertFalse(samples.contains { !$0.isFinite || abs($0) >= 1 })
+                // From silence and back to it: no click at either end.
+                XCTAssertEqual(samples.first ?? 1, 0, accuracy: 0.0001)
+                XCTAssertLessThan(abs(samples.last ?? 1), 0.001)
+                XCTAssertLessThan(samples.prefix(Int(0.002 * rate)).map(abs).max() ?? 1, VoiceText.callTonePeak / 3)
+                // No step between samples bigger than the notes themselves make.
+                let steps = zip(samples, samples.dropFirst()).map { abs($1 - $0) }
+                XCTAssertLessThan(steps.max() ?? 1, Float(2 * .pi * 1046.5 * 1.4 / rate) * VoiceText.callTonePeak * 1.5)
+            }
+        }
+        // Rising, then falling: the first note's pitch, by its zero crossings.
+        func firstNoteHz(_ tone: VoiceText.CallTone) -> Double {
+            let rate = 48_000.0
+            let note = VoiceText.callToneSamples(tone, rate: rate).prefix(Int(0.1 * rate))
+            let crossings = zip(note, note.dropFirst()).filter { $0 <= 0 && $1 > 0 }.count
+            return Double(crossings) / 0.1
+        }
+        XCTAssertEqual(firstNoteHz(.ready), 784, accuracy: 30)
+        XCTAssertEqual(firstNoteHz(.hangUp), 1046.5, accuracy: 30)
+        // As a wave for the hang-up's player, 16-bit and unclipped.
+        let wave = VoiceText.wav(VoiceText.callToneSamples(.hangUp, rate: 44_100))
+        XCTAssertEqual(wave.count, 44 + 2 * VoiceText.callToneSamples(.hangUp, rate: 44_100).count)
+    }
+
     func testTheRingIsAPlayableWave() {
         let data = VoiceText.wav([0, 0.5, -0.5, 1], rate: 8_000)
         XCTAssertEqual(data.count, 44 + 8)

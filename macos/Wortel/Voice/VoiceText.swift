@@ -3444,6 +3444,56 @@ enum VoiceText {
         return samples.map { $0 * scale }
     }
 
+    /// The two sounds a call makes of its own (2026-12-13): a soft pair of
+    /// notes rising once the microphone is really listening (`ready`), and
+    /// the same pair falling once it has closed (`hangUp`). No word: the
+    /// call still opens without one (`docs/decisions.md`, 2026-12-12).
+    enum CallTone {
+        case ready
+        case hangUp
+    }
+
+    /// The tones' loudest sample, about -18 dBFS: well under the voice,
+    /// which comes near full scale, and under the ring's `ringPeak`.
+    static let callTonePeak: Float = 0.125
+    /// Each note's length, and where the second one starts: the whole is
+    /// `callToneLength`, 0.29 s.
+    static let callToneNote: TimeInterval = 0.16
+    static let callToneSecond: TimeInterval = 0.13
+    static let callToneAttack: TimeInterval = 0.012
+    static let callToneRelease: TimeInterval = 0.06
+    static var callToneLength: TimeInterval { callToneSecond + callToneNote }
+
+    /// A tone's mono samples at `rate`: G5 then C6 rising, C6 then G5
+    /// falling, each a sine with a little of its octave, a soft attack
+    /// (`callToneAttack`), a decay, and a raised-cosine release to exactly
+    /// 0 (`callToneRelease`), so neither end clicks. Never above
+    /// `callTonePeak`.
+    static func callToneSamples(_ tone: CallTone, rate: Double = 48_000) -> [Float] {
+        let low = 783.99, high = 1046.50
+        let notes: [(at: Double, hz: Double)] = tone == .ready
+            ? [(0, low), (callToneSecond, high)]
+            : [(0, high), (callToneSecond, low)]
+        let count = Int((callToneLength * rate).rounded(.up))
+        var samples = [Float](repeating: 0, count: count)
+        let length = Int(callToneNote * rate)
+        let release = callToneRelease * rate
+        for note in notes {
+            let start = Int(note.at * rate)
+            for i in 0..<min(length, count - start) {
+                let t = Double(i) / rate
+                let attack = min(1, t / callToneAttack)
+                let left = Double(length - i)
+                let tail = left < release ? 0.5 - 0.5 * cos(.pi * left / release) : 1
+                let envelope = attack * exp(-t / 0.12) * tail
+                let tone = sin(2 * .pi * note.hz * t) + 0.2 * sin(4 * .pi * note.hz * t)
+                samples[start + i] += Float(envelope * tone)
+            }
+        }
+        let scale = callTonePeak / max(samples.map(abs).max() ?? 1, .ulpOfOne)
+        return samples.map { $0 * scale }
+    }
+
     /// 16-bit mono PCM samples as a WAV file, for `AVAudioPlayer(data:)`.
     static func wav(_ samples: [Float], rate: Int = 44_100) -> Data {
         var data = Data()

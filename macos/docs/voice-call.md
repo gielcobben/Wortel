@@ -1541,6 +1541,78 @@ talking. For Claude Code, the whole last message is read from its transcript
   `claude` did, a turn sent 0.1, 0.5 and 2 s after the warm-up got its own
   reply each time, with no interrupt written.
 
+## Two tones: ready and hang-up (2026-12-13)
+
+A call still opens without a word (`../../docs/decisions.md`,
+2026-12-12), and now with a sound: a soft pair of notes rising (G5 then
+C6, 0.29 s, peak about -18 dBFS, `VoiceText.callToneSamples(.ready)`)
+once the microphone is really listening, and the same pair falling
+(`.hangUp`) once a call that opened has closed. Made in code, a sine with
+a little of its octave under a 12 ms attack, a decay and a 60 ms
+raised-cosine release to exactly 0: no sound file, nothing new linked.
+
+**Ready.** `VoiceCall.connect` starts the engine and then waits for the
+microphone's first buffer (polled every 10 ms, at most a second; without
+one the log says so and no tone plays), so the tone means "it hears you
+now", not "it is about to". It plays through the voice's own player
+(`VoiceAudio.playTone`): out of the speakers the call is on, measured by
+the player's tap as the voice is, and in what voice processing takes back
+out of the microphone. While it plays the call counts the voice as
+playing (`voice audible`, then `voice quiet` in the events), so the gate
+needs the louder level over it and the echo rules apply, as for the
+voice. Hearing is not delayed: the microphone is fed to recognition from
+its first buffer, tone or not. A word said over the tone is treated as
+one said over the voice: recognition hears it, and the gate needs it a
+little louder to open in those 0.29 s. Once it has played the player is stopped
+again, so the first reply starts on a clock at 0 as before; if the voice
+were to start in the 0.29 s, it plays on after the tone.
+
+It plays once a call. A wake, a recogniser taking over and a change of
+device go nowhere near `connect`, so they never play it again. A call
+Wortel rings, or one that returns a missed call or is switched to
+(`incoming`), has no ready tone: it opens by saying what happened, which
+says the same at once, and the tone would only put the voice later. A
+call carried on within the half hour of the last (the kept mind) is a
+new call with a new microphone, and plays it.
+
+The seam for a spoken "Hi", if one is ever wanted, is the tone's
+completion in `VoiceCall.readyTone`: a line of the app's own there
+(`VoiceText.ownLine`, said with `speaker.announce` as the wake's "I'm
+here" is), after the tone and with the microphone already listening.
+
+**Hang-up.** After `audio.stop()` in `end` and `fail`, the engine let go:
+a plain `AVAudioPlayer` on the default output (the ring's way), kept in a
+static until it has played. Every end of a call whose microphone came on:
+"hang up" in words (the mind's `end_call`), the card's button, the menu
+bar, a failure (a change of device given up). Not for a ring declined or
+missed, or a call that failed before its microphone came on: those never
+opened. Wortel quitting ends no call, so it plays nothing.
+
+**The ring.** `VoiceCallback.playRing` already sounds (2026-12-11): two
+soft two-note chimes every 3 s (`VoiceText.ringSamples`, peak 0.35), unless
+a Focus is on. Nothing about it changed.
+
+**Checked** (2026-12-13), without a call: the tones rendered at 16, 44.1
+and 48 kHz are 0.29 s, peak 0.125 (-18 dBFS), finite, unclipped, start at
+0 and end within 0.001 of it, the first rising and the second falling
+(`testTheCallTonesAreShortSoftAndEndInSilence`). The ready tone was
+mixed at -34 dBFS (echo level) 0.1 s into the first 12 s of each of the
+owner's 15 recordings, with `voice audible` and `voice quiet` around it
+in the events, and each copy replayed with and without it through each
+recogniser (speech recognition, Dictation, Nemotron; 45 pairs): no gate
+opening in the tone, no turn from it, the same number of turns and words
+per turn in 43 of 45. But the words came out different in 4 of the 45,
+the same way on each of three runs, where the copy without the tone gave
+the same words every time: twice the first turn's first word (one
+replaced, one added before it, in turns starting 2.5 and 3.7 s after the
+tone), twice a word later in a turn. At -40 dBFS the same four still
+differ, so the recognisers' first words move with any small change at
+the start of the audio, not only with a sound they take for a word.
+Whether that happens in a call, where the tone always comes before the
+first word, only calls can say.
+Not checked: the tone in a call, its loudness against a real voice, and
+the echo it leaves on each device.
+
 ## The speech engine (2026-12-12)
 
 What makes the voice's sound is behind a protocol of the app's own,
@@ -3324,7 +3396,8 @@ what Wortel says itself, without the mind, is in it too
 (`VoiceText.ownLine`): "Ik ben er." on waking, and the line for a mind
 that stopped. (A call said "I'm listening." or "Ik luister." as it
 started until 2026-12-12; the owner asked for a call that opens quietly,
-and the card already says it listens.) What the card shows stays
+and the card already says it listens. Since 2026-12-13 a tone, no word,
+says the microphone is on: "Two tones: ready and hang-up".) What the card shows stays
 in English, as the rest of the app does, and so do the notes to the mind,
 which it reads and never says. Dictation's Dutch, generated speech fed
 through the listener (2026-12-12), set the word lists:

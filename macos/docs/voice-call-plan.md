@@ -485,6 +485,20 @@ session is needed: shells opened before this build have no hook):
 3. Say "give me a minute": it still says how to come back, and mutes.
 4. "Call me back when it's done" still says it will call, then hangs up.
 
+**The two tones** (2026-12-13, `voice-call.md`, "Two tones: ready and
+hang-up"). Start a call and say something the moment the card appears:
+a soft rising pair of notes comes as it starts listening, quieter than
+the voice, and the first words are heard whole (the log says `call: the
+ready tone played, N ms after the microphone started`; N under about
+200). Start one and wait: the tone, then nothing until you speak. Sleep
+and wake it, plug headphones in mid-call: no tone again. Answer a ring
+or return a missed call: no ready tone, the voice speaks first. Hang up
+in words, on the card, from the menu bar: a falling pair each time,
+after the microphone indicator has gone. Decline a ring: no tone. Quit
+Wortel mid-call: no tone. With headphones and with the Mac's speakers,
+staying quiet through the tone: its echo makes no turn (no words on the
+card, nothing sent), and the tone is clearly quieter than the voice.
+
 **After phase 4**: listed with its steps.
 
 **After languages, step 1**, in the order to try them:

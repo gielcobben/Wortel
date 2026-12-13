@@ -867,6 +867,48 @@ talking. For Claude Code, the whole last message is read from its transcript
   call was set up with) is the label's tooltip. A status lasts until the
   state changes, or for its few seconds. A call that couldn't go on says
   why where the words go.
+- **One card, ever** (2026-12-12, the owner: "There should always be just
+  one voice window open"). At most one card is on screen at any moment,
+  whatever it shows (ringing, a call, asleep, a missed call, a failed
+  call's reason), across every session and every window. It is held by
+  one owner (`VoiceCardSlot`, `VoiceCallCard.slot`): a card's window is
+  made only in `VoiceCallCard.open`, which takes the slot first, and the
+  card that was up gives way (`giveWay`): it closes, its owner is told
+  (`onReplaced`), and the new card opens exactly where it was, on its
+  place if it was on one, at its own size. A test reads the card's
+  source to keep it so (`VoiceCardSlotTests`).
+  Before, a failed call's card stayed until closed while its call was
+  over (`VoiceCall.current` nil), and nothing knew of it: the owner's next
+  click opened a new card on the place remembered, and a second failure
+  left a second ended card, so a live card and two ended ones were on
+  screen at once, at three places (the owner's screenshot, 2026-12-12).
+  The ended ones were where their own calls' cards had been; the new one
+  opened on the remembered place. And the card itself was held only by
+  its call, and its buttons reach it through a weak reference: with the
+  call let go of, they could likely do nothing (read from the code, not
+  seen). The slot holds the card, so a card left saying why can always be
+  closed or dragged.
+  What each way to a card does to the card that is up: the owner's click
+  (⌃⌘T, the titlebar's button, the menu bar), a callback's ring, a missed
+  call shown with nothing ringing, End & Answer, and a call carried on
+  (the same session within half an hour, its mind kept) all open a card,
+  so each takes the place of a failed call's card or a missed call's,
+  which closes (a missed call keeps the phone's red dot). A missed
+  call's own card returned (Call Back) is the same card, turned into the
+  call where it is. Two calls at once was never possible:
+  `VoiceCall.current` is one call, every way to a new call waits for it
+  to be nil, ⌃⌘T during a call ends it, the menu bar's Start Voice Call
+  is off during one, and another session's callback during a call is a
+  call waiting (End & Answer or Later), so a card is never replaced under
+  a live call. Were one to be, that call ends with its card
+  (`VoiceCall`'s `onReplaced`) rather than going on with none.
+  A failed call's card has one control, Close: one of the row's circles
+  with an xmark, where the red pill was, which read as a call that could
+  still be hung up. It stays until closed or replaced, not timed away:
+  what it says is why the call ended, and a card gone by itself while the
+  person looked elsewhere would leave them not knowing. A call that ends
+  normally leaves no card, as before. Rendered off screen at 4x, light
+  and dark, 2026-12-12; nothing opened on a screen.
 - The card is one height in every state, ringing, in a call and missed,
   from the moment it opens: 420 by 134pt, measured 2026-12-11 by rendering
   each state off screen. The words' area is three lines as SwiftUI lays them

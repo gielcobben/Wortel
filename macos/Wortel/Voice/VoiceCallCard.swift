@@ -38,7 +38,16 @@ final class VoiceCallCard {
     /// Missed: Call Back, and Close.
     var onCallBack: (() -> Void)?
     var onDismiss: (() -> Void)?
+    /// Another card opened and took this one's place (`slot`): its call,
+    /// if it is still going, ends; a missed call's card is let go of.
+    var onReplaced: (() -> Void)?
     let model = VoiceCallModel()
+
+    /// The one card on screen, across every session and window
+    /// (`VoiceCardSlot`): a card is only ever shown by `open`, which takes
+    /// the slot, so a second can't be.
+    private static let slot = VoiceCardSlot<VoiceCallCard>()
+    static var onScreen: VoiceCallCard? { slot.shown }
     private var host: CardHostingView?
     private var panel: NSPanel?
     private var dragFrom: (mouse: NSPoint, origin: NSPoint)?
@@ -102,9 +111,16 @@ final class VoiceCallCard {
     /// or in the bottom-left corner of the screen that `area` (the session's
     /// main area) is on. Not the top right, where the Mac's notifications
     /// come in, and not the top middle, where it began (2026-12-11).
+    ///
+    /// Whatever card is up gives way to it, and it opens where that one
+    /// was: a failed call's card left saying why, a missed call's, any
+    /// session's. A failed call's card stayed until closed and the next
+    /// call opened its own on the place remembered, so the owner had a
+    /// live card and two ended ones on screen at once (2026-12-12).
     func open(title: String, over area: NSView?) {
+        let taken = Self.slot.open(self)?.giveWay()
         model.title = title
-        model.onClose = { [weak self] in self?.onClose?() }
+        model.onClose = { [weak self] in self?.closePressed() }
         model.onSleep = { [weak self] in self?.onSleep?() }
         model.onMute = { [weak self] in self?.onMute?() }
         model.callMenu = { [weak self] in self?.callMenu?() }
@@ -155,7 +171,8 @@ final class VoiceCallCard {
         host.addSubview(edges)
         host.edges = edges
         self.edges = edges
-        panel.setFrameTopLeftPoint(Self.startingTopLeft(size: size, screen: screen))
+        panel.setFrameTopLeftPoint(taken.map { Self.topLeft(taking: $0, size: size) }
+                                   ?? Self.startingTopLeft(size: size, screen: screen))
         placed = Self.place(of: restingCard(panel), on: panel.screen)
         panel.orderFrontRegardless()
         model.shown = true
@@ -318,6 +335,47 @@ final class VoiceCallCard {
         // the visible frame once the card is up at the menu bar.
         let card = NSPoint(x: point.x + CardHostingView.margin, y: point.y - CardHostingView.margin)
         return NSScreen.screens.first { $0.visibleFrame.insetBy(dx: -1, dy: -1).contains(card) }
+    }
+
+    /// Where a card at rest is, to open the next one there: its window's
+    /// top-left corner at rest (where it comes back out to, in the call
+    /// button), the place it is on, if one, and its screen.
+    struct Spot {
+        let topLeft: NSPoint
+        let placed: Place?
+        let screen: NSScreen?
+    }
+
+    /// Closed for another card (`open`): where it was, then the card gone,
+    /// then its owner told.
+    private func giveWay() -> Spot? {
+        let spot = panel.map { panel in
+            let origin = inButton ? (restingOrigin ?? panel.frame.origin) : panel.frame.origin
+            return Spot(topLeft: NSPoint(x: origin.x, y: origin.y + restingHeight), placed: placed, screen: panel.screen)
+        }
+        let replaced = onReplaced
+        onReplaced = nil
+        close()
+        replaced?()
+        return spot
+    }
+
+    /// The window's top-left corner for a card of `size` opening where
+    /// `spot`'s card was: on its place, at this card's size, or with the
+    /// same top-left corner.
+    private static func topLeft(taking spot: Spot, size: NSSize) -> NSPoint {
+        guard let place = spot.placed, let visible = (spot.screen ?? NSScreen.main)?.visibleFrame else { return spot.topLeft }
+        let margin = CardHostingView.margin
+        let card = NSSize(width: size.width - 2 * margin, height: size.height - 2 * margin)
+        let origin = place.origin(card, in: visible)
+        return NSPoint(x: origin.x - margin, y: origin.y - margin + size.height)
+    }
+
+    /// The card's close: a call going is hung up (`VoiceCall.end`); a card
+    /// left after its call ended, saying why, closes itself, as its call
+    /// may be gone and was asked only to close it.
+    private func closePressed() {
+        if model.failure != nil || model.state == .ended { close() } else { onClose?() }
     }
 
     /// Where the card's window opens, by its top-left corner: on the place
@@ -1167,6 +1225,7 @@ final class VoiceCallCard {
     private static let activityAtLeast: TimeInterval = 1.2
 
     func close() {
+        Self.slot.closed(self)
         ticker?.invalidate()
         ticker = nil
         resize = nil
@@ -2448,8 +2507,17 @@ struct VoiceCallCardView: View {
                 QuietButtonView(button: .moon, quiet: model.quietLook, action: { model.onSleep?() })
                     .transition(.opacity)
             }
-            EndButton(help: "End Call (\u{2303}\u{2318}T)", action: { model.onClose?() })
-                .glide(id: "hangUp", in: controls, on: !reduceMotion)
+            if model.failure != nil {
+                // A failed call's card is over: nothing to hang up. The red
+                // pill read as a call that could still be ended (the
+                // owner's three cards, 2026-12-12); a quiet close, one of
+                // the row's circles, says the card is all that is left.
+                CardCloseButton(action: { model.onClose?() })
+                    .transition(.opacity)
+            } else {
+                EndButton(help: "End Call (\u{2303}\u{2318}T)", action: { model.onClose?() })
+                    .glide(id: "hangUp", in: controls, on: !reduceMotion)
+            }
         }
     }
 }
@@ -3420,6 +3488,31 @@ final class CardPullDownView: NSView {
             onHover?(bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
         }
         return true
+    }
+}
+
+/// A failed call's card's one control: Close, one of the row's circles
+/// (`RowCircle`), an xmark in the symbols' 11pt medium. The card stays
+/// until it is closed or another card takes its place
+/// (`VoiceCallCard.open`): what it says is why the call ended, and a card
+/// gone by itself while the person looked away would leave them not
+/// knowing.
+@available(macOS 26.0, *)
+private struct CardCloseButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            RowCircle(lit: false, hovering: hovering) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .medium))
+            }
+        }
+        .buttonStyle(PressScale())
+        .onHover { hovering = $0 }
+        .help("Close")
+        .accessibilityLabel("Close")
     }
 }
 

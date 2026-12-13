@@ -231,6 +231,11 @@ final class VoiceCall {
         self.incoming = incoming
         self.panel = card ?? VoiceCallCard()
         panel.onClose = { [weak self] in self?.end(by: "the card's button") }
+        // Another card opening takes this one's place (`VoiceCallCard.open`):
+        // never while this call goes on, as every way to a new card waits
+        // for no call to be going; were one to, this call ends with its
+        // card rather than going on without one.
+        panel.onReplaced = { [weak self] in self?.end(by: "another card opening") }
         panel.onSleep = { [weak self] in self?.press(.moon) }
         panel.onMute = { [weak self] in self?.press(.mic) }
         panel.callMenu = { [weak self] in self?.callMenu() }

@@ -518,6 +518,26 @@ them:
 10. VoiceOver: the pull-down reads "Language, English (United States),
     pop up button", and VO-Space opens the menu.
 
+**After one card** (built 2026-12-12, after the owner's screen of a live
+card and two ended ones; rendered off screen at 4x, no card opened on a
+screen; `voice-call.md`, "One card, ever"). In the order to try them:
+
+1. A call that fails (headphones in and out until it says "The
+   microphone or speakers changed and the call could not carry on."):
+   the card stays, saying so, with "Ended" and one grey Close circle
+   where the red button was. Close closes it.
+2. Let it fail again and leave the card up. Start a call from the
+   titlebar's button: the ended card goes, and the new card opens
+   exactly where it was, the same size. Never two cards.
+3. With an ended card up, let a callback ring (`call_back_when_done`,
+   then hang up): the ringing card takes its place, and there is one
+   card.
+4. Fail two calls in a row without closing anything: one ended card,
+   saying the second reason, where the cards were.
+5. Drag an ended card somewhere else, then start a call: the new card
+   opens where the ended card was dragged to.
+6. A call ended normally (End, "hang up"): no card is left, as before.
+
 **After languages, step 2: Nemotron** (built 2026-12-12, proved on the
 owner's recordings through the replay, never with a microphone;
 `voice-call.md`, "Nemotron"). With the log open (`log stream --level debug

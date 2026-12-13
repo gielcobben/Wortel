@@ -480,6 +480,11 @@ final class VoiceCallback {
             self?.closeMissedCard()
             self?.missed = nil
         }
+        // Another card took its place (`VoiceCallCard.open`): it is gone,
+        // and the phone's red dot says there is a missed call.
+        shown.onReplaced = { [weak self, weak shown] in
+            if let self, self.missedCard === shown { self.missedCard = nil }
+        }
         shown.incoming(session: incoming.sessionName, headline: incoming.headline, detail: incoming.body)
         shown.missed()
         if card == nil, missedCard == nil { shown.open(title: incoming.sessionName, over: nil) }

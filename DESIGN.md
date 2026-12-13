@@ -559,6 +559,13 @@ dimmed, as it never was: the cursor says where you are.
   nothing on this build is absent. The system's preferences window was
   built and used first (`macos/docs/architecture/settings.md` has why it
   went).
+- **One voice call card, and a failed call's card closes quietly**
+  (Debug builds): never two cards on screen, whatever they show; a new
+  one takes the place of the one that was up (`VoiceCardSlot`). A failed
+  call's card keeps its reason until closed, with one control, a Close
+  circle (`CardCloseButton`: `RowCircle`, an xmark at the symbols' 11pt
+  medium) where the red End pill was: red is for a call that can still
+  be hung up.
 - **The voice call card's one pull-down is its language** (Debug builds,
   `LanguagePullDown`): one of the row's circles, drawn by the same view
   as the mic and the moon (`RowCircle`: 28 by 26, their fill, hover and

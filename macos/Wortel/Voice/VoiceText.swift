@@ -3753,3 +3753,32 @@ extension VoiceText {
         return decodedThrough - lastWordEnd >= nemotronFinalGap
     }
 }
+
+/// The one voice call card there may be (`VoiceCallCard.open`), across
+/// every session and every window: "There should always be just one voice
+/// window open" (the owner, 2026-12-12). A card opening is the one from
+/// then on, and the card that was up, whatever it was showing (a failed
+/// call's reason, a missed call), is handed back to be closed, its place
+/// given to the new one. Holds the card it has, so a card left showing
+/// why its call ended can still be closed after its call has gone.
+///
+/// Before it, a failed call's card stayed until closed while the call
+/// itself was over, so the next call, a ring or a second failure each
+/// opened a card of their own beside it: three on screen at once.
+@MainActor
+final class VoiceCardSlot<Card: AnyObject> {
+    private(set) var shown: Card?
+
+    /// `card` opens: it is the one now. The card it takes the place of, if
+    /// another was up, to be closed where it stands.
+    func open(_ card: Card) -> Card? {
+        defer { shown = card }
+        return shown === card ? nil : shown
+    }
+
+    /// `card` has closed: the slot is empty, unless another card has
+    /// taken it since.
+    func closed(_ card: Card) {
+        if shown === card { shown = nil }
+    }
+}

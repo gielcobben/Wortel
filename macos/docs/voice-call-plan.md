@@ -372,6 +372,15 @@ voice"). With the log open (`log stream --level debug --predicate
 3. Ask for something with a name said unclearly. It finds the near match
    or asks, and does not act on a name that matches nothing.
 
+**A quiet start and a quiet end** (built 2026-12-12, not tried):
+
+1. Start a call. Nothing is said; the card says Listening. Talk at once:
+   the first words are heard.
+2. Say "hang up". The call ends with nothing said. Then "goodbye" and
+   "that's it for now" in other calls: the same.
+3. Say "give me a minute": it still says how to come back, and mutes.
+4. "Call me back when it's done" still says it will call, then hangs up.
+
 **After phase 4**: listed with its steps.
 
 **After languages, step 1**, in the order to try them:

@@ -872,18 +872,22 @@ talking. For Claude Code, the whole last message is read from its transcript
   its context anyway; the tool is for exact wording, what was really heard,
   and long calls whose start the local route may have compacted away.
 - The voice's own tools, beside the two for Claude Code and the search
-  (2026-12-11): `end_call` hangs up once its goodbye has been spoken;
+  (2026-12-11): `end_call` hangs up at once and in silence (since
+  2026-12-12; before, once a goodbye had been spoken, and the owner asked
+  for a hang-up that just hangs up: the mind is told to say nothing, and
+  anything it says before the call stops with it);
   `sleep` stops taking turns once its last sentence has been spoken, until a
   turn opens with a wake phrase (`VoiceText.afterWake`: the name, alone or
   after a greeting, wake up, I'm back and a few more), or until the card's
   mic is pressed; what the user says while asleep is sent nowhere, and
   the audio is heard on this Mac only, as always. Talking over the
-  goodbye or the sleep line calls either off. Since 2026-12-12 the
+  sleep line calls it off. Since 2026-12-12 the
   break it asks for is a mute (below, "Muted"): the card stays in view,
   and what Claude Code reports meanwhile is held and told once the user
   is back. Before, a report woke it to say so, as the moon's sleep still
   does ("Call back" below).
-  `call_back_when_done` hangs up the same way, and Wortel rings when the
+  `call_back_when_done` hangs up once its goodbye has been spoken (talking
+  over it keeps the call), and Wortel rings when the
   session reports ("Call back"). If the mind's process stops while the
   call is muted or asleep, the card shows it and the call stays quiet; the
   first turn after waking says it (2026-12-12 review: it was said at once,
@@ -1234,9 +1238,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   hold: a sound ducks (then pauses) or holds the reply and the tool waits for the
   verdict, words that take the turn stop it and the tool is refused ("Not
   sent: the user was still talking."), a backchannel or a cough lets it go
-  on and the tool runs. `end_call`, `sleep` and `call_back_when_done` don't
+  on and the tool runs. `sleep` and `call_back_when_done` don't
   wait: what they do already waits for the voice to finish
-  (`VoiceText.actsOnceSpoken`). The row shows the state while it waits
+  (`VoiceText.actsOnceSpoken`); `end_call` doesn't either, as it ends the
+  call at once. The row shows the state while it waits
   ("Thinking", then "Speaking" through the sentence and the window), and
   "Sending to Claude Code" only once it goes. The cost: a request reaches
   Claude Code later by the length of its sentence plus the window, and the

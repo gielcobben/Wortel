@@ -146,9 +146,10 @@ final class VoiceCall {
     private var replyText = ""
     private var replyEntry: Int?
     /// What happens once the voice has finished what it is saying: the
-    /// `end_call` and `sleep` tools, after their goodbye or how to wake.
-    /// Talking over it calls it off.
-    private enum AfterSpeaking { case hangUp, callBack, sleep }
+    /// `call_back_when_done` and `sleep` tools, after their goodbye or how
+    /// to wake. Talking over it calls it off. (`end_call` hangs up at once,
+    /// with nothing said, since 2026-12-12.)
+    private enum AfterSpeaking { case callBack, sleep }
     private var afterSpeaking: AfterSpeaking?
     /// Saying the goodbye of `call_back_when_done`: a report for this
     /// session rings once the call has ended (`VoiceText.callbackRoute`).
@@ -1289,7 +1290,7 @@ final class VoiceCall {
         state = .listening
     }
 
-    /// The hang-up or sleep a reply asked for (`end_call`, `sleep`,
+    /// The hang-up or sleep a reply asked for (`sleep`,
     /// `call_back_when_done`) doesn't happen once the user talks over it or
     /// takes the reply back: the callback is disarmed, and the record loses
     /// the line that said it happened.
@@ -1836,10 +1837,16 @@ final class VoiceCall {
             guard !message.isEmpty else { return "The message was empty, so nothing was typed." }
             return await type(message, pressReturn: false, turn: turn)
         case VoiceBrain.endTool:
-            setAfterSpeaking(.hangUp, noted: "(ended the call)")
-            VoiceAudio.log.notice("tools: \(VoiceBrain.endTool, privacy: .public), once the goodbye is spoken")
-            panel.status("Ending the call\u{2026}")
-            return "The call ends once your goodbye has been spoken. If the user talks over it, it stays open."
+            // At once, and without a word (asked for 2026-12-12): a
+            // goodbye was a sentence to sit through after saying "hang
+            // up". Anything the reply said before the call stops with it.
+            // The turn is the user's own by now (`mayAct`), as for any
+            // acting tool.
+            dropAfterSpeaking()
+            record.append(.init(at: Date(), who: .voice, text: "(ended the call)"))
+            VoiceAudio.log.notice("tools: \(VoiceBrain.endTool, privacy: .public), hung up at once")
+            end(by: "a tool")
+            return "The call has ended."
         case VoiceBrain.callBackTool:
             guard let session else { return "The session has closed, so there is nothing to call back about." }
             // Armed after, as setting it drops (and disarms) any before.
@@ -2201,7 +2208,7 @@ final class VoiceCall {
         afterSpeaking = nil
         afterSpeakingEntry = nil
         switch action {
-        case .hangUp, .callBack:
+        case .callBack:
             VoiceAudio.log.notice("tools: hung up")
             end(by: "a tool")
         case .sleep:
@@ -2464,7 +2471,8 @@ final class VoiceCall {
         When the user asks what Claude Code said or did earlier, what they asked it, or anything older than its last message, \
         read back through its conversation with \(VoiceBrain.readSessionTool).
 
-        When the user says they are done (goodbye, that's it for now, hang up), say a short goodbye and call \(VoiceBrain.endTool). \
+        When the user asks you to hang up or says they are done (hang up, goodbye, that's it for now), call \(VoiceBrain.endTool) \
+        at once and say nothing: no goodbye, no word that you are hanging up. The call ends the moment you call it. \
         When they want a break but to keep the call (give me a minute, hold on, mute), tell them briefly that they can say hey Claude \
         or press the mute button to carry on, and call \(VoiceBrain.sleepTool): the call is muted until then. \
         If it isn't clear which, ask. What Claude Code reports while they are muted is told to you once they are back. \

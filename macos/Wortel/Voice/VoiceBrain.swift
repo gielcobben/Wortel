@@ -795,9 +795,10 @@ extension VoiceBrain {
         [
             "name": endTool,
             "description": """
-                Hang up: end this call. Use it when the user says they are done, such as goodbye, that's \
-                it for now, or hang up. Say a short goodbye in the same reply; the call ends once it has \
-                been spoken. If the user talks over the goodbye, the call stays open.
+                Hang up: end this call, at once. Use it when the user asks you to hang up or says they \
+                are done, such as hang up, goodbye, or that's it for now. Call it straight away with \
+                nothing said before it: no goodbye, no word that you are hanging up. The call ends the \
+                moment you call it, in silence.
                 """,
             "input_schema": [
                 "type": "object",

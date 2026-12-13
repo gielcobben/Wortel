@@ -1314,6 +1314,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   moon and the titlebar's button tuck it away. The mic is the button
   furthest from the red pill, as a call had been ended that morning by a
   click meant for its neighbour.
+- **2026-12-12. Asked to hang up, the voice hangs up, at once and without
+  a goodbye.** The goodbye was there so a misheard "hang up" could be
+  talked over. The owner, from a call: no goodbye, no "hanging up now",
+  nothing spoken first. A hang-up still runs only on a turn that is the
+  user's own and finished (a reply taken back can't hang up), and the
+  mind is still told to ask when it can't tell a break from an end. A
+  call ended by mistake is one ⌃⌘T away, with its mind kept for half an
+  hour. "Call me back" keeps its goodbye: it says what will happen next.
 - **2026-12-12. A voice call opens without a word.** It said "I'm
   listening." as the microphone came on. The owner, after a day of calls:
   the call should just open quietly and be ready. The card says Listening

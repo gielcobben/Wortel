@@ -2555,12 +2555,14 @@ enum VoiceText {
         overAt.map { $0.addingTimeInterval(cancelWindow) } ?? lastProgress.addingTimeInterval(stallLimit)
     }
 
-    /// Acting tools whose effect already waits for the voice to finish
-    /// (`VoiceCall.afterSpeaking`): hanging up, sleep and a callback act
-    /// once the goodbye has been spoken, and talking over it calls them off.
-    /// The announcement's wait would be the same wait twice. And staying
-    /// quiet, which has no words before it to hear and does nothing but end
-    /// the reply in silence (2026-12-12).
+    /// Acting tools that don't wait for the words before them to be heard.
+    /// Sleep and a callback already wait for the voice to finish
+    /// (`VoiceCall.afterSpeaking`): they act once their line has been
+    /// spoken, and talking over it calls them off, so the announcement's
+    /// wait would be the same wait twice. Hanging up has nothing to wait
+    /// for: it ends the call at once, in silence (2026-12-12). And staying
+    /// quiet has no words before it to hear and does nothing but end the
+    /// reply in silence (2026-12-12).
     static let actsOnceSpoken: Set<String> = ["end_call", "sleep", "call_back_when_done", "stay_quiet"]
 
     /// Whether an acting tool waits for the words before it to be heard:

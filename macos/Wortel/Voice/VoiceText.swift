@@ -433,6 +433,7 @@ enum VoiceText {
         let calling = dutch ? englishCalling.union(dutchCalling) : englishCalling
         let named = dutch ? englishCalledBack.union(dutchCalledBack) : englishCalledBack
         let turners = dutch ? englishTurners.union(dutchTurners) : englishTurners
+        let between = dutch ? englishBetween.union(dutchBetween) : englishBetween
         let conditions = dutch ? englishConditions.union(dutchConditions) : englishConditions
         let clauses = text.replacingOccurrences(of: "\u{2019}", with: "'")
             .split(whereSeparator: { ",.;:!?\n".contains($0) })
@@ -451,14 +452,24 @@ enum VoiceText {
                 // after it too ("bel me niet").
                 let before = heard[max(0, at - reach)..<at]
                 let after = dutch ? heard[(at + 1)..<min(heard.count, at + 1 + reach)] : []
-                func turned(_ negation: Int, _ range: Range<Int>) -> Bool {
-                    heard[range].contains(where: turners.contains)
-                        || (negation > 0 && turners.contains(heard[negation - 1]))
+                // Only the refusal's own words between the negation and the
+                // calling ("don't need you to call", "bel me maar niet"):
+                // with no comma heard, "not now call me back" and "niet nu
+                // bel me terug" are two sentences. And nothing just before
+                // the negation that turns it round ("vergeet niet").
+                func refuses(_ negation: Int, _ range: Range<Int>) -> Bool {
+                    guard heard[range].allSatisfy(between.contains),
+                          !(negation > 0 && turners.contains(heard[negation - 1])) else { return false }
+                    // "No" alone is an answer ("no call me back" is "no,
+                    // call me back"): only "no need", "no callback".
+                    guard heard[negation] == "no" else { return true }
+                    return range.isEmpty ? word.hasPrefix("callback") || word.hasPrefix("call-back")
+                        : heard[negation + 1] == "need"
                 }
-                if let found = before.lastIndex(where: negations.contains), !turned(found, (found + 1)..<at) {
+                if let found = before.lastIndex(where: negations.contains), refuses(found, (found + 1)..<at) {
                     return true
                 }
-                if let found = after.firstIndex(where: negations.contains), !turned(found, (at + 1)..<found) {
+                if let found = after.firstIndex(where: negations.contains), refuses(found, (at + 1)..<found) {
                     return true
                 }
             }
@@ -470,10 +481,15 @@ enum VoiceText {
     /// "never mind", "laat maar") with nothing but closing words, soft
     /// words or the call-back's own words around it.
     private static func declinesShortly(_ text: String, dutch: Bool) -> Bool {
-        let heard = words(text.replacingOccurrences(of: "\u{2019}", with: "'"))
+        let text = text.replacingOccurrences(of: "\u{2019}", with: "'")
+        let heard = words(text)
         guard !heard.isEmpty, heard.count <= goodbyeWords else { return false }
         let phrases = dutch ? englishShortRefusals + dutchShortRefusals : englishShortRefusals
-        var said = " " + heard.joined(separator: " ") + " "
+        // A phrase never runs over a comma: "never mind, the call back is
+        // fine" is not "never mind the call back".
+        let clauses = text.split(whereSeparator: { ",.;:!?\n".contains($0) })
+            .map { words(String($0)).joined(separator: " ") }
+        var said = " " + clauses.joined(separator: " | ") + " "
         var found = false
         for phrase in phrases.sorted(by: { $0.count > $1.count }) where said.contains(" " + phrase + " ") {
             said = said.replacingOccurrences(of: " " + phrase + " ", with: " ")
@@ -483,7 +499,7 @@ enum VoiceText {
         let around = dutch
             ? englishClosing.union(englishSoft).union(dutchClosing).union(dutchSoft).union(refusalFiller)
             : englishClosing.union(englishSoft).union(refusalFiller)
-        return said.split(separator: " ").allSatisfy { around.contains(String($0)) }
+        return said.split(separator: " ").allSatisfy { $0 == "|" || around.contains(String($0)) }
     }
 
     /// The most words between a negation and the calling it refuses: "don't
@@ -499,6 +515,12 @@ enum VoiceText {
     ]
     private static let englishCalledBack: Set<String> = ["me", "us", "back"]
     private static let englishTurners: Set<String> = ["forget", "hesitate", "fail", "know", "mind", "worry", "but"]
+    /// The words a refusal has between its negation and its calling.
+    private static let englishBetween: Set<String> = [
+        "need", "needs", "have", "to", "you", "want", "bother", "me", "us", "really", "even", "ever", "please",
+        "just",
+    ]
+    private static let dutchBetween: Set<String> = ["hoeft", "hoef", "je", "jij", "u", "te", "me", "mij", "ons", "maar", "terug", "meer"]
     private static let englishConditions: Set<String> = ["if", "when", "unless", "until", "once"]
     private static let dutchNegations: Set<String> = ["niet", "geen", "nooit"]
     private static let dutchCalling: Set<String> = [
@@ -511,7 +533,8 @@ enum VoiceText {
     /// Short ways of saying no, counted only with a call-back at stake
     /// (`declinesShortly`).
     private static let englishShortRefusals = [
-        "no need", "not needed", "never mind", "nevermind", "forget it", "forget the call back",
+        "no need", "not needed", "never mind the call back", "never mind the callback", "never mind",
+        "nevermind", "forget it", "forget the call back",
         "forget the callback", "forget about it", "skip the call back", "skip the callback", "skip it",
         "don't bother", "don't call", "do not call", "no thanks", "no thank you",
     ]
@@ -520,10 +543,11 @@ enum VoiceText {
         "laat maar gaan", "vergeet het maar", "vergeet het", "bel maar niet", "niet bellen", "niet terugbellen",
         "hoef niet", "nee hoor", "nee dank je",
     ]
-    /// Words that may go with a short refusal: the call-back's own.
+    /// Words that may go with a short refusal. Not "me", "back" or
+    /// "terug": "never mind, call me back" asks for one.
     private static let refusalFiller: Set<String> = [
-        "the", "call", "back", "callback", "call-back", "please", "just", "about", "that", "it", "me",
-        "bellen", "terugbellen", "terug", "dat", "het", "maar", "meer", "hoor", "toch", "is", "nah", "nope", "nee",
+        "the", "call", "please", "just", "about", "that", "it",
+        "bellen", "dat", "het", "maar", "meer", "hoor", "toch", "is", "nah", "nope", "nee",
     ]
     /// "Dag" and its long form: a closing word only at the turn's edge,
     /// and not after one of `dutchDayTurners` (`isGoodbye`).

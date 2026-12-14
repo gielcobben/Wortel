@@ -3725,13 +3725,17 @@ final class VoiceTextTests: XCTestCase {
         for text in ["call me back", "No, call me back.", "don't forget to call me back", "call me back if it's not done",
                      "not now, call me later", "I don't know, call me back", "never mind, bye", "bye", "don't go back",
                      "don't hesitate to call", "don't call that function", "never call this method twice", "Don't call.",
-                     "no need, bye", ""] {
+                     "no need, bye",
+                     // No comma heard: two sentences, not a refusal.
+                     "no call me back", "not now call me back later", "don't hang up call me back",
+                     "no wait call me back", "i'm not sure call me back", ""] {
             XCTAssertFalse(VoiceText.refusesCallBack(text, language: "en-US"), text)
         }
         for text in ["bel me terug", "bel me terug als het niet lukt", "niet vergeten terug te bellen", "doei",
                      "je hoeft me alleen te bellen als het af is", "nee, bel me terug",
                      // "Don't forget": the turner just before the negation.
-                     "vergeet niet terug te bellen", "vergeet niet me te bellen", "laat maar, doei"] {
+                     "vergeet niet terug te bellen", "vergeet niet me te bellen", "laat maar, doei",
+                     "niet nu bel me terug"] {
             XCTAssertFalse(VoiceText.refusesCallBack(text, language: "nl-NL"), text)
         }
         // Dutch words are not English ones.
@@ -3746,6 +3750,7 @@ final class VoiceTextTests: XCTestCase {
             VoiceText.refusesCallBack(text, language: language, callBackAtStake: true)
         }
         for text in ["no need, bye", "never mind, bye", "forget the call back", "skip the call back", "Don\u{2019}t call.",
+                     "never mind the callback",
                      "no need", "nah, never mind", "forget it, thanks, bye"] {
             XCTAssertTrue(refuses(text), text)
             if text != "Don\u{2019}t call." {
@@ -3757,10 +3762,13 @@ final class VoiceTextTests: XCTestCase {
             XCTAssertTrue(refuses(text, "nl-NL"), text)
         }
         for text in ["okay, bye", "no, call me back", "never mind the tests, run them", "no need to run the tests",
-                     "wait", "skip the tests", "forget the second file, call me back", ""] {
+                     "wait", "skip the tests", "forget the second file, call me back", "never mind, call me back",
+                     "no thanks, call me back", "forget it, call me back", "no need, just call me back please",
+                     "never mind, the call back is fine", ""] {
             XCTAssertFalse(refuses(text), text)
         }
-        for text in ["oké, doei", "laat maar zien", "niet nodig om te testen", "hoeft niet, bel me terug als het af is"] {
+        for text in ["oké, doei", "laat maar zien", "niet nodig om te testen", "hoeft niet, bel me terug als het af is",
+                     "nee hoor, terugbellen is goed"] {
             XCTAssertFalse(refuses(text, "nl-NL"), text)
         }
     }

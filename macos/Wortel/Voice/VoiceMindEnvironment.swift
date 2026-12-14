@@ -10,7 +10,7 @@ import Foundation
 /// that engine's routing (`isPiRouting`, `isCodexRouting`), and only from
 /// the session's agent when it is that same engine: another agent's keys
 /// are its own, and one engine is never handed another's. Codex gets a
-/// `CODEX_HOME` of the call's own (`CodexMind.makeHome`), so none of the
+/// `CODEX_HOME` of the call's own (`VoiceMindLaunch.makeCodexHome`), so none of the
 /// user's MCP servers, plugins, hooks or projects load.
 ///
 /// What follows is Claude Code's.
@@ -235,15 +235,18 @@ enum VoiceMindEnvironment {
     /// Pi's environment: the base (`base`), with the routing of the Pi
     /// running in the session (`agent`, nil unless the session's agent is
     /// Pi: another agent's keys are its own, never billed for the call),
-    /// the tool server's URL and token for the extension
-    /// (`VoiceMindLaunch.piExtension`), and Pi's folder first on `PATH`,
-    /// as Pi is a Node script that finds `node` there.
-    static func pi(own: [String: String], agent: [String: String]?, folder: String,
+    /// the call's own agent folder (`agentDir`, `VoiceMindLaunch.
+    /// makePiAgentDir`; `--agent-dir` too, as Pi reads the variable before
+    /// the flag in places), the tool server's URL and token for the
+    /// extension (`VoiceMindLaunch.piExtension`), and Pi's folder first on
+    /// `PATH`, as Pi is a Node script that finds `node` there.
+    static func pi(own: [String: String], agent: [String: String]?, agentDir: String, folder: String,
                    url: String, token: String) -> [String: String] {
         var environment = base(own: own)
         for (name, value) in agent ?? [:] where isPiRouting(name) {
             environment[name] = value
         }
+        environment["PI_CODING_AGENT_DIR"] = agentDir
         environment["PI_OFFLINE"] = "1"
         environment["PI_SKIP_VERSION_CHECK"] = "1"
         environment[VoiceMindLaunch.urlVariable] = url
@@ -275,6 +278,19 @@ enum VoiceMindEnvironment {
     static func userCodexHome(own: [String: String], agent: [String: String]?, home: URL) -> URL {
         let set = (agent?["CODEX_HOME"] ?? own["CODEX_HOME"]).flatMap { $0.isEmpty ? nil : $0 }
         return set.map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".codex")
+    }
+
+    /// The user's own Pi agent folder, where their login, models and
+    /// settings are: the session's Pi's `PI_CODING_AGENT_DIR`, else
+    /// Wortel's, else `~/.pi/agent`. A leading `~` is the home folder, as
+    /// Pi reads it.
+    static func userPiAgentDir(own: [String: String], agent: [String: String]?, home: URL) -> URL {
+        guard let set = (agent?["PI_CODING_AGENT_DIR"] ?? own["PI_CODING_AGENT_DIR"]).flatMap({ $0.isEmpty ? nil : $0 }) else {
+            return home.appendingPathComponent(".pi/agent")
+        }
+        if set == "~" { return home }
+        if set.hasPrefix("~/") { return home.appendingPathComponent(String(set.dropFirst(2))) }
+        return URL(fileURLWithPath: set)
     }
 
     private static func withFolder(_ folder: String, _ path: String?) -> String {

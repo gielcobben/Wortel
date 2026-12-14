@@ -275,6 +275,19 @@ final class VoiceMindEventsTests: XCTestCase {
         XCTAssertEqual(objects.first?["a"] as? String, "x\u{2028}y")
     }
 
+    /// A line past the limit is dropped up to its end, not held for the
+    /// rest of the call; the lines after it are read (review of 1d8df1b2).
+    func testLinesDropALineTooLong() {
+        var lines = VoiceMindLines(limit: 16)
+        XCTAssertTrue(lines.append(Data("{\"a\":\"0123456789".utf8)).isEmpty)
+        XCTAssertTrue(lines.append(Data("0123456789".utf8)).isEmpty)
+        let objects = lines.append(Data("still\"}\n{\"b\":1}\n".utf8))
+        XCTAssertEqual(objects.count, 1)
+        XCTAssertEqual(objects.first?["b"] as? Int, 1)
+        // A long line that comes whole in one read is dropped too.
+        XCTAssertEqual(lines.append(Data("{\"c\":\"0123456789012345\"}\n{\"d\":2}\n".utf8)).map { $0.keys.first }, ["d"])
+    }
+
     func testJoinerSpacesBlocksOnce() {
         var joiner = VoiceMindJoiner()
         joiner.turnStarts()

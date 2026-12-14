@@ -3185,18 +3185,31 @@ user's own agent, and every engine works the same way
   and runs here; otherwise the first of those three that does
   (`VoiceMindEngine.choose`). None: the call doesn't start, and says "A
   call needs Claude Code, Pi or Codex installed. Install one, then call
-  again." "Runs here" is the command found (the agent's `PATH`, Wortel's,
-  the usual install folders, then the login shell once) and its
-  `--version` answering, at least Pi 1.10.0 (built-in MCP) and Codex
-  0.174.0 (`VoiceMinds.runnable`, cached by path and date). An OpenCode
-  session's call thinks with Claude Code, or Pi, or Codex.
+  again." "Runs here" is the command found and its `--version`
+  answering, at least Pi 1.10.0 (built-in MCP) and Codex 0.174.0
+  (`VoiceMinds.runnable`; a version good enough is kept by the file, its
+  links followed, and its date, one too old is asked again). The command
+  of the session's own agent is the file its process runs
+  (`VoiceCall.agentExecutable`, `VoiceMindEngine.agentCommand`: the
+  executable, or for node the script argv names, absolute and that
+  engine's); any other engine is looked for on Wortel's own `PATH`, in the
+  usual install folders, then as the login shell finds it, only absolute
+  folders, never a `node_modules` one, and nothing in the session's
+  folders or their repositories (`VoiceMindEngine.searchPlaces`). Until
+  the security review of 1d8df1b2 the session agent's `PATH` came first,
+  so a project could have its own `pi` run with the user's login. Codex
+  whose login can't be used (below) is passed over, and when nothing else
+  runs the card says why. An OpenCode session's call thinks with Claude
+  Code, or Pi, or Codex.
 - **Which model.** The agent's own default: no `--model` is passed, for
   Claude Code too, which was held to Sonnet 5.5. A model the user chose
   before stays (Claude Code's under the old key, `VoiceCallModel`; the
   others under `VoiceCallModel.pi` and `.codex`). Settings, Voice, Model
   is one menu, a group per agent that runs here: "<Agent>'s default", then
   its models. Claude Code's are the aliases haiku, sonnet and opus; Pi's
-  are `pi --offline --list-models`; Codex's the app-server's `model/list`.
+  are `pi --list-models` on an agent folder and flags as a call's (below),
+  so a model only an extension of the user's offers isn't there; Codex's
+  the app-server's `model/list`.
   A list that can't be read leaves the group its default
   (`VoiceMindModels.menu`, tested).
 - **One stream of events.** Each engine's output is read into
@@ -3206,28 +3219,70 @@ user's own agent, and every engine works the same way
   itself; Pi and Codex take one turn at a time, so their adapters queue
   (`VoiceMindQueue`). The parsers are tested on recorded output
   (`VoiceMindEventsTests`).
-- **Claude Code** is as it was, the model aside.
+- **What it is told it is.** The prompt opens with what the mind is
+  (`VoiceMindModels.identity`): the voice of the call, which the user may
+  wake by the wake phrase, thinking with that engine on that model (the one
+  chosen, else its default when its settings say: Claude Code's
+  `ANTHROPIC_MODEL` or `model`, Pi's `defaultProvider`/`defaultModel`,
+  Codex's `model`), and never claiming a model it isn't. So the engine is
+  chosen before the prompt is made. Until the review of 1d8df1b2 it was
+  "You are Claude" on every engine, and a mind on GPT said it was Claude.
+  An error shows as "The call ran into a problem".
+- **Claude Code** is as it was, the model aside, and its `--mcp-config`
+  is a file in the call's folder readable by the user alone
+  (`VoiceMindLaunch.writePrivate`): it was the JSON itself, the tool
+  server's token on the command line, where `ps` shows it.
 - **Pi** is `pi --mode rpc` with `--no-session --offline --no-extensions
   --no-skills --no-context-files --no-prompt-templates --no-themes
   --no-approve --thinking low`, its tools only `mcp__wortel__*`, and
   Wortel's tool server added by a small extension the call writes into its
   folder, through Pi's built-in MCP (`-e builtin:mcp`, `exposure:
   "direct"`). Its environment is Wortel's, markers dropped, with Pi's
-  routing (keys, `PI_CODING_AGENT_DIR`, proxies) from the session's agent
-  only when that agent is Pi. An `abort` written before Pi has started the
-  run is lost (the prompt was answered in full), so it waits for
-  `agent_start`.
+  routing (keys, proxies) from the session's agent only when that agent
+  is Pi. An `abort` written before Pi has started the run is lost (the
+  prompt was answered in full), so it waits for `agent_start`. Its agent
+  folder is the call's own (`--agent-dir` and `PI_CODING_AGENT_DIR`,
+  `VoiceMindLaunch.makePiAgentDir`): Pi connects every server in the
+  agent folder's `mcp.json` when a session starts and `--tools` only hides
+  their tools, so with the user's folder their servers started with the
+  call's environment, the token in it, and a `!command` header ran (the
+  review of 1d8df1b2). The call's folder links the user's `auth.json`,
+  `models.json` and `models-store.json` (the providers' model lists an
+  offline Pi can't fetch) when they have them, and holds a `settings.json`
+  of only the model, thinking and network keys of theirs
+  (`piSettingsKeys`), 0600: no `mcp.json`, packages, extensions, skills,
+  prompts or instructions. A refreshed login lands in the user's own
+  file: Pi 1.10.0 writes `auth.json` with `writeFileSync` on the path,
+  which follows the link, and locks the resolved file ("so symlinked
+  aliases of auth.json share one lock", its own comment), read in its
+  `core/auth-storage.js` on 2026-12-14.
 - **Codex** is `codex app-server` with Wortel's server as its one MCP
   server (`-c mcp_servers.wortel...`, the token by its variable's name,
   `default_tools_approval_mode="approve"`, or every call fails), its shell,
   exec, web search, apps, plugins, hooks, memories, skills' instructions
   and the rest off, a `read-only` sandbox, `approvalPolicy: "never"`, and
   an ephemeral thread whose `developerInstructions` are the prompt. It runs
-  with a `CODEX_HOME` of the call's own: `auth.json` is a symlink to the
-  user's (never copied), and `config.toml` holds only how they reach their
-  model (`model`, `model_provider`, base URLs, `[model_providers.*]`,
-  `VoiceMindLaunch.codexRouting`), so none of the user's MCP servers,
-  plugins, hooks or projects load. `features.code_mode_host` stays on: off,
+  with a `CODEX_HOME` of the call's own (`VoiceMindLaunch.makeCodexHome`):
+  `auth.json` is a symlink to the user's (never copied), `auth.lock`
+  beside it too, so a refresh here and one in their own Codex take the
+  same lock, and `config.toml`, 0600, holds only how they reach their
+  model (`model`, `model_provider`, `profile`, base URLs,
+  `[model_providers.*]` whole, a profile's model, provider and base URL
+  alone, `VoiceMindLaunch.codexRouting`, read a statement at a time so a
+  multi-line string or array is taken or left whole), so none of the
+  user's MCP servers, plugins, hooks or projects load. A refreshed login
+  lands in the user's file: Codex 0.174.0 writes a temporary file and
+  renames it over the link's target, not the link (`login/src/auth/
+  storage_file.rs`, "Symlinks retain their target", read 2026-12-14).
+  The store is always `file` there. A login kept in the keychain
+  (`cli_auth_credentials_store` `keyring` or `auto`) is under a name made
+  from the user's own `CODEX_HOME` path, which the call's home can't
+  reach, and a refresh would be saved under the call's name and lost, the
+  user's own left with a used refresh token: so Codex with such a login,
+  and no key in its environment or provider of its own, isn't a mind
+  (`VoiceMindLaunch.codexSignIn`): "Codex keeps its sign-in in the
+  keychain, where a call can't use it.", and the same for a Codex not
+  signed in. `features.code_mode_host` stays on: off,
   Wortel's tools were gone. Codex sends `server/discover` and a GET before
   `initialize`; the tool server answers `{}` and 405, and it carries on.
 - **The tool's id.** Claude Code's tools/call carries
@@ -3255,8 +3310,16 @@ and the server's tools have no exposure setting in 0.174.0 (`exposure`
 and `tool_exposure` are refused as unknown). Left as it is.
 
 Not tried: a call in the app with Pi or Codex, a Codex whose credentials
-are in the keychain (`cli_auth_credentials_store`; `auth.json` is then
-not there to link), a Codex or Pi on a provider of the user's own.
+are in the keychain (the rule above is read from Codex's code), a Codex or
+Pi on a provider of the user's own, a token refresh through the links
+(read from each one's code, not seen).
+
+The mind's process, for every engine (review of 1d8df1b2): its stdin
+pipe raises no SIGPIPE (`VoiceMindLaunch.inputPipe`), as a write to a
+mind that died would have ended Wortel; a line of its output past 4 MB is
+dropped up to its end (`VoiceMindLines`); and at the end, stdin closed,
+SIGTERM a second later, SIGKILL two seconds after that if it is still
+there.
 
 ## What the session is told about a call (2026-12-12)
 

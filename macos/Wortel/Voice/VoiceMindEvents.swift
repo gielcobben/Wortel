@@ -32,18 +32,39 @@ func voiceToolName(_ name: String) -> String {
 /// Lines of JSON from a pipe, split on LF only: JSON strings may hold
 /// U+2028, which a line reader that splits there would cut (Pi's RPC
 /// documentation warns of it).
+///
+/// A line is held at most `limit` bytes: past it (an engine gone wrong, a
+/// line that never ends) it is dropped, up to its end, rather than held
+/// in memory for the rest of the call (review of 1d8df1b2).
 struct VoiceMindLines {
     private var pending = Data()
+    /// The line being read grew past `limit`: what is left of it, up to
+    /// its newline, is dropped as it comes.
+    private var dropping = false
+    let limit: Int
+
+    init(limit: Int = 4 << 20) { self.limit = limit }
 
     mutating func append(_ data: Data) -> [[String: Any]] {
-        pending.append(data)
+        var data = data[...]
+        if dropping {
+            guard let newline = data.firstIndex(of: UInt8(ascii: "\n")) else { return [] }
+            data = data[data.index(after: newline)...]
+            dropping = false
+        }
+        pending.append(contentsOf: data)
         var objects: [[String: Any]] = []
         while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
             let line = pending[pending.startIndex..<newline]
             pending.removeSubrange(pending.startIndex...newline)
+            guard line.count <= limit else { continue }
             if let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] {
                 objects.append(object)
             }
+        }
+        if pending.count > limit {
+            pending = Data()
+            dropping = true
         }
         return objects
     }

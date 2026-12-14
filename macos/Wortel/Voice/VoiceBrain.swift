@@ -43,7 +43,11 @@ final class VoiceBrain {
     /// then, as a turn queued behind another can't be stopped reliably).
     var onIdle: (() -> Void)?
 
-    private let system: String
+    /// The system prompt, for the engine the call thinks with and the
+    /// model it is on (the one chosen, else its own default when its
+    /// settings say; nil: not known), so the prompt says what the mind is
+    /// (`VoiceMindModels.identity`).
+    private let system: (VoiceMindEngine, String?) -> String
     private let server = VoiceToolServer()
     private var mind: VoiceMind?
     private var folder: URL?
@@ -52,6 +56,10 @@ final class VoiceBrain {
     /// kernel says (`VoiceCall.agentEnvironment`): set before `start`.
     var agentCommand: String?
     var agentEnvironment: [String: String]?
+    /// The file the session's agent runs, and the session's folders and
+    /// repositories (`VoiceMindSearch`): set before `start`.
+    var agentExecutable: URL?
+    var sessionFolders: [String] = []
     private var ending = false
     /// The engine it runs on and the model it asked for (nil: the agent's
     /// own default), once started.
@@ -298,7 +306,7 @@ final class VoiceBrain {
     /// warm-up doesn't count.
     var hasTalked: Bool { sent > (warmUpTurn > 0 ? 1 : 0) }
 
-    init(system: String) {
+    init(system: @escaping (VoiceMindEngine, String?) -> String) {
         self.system = system
     }
 
@@ -308,9 +316,10 @@ final class VoiceBrain {
     /// agent picks (`VoiceMinds.choose`). Fails with words to say when no
     /// engine can run here; a sign-in problem comes back on the first turn.
     func start() async throws {
-        guard let (engine, executable) = await VoiceMinds.choose(agent: agentCommand, environment: agentEnvironment) else {
-            throw VoiceCallError(VoiceMindEngine.noneMessage)
-        }
+        let own = ProcessInfo.processInfo.environment
+        let (engine, executable) = try await VoiceMinds.choose(VoiceMindSearch(
+            agent: agentCommand, agentCommand: agentExecutable, agentEnvironment: agentEnvironment,
+            excluded: sessionFolders, own: own)).get()
         server.onTool = { [weak self] name, input, id in
             guard let self else { return "The call has ended." }
             return await self.answer(toolCall: id, name: name, input: input)
@@ -322,6 +331,8 @@ final class VoiceBrain {
         self.folder = folder
 
         let model = VoiceSettings.model(for: engine)
+        let agentIsThis = agentCommand == engine.command
+        let system = system(engine, model ?? VoiceMinds.defaultModel(engine, own: own, agent: agentIsThis || engine == .claude ? agentEnvironment : nil))
         let mind = VoiceMinds.make(engine)
         mind.onEvent = { [weak self] event in self?.handle(event) }
         mind.onExit = { [weak self] status in self?.exited(status: status) }
@@ -333,8 +344,7 @@ final class VoiceBrain {
         try await mind.start(VoiceMindSetup(
             executable: executable, system: system, url: server.url, token: server.token,
             mcpConfig: server.mcpConfig, tools: Self.toolNames, model: model, folder: folder,
-            own: ProcessInfo.processInfo.environment, agent: agentEnvironment,
-            agentIsThis: agentCommand == engine.command))
+            own: own, agent: agentEnvironment, agentIsThis: agentIsThis))
         // Found, and nothing more: its path holds the user's name.
         VoiceAudio.log.notice("mind: local \(engine.command, privacy: .public) found and started in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public) (\(model ?? "its default model", privacy: .public))")
     }

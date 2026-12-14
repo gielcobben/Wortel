@@ -553,14 +553,41 @@ final class VoiceCall {
         return ProcessTable.environment(of: pid)
     }
 
+    /// The file the session's agent runs, when it is one a call can think
+    /// with (`VoiceMindEngine.agentCommand`): a call on that engine runs
+    /// the same, never one found on the session's `PATH` (the security
+    /// review of 1d8df1b2). Nil with no agent running, or one the kernel
+    /// won't say.
+    static func agentExecutable(of session: Session) -> URL? {
+        guard let pid = agentProcess?(session),
+              let engine = session.runningAgent.flatMap(VoiceMindEngine.init(rawValue:)) else { return nil }
+        return VoiceMindEngine.agentCommand(engine, executable: ProcessTable.executablePath(of: pid),
+                                            arguments: ProcessTable.arguments(of: pid))
+            .map(URL.init(fileURLWithPath:))
+    }
+
+    /// The session's folders and the repositories they are in, where a
+    /// call never takes its engine from.
+    static func folders(of session: Session) -> [String] {
+        let home = NSHomeDirectory()
+        let folders = Array(Set([session.runningCwd, session.cwd].compactMap { $0 }))
+        return folders + folders.compactMap { VoiceMindEngine.repositoryRoot(of: $0, home: home) }
+    }
+
     /// A new mind for this call, started and warming up (`warm`); ended
     /// again if it couldn't start, as its tool server may already be
     /// listening.
     private func startMind(warm: Bool) async throws -> VoiceBrain {
-        let brain = VoiceBrain(system: systemPrompt())
+        // The prompt is made once the engine is chosen, so it says what
+        // the mind thinks with (review of 1d8df1b2).
+        let brain = VoiceBrain { [weak self] engine, model in
+            self?.systemPrompt(engine: engine, model: model) ?? ""
+        }
         if let session {
             brain.agentCommand = session.runningAgent
             brain.agentEnvironment = Self.agentEnvironment(of: session)
+            brain.agentExecutable = Self.agentExecutable(of: session)
+            brain.sessionFolders = Self.folders(of: session)
         }
         do {
             try await brain.start()
@@ -999,11 +1026,11 @@ final class VoiceCall {
                     self.unspoken = ""
                     speaker.finishReply()
                 }
-                self.panel.status("Claude ran into a problem", detail: message, for: 6)
+                self.panel.status("The call ran into a problem", detail: message, for: 6)
                 return
             }
             self.logReply("error")
-            self.panel.status("Claude ran into a problem", detail: message, for: 6)
+            self.panel.status("The call ran into a problem", detail: message, for: 6)
             self.speaker?.stop()
             self.settled()
             // Said in the call's language when it is Wortel's own line; an
@@ -3393,12 +3420,12 @@ final class VoiceCall {
         return hints
     }
 
-    private func systemPrompt() -> String {
+    private func systemPrompt(engine: VoiceMindEngine, model: String?) -> String {
         // Names are data in the prompt: one line, no quotes, not long.
         let name = Self.quotable(session?.name ?? "this session")
         let folder = Self.quotable((session?.runningCwd ?? session?.cwd).map { ($0 as NSString).lastPathComponent } ?? "its folder")
         return """
-        You are Claude, in a live voice call with the user inside Wortel, their terminal app. \
+        \(VoiceMindModels.identity(engine: engine, model: model, wake: VoiceText.wakeSaid(agent: wakeAgent)))
         Everything you write is spoken aloud the moment you write it, so talk the way a person talks on a call.
 
         How you speak:

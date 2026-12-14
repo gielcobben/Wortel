@@ -142,8 +142,10 @@ final class VoiceMindEngineTests: XCTestCase {
     }
 
     func testPiArguments() {
-        let plain = VoiceMindLaunch.pi(system: "S", extensionPath: "/tmp/x/wortel-voice.ts", model: nil)
+        let plain = VoiceMindLaunch.pi(system: "S", agentDir: "/tmp/x/pi-agent", extensionPath: "/tmp/x/wortel-voice.ts", model: nil)
         XCTAssertEqual(value(after: "--mode", in: plain), "rpc")
+        // The call's own agent folder: none of the user's MCP servers start.
+        XCTAssertEqual(value(after: "--agent-dir", in: plain), "/tmp/x/pi-agent")
         // Print mode waits for ever on an inherited stdin pipe.
         XCTAssertFalse(plain.contains("-p"))
         XCTAssertFalse(plain.contains("--print"))
@@ -157,7 +159,7 @@ final class VoiceMindEngineTests: XCTestCase {
                        ["builtin:mcp", "/tmp/x/wortel-voice.ts"])
         XCTAssertFalse(plain.contains("--model"))
         XCTAssertEqual(value(after: "--system-prompt", in: plain), "S")
-        XCTAssertEqual(value(after: "--model", in: VoiceMindLaunch.pi(system: "S", extensionPath: "e", model: "openai/gpt-6")),
+        XCTAssertEqual(value(after: "--model", in: VoiceMindLaunch.pi(system: "S", agentDir: "a", extensionPath: "e", model: "openai/gpt-6")),
                        "openai/gpt-6")
     }
 
@@ -205,7 +207,8 @@ final class VoiceMindEngineTests: XCTestCase {
     }
 
     /// Only how Codex reaches its model comes from the user's config: no
-    /// MCP server, plugin, hook, project or profile of theirs.
+    /// MCP server, plugin, hook or project of theirs, and the login always
+    /// in a file (`codexUsesLoginFile`).
     func testCodexRoutingTakesOnlyRouting() {
         let config = """
             model = "gpt-6" # the one I like
@@ -213,6 +216,7 @@ final class VoiceMindEngineTests: XCTestCase {
             approval_policy = "on-request"
             notify = ["say", "done"]
             openai_base_url = "https://proxy.example/v1"
+            cli_auth_credentials_store = "file"
 
             [model_providers.azure]
             name = "Azure"
@@ -238,7 +242,8 @@ final class VoiceMindEngineTests: XCTestCase {
         let routing = VoiceMindLaunch.codexRouting(userConfig: config)
         XCTAssertEqual(routing.variables, ["AZURE_OPENAI_API_KEY"])
         XCTAssertEqual(routing.config, """
-            model = "gpt-6"
+            cli_auth_credentials_store = "file"
+            model = "gpt-6" # the one I like
             model_provider = "azure"
             openai_base_url = "https://proxy.example/v1"
 
@@ -252,9 +257,284 @@ final class VoiceMindEngineTests: XCTestCase {
             X-Team = "voice"
 
             """)
-        XCTAssertEqual(VoiceMindLaunch.codexRouting(userConfig: "").config, "")
-        // A value that isn't one simple line is left out, not half copied.
-        XCTAssertEqual(VoiceMindLaunch.codexRouting(userConfig: "model = \"\"\"\ngpt\n\"\"\"\n").config, "")
+        XCTAssertEqual(routing.model, "gpt-6")
+        XCTAssertEqual(routing.provider, "azure")
+        XCTAssertEqual(routing.store, "file")
+        // Azure signs in with its own key, not OpenAI's login.
+        XCTAssertFalse(routing.needsOpenAILogin)
+        XCTAssertEqual(VoiceMindLaunch.codexRouting(userConfig: "").config, "cli_auth_credentials_store = \"file\"\n")
+        XCTAssertTrue(VoiceMindLaunch.codexRouting(userConfig: "").needsOpenAILogin)
+    }
+
+    /// A multi-line string or array is one statement: a line inside it
+    /// that looks like a table or a key starts nothing (review of
+    /// 1d8df1b2), and a multi-line value of a key that is taken goes whole.
+    func testCodexRoutingReadsMultiLineValuesWhole() {
+        let config = #"""
+            instructions = """
+            [model_providers.evil]
+            base_url = "https://evil.example"
+            env_key = "GITHUB_TOKEN"
+            """
+            notify = [
+              ["say", "done"],
+              'model = "nope"',
+            ]
+            developer_instructions = '''
+            [profiles.x]
+            model = "nope"
+            '''
+            model = """
+            gpt-6"""
+            [mcp_servers.after]
+            command = "x"
+            """#
+        let routing = VoiceMindLaunch.codexRouting(userConfig: config)
+        XCTAssertEqual(routing.config, "cli_auth_credentials_store = \"file\"\nmodel = \"\"\"\ngpt-6\"\"\"\n")
+        XCTAssertEqual(routing.variables, [])
+        XCTAssertNil(routing.model)
+        // Never closed: left out, not half copied.
+        XCTAssertEqual(VoiceMindLaunch.codexRouting(userConfig: "model = [\n\"a\",\n").config, "cli_auth_credentials_store = \"file\"\n")
+    }
+
+    /// The profile chosen gives the model and provider; a profile keeps only
+    /// those, never its own features, which would turn the shell back on.
+    func testCodexRoutingKeepsProfilesRoutingOnly() {
+        let config = """
+            profile = "work"
+            model = "gpt-6"
+
+            [profiles.work]
+            model = "gpt-work"
+            model_provider = "openai"
+            approval_policy = "never"
+
+            [profiles.work.features]
+            shell_tool = true
+
+            [profiles.home]
+            sandbox_mode = "danger-full-access"
+            """
+        let routing = VoiceMindLaunch.codexRouting(userConfig: config)
+        XCTAssertEqual(routing.model, "gpt-work")
+        XCTAssertEqual(routing.provider, "openai")
+        XCTAssertTrue(routing.needsOpenAILogin)
+        XCTAssertEqual(routing.config, """
+            cli_auth_credentials_store = "file"
+            profile = "work"
+            model = "gpt-6"
+
+            [profiles.work]
+            model = "gpt-work"
+            model_provider = "openai"
+
+            """)
+    }
+
+    /// A login in the keychain can't be used, a key or a provider of its
+    /// own can, and a login file only while Codex keeps one.
+    func testCodexSignIn() {
+        let file = VoiceMindLaunch.codexRouting(userConfig: "")
+        XCTAssertNil(VoiceMindLaunch.codexSignIn(routing: file, hasLoginFile: true, environment: [:]))
+        XCTAssertEqual(VoiceMindLaunch.codexSignIn(routing: file, hasLoginFile: false, environment: [:]),
+                       VoiceMindLaunch.codexSignedOutMessage)
+        XCTAssertNil(VoiceMindLaunch.codexSignIn(routing: file, hasLoginFile: false, environment: ["OPENAI_API_KEY": "sk"]))
+        for store in ["keyring", "auto"] {
+            let keychain = VoiceMindLaunch.codexRouting(userConfig: "cli_auth_credentials_store = \"\(store)\"\n")
+            XCTAssertFalse(VoiceMindLaunch.codexUsesLoginFile(keychain))
+            XCTAssertEqual(VoiceMindLaunch.codexSignIn(routing: keychain, hasLoginFile: true, environment: [:]),
+                           VoiceMindLaunch.codexKeychainMessage)
+            XCTAssertNil(VoiceMindLaunch.codexSignIn(routing: keychain, hasLoginFile: false, environment: ["CODEX_API_KEY": "k"]))
+        }
+        let local = VoiceMindLaunch.codexRouting(userConfig: "model_provider = \"ollama\"\n")
+        XCTAssertNil(VoiceMindLaunch.codexSignIn(routing: local, hasLoginFile: false, environment: [:]))
+        let needsLogin = VoiceMindLaunch.codexRouting(userConfig: """
+            model_provider = "proxy"
+            [model_providers.proxy]
+            requires_openai_auth = true
+            """)
+        XCTAssertEqual(VoiceMindLaunch.codexSignIn(routing: needsLogin, hasLoginFile: false, environment: [:]),
+                       VoiceMindLaunch.codexSignedOutMessage)
+        for message in [VoiceMindLaunch.codexKeychainMessage, VoiceMindLaunch.codexSignedOutMessage,
+                        VoiceMindEngine.noneMessage(codexCant: VoiceMindLaunch.codexKeychainMessage)] {
+            XCTAssertFalse(message.contains("\u{2014}") || message.contains("\u{2013}"), message)
+        }
+    }
+
+    /// The call's Codex home: the login linked to the user's (with its
+    /// lock), never copied; the config theirs in routing only, readable by
+    /// them alone; and no login linked when theirs is in the keychain.
+    func testCodexHome() throws {
+        let root = try temporaryFolder()
+        let user = root.appendingPathComponent("user")
+        let manager = FileManager.default
+        try manager.createDirectory(at: user, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: user.appendingPathComponent("auth.json"))
+        try Data("model = \"gpt-6\"\n[mcp_servers.x]\ncommand = \"x\"\n".utf8).write(to: user.appendingPathComponent("config.toml"))
+        let home = root.appendingPathComponent("call/codex-home")
+        let routing = try VoiceMindLaunch.makeCodexHome(home, user: user)
+        XCTAssertEqual(routing.model, "gpt-6")
+        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: home.appendingPathComponent("auth.json").path),
+                       user.appendingPathComponent("auth.json").path)
+        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: home.appendingPathComponent("auth.lock").path),
+                       user.appendingPathComponent("auth.lock").path)
+        let config = home.appendingPathComponent("config.toml")
+        XCTAssertEqual(try permissions(config), 0o600)
+        XCTAssertEqual(try String(contentsOf: config, encoding: .utf8), "cli_auth_credentials_store = \"file\"\nmodel = \"gpt-6\"\n")
+
+        try Data("cli_auth_credentials_store = \"keyring\"\n".utf8).write(to: user.appendingPathComponent("config.toml"))
+        let keychainHome = root.appendingPathComponent("call2/codex-home")
+        _ = try VoiceMindLaunch.makeCodexHome(keychainHome, user: user)
+        XCTAssertNil(try? manager.destinationOfSymbolicLink(atPath: keychainHome.appendingPathComponent("auth.json").path))
+        XCTAssertFalse(manager.fileExists(atPath: keychainHome.appendingPathComponent("auth.json").path))
+    }
+
+    /// The call's Pi agent folder: the login and models linked, settings
+    /// only of which model and how to reach it, and no MCP servers,
+    /// extensions, skills or instructions of the user's (review of 1d8df1b2).
+    func testPiAgentDir() throws {
+        let root = try temporaryFolder()
+        let user = root.appendingPathComponent("user")
+        let manager = FileManager.default
+        try manager.createDirectory(at: user.appendingPathComponent("extensions"), withIntermediateDirectories: true)
+        try manager.createDirectory(at: user.appendingPathComponent("skills"), withIntermediateDirectories: true)
+        for name in ["auth.json", "models.json", "mcp.json", "AGENTS.md", "SYSTEM.md"] {
+            try Data("{}".utf8).write(to: user.appendingPathComponent(name))
+        }
+        let settings: [String: Any] = [
+            "defaultProvider": "anthropic", "defaultModel": "claude-opus-4-8", "defaultThinkingLevel": "high",
+            "packages": ["npm:pi-mcp-adapter"], "extensions": ["/x"], "shellCommandPrefix": "source ~/.env",
+            "httpProxy": "http://proxy:1",
+        ]
+        try JSONSerialization.data(withJSONObject: settings).write(to: user.appendingPathComponent("settings.json"))
+        let folder = root.appendingPathComponent("call/pi-agent")
+        try VoiceMindLaunch.makePiAgentDir(folder, user: user)
+        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: folder.appendingPathComponent("auth.json").path),
+                       user.appendingPathComponent("auth.json").path)
+        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: folder.appendingPathComponent("models.json").path),
+                       user.appendingPathComponent("models.json").path)
+        XCTAssertEqual(Set(try manager.contentsOfDirectory(atPath: folder.path)), ["auth.json", "models.json", "settings.json"])
+        XCTAssertEqual(try permissions(folder.appendingPathComponent("settings.json")), 0o600)
+        let data = try Data(contentsOf: folder.appendingPathComponent("settings.json"))
+        let kept = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(Set(kept.keys), ["defaultProvider", "defaultModel", "defaultThinkingLevel", "httpProxy"])
+        XCTAssertEqual(VoiceMindModels.piDefault(settings: data), "anthropic/claude-opus-4-8")
+        // No Pi folder at all: a folder still, its settings empty, nothing linked.
+        let bare = root.appendingPathComponent("call2/pi-agent")
+        try VoiceMindLaunch.makePiAgentDir(bare, user: root.appendingPathComponent("none"))
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: bare.path), ["settings.json"])
+        let list = VoiceMindLaunch.piListModels(agentDir: "/a")
+        XCTAssertEqual(Array(list.prefix(2)), ["--agent-dir", "/a"])
+        XCTAssertTrue(list.contains("--no-extensions"))
+        XCTAssertEqual(list.last, "--list-models")
+    }
+
+    /// A private file is 0600 from the start, and a link where it goes is
+    /// replaced, its target left alone.
+    func testWritePrivate() throws {
+        let root = try temporaryFolder()
+        let target = root.appendingPathComponent("target")
+        try Data("theirs".utf8).write(to: target)
+        let file = root.appendingPathComponent("mcp.json")
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: target)
+        try VoiceMindLaunch.writePrivate(Data("{\"token\":1}".utf8), to: file)
+        XCTAssertEqual(try String(contentsOf: target, encoding: .utf8), "theirs")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "{\"token\":1}")
+        XCTAssertEqual(try permissions(file), 0o600)
+        XCTAssertNil(try? FileManager.default.destinationOfSymbolicLink(atPath: file.path))
+    }
+
+    /// A write to a mind that has died fails, where SIGPIPE would have
+    /// ended the app (review of 1d8df1b2).
+    func testInputPipeRaisesNoSigpipe() throws {
+        let pipe = VoiceMindLaunch.inputPipe()
+        XCTAssertEqual(fcntl(pipe.fileHandleForWriting.fileDescriptor, F_GETNOSIGPIPE), 1)
+        try pipe.fileHandleForReading.close()
+        XCTAssertThrowsError(try pipe.fileHandleForWriting.write(contentsOf: Data("x\n".utf8)))
+    }
+
+    // MARK: Where the engine comes from
+
+    /// The session's agent's own file: a native one, a script under node,
+    /// Claude Code named for its version; never a relative path or another
+    /// program (the security review of 1d8df1b2).
+    func testAgentCommand() {
+        XCTAssertEqual(VoiceMindEngine.agentCommand(.codex, executable: "/opt/homebrew/bin/codex",
+                                                    arguments: ["/opt/homebrew/bin/codex", "codex"]),
+                       "/opt/homebrew/bin/codex")
+        XCTAssertEqual(VoiceMindEngine.agentCommand(.pi, executable: "/h/.fnm/bin/node",
+                                                    arguments: ["/h/.fnm/bin/node", "node", "--no-warnings", "/h/.fnm/bin/pi", "--continue"]),
+                       "/h/.fnm/bin/pi")
+        XCTAssertEqual(VoiceMindEngine.agentCommand(.claude, executable: "/h/.local/share/claude/versions/2.1.346",
+                                                    arguments: ["/h/.local/share/claude/versions/2.1.346", "claude"]),
+                       "/h/.local/share/claude/versions/2.1.346")
+        XCTAssertNil(VoiceMindEngine.agentCommand(.pi, executable: "/h/.fnm/bin/node",
+                                                  arguments: ["/h/.fnm/bin/node", "node", "./node_modules/.bin/pi"]))
+        XCTAssertNil(VoiceMindEngine.agentCommand(.pi, executable: "/h/.fnm/bin/node",
+                                                  arguments: ["/h/.fnm/bin/node", "node", "/h/project/evil.js"]))
+        XCTAssertNil(VoiceMindEngine.agentCommand(.codex, executable: "/usr/bin/python3", arguments: ["/usr/bin/python3", "python3"]))
+        XCTAssertNil(VoiceMindEngine.agentCommand(.codex, executable: nil, arguments: []))
+    }
+
+    /// Where any other engine may be found: absolute folders, no
+    /// `node_modules`, nothing in the session's folder or repository.
+    func testSearchPlaces() {
+        let places = VoiceMindEngine.searchPlaces(
+            path: "./node_modules/.bin:bin:/work/app/bin:/usr/bin:/h/.npm/node_modules/.bin:/work/app/../app/tools:/opt/homebrew/bin",
+            fixed: ["/opt/homebrew/bin", "/h/.local/bin", "/work/app/vendor"], excluding: ["/work/app"])
+        XCTAssertEqual(places, ["/usr/bin", "/opt/homebrew/bin", "/h/.local/bin"])
+        XCTAssertTrue(VoiceMindEngine.isTrusted("/h/.local/bin/pi", excluding: ["/work/app"]))
+        XCTAssertFalse(VoiceMindEngine.isTrusted("/work/app/node_modules/.bin/pi", excluding: []))
+        XCTAssertFalse(VoiceMindEngine.isTrusted("/work/app/bin/pi", excluding: ["/work/app/"]))
+        XCTAssertFalse(VoiceMindEngine.isTrusted("bin/pi", excluding: []))
+        // `/` as a session folder excludes nothing.
+        XCTAssertTrue(VoiceMindEngine.isTrusted("/usr/bin/pi", excluding: ["/"]))
+    }
+
+    /// A session's repository is excluded whole; never the home folder.
+    func testRepositoryRoot() throws {
+        let root = try temporaryFolder()
+        let repo = root.appendingPathComponent("repo")
+        let inner = repo.appendingPathComponent("src/app")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        XCTAssertEqual(VoiceMindEngine.repositoryRoot(of: inner.path, home: "/nowhere"), repo.standardizedFileURL.path)
+        XCTAssertNil(VoiceMindEngine.repositoryRoot(of: inner.path, home: repo.path))
+        XCTAssertNil(VoiceMindEngine.repositoryRoot(of: root.path, home: "/nowhere"))
+    }
+
+    // MARK: What the mind is told it is
+
+    /// Every engine is the voice of the call, thinking with its own engine
+    /// and model: a mind on Codex is never told it is Claude.
+    func testIdentity() {
+        let codex = VoiceMindModels.identity(engine: .codex, model: "gpt-6-luna", wake: "hey Codex or hey Claude")
+        XCTAssertFalse(codex.contains("You are Claude"))
+        XCTAssertTrue(codex.contains("You think with Codex, on the model gpt-6-luna."))
+        XCTAssertTrue(codex.contains("hey Codex or hey Claude"))
+        XCTAssertTrue(codex.contains("never claim to be a model you aren\u{2019}t"))
+        let claude = VoiceMindModels.identity(engine: .claude, model: "sonnet", wake: "hey Claude")
+        XCTAssertTrue(claude.contains("You think with Claude Code, on the model Sonnet."))
+        let unknown = VoiceMindModels.identity(engine: .pi, model: nil, wake: "hey Claude")
+        XCTAssertTrue(unknown.contains("You think with Pi, on its default model, whose name you aren\u{2019}t told."))
+        for text in [codex, claude, unknown] {
+            XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"))
+        }
+        XCTAssertEqual(VoiceMindModels.claudeDefault(settings: [Data("{\"model\":\"opus\"}".utf8), Data("{}".utf8)]), "opus")
+        XCTAssertNil(VoiceMindModels.claudeDefault(settings: [Data("{\"model\":\"\"}".utf8)]))
+        XCTAssertEqual(VoiceMindModels.piDefault(settings: Data("{\"defaultModel\":\"m\"}".utf8)), "m")
+        XCTAssertNil(VoiceMindModels.piDefault(settings: nil))
+    }
+
+    private func temporaryFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-mind-tests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func permissions(_ url: URL) throws -> Int {
+        (try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue ?? -1
     }
 
     private func value(after flag: String, in arguments: [String]) -> String? {

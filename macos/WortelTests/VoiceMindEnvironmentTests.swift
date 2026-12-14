@@ -203,11 +203,13 @@ final class VoiceMindEnvironmentTests: XCTestCase {
             "GITHUB_TOKEN": "gh", "DATABASE_URL": "postgres://x", "PI_SESSION_FILE": "/h/x.jsonl",
         ]
         let env = VoiceMindEnvironment.pi(own: ["PATH": "/usr/bin:/bin", "HOME": "/h", "PI_SESSION_ID": "x"], agent: agent,
+                                          agentDir: "/tmp/call/pi-agent",
                                           folder: "/h/.fnm/bin", url: "http://127.0.0.1:5/mcp", token: "tok")
         XCTAssertEqual(env["ANTHROPIC_API_KEY"], "pi-key")
         XCTAssertEqual(env["OPENROUTER_API_KEY"], "or")
         XCTAssertEqual(env["AWS_PROFILE"], "work")
-        XCTAssertEqual(env["PI_CODING_AGENT_DIR"], "/h/.pi-work")
+        // The call's own agent folder, never the user's (review of 1d8df1b2).
+        XCTAssertEqual(env["PI_CODING_AGENT_DIR"], "/tmp/call/pi-agent")
         XCTAssertEqual(env["HTTPS_PROXY"], "http://proxy:1")
         XCTAssertNil(env["GITHUB_TOKEN"])
         XCTAssertNil(env["DATABASE_URL"])
@@ -222,9 +224,22 @@ final class VoiceMindEnvironmentTests: XCTestCase {
     /// Another agent's environment never reaches Pi: its keys are its own.
     /// The caller passes it only when the session's agent is Pi.
     func testPiWithoutItsAgentTakesNoKeys() {
-        let env = VoiceMindEnvironment.pi(own: ["PATH": "/usr/bin"], agent: nil, folder: "/b", url: "u", token: "t")
+        let env = VoiceMindEnvironment.pi(own: ["PATH": "/usr/bin"], agent: nil, agentDir: "/a", folder: "/b", url: "u", token: "t")
         XCTAssertNil(env["ANTHROPIC_API_KEY"])
-        XCTAssertEqual(Set(env.keys), ["PATH", "PI_OFFLINE", "PI_SKIP_VERSION_CHECK", "WORTEL_VOICE_MCP_URL", "WORTEL_VOICE_MCP_TOKEN"])
+        XCTAssertEqual(Set(env.keys), ["PATH", "PI_OFFLINE", "PI_SKIP_VERSION_CHECK", "PI_CODING_AGENT_DIR",
+                                       "WORTEL_VOICE_MCP_URL", "WORTEL_VOICE_MCP_TOKEN"])
+    }
+
+    /// The user's own Pi folder, where the call's links point: the session
+    /// Pi's, else Wortel's, else `~/.pi/agent`, a `~` read as Pi reads it.
+    func testUserPiAgentDir() {
+        let home = URL(fileURLWithPath: "/h")
+        XCTAssertEqual(VoiceMindEnvironment.userPiAgentDir(own: [:], agent: nil, home: home).path, "/h/.pi/agent")
+        XCTAssertEqual(VoiceMindEnvironment.userPiAgentDir(own: ["PI_CODING_AGENT_DIR": "/w"], agent: nil, home: home).path, "/w")
+        XCTAssertEqual(VoiceMindEnvironment.userPiAgentDir(own: ["PI_CODING_AGENT_DIR": "/w"],
+                                                           agent: ["PI_CODING_AGENT_DIR": "~/.pi-work"], home: home).path,
+                       "/h/.pi-work")
+        XCTAssertEqual(VoiceMindEnvironment.userPiAgentDir(own: ["PI_CODING_AGENT_DIR": ""], agent: nil, home: home).path, "/h/.pi/agent")
     }
 
     /// Codex's: the call's own `CODEX_HOME` over any other, the variables

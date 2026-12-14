@@ -188,9 +188,10 @@ way too, with that route's own credentials, region and proxy. A key or proxy
 exported in that shell without naming a route, and a project's own Claude
 Code settings, are not used for the call. Pi and Codex take their own
 keys, provider and proxy, from the shell of the agent running in that
-session only when that agent is the same one, and Codex its login and the
-provider lines of its own settings; none of your MCP servers, plugins,
-hooks, skills or projects are loaded for the call. Wortel sends
+session only when that agent is the same one, and each its login and the
+lines of its own settings that say which model and provider it uses and how
+it reaches them; none of your MCP servers, extensions, plugins, hooks,
+skills or projects are loaded for the call. Wortel sends
 none of it itself and reports nothing about calls. Optional speech models
 download from Hugging Face only when you click Download, with no account of
 yours attached. The first call in a language may have macOS download Apple's

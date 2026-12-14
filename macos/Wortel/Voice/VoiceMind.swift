@@ -74,7 +74,7 @@ final class VoiceMindProcess {
         process.currentDirectoryURL = folder
         process.arguments = arguments
         process.environment = environment
-        let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
+        let stdin = VoiceMindLaunch.inputPipe(), stdout = Pipe(), stderr = Pipe()
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = stderr
@@ -126,15 +126,29 @@ final class VoiceMindProcess {
         }
     }
 
-    /// Closing stdin ends each engine; a moment later, it is made to.
+    /// Closing stdin ends each engine; a moment later, it is made to
+    /// (SIGTERM), and one that still hasn't ended a moment after that is
+    /// killed (review of 1d8df1b2: a mind that ignores SIGTERM would
+    /// outlive the call, holding the user's login).
     func end() {
         ending = true
         try? input?.close()
         input = nil
-        let process = self.process
+        guard let process else { return }
         self.process = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            if process?.isRunning == true { process?.terminate() }
+        Self.stop(process, after: 1, grace: 2)
+    }
+
+    /// SIGTERM `after` seconds, SIGKILL `grace` seconds later, each only to
+    /// a process still running.
+    static func stop(_ process: Process, after: TimeInterval, grace: TimeInterval) {
+        let pid = process.processIdentifier
+        DispatchQueue.main.asyncAfter(deadline: .now() + after) {
+            guard process.isRunning else { return }
+            process.terminate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + grace) {
+                if process.isRunning { kill(pid, SIGKILL) }
+            }
         }
     }
 
@@ -187,7 +201,11 @@ final class ClaudeMind: VoiceMind {
         // only when that environment names one for Claude Code.
         let environment = VoiceMindEnvironment.make(own: own, agent: VoiceMindEnvironment.agentRouting(setup.agent),
                                                     settings: VoiceMindEnvironment.settingsRouting(files: files))
-        let arguments = VoiceMindLaunch.claude(system: setup.system, mcpConfig: setup.mcpConfig,
+        // A file readable by the user alone, not the JSON on the command
+        // line, where `ps` showed the token (review of 1d8df1b2).
+        let config = setup.folder.appendingPathComponent(VoiceMindLaunch.claudeConfigName)
+        try VoiceMindLaunch.writePrivate(Data(setup.mcpConfig.utf8), to: config)
+        let arguments = VoiceMindLaunch.claude(system: setup.system, mcpConfig: config.path,
                                                tools: setup.tools, model: setup.model)
         try process.run(setup.executable, arguments: arguments, environment: environment, in: setup.work)
     }
@@ -212,6 +230,10 @@ final class ClaudeMind: VoiceMind {
 /// 0.7 to 1 s after a prompt, about 2 s to the answer of a turn with a
 /// tool call; an abort settles the turn (`aborted: true`) before Pi
 /// answers the abort itself.
+///
+/// It runs on an agent folder of the call's own (`VoiceMindLaunch.
+/// makePiAgentDir`): the user's login and models linked, their default
+/// model, and none of their MCP servers, which Pi would otherwise start.
 @available(macOS 26.0, *)
 @MainActor
 final class PiMind: VoiceMind {
@@ -228,10 +250,15 @@ final class PiMind: VoiceMind {
         process.onExit = { [weak self] status in self?.onExit?(status) }
         let extensionFile = setup.folder.appendingPathComponent("wortel-voice.ts")
         try VoiceMindLaunch.piExtension.write(to: extensionFile, atomically: true, encoding: .utf8)
-        let environment = VoiceMindEnvironment.pi(own: setup.own, agent: setup.agentIsThis ? setup.agent : nil,
+        let agent = setup.agentIsThis ? setup.agent : nil
+        let agentDir = setup.folder.appendingPathComponent("pi-agent")
+        try VoiceMindLaunch.makePiAgentDir(agentDir, user: VoiceMindEnvironment.userPiAgentDir(
+            own: setup.own, agent: agent, home: FileManager.default.homeDirectoryForCurrentUser))
+        let environment = VoiceMindEnvironment.pi(own: setup.own, agent: agent, agentDir: agentDir.path,
                                                   folder: setup.executable.deletingLastPathComponent().path,
                                                   url: setup.url, token: setup.token)
-        let arguments = VoiceMindLaunch.pi(system: setup.system, extensionPath: extensionFile.path, model: setup.model)
+        let arguments = VoiceMindLaunch.pi(system: setup.system, agentDir: agentDir.path,
+                                           extensionPath: extensionFile.path, model: setup.model)
         try process.run(setup.executable, arguments: arguments, environment: environment, in: setup.work)
     }
 
@@ -285,7 +312,9 @@ final class PiMind: VoiceMind {
 /// way to leave the user's config out: their login (`auth.json`, linked,
 /// never copied, so a refreshed token lands in their own file) and the
 /// lines of their `config.toml` that say how Codex reaches its model
-/// (`VoiceMindLaunch.codexRouting`). Measured 2026-12-14 with Codex 0.174.0:
+/// (`VoiceMindLaunch.makeCodexHome`). A login kept in the keychain can't
+/// be used (`VoiceMindLaunch.codexSignIn`): the call then doesn't start on
+/// Codex (`VoiceMinds.choose`). Measured 2026-12-14 with Codex 0.174.0:
 /// first words 0.8 to 1.2 s after a turn was sent, 2.8 s for the first
 /// turn of a thread.
 @available(macOS 26.0, *)
@@ -323,8 +352,9 @@ final class CodexMind: VoiceMind {
         let own = setup.own
         let agent = setup.agentIsThis ? setup.agent : nil
         let home = setup.folder.appendingPathComponent("codex-home")
-        let variables = try Self.makeHome(home, own: own, agent: agent)
-        let environment = VoiceMindEnvironment.codex(own: own, agent: agent, variables: variables, home: home.path,
+        let user = VoiceMindEnvironment.userCodexHome(own: own, agent: agent, home: FileManager.default.homeDirectoryForCurrentUser)
+        let routing = try VoiceMindLaunch.makeCodexHome(home, user: user)
+        let environment = VoiceMindEnvironment.codex(own: own, agent: agent, variables: routing.variables, home: home.path,
                                                      folder: setup.executable.deletingLastPathComponent().path,
                                                      token: setup.token)
         try process.run(setup.executable, arguments: VoiceMindLaunch.codex(url: setup.url, tools: setup.tools),
@@ -337,22 +367,19 @@ final class CodexMind: VoiceMind {
         process.write(["method": "initialized", "params": [:] as [String: Any]])
     }
 
-    /// The call's `CODEX_HOME`: the user's `auth.json` linked in, and a
-    /// `config.toml` of their routing alone. Returns the variables that
-    /// routing reads its keys from.
-    static func makeHome(_ home: URL, own: [String: String], agent: [String: String]?) throws -> [String] {
-        let manager = FileManager.default
-        try manager.createDirectory(at: home, withIntermediateDirectories: true)
-        let user = VoiceMindEnvironment.userCodexHome(own: own, agent: agent, home: manager.homeDirectoryForCurrentUser)
-        let auth = user.appendingPathComponent("auth.json")
-        if manager.fileExists(atPath: auth.path) {
-            try manager.createSymbolicLink(at: home.appendingPathComponent("auth.json"), withDestinationURL: auth)
-        }
+    /// Why the user's Codex can't sign in for a call, or nil when it can
+    /// (`VoiceMindLaunch.codexSignIn`): their config and login as the
+    /// call's home would take them, and the environment it would get.
+    static func signInProblem(own: [String: String], agent: [String: String]?) -> String? {
+        let user = VoiceMindEnvironment.userCodexHome(own: own, agent: agent, home: FileManager.default.homeDirectoryForCurrentUser)
         let config = VoiceMindEnvironment.readSettings(user.appendingPathComponent("config.toml"))
             .map { String(decoding: $0, as: UTF8.self) } ?? ""
         let routing = VoiceMindLaunch.codexRouting(userConfig: config)
-        try routing.config.write(to: home.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
-        return routing.variables
+        let environment = VoiceMindEnvironment.codex(own: own, agent: agent, variables: routing.variables, home: "",
+                                                     folder: "/", token: "")
+        return VoiceMindLaunch.codexSignIn(routing: routing,
+                                           hasLoginFile: FileManager.default.fileExists(atPath: user.appendingPathComponent("auth.json").path),
+                                           environment: environment)
     }
 
     func send(_ text: String) {
@@ -451,35 +478,69 @@ final class CodexMind: VoiceMind {
 
 // MARK: Which, where, and with what
 
+/// What a call looks for its engine with: the session's agent (its
+/// command, as `Session.runningAgent` names it), the file its process runs
+/// (`VoiceCall.agentCommand`), its environment, and the session's folders
+/// and repositories, where no engine is ever taken from.
+struct VoiceMindSearch {
+    var agent: String?
+    var agentCommand: URL?
+    var agentEnvironment: [String: String]?
+    var excluded: [String] = []
+    var own = ProcessInfo.processInfo.environment
+}
+
 /// Which engines can be a mind on this Mac, where each is, and the models
 /// each offers: found off main, kept for the app's run.
 @available(macOS 26.0, *)
 @MainActor
 enum VoiceMinds {
-    /// The engine a call on a session running `agent` thinks with, and its
-    /// command (`VoiceMindEngine.choose`): the session's own agent when it
-    /// can be a mind, else Claude Code, Pi, Codex, the first that can. Nil
-    /// when none can. `environment` is the session agent's, whose `PATH`
-    /// is the user's shell's.
-    static func choose(agent: String?, environment: [String: String]?) async -> (VoiceMindEngine, URL)? {
+    /// The engine a call thinks with, and its command
+    /// (`VoiceMindEngine.choose`): the session's own agent when it can be a
+    /// mind, else Claude Code, Pi, Codex, the first that can. The words to
+    /// say when none can: what to install, or why Codex, here, can't sign
+    /// in (`CodexMind.signInProblem`).
+    ///
+    /// The session's agent's command is the file its process runs
+    /// (`search.agentCommand`); any other is looked for only where a
+    /// project can't put one (`locate`). Until the security review of
+    /// 1d8df1b2 the session agent's `PATH` came first, so a project could
+    /// have a `pi` of its own run with the user's login.
+    static func choose(_ search: VoiceMindSearch) async -> Result<(engine: VoiceMindEngine, url: URL), VoiceCallError> {
+        let own = search.own
+        let first = search.agent.flatMap(VoiceMindEngine.init(rawValue:))
         var found: [VoiceMindEngine: URL] = [:]
-        let first = agent.flatMap(VoiceMindEngine.init(rawValue:))
-        for engine in ([first].compactMap { $0 } + VoiceMindEngine.order) where found[engine] == nil {
-            if let url = await runnable(engine, environment: environment) {
-                found[engine] = url
-                break
+        var codexProblem: String?
+        let candidates = [first].compactMap({ $0 }) + VoiceMindEngine.order.filter { $0 != first }
+        for engine in candidates {
+            let isAgents = engine == first
+            var url: URL?
+            if isAgents, let command = search.agentCommand { url = await runnable(engine, at: command) }
+            if url == nil { url = await runnable(engine, excluding: search.excluded) }
+            guard let url else { continue }
+            if engine == .codex, let problem = CodexMind.signInProblem(own: own, agent: isAgents ? search.agentEnvironment : nil) {
+                VoiceAudio.log.notice("mind: codex is here but can't sign in for a call (\(problem, privacy: .public))")
+                codexProblem = problem
+                continue
             }
+            found[engine] = url
+            break
         }
-        guard let engine = VoiceMindEngine.choose(agent: agent, canRun: { found[$0] != nil }),
-              let url = found[engine] else { return nil }
-        return (engine, url)
+        guard let engine = VoiceMindEngine.choose(agent: search.agent, canRun: { found[$0] != nil }),
+              let url = found[engine] else {
+            return .failure(VoiceCallError(codexProblem.map(VoiceMindEngine.noneMessage(codexCant:)) ?? VoiceMindEngine.noneMessage))
+        }
+        return .success((engine, url))
     }
 
-    /// Every engine that can be a mind here, with its command.
-    static func available(environment: [String: String]? = nil) async -> [VoiceMindEngine: URL] {
+    /// Every engine that can be a mind here, with its command, as a call
+    /// from no session would find it.
+    static func available() async -> [VoiceMindEngine: URL] {
         var found: [VoiceMindEngine: URL] = [:]
         for engine in VoiceMindEngine.order {
-            if let url = await runnable(engine, environment: environment) { found[engine] = url }
+            guard let url = await runnable(engine, excluding: []) else { continue }
+            if engine == .codex, CodexMind.signInProblem(own: ProcessInfo.processInfo.environment, agent: nil) != nil { continue }
+            found[engine] = url
         }
         return found
     }
@@ -492,51 +553,69 @@ enum VoiceMinds {
         }
     }
 
-    /// `engine`'s command, when it is here and new enough
-    /// (`VoiceMindEngine.minimumVersion`). The version is asked of it
-    /// once per file (its path and when it last changed).
-    static func runnable(_ engine: VoiceMindEngine, environment: [String: String]?) async -> URL? {
-        guard let url = await locate(engine.command, environment: environment) else { return nil }
-        guard let minimum = engine.minimumVersion else { return url }
-        let changed = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let key = "\(url.path)|\(changed?.timeIntervalSince1970 ?? 0)"
-        let version: [Int]?
-        if let known = versions[key] {
-            version = known
-        } else {
-            var env = ProcessInfo.processInfo.environment
-            env["PATH"] = url.deletingLastPathComponent().path + ":" + (env["PATH"] ?? "/usr/bin:/bin")
-            let result = await GitService.runTool([url.path, "--version"], environment: env,
-                                                  in: NSTemporaryDirectory(), timeout: 10)
-            version = VoiceMindEngine.version(in: result.stdout + "\n" + result.stderr)
-            if version != nil { versions[key] = version }
-        }
-        guard let version, VoiceMindEngine.isNewEnough(version, minimum: minimum) else {
-            VoiceAudio.log.notice("mind: \(engine.command, privacy: .public) is here but can't be a mind (version \(version?.map(String.init).joined(separator: ".") ?? "unknown", privacy: .public))")
-            return nil
-        }
-        return url
+    /// `engine`'s command found where a call may take one from (`locate`),
+    /// when it is new enough (`isNewEnough`).
+    static func runnable(_ engine: VoiceMindEngine, excluding excluded: [String]) async -> URL? {
+        guard let url = await locate(engine.command, excluding: excluded) else { return nil }
+        return await isNewEnough(engine, url) ? url : nil
     }
 
-    private static var versions: [String: [Int]] = [:]
+    /// `url`, the command the session's agent runs, when it can still be
+    /// run and is new enough.
+    static func runnable(_ engine: VoiceMindEngine, at url: URL) async -> URL? {
+        guard FileManager.default.isExecutableFile(atPath: url.path) else { return nil }
+        return await isNewEnough(engine, url) ? url : nil
+    }
 
-    /// A command: on the session agent's `PATH` (the user's shell's), on
-    /// Wortel's, in the folders installers use, and last as the login
-    /// shell finds it (nvm, fnm, mise and the like put agents where only
-    /// the shell's files say), asked once and kept.
-    static func locate(_ command: String, environment: [String: String]?) async -> URL? {
+    /// Whether the command at `url` is at least `engine.minimumVersion`.
+    /// Asked of it once per file (its links followed, and when it last
+    /// changed); a version too old, or none read, is asked again next time,
+    /// so an update in place is seen (review of 1d8df1b2).
+    private static func isNewEnough(_ engine: VoiceMindEngine, _ url: URL) async -> Bool {
+        guard let minimum = engine.minimumVersion else { return true }
+        let file = url.resolvingSymlinksInPath()
+        let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let key = "\(file.path)|\(changed?.timeIntervalSince1970 ?? 0)"
+        if newEnough.contains(key) { return true }
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = url.deletingLastPathComponent().path + ":" + (env["PATH"] ?? "/usr/bin:/bin")
+        let result = await GitService.runTool([url.path, "--version"], environment: env,
+                                              in: NSTemporaryDirectory(), timeout: 10)
+        let version = VoiceMindEngine.version(in: result.stdout + "\n" + result.stderr)
+        guard let version, VoiceMindEngine.isNewEnough(version, minimum: minimum) else {
+            VoiceAudio.log.notice("mind: \(engine.command, privacy: .public) is here but can't be a mind (version \(version?.map(String.init).joined(separator: ".") ?? "unknown", privacy: .public))")
+            return false
+        }
+        newEnough.insert(key)
+        return true
+    }
+
+    private static var newEnough: Set<String> = []
+
+    /// A command: on Wortel's own `PATH`, in the folders installers use,
+    /// and last as the login shell finds it (nvm, fnm, mise and the like
+    /// put agents where only the shell's files say), asked once and kept.
+    /// Only absolute folders, never a `node_modules` one, and nothing in
+    /// the session's folders or repositories (`excluded`,
+    /// `VoiceMindEngine.searchPlaces`).
+    static func locate(_ command: String, excluding excluded: [String]) async -> URL? {
         let home = NSHomeDirectory()
-        let path = { (env: [String: String]?) in env?["PATH"]?.split(separator: ":").map(String.init) ?? [] }
-        let places = path(environment) + path(ProcessInfo.processInfo.environment) + GitService.installDirectories + [
+        let fixed = GitService.installDirectories + [
             "\(home)/.claude/local", "\(home)/.bun/bin", "\(home)/.npm-global/bin", "\(home)/.volta/bin",
             "\(home)/.local/share/fnm/aliases/default/bin",
         ]
-        for place in places {
+        for place in VoiceMindEngine.searchPlaces(path: ProcessInfo.processInfo.environment["PATH"], fixed: fixed,
+                                                  excluding: excluded) {
             let candidate = URL(fileURLWithPath: place).appendingPathComponent(command)
             if FileManager.default.isExecutableFile(atPath: candidate.path) { return candidate }
         }
-        if shellPaths == nil { shellPaths = await askShell() }
-        return shellPaths?[command].map(URL.init(fileURLWithPath:))
+        // Asked again when what it said has gone (fnm's folders are a
+        // shell's own, and are cleaned up).
+        if shellPaths == nil || shellPaths?[command].map({ !FileManager.default.isExecutableFile(atPath: $0) }) == true {
+            shellPaths = await askShell()
+        }
+        guard let found = shellPaths?[command], VoiceMindEngine.isTrusted(found, excluding: excluded) else { return nil }
+        return URL(fileURLWithPath: found)
     }
 
     /// What the login shell says each engine's command is, by name: only
@@ -570,6 +649,32 @@ enum VoiceMinds {
         return found
     }
 
+    /// The model `engine` thinks on when none is chosen, when its own
+    /// settings say (the system prompt names it, `VoiceMindModels.
+    /// identity`): Claude Code's `ANTHROPIC_MODEL` or settings' `model`,
+    /// Pi's `defaultProvider`/`defaultModel`, Codex's `model` (a profile's
+    /// first). `agent` is the session agent's environment, nil unless it
+    /// runs this engine (Claude Code takes only its route, as its mind does).
+    static func defaultModel(_ engine: VoiceMindEngine, own: [String: String], agent: [String: String]?) -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        switch engine {
+        case .claude:
+            let files = VoiceMindEnvironment.settingsFiles(environment: own, home: home)
+            let routing = VoiceMindEnvironment.make(own: own, agent: VoiceMindEnvironment.agentRouting(agent),
+                                                    settings: VoiceMindEnvironment.settingsRouting(files: files))
+            if let model = routing["ANTHROPIC_MODEL"], !model.isEmpty { return model }
+            return VoiceMindModels.claudeDefault(settings: files.compactMap(VoiceMindEnvironment.readSettings))
+        case .pi:
+            let folder = VoiceMindEnvironment.userPiAgentDir(own: own, agent: agent, home: home)
+            return VoiceMindModels.piDefault(settings: VoiceMindEnvironment.readSettings(folder.appendingPathComponent("settings.json")))
+        case .codex:
+            let user = VoiceMindEnvironment.userCodexHome(own: own, agent: agent, home: home)
+            let config = VoiceMindEnvironment.readSettings(user.appendingPathComponent("config.toml"))
+                .map { String(decoding: $0, as: UTF8.self) } ?? ""
+            return VoiceMindLaunch.codexRouting(userConfig: config).model
+        }
+    }
+
     // MARK: Models
 
     /// Each engine's models as last read (`refreshModels`), for Settings.
@@ -588,21 +693,39 @@ enum VoiceMinds {
             return VoiceMindEngine.order.filter { found[$0] != nil }
         }
         modelsRead = (key, Date())
+        let own = ProcessInfo.processInfo.environment
         for (engine, url) in found {
             switch engine {
             case .claude:
                 continue
             case .pi:
-                var env = VoiceMindEnvironment.base(own: ProcessInfo.processInfo.environment)
-                env["PATH"] = url.deletingLastPathComponent().path + ":" + (env["PATH"] ?? "/usr/bin:/bin")
-                env["PI_OFFLINE"] = "1"
-                let result = await GitService.runTool([url.path, "--offline", "--list-models"], environment: env,
-                                                      in: NSTemporaryDirectory(), timeout: 15)
-                models[.pi] = VoiceMindModels.pi(fromList: result.stdout)
+                models[.pi] = await piModels(executable: url, own: own)
             case .codex:
-                models[.codex] = await CodexMind.models(executable: url, own: ProcessInfo.processInfo.environment, agent: nil)
+                models[.codex] = await CodexMind.models(executable: url, own: own, agent: nil)
             }
         }
         return VoiceMindEngine.order.filter { found[$0] != nil }
+    }
+
+    /// Pi's models as a call's Pi would list them: on an agent folder made
+    /// as a call's is, with the call's flags (`VoiceMindLaunch.
+    /// piListModels`), so a model only an extension of the user's offers,
+    /// which a call can't reach, isn't in the menu (review of 1d8df1b2).
+    private static func piModels(executable: URL, own: [String: String]) async -> [VoiceMindModel] {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-models-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let agentDir = folder.appendingPathComponent("pi-agent")
+        do {
+            try VoiceMindLaunch.makePiAgentDir(agentDir, user: VoiceMindEnvironment.userPiAgentDir(
+                own: own, agent: nil, home: FileManager.default.homeDirectoryForCurrentUser))
+        } catch {
+            VoiceAudio.log.notice("mind: Pi's models couldn't be read: \(error.localizedDescription, privacy: .private)")
+            return []
+        }
+        let env = VoiceMindEnvironment.pi(own: own, agent: nil, agentDir: agentDir.path,
+                                          folder: executable.deletingLastPathComponent().path, url: "", token: "")
+        let result = await GitService.runTool([executable.path] + VoiceMindLaunch.piListModels(agentDir: agentDir.path),
+                                              environment: env, in: folder.path, timeout: 15)
+        return VoiceMindModels.pi(fromList: result.stdout)
     }
 }

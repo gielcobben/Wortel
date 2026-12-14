@@ -51,6 +51,91 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     /// What the card says when no engine can run.
     static let noneMessage = "A call needs Claude Code, Pi or Codex installed. Install one, then call again."
 
+    /// What the card says when none can run and Codex, here, couldn't sign
+    /// in: why first (`VoiceMindLaunch.codexSignIn`).
+    static func noneMessage(codexCant reason: String) -> String {
+        "\(reason) A call needs Claude Code or Pi then. Install one, then call again."
+    }
+
+    /// The package a script-run agent's file lives in, once its links are
+    /// followed: how `agentCommand` knows `cli.js` is Pi's.
+    private var package: String {
+        switch self {
+        case .claude: "@anthropic-ai/claude-code"
+        case .pi: "pi-coding-agent"
+        case .codex: "@openai/codex"
+        }
+    }
+
+    /// The command the session's agent, this engine, runs as: what the
+    /// kernel says its process runs (`executable`, `proc_pidpath`) and its
+    /// arguments (`ProcessTable.arguments`: that path, then argv). A native
+    /// agent is its executable (Claude Code's is named for its version,
+    /// in `claude/versions`); a script one (Pi, Codex's `codex.js`) runs
+    /// under node or bun, and is the script argv names. Only an absolute
+    /// path that is this engine's, by its name or its package: nil
+    /// otherwise, and the command is looked for in the fixed places
+    /// (`VoiceMinds.locate`). The security review of 1d8df1b2: the
+    /// session's `PATH` could name a `pi` a project planted.
+    static func agentCommand(_ engine: VoiceMindEngine, executable: String?, arguments: [String]) -> String? {
+        guard let running = executable ?? arguments.first, running.hasPrefix("/") else { return nil }
+        let name = (running as NSString).lastPathComponent
+        func isThis(_ path: String) -> Bool {
+            guard path.hasPrefix("/") else { return false }
+            if (path as NSString).lastPathComponent == engine.command { return true }
+            return URL(fileURLWithPath: path).resolvingSymlinksInPath().path.contains("/\(engine.package)/")
+        }
+        if ["node", "bun", "deno"].contains(name) || name.hasPrefix("node") {
+            // [the executable, argv0, the interpreter's options..., the script, ...]
+            guard let script = arguments.dropFirst(2).first(where: { !$0.hasPrefix("-") }) else { return nil }
+            return isThis(script) ? script : nil
+        }
+        if engine == .claude, running.contains("/claude/versions/") { return running }
+        return isThis(running) ? running : nil
+    }
+
+    /// The folders a command may be found in for a call (`VoiceMinds.locate`):
+    /// Wortel's own `PATH`, then `fixed`, each only when absolute, not a
+    /// `node_modules` folder, and not in `excluded` (the session's folders
+    /// and their repositories) or under one: never the session agent's
+    /// `PATH`, which a project's `.envrc` or a relative entry can point
+    /// into the project (the security review of 1d8df1b2).
+    static func searchPlaces(path: String?, fixed: [String], excluding excluded: [String]) -> [String] {
+        var places: [String] = []
+        for place in (path ?? "").split(separator: ":").map(String.init) + fixed where isTrusted(place, excluding: excluded) {
+            let clean = URL(fileURLWithPath: place).standardizedFileURL.path
+            if !places.contains(clean) { places.append(clean) }
+        }
+        return places
+    }
+
+    /// Whether a command at `path`, or a folder, may be run for a call:
+    /// absolute, no `node_modules`, outside `excluded`.
+    static func isTrusted(_ path: String, excluding excluded: [String]) -> Bool {
+        guard path.hasPrefix("/") else { return false }
+        let clean = URL(fileURLWithPath: path).standardizedFileURL.path
+        guard !clean.split(separator: "/").contains("node_modules") else { return false }
+        for folder in excluded where folder.hasPrefix("/") {
+            let root = URL(fileURLWithPath: folder).standardizedFileURL.path
+            guard root != "/" else { continue }
+            if clean == root || clean.hasPrefix(root + "/") { return false }
+        }
+        return true
+    }
+
+    /// The repository `folder` is in: the nearest folder up from it with a
+    /// `.git`, never the home folder or `/` (a home kept in git would put
+    /// every install folder in it). Nil when there is none.
+    static func repositoryRoot(of folder: String, home: String) -> String? {
+        var url = URL(fileURLWithPath: folder).standardizedFileURL
+        let home = URL(fileURLWithPath: home).standardizedFileURL.path
+        while url.path != "/" && url.path != home {
+            if FileManager.default.fileExists(atPath: url.appendingPathComponent(".git").path) { return url.path }
+            url.deleteLastPathComponent()
+        }
+        return nil
+    }
+
     /// The first dotted version in a `--version` answer: "1.10.0",
     /// "codex-cli 0.174.0", "2.1.346 (Claude Code)".
     static func version(in output: String) -> [Int]? {
@@ -192,6 +277,40 @@ enum VoiceMindModels {
         guard let model else { return "\(engine.name)\u{2019}s default model" }
         return "\(name(of: model, engine: engine)), through \(engine.name)"
     }
+
+    /// The system prompt's first lines: what the mind is. It is the voice
+    /// of the call, which the user may wake by `wake` ("hey Claude"),
+    /// thinking with `engine` on `model` (the one chosen, else the agent's
+    /// default when its settings say it, else unnamed). Until the review of
+    /// 1d8df1b2 every engine was told "You are Claude", and a mind on GPT
+    /// asked what model it was said Claude.
+    static func identity(engine: VoiceMindEngine, model: String?, wake: String) -> String {
+        let thinking = model.map { "\(engine.name), on the model \(name(of: $0, engine: engine))" }
+            ?? "\(engine.name), on its default model, whose name you aren\u{2019}t told"
+        return """
+            You are the voice of a live voice call with the user inside Wortel, their terminal app. \
+            The user may call you by the wake phrase, \(wake): that is what wakes the call, not who you are. \
+            You think with \(thinking). When asked what you are or which model you run on, say that, \
+            and never claim to be a model you aren\u{2019}t.
+            """
+    }
+
+    /// Pi's default model from its `settings.json`: "provider/model", or
+    /// the model alone. Nil when it doesn't say.
+    static func piDefault(settings: Data?) -> String? {
+        guard let settings, let object = try? JSONSerialization.jsonObject(with: settings) as? [String: Any],
+              let model = (object["defaultModel"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) else { return nil }
+        guard let provider = (object["defaultProvider"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) else { return model }
+        return "\(provider)/\(model)"
+    }
+
+    /// Claude Code's default model from its settings files, the last that
+    /// sets `model` winning. Nil when none does.
+    static func claudeDefault(settings: [Data]) -> String? {
+        settings.compactMap { data in
+            (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["model"] as? String
+        }.last { !$0.isEmpty }
+    }
 }
 
 // MARK: Starting each
@@ -203,13 +322,17 @@ enum VoiceMindModels {
 enum VoiceMindLaunch {
     /// The names the tool server's URL and token reach Pi's extension and
     /// Codex's config by. The token never goes on a command line, where
-    /// `ps` shows it.
+    /// `ps` shows it: Claude Code reads it from a file (`claude`).
     static let urlVariable = "WORTEL_VOICE_MCP_URL"
     static let tokenVariable = "WORTEL_VOICE_MCP_TOKEN"
 
     /// `claude -p`, streaming both ways, as the call has always run it
     /// (`VoiceBrain`'s measurements): `--model` only when one is set, else
     /// Claude Code's own default (until 2026-12-14 Wortel passed Sonnet).
+    /// `mcpConfig` is the path of the tool server's config, written into
+    /// the call's folder readable by the user alone (`claudeConfigName`,
+    /// `writePrivate`): until the review of 1d8df1b2 it was the JSON itself,
+    /// the token in it on the command line.
     static func claude(system: String, mcpConfig: String, tools: [String], model: String?) -> [String] {
         var arguments = [
             "-p",
@@ -232,20 +355,27 @@ enum VoiceMindLaunch {
         return arguments
     }
 
+    static let claudeConfigName = "mcp.json"
+
     static let serverName = "wortel"
 
     /// `pi --mode rpc`: one process for the call, a JSON command a line on
-    /// stdin and its events on stdout. Only Wortel's tools (`--tools
-    /// mcp__wortel__*`, which also leaves out the tools of servers in the
-    /// user's own `mcp.json`), served through Pi's built-in MCP, which the
-    /// extension file (`piExtension`) points at the tool server. No
-    /// extension, skill, prompt template, theme or context file of the
-    /// user's or a project's, no session saved, no network at startup
-    /// beyond the model's own requests. Never `-p`: print mode waits for
-    /// ever on an inherited stdin pipe (measured 2026-12-14, Pi 1.10.0).
-    static func pi(system: String, extensionPath: String, model: String?) -> [String] {
+    /// stdin and its events on stdout. Its agent folder is the call's own
+    /// (`--agent-dir`, `makePiAgentDir`): Pi connects every server of the
+    /// agent folder's `mcp.json` when a session starts, and `--tools` only
+    /// hides their tools, so with the user's folder their servers started
+    /// with the call's environment, the tool server's token in it (the
+    /// review of 1d8df1b2). Only Wortel's tools (`--tools mcp__wortel__*`),
+    /// served through Pi's built-in MCP, which the extension file
+    /// (`piExtension`) points at the tool server. No extension, skill,
+    /// prompt template, theme or context file of the user's or a
+    /// project's, no session saved, no network at startup beyond the
+    /// model's own requests. Never `-p`: print mode waits for ever on an
+    /// inherited stdin pipe (measured 2026-12-14, Pi 1.10.0).
+    static func pi(system: String, agentDir: String, extensionPath: String, model: String?) -> [String] {
         var arguments = [
             "--mode", "rpc",
+            "--agent-dir", agentDir,
             "--no-session",
             "--offline",
             "--no-extensions", "-e", "builtin:mcp", "-e", extensionPath,
@@ -262,6 +392,14 @@ enum VoiceMindLaunch {
         return arguments
     }
 
+    /// `pi --list-models` as a call would see them: the same agent folder
+    /// and the same flags, so a model only an extension of the user's
+    /// provides isn't offered, as a call couldn't reach it.
+    static func piListModels(agentDir: String) -> [String] {
+        ["--agent-dir", agentDir, "--offline", "--no-extensions", "--no-skills", "--no-context-files",
+         "--no-prompt-templates", "--no-themes", "--list-models"]
+    }
+
     /// The extension Pi loads: Wortel's tool server, its tools declared to
     /// the model as Pi's own are (`direct`: otherwise they hide behind
     /// Pi's codemode tool), its URL and token read from the environment.
@@ -276,6 +414,86 @@ enum VoiceMindLaunch {
         }
 
         """
+
+    // MARK: Pi's agent folder
+
+    /// What a call's Pi agent folder links to the user's: their login
+    /// (`auth.json`), their own endpoints and models (`models.json`) and
+    /// the providers' model lists Pi keeps (`models-store.json`), which an
+    /// `--offline` Pi can't fetch again. Read from Pi 1.10.0's code
+    /// (2026-12-14): it writes both JSON files through `writeFileSync` on
+    /// the path, which follows the link, so a refreshed login lands in the
+    /// user's own file; its lock is taken on the resolved file, "so
+    /// symlinked aliases of auth.json share one lock" (Pi's own comment).
+    static let piLinked = ["auth.json", "models.json", "models-store.json"]
+
+    /// What a call's Pi keeps of the user's `settings.json`: which model,
+    /// how much it thinks, and how it reaches its provider. Not the rest:
+    /// packages, extensions, skills, a shell prefix.
+    static let piSettingsKeys: Set<String> = [
+        "defaultProvider", "defaultModel", "defaultThinkingLevel", "modelThinkingLevels", "thinkingBudgets",
+        "enabledModels", "transport", "httpProxy", "httpIdleTimeoutMs", "websocketConnectTimeoutMs", "retry",
+        "cacheWarming",
+    ]
+
+    /// A call's Pi agent folder at `folder`, from the user's (`user`):
+    /// `piLinked` linked when the user has them, never copied, and a
+    /// `settings.json` of `piSettingsKeys` alone. No `mcp.json`, no
+    /// extensions, skills, prompts, themes or instructions.
+    static func makePiAgentDir(_ folder: URL, user: URL) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        for name in piLinked {
+            let theirs = user.appendingPathComponent(name)
+            guard manager.fileExists(atPath: theirs.path) else { continue }
+            try manager.createSymbolicLink(at: folder.appendingPathComponent(name), withDestinationURL: theirs)
+        }
+        let settings = piSettings(VoiceMindEnvironment.readSettings(user.appendingPathComponent("settings.json")))
+        try writePrivate(settings, to: folder.appendingPathComponent("settings.json"))
+    }
+
+    /// `piSettingsKeys` of a `settings.json`'s bytes, as JSON.
+    static func piSettings(_ data: Data?) -> Data {
+        let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let kept = object.filter { piSettingsKeys.contains($0.key) }
+        return (try? JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    // MARK: Files
+
+    /// `data` written to a new file at `url`, readable by the user alone
+    /// (0600 from its creation, never wider for a moment), replacing
+    /// whatever was there; a link there is removed, not followed.
+    static func writePrivate(_ data: Data, to url: URL) throws {
+        try? FileManager.default.removeItem(at: url)
+        let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(descriptor) }
+        try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            guard let base = bytes.baseAddress else { return }
+            var offset = 0
+            while offset < bytes.count {
+                let written = write(descriptor, base + offset, bytes.count - offset)
+                if written < 0 {
+                    if errno == EINTR { continue }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                offset += written
+            }
+        }
+    }
+
+    /// A pipe for a mind's stdin whose writing end raises no SIGPIPE: a
+    /// write to a mind that has died fails with EPIPE instead, where it
+    /// would have ended Wortel, which doesn't ignore the signal (review of
+    /// 1d8df1b2).
+    static func inputPipe() -> Pipe {
+        let pipe = Pipe()
+        _ = fcntl(pipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        return pipe
+    }
+
+    // MARK: Codex
 
     /// `codex app-server` and its settings for this run. The user's own
     /// config isn't read at all (`CODEX_HOME` is the call's, `codexHome`),
@@ -340,55 +558,153 @@ enum VoiceMindLaunch {
         ["threadId": thread, "input": [["type": "text", "text": text]], "effort": "low"]
     }
 
+    /// The call's `CODEX_HOME` (`home`), from the user's (`user`): their
+    /// `auth.json` linked, never copied, when it is their login
+    /// (`codexUsesLoginFile`), with `auth.lock` beside it linked too, so a
+    /// refresh here and one in their own Codex take the same lock; and a
+    /// `config.toml` of their routing alone (`codexRouting`), readable by
+    /// them alone. Read from Codex 0.174.0's code (`login/src/auth/
+    /// storage_file.rs`, 2026-12-14): a refreshed login is written to a
+    /// temporary file renamed over the link's target, not the link
+    /// ("Symlinks retain their target"), so it lands in the user's file.
+    static func makeCodexHome(_ home: URL, user: URL) throws -> CodexRouting {
+        let manager = FileManager.default
+        try manager.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let config = VoiceMindEnvironment.readSettings(user.appendingPathComponent("config.toml"))
+            .map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let routing = codexRouting(userConfig: config)
+        let auth = user.appendingPathComponent("auth.json")
+        if codexUsesLoginFile(routing), manager.fileExists(atPath: auth.path) {
+            try manager.createSymbolicLink(at: home.appendingPathComponent("auth.json"), withDestinationURL: auth)
+            try manager.createSymbolicLink(at: home.appendingPathComponent("auth.lock"),
+                                           withDestinationURL: user.appendingPathComponent("auth.lock"))
+        }
+        try writePrivate(Data(routing.config.utf8), to: home.appendingPathComponent("config.toml"))
+        return routing
+    }
+
+    /// Whether the user's Codex keeps its login in `auth.json`: its store
+    /// is `file`, Codex's default. With `keyring` or `auto` the login is in
+    /// the keychain, under a name made from the path of the user's own
+    /// `CODEX_HOME`, which a call's home can't reach; an `auth.json` there
+    /// may be an old one, and a refresh in a call would save the new login
+    /// under the call's name, gone with the call, the user's own left with
+    /// a used refresh token (Codex 0.174.0, `login/src/auth/storage.rs`,
+    /// 2026-12-14). So a call's Codex always stores to a file.
+    static func codexUsesLoginFile(_ routing: CodexRouting) -> Bool {
+        !["keyring", "auto"].contains(routing.store ?? "file")
+    }
+
+    static let codexKeychainMessage = "Codex keeps its sign-in in the keychain, where a call can\u{2019}t use it."
+    static let codexSignedOutMessage = "Codex isn\u{2019}t signed in."
+
+    /// Why the user's Codex can't sign in for a call, or nil when it can:
+    /// its provider needs no OpenAI login, a key is in `environment`, or
+    /// its login is a file (`codexUsesLoginFile`) that is there.
+    static func codexSignIn(routing: CodexRouting, hasLoginFile: Bool, environment: [String: String]) -> String? {
+        guard routing.needsOpenAILogin else { return nil }
+        if ["OPENAI_API_KEY", "CODEX_API_KEY"].contains(where: { !(environment[$0] ?? "").isEmpty }) { return nil }
+        guard codexUsesLoginFile(routing) else { return codexKeychainMessage }
+        return hasLoginFile ? nil : codexSignedOutMessage
+    }
+
+    /// How the user's Codex reaches its model, from their `config.toml`.
+    struct CodexRouting: Equatable {
+        /// The call's `config.toml`.
+        var config: String
+        /// The variables the providers read their keys from (`env_key`),
+        /// which the environment must pass.
+        var variables: [String]
+        /// The user's `cli_auth_credentials_store`, `model` and provider,
+        /// a profile's over the top level's.
+        var store: String?
+        var model: String?
+        var provider: String?
+        /// The provider signs in with OpenAI's login: OpenAI's own, or one
+        /// of the user's that says `requires_openai_auth = true`.
+        var needsOpenAILogin: Bool
+    }
+
     /// The `config.toml` of the call's own `CODEX_HOME`: how the user's
     /// Codex reaches its model, taken from their `config.toml` and nothing
     /// else of it (their MCP servers, plugins, hooks and projects stay
     /// out). The top-level `model` (so "Codex's default" is theirs),
-    /// `model_provider` and the few keys that pick an account or a base
-    /// URL, each only as a one-line value, and every `[model_providers.…]`
-    /// table whole. Also the names of the variables those providers read
-    /// their keys from (`env_key`), which the environment must pass.
-    static func codexRouting(userConfig: String) -> (config: String, variables: [String]) {
-        // Top-level keys go before any table, or TOML would read them as
-        // the table's.
+    /// `model_provider`, `profile` and the few keys that pick an account
+    /// or a base URL; every `[model_providers.…]` table whole; and of each
+    /// `[profiles.…]`, its model, provider and base URL alone (a profile's
+    /// own `features` would turn back on what the call turns off). The
+    /// store is always `file` (`codexUsesLoginFile`). Read statement by
+    /// statement (`tomlStatements`), so a multi-line string or array is
+    /// taken whole or left out whole, and a line inside one that looks
+    /// like a table never starts one (the review of 1d8df1b2).
+    static func codexRouting(userConfig: String) -> CodexRouting {
         var top: [String] = []
         var tables: [String] = []
         var variables: [String] = []
-        var inTable = false
-        var inProvider = false
-        for raw in userConfig.components(separatedBy: .newlines) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("[") {
-                inTable = true
-                inProvider = line.hasPrefix("[model_providers.") || line == "[model_providers]"
-                if inProvider { tables.append(raw) }
+        var values: [String: String] = [:]
+        var profiles: [String: [String: String]] = [:]
+        var providers: [String: [String: String]] = [:]
+        var section: [String]?
+        var header: [String] = []
+        var headed: Set<[String]> = []
+        for statement in tomlStatements(userConfig) {
+            switch statement.kind {
+            case .other:
                 continue
+            case .table(let path):
+                section = path
+                header = statement.lines
+                if path.first == "model_providers" {
+                    if tables.last.map({ !$0.isEmpty }) == true { tables.append("") }
+                    tables += statement.lines
+                }
+            case .blank:
+                if section?.first == "model_providers" { tables += statement.lines }
+            case .pair(let key):
+                let value = simpleValue(statement.value)
+                guard let path = section else {
+                    if key == "cli_auth_credentials_store" { values[key] = value }
+                    if codexRoutingKeys.contains(key) {
+                        top += statement.lines
+                        values[key] = value
+                    }
+                    continue
+                }
+                if path.first == "model_providers" {
+                    tables += statement.lines
+                    if key == "env_key", let value { variables.append(value) }
+                    if path.count == 2, let value { providers[path[1], default: [:]][key] = value }
+                } else if path.first == "profiles", path.count == 2, codexProfileKeys.contains(key) {
+                    if headed.insert(path).inserted {
+                        if tables.last.map({ !$0.isEmpty }) == true { tables.append("") }
+                        tables += header
+                    }
+                    tables += statement.lines
+                    if let value { profiles[path[1], default: [:]][key] = value }
+                }
             }
-            if inProvider {
-                tables.append(raw)
-                if let value = assignment(line, key: "env_key") { variables.append(value) }
-                continue
-            }
-            guard !inTable, let equals = line.firstIndex(of: "=") else { continue }
-            let key = line[..<equals].trimmingCharacters(in: .whitespaces)
-            guard codexRoutingKeys.contains(key) else { continue }
-            guard let value = oneLineValue(line[line.index(after: equals)...]) else { continue }
-            top.append("\(key) = \(value)")
         }
         while tables.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { tables.removeLast() }
-        let config = (top + (tables.isEmpty ? [] : [""] + tables)).joined(separator: "\n")
-        return (config.isEmpty ? "" : config + "\n", variables)
+        let lines = ["cli_auth_credentials_store = \"file\""] + top + (tables.isEmpty ? [] : [""] + tables)
+        let profile = values["profile"].flatMap { profiles[$0] }
+        let provider = profile?["model_provider"] ?? values["model_provider"]
+        let needsLogin = provider.map { $0 == "openai" || providers[$0]?["requires_openai_auth"] == "true" } ?? true
+        return CodexRouting(config: lines.joined(separator: "\n") + "\n", variables: variables,
+                            store: values["cli_auth_credentials_store"], model: profile?["model"] ?? values["model"],
+                            provider: provider, needsOpenAILogin: needsLogin)
     }
 
     private static let codexRoutingKeys: Set<String> = [
-        "model", "model_provider", "openai_base_url", "chatgpt_base_url",
-        "forced_login_method", "forced_chatgpt_workspace_id", "cli_auth_credentials_store",
+        "model", "model_provider", "profile", "openai_base_url", "chatgpt_base_url",
+        "forced_login_method", "forced_chatgpt_workspace_id",
     ]
 
+    private static let codexProfileKeys: Set<String> = ["model", "model_provider", "chatgpt_base_url"]
+
     /// A quoted string (with no escape in it) or a bare word, number or
-    /// boolean, without a comment after it: never an array, an inline table
-    /// or a multi-line string. Nil for anything else.
-    private static func oneLineValue(_ text: Substring) -> String? {
+    /// boolean, without a comment after it, unquoted: never an array, an
+    /// inline table or a multi-line string. Nil for anything else.
+    private static func simpleValue(_ text: String) -> String? {
         let value = text.trimmingCharacters(in: .whitespaces)
         if value.hasPrefix("\"\"\"") || value.hasPrefix("'''") { return nil }
         if let quote = value.first, quote == "\"" || quote == "'" {
@@ -398,19 +714,181 @@ enum VoiceMindLaunch {
             if quote == "\"" && inner.contains("\\") { return nil }
             let after = rest[rest.index(after: close)...].trimmingCharacters(in: .whitespaces)
             guard after.isEmpty || after.hasPrefix("#") else { return nil }
-            return "\(quote)\(inner)\(quote)"
+            return String(inner)
         }
         let bare = value.split(separator: "#", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
         guard !bare.isEmpty, bare.allSatisfy({ $0.isLetter || $0.isNumber || "-_.".contains($0) }) else { return nil }
         return bare
     }
 
-    /// The quoted value of `key = "value"` on `line`, if that is the line.
-    private static func assignment(_ line: String, key: String) -> String? {
-        guard let equals = line.firstIndex(of: "="),
-              line[..<equals].trimmingCharacters(in: .whitespaces) == key else { return nil }
-        let value = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces)
-        guard value.count >= 2, value.first == value.last, value.first == "\"" || value.first == "'" else { return nil }
-        return String(value.dropFirst().dropLast())
+    // MARK: TOML, as far as the routing needs
+
+    /// One statement of a TOML file: a blank or comment line, a table's
+    /// header (its path), a key and its value (all its lines, a multi-line
+    /// string or array whole), or a line that is none of those.
+    struct TOMLStatement {
+        enum Kind: Equatable {
+            case blank, other
+            case table([String])
+            case pair(String)
+        }
+        let kind: Kind
+        var lines: [String]
+        /// A pair's value: the text after `=`, through its last line.
+        var value: String
+    }
+
+    /// `text` as statements. A value left open at the end (a string or an
+    /// array never closed) is left out.
+    static func tomlStatements(_ text: String) -> [TOMLStatement] {
+        var statements: [TOMLStatement] = []
+        var scan = TOMLScan()
+        var open: TOMLStatement?
+        for raw in text.components(separatedBy: "\n") {
+            let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
+            if var statement = open {
+                statement.lines.append(line)
+                statement.value += "\n" + line
+                scan.read(line)
+                if scan.isClosed {
+                    statements.append(statement)
+                    open = nil
+                } else {
+                    open = statement
+                }
+                continue
+            }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") {
+                statements.append(TOMLStatement(kind: .blank, lines: [line], value: ""))
+            } else if trimmed.hasPrefix("[") {
+                statements.append(TOMLStatement(kind: tablePath(trimmed).map { .table($0) } ?? .other, lines: [line], value: ""))
+            } else if let equals = keyEnd(trimmed) {
+                let value = String(trimmed[trimmed.index(after: equals)...])
+                let statement = TOMLStatement(kind: .pair(key(trimmed[..<equals])), lines: [line], value: value)
+                scan = TOMLScan()
+                scan.read(value)
+                if scan.isClosed { statements.append(statement) } else { open = statement }
+            } else {
+                statements.append(TOMLStatement(kind: .other, lines: [line], value: ""))
+            }
+        }
+        return statements
+    }
+
+    /// Where a value stands as its lines are read: in a multi-line string,
+    /// or inside brackets or braces.
+    private struct TOMLScan {
+        private var inBasic = false
+        private var inLiteral = false
+        private var depth = 0
+        var isClosed: Bool { !inBasic && !inLiteral && depth <= 0 }
+
+        mutating func read(_ line: String) {
+            let characters = Array(line)
+            var index = 0
+            func starts(_ delimiter: Character) -> Bool {
+                index + 2 < characters.count && characters[index] == delimiter
+                    && characters[index + 1] == delimiter && characters[index + 2] == delimiter
+            }
+            while index < characters.count {
+                let character = characters[index]
+                if inBasic || inLiteral {
+                    if inBasic, character == "\\" { index += 2; continue }
+                    let delimiter: Character = inBasic ? "\"" : "'"
+                    if starts(delimiter) {
+                        inBasic = false
+                        inLiteral = false
+                        index += 3
+                        while index < characters.count, characters[index] == delimiter { index += 1 }
+                    } else {
+                        index += 1
+                    }
+                    continue
+                }
+                switch character {
+                case "#":
+                    return
+                case "\"", "'":
+                    if starts(character) {
+                        if character == "\"" { inBasic = true } else { inLiteral = true }
+                        index += 3
+                        continue
+                    }
+                    index += 1
+                    while index < characters.count, characters[index] != character {
+                        index += character == "\"" && characters[index] == "\\" ? 2 : 1
+                    }
+                    index += 1
+                case "[", "{":
+                    depth += 1
+                    index += 1
+                case "]", "}":
+                    depth -= 1
+                    index += 1
+                default:
+                    index += 1
+                }
+            }
+        }
+    }
+
+    /// Where a key ends: the first `=` outside quotes.
+    private static func keyEnd(_ line: String) -> String.Index? {
+        var quote: Character?
+        var index = line.startIndex
+        while index < line.endIndex {
+            let character = line[index]
+            if let open = quote {
+                if character == open { quote = nil }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == "=" {
+                return index
+            }
+            index = line.index(after: index)
+        }
+        return nil
+    }
+
+    /// A key as written, its quotes taken off when it is one quoted name;
+    /// a dotted key stays dotted, and so matches no plain name.
+    private static func key(_ text: Substring) -> String {
+        let key = text.trimmingCharacters(in: .whitespaces)
+        if key.count >= 2, let first = key.first, first == "\"" || first == "'", key.last == first,
+           !key.dropFirst().dropLast().contains(first) {
+            return String(key.dropFirst().dropLast())
+        }
+        return key
+    }
+
+    /// A table header's path, its parts unquoted: `[model_providers."a b"]`
+    /// is ["model_providers", "a b"]. Nil when it doesn't read as one.
+    private static func tablePath(_ line: String) -> [String]? {
+        var text = Substring(line)
+        let double = text.hasPrefix("[[")
+        text = text.dropFirst(double ? 2 : 1)
+        var parts: [String] = []
+        var part = ""
+        var quote: Character?
+        for character in text {
+            if let open = quote {
+                if character == open { quote = nil } else { part.append(character) }
+                continue
+            }
+            switch character {
+            case "\"", "'":
+                quote = character
+            case ".":
+                parts.append(part.trimmingCharacters(in: .whitespaces))
+                part = ""
+            case "]":
+                parts.append(part.trimmingCharacters(in: .whitespaces))
+                return parts.contains(where: \.isEmpty) ? nil : parts
+            default:
+                part.append(character)
+            }
+        }
+        return nil
     }
 }

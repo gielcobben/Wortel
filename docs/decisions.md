@@ -5921,3 +5921,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   not added: the session's agent is the answer, and the fallback is a
   fixed order. `macos/docs/voice-call.md`, "The mind runs on the session's
   agent".
+- **2026-12-14. A call's engine is never one a project can plant, and
+  each runs on a home of the call's own (review of 1d8df1b2).** The
+  session's agent's engine is the file its process runs; any other is
+  found only on Wortel's own `PATH`, the install folders and the login
+  shell, never a relative folder, `node_modules` or the session's folder or
+  repository: the session agent's `PATH` is gone from the search. Pi gets
+  its own agent folder as Codex gets its home (the user's login and models
+  linked, only the model and network keys of their settings), as Pi starts
+  every server in the agent folder's `mcp.json` whatever `--tools` says. A
+  Codex whose login is in the keychain isn't a mind: its keychain entry is
+  named for the user's own Codex folder, and a refresh in a call's home
+  would have logged them out. The mind is told which engine and model it
+  thinks with, not that it is Claude. `macos/docs/voice-call.md`, "The mind
+  runs on the session's agent".

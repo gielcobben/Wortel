@@ -1572,12 +1572,16 @@ enum VoiceText {
     /// The card stays out, at its size and where it was, through a mute
     /// and a pause alike (2026-12-13): it says "Paused", with a play
     /// button. Hiding it is the titlebar's call button's (and Session ▸
-    /// Hide Call): then it is in the button while that can be seen, and
-    /// out as it is otherwise, never out of sight with nothing on screen
-    /// to say a call is on. A small pill stood in for it for an hour
-    /// (2026-12-11) and was taken out: the owner wants the card as it is.
-    static func cardPlace(hidden: Bool, buttonInView: Bool) -> CardPlace {
-        hidden && buttonInView ? .inButton : .out
+    /// Hide Call), and a card the owner hid stays in the button with Wortel
+    /// behind too (the owner, 2026-12-13): hiding is their choice, the
+    /// Mac's own mic indicator still shows the mic is live, and the button
+    /// shows the card again. The card comes out by itself only when the
+    /// call needs them (`VoiceCallCard.comeOut`). Asleep, the app put the
+    /// card away itself, and it came back out whenever the button couldn't
+    /// be seen. A small pill stood in for it for an hour (2026-12-11) and
+    /// was taken out: the owner wants the card as it is.
+    static func cardPlace(hidden: Bool) -> CardPlace {
+        hidden ? .inButton : .out
     }
 
     /// Whether `heard` is the voice's echo once the voice is quiet

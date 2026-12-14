@@ -3000,7 +3000,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     /// Where the call button is on screen, for the card to shrink
     /// into, while it can be seen: Wortel in front and its window showing.
-    /// Nil otherwise, and the whole card stays out (`VoiceText.cardPlace`).
+    /// Nil otherwise, and the card can't be hidden then (`VoiceCallCard.canHide`).
     private func voiceCallButtonFrame() -> NSRect? {
         guard NSApp.isActive,
               let controller = controllers.first(where: { $0.window.isKeyWindow }) ?? active

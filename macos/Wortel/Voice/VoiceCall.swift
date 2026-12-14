@@ -931,6 +931,7 @@ final class VoiceCall {
                 return self.abandonSpeculation(.error)
             }
             guard self.state != .ended else { return }
+            self.panel.comeOut()
             // Paused, it is shown and not said, and the call stays paused:
             // said aloud, it set the call listening, which resumed it with
             // no wake phrase (2026-12-12 review). The reply held ends where
@@ -2671,6 +2672,8 @@ final class VoiceCall {
     /// `noted`: a pause the reply asked for (`pause_call`), carried out at
     /// its end, whose line is in the record already.
     private func pause(noted: Bool, holds: Bool) {
+        // Asked for by the mind: the card out, to show "Paused" and play.
+        if noted { panel.comeOut() }
         abandonSpeculation(.pressed)
         confirmInterruption?.cancel()
         duckCheck?.cancel()

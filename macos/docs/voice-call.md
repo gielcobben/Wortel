@@ -101,13 +101,18 @@ out; the call goes on either way (`VoiceCallCard.hidden`, `toggleHidden`).
 It paused and resumed the call until now. The phone keeps its look, filled
 with a green dot, or the struck-through mic or pause with an orange dot, so
 a call with its card hidden still reads as one going on; only its tooltip
-changes ("Click to show the call"). Hidden goes into the button only while
-it can be seen, Wortel in front with that window showing
-(`VoiceText.cardPlace`): with Wortel behind, the card comes back out as it
-is, and goes in again when Wortel is in front. A call waiting brings a
-hidden card out until it is answered or put off; a failure or the end
-brings it out for good. Ringing, the phone still answers, and with a
-missed call it still calls back.
+changes ("Click to show the call"). It can be hidden only while the
+button can be seen (`VoiceCallCard.canHide`), and a card the owner hid
+stays hidden, Wortel behind or not (`VoiceText.cardPlace`; the owner,
+2026-12-13): hiding is their choice, the Mac's own mic indicator still
+shows the mic is live, and the phone shows the card again. Asleep, the
+card the app had put away came back out whenever the button couldn't be
+seen. It comes out by itself, and stays out, only when the call needs the
+owner (`VoiceCallCard.comeOut`): the call failing or ending, a call
+waiting, hearing stopped, an error from the mind, and a pause the mind
+asked for (`pause_call`), so "Paused" and play are there to press. Not
+for a mute or a pause of the owner's. Ringing, the phone still answers,
+and with a missed call it still calls back.
 
 **During a call-back's goodbye.** A pause hangs up at once, the call-back
 kept armed (`VoiceText.pressHangsUpForCallBack`); a mute lets the goodbye

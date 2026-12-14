@@ -72,9 +72,10 @@ final class VoiceCallCard {
     /// muted and paused alike, and goes in only when hidden (`hidden`).
     static var buttonFrame: (() -> NSRect?)?
     /// Hidden by the titlebar's call button, or Session ▸ Hide Call: the
-    /// call runs on, and the card is in the button while that can be seen
-    /// (`VoiceText.cardPlace`). The button or Show Call brings it back, and
-    /// so does the menu bar's Show Voice Call (`bringForward`).
+    /// call runs on, and the card stays in the button, Wortel in front or
+    /// not (`VoiceText.cardPlace`). The button or Show Call brings it back,
+    /// and so does the menu bar's Show Voice Call (`bringForward`), and the
+    /// call when it needs the owner (`comeOut`).
     private(set) var hidden = false
     /// Shrunk into the call button and out of sight (`VoiceText.cardPlace`).
     private var inButton = false
@@ -291,13 +292,18 @@ final class VoiceCallCard {
     }
 
     /// A call that can be out of sight: going on, not failed or over, with
-    /// no call waiting on it. A call waiting, a failure or the end bring a
-    /// hidden card back out to say so; it goes back in once a call waiting
-    /// has been answered or put off.
+    /// no call waiting on it and hearing.
     private var hidable: Bool {
-        model.phase == .call && model.failure == nil && model.waiting == nil
+        model.phase == .call && model.failure == nil && model.waiting == nil && model.hearing == nil
             && model.state != .ended && model.state != .ringing
     }
+
+    /// The call needs the owner: a hidden card comes out and stays out.
+    /// A failure, the end, a call waiting, hearing stopped (here), an
+    /// error from the mind and a pause the mind asked for (`VoiceCall`).
+    /// Nothing else brings it out: not Wortel going behind, not a mute or
+    /// a pause of the owner's (2026-12-13).
+    func comeOut() { setHidden(false) }
 
     /// The titlebar's call button during a call, and Session ▸ Hide Call /
     /// Show Call: the card into the button, or back out, the call going on
@@ -312,16 +318,17 @@ final class VoiceCallCard {
         NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
     }
 
-    /// The card out, or shrunk into the call button while it is hidden and
-    /// the button can be seen (`VoiceText.cardPlace`): never out of sight
-    /// with the mic on and nothing on screen to say so.
+    /// The card out, or shrunk into the call button while it is hidden
+    /// (`VoiceText.cardPlace`), where it stays with Wortel behind.
     private func place() {
         guard let panel, model.shown else { return }
         let button = Self.buttonFrame?()
-        if hidden, model.state == .ended || model.failure != nil { hidden = false }
-        switch VoiceText.cardPlace(hidden: hidden && hidable, buttonInView: button != nil) {
+        if hidden, !hidable { hidden = false }
+        switch VoiceText.cardPlace(hidden: hidden) {
         case .inButton:
-            if !inButton, let button { shrink(panel, into: button) }
+            // Hidden only with the button in sight (`canHide`), so the
+            // button it went into is known if this one can't be seen.
+            if !inButton, let button = button ?? lastButton { shrink(panel, into: button) }
         case .out:
             if inButton { grow(panel, from: button ?? lastButton) }
         }
@@ -1168,6 +1175,8 @@ final class VoiceCallCard {
     func hearing(_ text: String?, detail: String? = nil) {
         model.hearing = text.map { .init(text: $0, detail: detail, timed: false) }
         if let text { announce(text, priority: .high) }
+        // Out of the call button: the call can't hear, and says so here.
+        if text != nil { comeOut() }
     }
 
     /// Takes down the status `text`, if it is the one showing.
@@ -1185,6 +1194,7 @@ final class VoiceCallCard {
         model.failure = message
         announce("The call ended. \(message)", priority: .high)
         // Out of the call button, if it was hidden there, to say why.
+        comeOut()
         place()
     }
 
@@ -1213,8 +1223,8 @@ final class VoiceCallCard {
             announce("\(call.session) is calling. \(call.headline)", priority: .medium)
         }
         model.waiting = call
-        // A hidden card comes out to show who is calling, and goes back
-        // in once that is dealt with (`hidable`).
+        // A hidden card comes out to show who is calling, and stays out.
+        if call != nil { comeOut() }
         place()
     }
 

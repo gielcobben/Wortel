@@ -1668,12 +1668,10 @@ final class VoiceTextTests: XCTestCase {
 
     /// The card stays out through a mute and a pause alike (2026-12-13):
     /// it used to shrink into the titlebar's button while asleep. It goes
-    /// into the button only when hidden, and only while that can be seen.
+    /// into the button only when the owner hides it, and stays there.
     func testTheCardGoesIntoTheButtonOnlyWhenHidden() {
-        XCTAssertEqual(VoiceText.cardPlace(hidden: false, buttonInView: false), .out)
-        XCTAssertEqual(VoiceText.cardPlace(hidden: false, buttonInView: true), .out)
-        XCTAssertEqual(VoiceText.cardPlace(hidden: true, buttonInView: false), .out)
-        XCTAssertEqual(VoiceText.cardPlace(hidden: true, buttonInView: true), .inButton)
+        XCTAssertEqual(VoiceText.cardPlace(hidden: false), .out)
+        XCTAssertEqual(VoiceText.cardPlace(hidden: true), .inButton)
     }
 
     /// The mic mutes and unmutes, pause pauses and resumes: each its own

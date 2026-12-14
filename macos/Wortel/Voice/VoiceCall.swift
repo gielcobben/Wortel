@@ -2403,7 +2403,9 @@ final class VoiceCall {
     /// (the owner, 2026-12-13). Nothing while ringing, starting or over.
     /// The core decides, and `perform` does it.
     func press(_ button: VoiceText.QuietButton) {
-        shadow.drive(.press(button), from: .press)
+        // The call's fact: the words in hand, undecided echo included.
+        let words = VoiceText.words(listener.currentTurn).count
+        shadow.drive(.press(button, wordsInHand: words), from: .press)
     }
 
     // MARK: The core's word
@@ -2478,6 +2480,9 @@ final class VoiceCall {
             return VoiceAudio.log.notice("tools: a hang-up or sleep owed by a reply that ended another way is dropped")
         }
         VoiceAudio.log.notice("tools: talked over, the hang-up or sleep is called off")
+        // Muted (a late part of the kept turn taking back a muted reply):
+        // silent, as the card says nothing while muted.
+        guard !muting, quiet == nil else { return }
         panel.status("Still here", for: 2.5)
     }
 

@@ -335,7 +335,12 @@ struct VoiceCallCore: Equatable {
 
     enum Event: Equatable {
         // The person.
-        case press(VoiceText.QuietButton), toggle, answer, hangUp, cardReplaced, ringRanOut
+        /// A press carries the call's fact: the words in its turn in hand
+        /// (`listener.currentTurn`), which include words still undecided
+        /// as echo, of which the core was never told (nil: the core's own
+        /// count, for its tests).
+        case press(VoiceText.QuietButton, wordsInHand: Int? = nil)
+        case toggle, answer, hangUp, cardReplaced, ringRanOut
         // Hearing.
         case gate(open: Bool), words(Words), turn(Turn), keptTurnEnded
         /// The listener says the words look whole, and `VoiceCall`'s own
@@ -392,7 +397,7 @@ struct VoiceCallCore: Equatable {
         /// The core took the call's fact where its own model said otherwise.
         enum Fact: String, Equatable {
             case voiceFinished = "voice-finished", overReply = "over-reply", mindTool = "mind-tool"
-            case mindError = "mind-error"
+            case mindError = "mind-error", wordsInHand = "words-in-hand"
         }
         enum Counter: Equatable { case replyWatchdog, keptTurnLost, adopted(Fact) }
 
@@ -414,12 +419,13 @@ struct VoiceCallCore: Equatable {
         var out: [Effect] = []
         if case .ended = phase { return out }
         switch event {
-        case .press(let button):
+        case .press(let button, let words):
             guard isLive else { break }
-            step(VoiceText.quietStep(button, quiet: quiet), now, &out)
+            step(VoiceText.quietStep(button, quiet: quiet), wordsInHand: words, now, &out)
         case .toggle:
             guard isLive else { break }
-            step(VoiceText.toggleStep(quiet: quiet), now, &out)
+            // A sleep, or back: neither reads the words in hand.
+            step(VoiceText.toggleStep(quiet: quiet), wordsInHand: nil, now, &out)
         case .answer:
             if phase == .ringing { phase = .starting }
         case .hangUp:
@@ -515,7 +521,8 @@ struct VoiceCallCore: Equatable {
         }
     }
 
-    private mutating func step(_ step: VoiceText.QuietStep, _ now: Double, _ out: inout [Effect]) {
+    private mutating func step(_ step: VoiceText.QuietStep, wordsInHand fact: Int?, _ now: Double,
+                               _ out: inout [Effect]) {
         // Mute or the moon while a call-back's goodbye is owed: the call
         // ends now, as it was about to, the call-back kept armed (the
         // owner, 2026-12-13; `VoiceCall.carryOut`). Words in hand too.
@@ -525,7 +532,11 @@ struct VoiceCallCore: Equatable {
         }
         switch step {
         case .mute:
-            if VoiceText.muteTurn(.mute, wordsInHand: heard ?? 0) == .answered {
+            // The call's count of the words in hand, not the core's: words
+            // still undecided as echo were never told it.
+            let words = fact ?? (heard ?? 0)
+            if let fact, (fact > 0) != ((heard ?? 0) > 0) { out.append(.count(.adopted(.wordsInHand))) }
+            if VoiceText.muteTurn(.mute, wordsInHand: words) == .answered {
                 muteAnsweringTurn(now, &out)
             } else {
                 goQuiet(.muted, now, &out)

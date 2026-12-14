@@ -860,6 +860,34 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
+    /// Second review of 6c508164: the owner talks over the voice, the
+    /// words are still undecided as echo (the core was never told of
+    /// them), and presses mute. The call's count is what the mute goes
+    /// by: the turn is kept and answered, as before the handover.
+    func testAMuteGoesByTheCallsWordsInHand() {
+        var call = Self.speaking()
+        call.on(.gate(open: true))
+        XCTAssertNil(call.core.heard)
+        call.on(.press(.mic, wordsInHand: 3))
+        XCTAssertEqual(call.core.mutedForReply, .awaitingTurn)
+        XCTAssertTrue(call.did(.ears(.endTurnNow)))
+        XCTAssertTrue(call.did(.count(.adopted(.wordsInHand))))
+        // And the other way: the core's words were the call's echo after
+        // all, none left in hand. A plain mute.
+        var none = Self.speaking()
+        none.on(.gate(open: true))
+        none.on(.words(Words(inHand: 2)))
+        none.on(.press(.mic, wordsInHand: 0))
+        XCTAssertEqual(none.phase, .quiet(.muted))
+        XCTAssertNil(none.core.mutedForReply)
+        // The moon drops words whatever their count.
+        var moon = Self.speaking()
+        moon.on(.press(.moon, wordsInHand: 4))
+        XCTAssertEqual(moon.phase, .quiet(.asleep))
+        XCTAssertFalse(moon.did(.count(.adopted(.wordsInHand))))
+        XCTAssertEqual(call.problems + none.problems + moon.problems, [])
+    }
+
     /// Finding 4: a kept turn the call does not send (its voice was not in
     /// a reply) is muted at its end, whatever the core's reply says.
     func testAKeptTurnGoesByTheCallsOwnOverReply() {
@@ -1793,7 +1821,17 @@ final class VoiceCallCoreTests: XCTestCase {
             /// when it can't happen now (a turn with nothing in hand).
             mutating func event(for act: Act) -> Event? {
                 switch act {
-                case .press(let button): return .press(button)
+                case .press(let button):
+                    // The call's count of the turn in hand: now and then
+                    // words still undecided as echo the core never heard.
+                    var rng = rng(14, run.events)
+                    let untold = core.quietPhase == nil && rng.chance(0.15) ? Int(rng.between(1, 5)) : 0
+                    let words = (inHand ?? 0) + untold
+                    if untold > 0 {
+                        inHand = words
+                        run.reached["words the core never heard at a press", default: 0] += 1
+                    }
+                    return .press(button, wordsInHand: words)
                 case .toggle: return .toggle
                 case .answer: return .answer
                 case .hangUp: return .hangUp
@@ -2297,7 +2335,7 @@ final class VoiceCallCoreTests: XCTestCase {
                              turn.late ? "late" : nil, turn.wakes ? (turn.restAfterWake ? "wakes+" : "wakes") : nil,
                              turn.matchesSpeculation ? "matches" : nil, turn.trailedOff ? "trailed" : nil]
                 return "turn(\(turn.words)\(flags.compactMap { $0 }.map { " " + $0 }.joined()))"
-            case .press(let button): return "press(\(button))"
+            case .press(let button, let words): return "press(\(button)\(words.map { " \($0)" } ?? ""))"
             case .deadline(let deadline): return "deadline(\(deadline))"
             default:
                 return "\(event)"

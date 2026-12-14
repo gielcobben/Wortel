@@ -4375,6 +4375,7 @@ said otherwise it counts it (`.count(.adopted)`) and the shadow logs
 | --- | --- |
 | the voice finished the reply (an owed hang-up or mute carried out, a muted reply's end muting) | `voice-finished` from `speaker.onFinished`, taken whatever the core believes: still held or ducked (the call resumed it on its own timer a moment before the core's confirm deadline), its mind not done, or the reply already over by the core's own barge-in |
 | the reply was stopped, not finished (the owed action called off, the call-back disarmed) | `voice-stopped` from `tellVoiceStopped`: `interrupt`, `takeBack`, an error line talked over, another reply begun over it. The core's own barge-in or take-back stops its model of the reply and calls nothing off |
+| words in hand at a mute (the turn kept and answered, or a plain mute) | the press's `wordsInHand`, counted from `listener.currentTurn`: words still undecided as echo are never told the core as `words`, and the call kept and answered them before the handover. The moon and the toggle drop words whatever their count |
 | a kept turn is over a reply (answered, or muted as a nod) | the turn's `overReply`: the call's speaker in a reply or giving way, read where the call decides |
 | the tool armed for this reply (owed) | `mind-tool` with the reply last sent while its turn is wanted (`mayAct`), taken when the core's reply is another or none, outside a quiet |
 | the reply failed (a muted reply's error mutes, or hangs up for its call-back) | `mind-error`: taken whenever a hang-up or mute is owed or the call is muted for a reply, as the call's error handler acts on every error |
@@ -4399,8 +4400,8 @@ What changes for the person: little, by design. The call's record says
 the turn was sent. The reply's 30 s watchdog does not act: the call never
 had one, and a slow first token, a retry or a tool's long answer passes
 30 s, which stopped a muted reply's answer and disarmed call-backs in
-review. It counts, and the shadow logs `core: watchdog … not acted on`,
-until the owner chooses its behaviour from real numbers
+review. It counts, and the shadow logs `core: watchdog … not acted on`
+once a reply (every look counted in the summary's `watchdog`), until the owner chooses its behaviour from real numbers
 (`VoiceCallCore.watchdogActs`, off in the call; its own tests turn it on).
 A silent goodbye never loses its call-back: only talking over it does.
 

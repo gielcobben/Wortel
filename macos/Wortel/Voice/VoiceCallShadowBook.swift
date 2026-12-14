@@ -282,7 +282,7 @@ extension VoiceCallCore.Event {
     /// that isn't an id or a count. Never a word of the call.
     var code: String {
         switch self {
-        case .press(let button): "press-\(button == .mic ? "mic" : "moon")"
+        case .press(let button, _): "press-\(button == .mic ? "mic" : "moon")"
         case .gate(let open): "gate-\(open ? "open" : "shut")"
         case .words(let words): words.echo ? "words-echo" : "words"
         case .turn(let turn): turn.echo ? "turn-echo" : turn.late ? "turn-late" : "turn"
@@ -348,6 +348,8 @@ struct VoiceCallShadowBook {
     private(set) var differs: [String: Int] = [:]
     private(set) var breaks: [String: Int] = [:]
     private(set) var odd: [String: Int] = [:]
+    /// The replies whose watchdog look was said.
+    private var watchdogSaid: Set<Int> = []
     /// Each field differing now: how, since when, after which event, and
     /// whether this stretch of it has been counted.
     private var open: [Field: (difference: Difference, since: Double, after: String, counted: Bool)] = [:]
@@ -363,13 +365,16 @@ struct VoiceCallShadowBook {
 
     /// The core taking the call's fact where its own model said otherwise
     /// (`VoiceCallCore.Effect.Fact`): a difference, said the first time,
-    /// counted. The watchdog's look, which does nothing, every time.
-    mutating func counted(_ counter: VoiceCallCore.Effect.Counter, after event: String) -> String? {
+    /// counted. The watchdog's look, which does nothing: said once a
+    /// reply, every look counted in the summary.
+    mutating func counted(_ counter: VoiceCallCore.Effect.Counter, reply: Int?, after event: String) -> String? {
         switch counter {
         case .adopted(let fact):
             odd["adopted-" + fact.rawValue, default: 0] += 1
             return odd["adopted-" + fact.rawValue] == 1 ? "core: differs adopted=\(fact.rawValue) after=\(event)" : nil
         case .replyWatchdog:
+            odd["watchdog", default: 0] += 1
+            guard watchdogSaid.insert(reply ?? 0).inserted else { return nil }
             return "core: watchdog, no word of the reply for 30 s, not acted on, after=\(event)"
         case .keptTurnLost:
             return nil

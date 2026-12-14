@@ -437,7 +437,7 @@ menu bar's End and Decline were missed until 2026-12-13).
 | `tellVoiceStopped` | `voice-stopped` | the call stopped the voice it was playing: talked over (`interrupt`, `takeBack`, an error line's barge-in) or another reply begun in its place (`beginReply`). The only call-off of an owed hang-up or mute |
 | `wire (speaker.onBreakPoint)` | `break-point` | |
 | `queueUpdate` | `update` | |
-| `press` | `press` | the mic or the moon |
+| `press` | `press` | the mic or the moon, and the words in the turn in hand (`listener.currentTurn`, words still undecided as echo included: the call's fact, which a mute goes by) |
 | `toggleSleep` | `toggle` | the menu bar's item |
 
 What the call handles and the core has no event for, as it decides nothing

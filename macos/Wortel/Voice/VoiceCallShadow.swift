@@ -198,7 +198,7 @@ final class VoiceCallShadow {
                 mindRepliesBegun += 1
             case .voice(.announce(_, let id)): voiceReply = id
             case .callback(let on): armed = on
-            case .count(let counter): say(book.counted(counter, after: event.code))
+            case .count(let counter): say(book.counted(counter, reply: core.reply?.id, after: event.code))
             case .voice, .mind, .ears, .end: break
             }
         }

@@ -310,6 +310,19 @@ final class VoiceCallShadowTests: XCTestCase {
         XCTAssertEqual(shadow.mindRepliesBegun, unanswered)
     }
 
+    /// Second review of 6c508164: the watchdog, not acting, looks every
+    /// 30 s for as long as the core holds a reply the call has finished.
+    /// Said once a reply; every look counted in the summary.
+    func testTheWatchdogIsSaidOnceAReply() {
+        var book = VoiceCallShadowBook()
+        XCTAssertNotNil(book.counted(.replyWatchdog, reply: 1, after: "mind-text"))
+        XCTAssertNil(book.counted(.replyWatchdog, reply: 1, after: "deadline-reply"))
+        XCTAssertNil(book.counted(.replyWatchdog, reply: 1, after: "deadline-reply"))
+        XCTAssertNotNil(book.counted(.replyWatchdog, reply: 2, after: "turn"))
+        XCTAssertEqual(book.odd["watchdog"], 4)
+        XCTAssertTrue(book.summary.contains("watchdog:4"), book.summary)
+    }
+
     func testAnEventFromTheWrongSiteIsOdd() {
         let shadow = shadow()
         shadow.feed(.update(news: true), from: .press)

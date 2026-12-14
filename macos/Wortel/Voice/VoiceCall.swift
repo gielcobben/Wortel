@@ -2476,7 +2476,7 @@ final class VoiceCall {
         }
     }
 
-    /// The titlebar's call button and the menu bar's item: paused at once,
+    /// The menu bar's item: paused at once,
     /// whatever the voice was doing, or resumed (`VoiceText.toggleStep`).
     /// The core decides, and `perform` does it.
     func togglePause() {

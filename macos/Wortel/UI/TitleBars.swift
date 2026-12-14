@@ -677,7 +677,10 @@ final class VoiceCallButton: BadgedGlyphButton {
         var now = Look.idle
         if #available(macOS 26.0, *) {
             if let call = VoiceCall.current, call.state != .ended {
-                let hidden = VoiceCallCard.onScreen?.hidden ?? false
+                // Hidden, or out and unable to hide (a call waiting,
+                // hearing stopped): a click shows it either way.
+                let card = VoiceCallCard.onScreen
+                let hidden = card.map { $0.hidden || !$0.hidable } ?? false
                 now = switch call.state {
                 case .paused: .paused(muted: call.muted, hidden: hidden)
                 case .ringing: .ringing(call.incoming?.sessionName ?? "a session")

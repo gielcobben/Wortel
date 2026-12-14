@@ -81,8 +81,10 @@ Both at once: the card says "Paused and muted" (`VoiceText.quietLook`,
 resumes, the call still muted after.
 
 **The card while paused, and the controls (phase B, 2026-12-13).** The card
-stays out paused, where it was and at its size, dimmed as before, and no
-longer shrinks into the titlebar's phone. Its label is "Paused. “Hey Claude”
+stays out paused, where it was and at its size, and no longer shrinks into the titlebar's phone. It steps back to 72% as
+before, all but its buttons (`CardDim`): the red pill dimmed with the rest
+read as one that couldn't be pressed, and it, play, the mic and the
+language all work paused (review of 2026-12-13). Its label is "Paused. “Hey Claude”
 resumes" (the hint of how to resume that fits beside the buttons at 420;
 talked to without the phrase it says "Say “Hey Claude” or press play" for
 4 s), pause is play, and with news waiting (`newsWaiting`) play has a still
@@ -108,10 +110,13 @@ stays hidden, Wortel behind or not (`VoiceText.cardPlace`; the owner,
 shows the mic is live, and the phone shows the card again. Asleep, the
 card the app had put away came back out whenever the button couldn't be
 seen. It comes out by itself, and stays out, only when the call needs the
-owner (`VoiceCallCard.comeOut`): the call failing or ending, a call
-waiting, hearing stopped, an error from the mind, and a pause the mind
+owner (`VoiceCallCard.comeOut`): the call failing, a call waiting, hearing stopped, an error from the mind, and a pause the mind
 asked for (`pause_call`), so "Paused" and play are there to press. Not
-for a mute or a pause of the owner's. Ringing, the phone still answers,
+for a mute or a pause of the owner's, nor for a call ending without a
+failure, whose card closes where it is (out of the button first, it
+flashed there, over other apps too). While the card can't be hidden (a
+call waiting, hearing stopped), a click on the phone brings it to the
+front, and the tooltip says "Click to show the call". Ringing, the phone still answers,
 and with a missed call it still calls back.
 
 **During a call-back's goodbye.** A pause hangs up at once, the call-back

@@ -2959,7 +2959,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let call = VoiceCall.current {
             if call.state == .ringing { return call.answer() }
             VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
-            VoiceCallCard.onScreen?.toggleHidden()
+            guard let card = VoiceCallCard.onScreen else { return }
+            // A card that has to be seen (a call waiting, hearing stopped)
+            // can't be hidden: the click brings it to the front instead,
+            // as the tooltip says.
+            if card.hidden || card.canHide { card.toggleHidden() } else { card.bringForward() }
             return
         }
         VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }

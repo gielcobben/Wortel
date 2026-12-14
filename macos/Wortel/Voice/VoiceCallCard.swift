@@ -293,7 +293,7 @@ final class VoiceCallCard {
 
     /// A call that can be out of sight: going on, not failed or over, with
     /// no call waiting on it and hearing.
-    private var hidable: Bool {
+    var hidable: Bool {
         model.phase == .call && model.failure == nil && model.waiting == nil && model.hearing == nil
             && model.state != .ended && model.state != .ringing
     }
@@ -323,7 +323,11 @@ final class VoiceCallCard {
     private func place() {
         guard let panel, model.shown else { return }
         let button = Self.buttonFrame?()
-        if hidden, !hidable { hidden = false }
+        // Ended by itself or by a hang-up, a hidden card is closed where
+        // it is (`VoiceCall.end`): out of the button first, it flashed
+        // there, over other apps too (review of 2026-12-13). A failure
+        // comes out to say why (`failed`).
+        if hidden, !hidable, model.state != .ended || model.failure != nil { hidden = false }
         switch VoiceText.cardPlace(hidden: hidden) {
         case .inButton:
             // Hidden only with the button in sight (`canHide`), so the
@@ -1087,6 +1091,9 @@ final class VoiceCallCard {
     }
 
     private func tick() {
+        // In the call button nothing of the card is seen; it catches up
+        // on its way out.
+        guard !inButton else { return }
         followPointer()
         if let levels = levels?() {
             // Only a level that moved is written: the meter is the one view
@@ -1177,6 +1184,7 @@ final class VoiceCallCard {
         if let text { announce(text, priority: .high) }
         // Out of the call button: the call can't hear, and says so here.
         if text != nil { comeOut() }
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
     }
 
     /// Takes down the status `text`, if it is the one showing.
@@ -1226,6 +1234,8 @@ final class VoiceCallCard {
         // A hidden card comes out to show who is calling, and stays out.
         if call != nil { comeOut() }
         place()
+        // The call button's tooltip: it can't hide the card now.
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
     }
 
     /// What a person who can't see the card would miss: said once, as VoiceOver
@@ -2080,6 +2090,27 @@ extension EnvironmentValues {
         get { self[ForcedReduceMotion.self] }
         set { self[ForcedReduceMotion.self] = newValue }
     }
+    /// How far a paused card has stepped back: 0.72, and up to whole for
+    /// a moment when talked to (`hintPaused`); 1 otherwise. Read by
+    /// `CardDim`, on everything but the row's buttons.
+    var cardDim: Double {
+        get { self[CardDimKey.self] }
+        set { self[CardDimKey.self] = newValue }
+    }
+}
+
+private struct CardDimKey: EnvironmentKey {
+    static let defaultValue = 1.0
+}
+
+/// The paused card's step back, on what it is put on (`cardDim`). The
+/// card's glass, its words, the glyph and the label, but not the row's
+/// buttons: the red pill dimmed with the rest read as one that couldn't
+/// be pressed, and it can, as can play, the mic and the language
+/// (review of 2026-12-13). It was the whole card's opacity until then.
+private struct CardDim: ViewModifier {
+    @Environment(\.cardDim) private var dim
+    func body(content: Content) -> some View { content.opacity(dim) }
 }
 
 @propertyWrapper
@@ -2145,11 +2176,13 @@ struct VoiceCallCardView: View {
             .animation(moving(Self.settle), value: model.caller)
             // The label coming forward is slow and calm; going back is quick.
             .animation(model.quiet ? .smooth(duration: 1.0) : Self.flow, value: model.quiet)
-            // Paused: the whole card steps back, and comes forward for a
-            // moment when it is talked to (`hintPaused`).
+            // Paused: the card steps back, all but its buttons (`CardDim`),
+            // and comes forward for a moment when it is talked to
+            // (`hintPaused`).
             .keyframeAnimator(initialValue: 0.0, trigger: model.pulse) { view, lift in
                 view
-                    .opacity(shown ? (paused ? 0.72 + 0.28 * lift : 1) : 0)
+                    .environment(\.cardDim, paused ? 0.72 + 0.28 * lift : 1)
+                    .opacity(shown ? 1 : 0)
                     .scaleEffect(still ? 1 : 1 + 0.012 * lift)
             } keyframes: { _ in
                 CubicKeyframe(1, duration: 0.35)
@@ -2195,6 +2228,7 @@ struct VoiceCallCardView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
             words
+                .modifier(CardDim())
             row
         }
         .padding(.horizontal, 16)
@@ -2225,8 +2259,8 @@ struct VoiceCallCardView: View {
     /// card, it read as no shadow (2026-12-11).
     private var styled: some View {
         content
-            .background { CardMaterial(radius: Self.radius) }
-            .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
+            .background { CardMaterial(radius: Self.radius).modifier(CardDim()) }
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5).modifier(CardDim()) }
             .shadow(color: .black.opacity(0.08), radius: 1, y: 0.5)
             .shadow(color: .black.opacity(0.12), radius: 3, y: 1.5)
             .shadow(color: .black.opacity(0.26), radius: 18, y: 9)
@@ -2436,6 +2470,7 @@ struct VoiceCallCardView: View {
         return HStack(spacing: 8) {
             glyph
                 .frame(width: 18, height: 14)
+                .modifier(CardDim())
                 // The label says it all: the meter and the symbols are only
                 // for the eyes.
                 .accessibilityHidden(true)
@@ -2447,6 +2482,7 @@ struct VoiceCallCardView: View {
                 Circle()
                     .fill(Color(nsColor: .systemRed))
                     .frame(width: 7, height: 7)
+                    .modifier(CardDim())
                     .help("Recording this call")
                     .transition(.opacity)
                     .accessibilityHidden(true)
@@ -2488,6 +2524,7 @@ struct VoiceCallCardView: View {
             // whole whatever form of it shows.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spokenLabel(showsTitle && !title.isEmpty ? "\(label.text), \(title)" : label.text))
+            .modifier(CardDim())
             .layoutPriority(1)
             // At least the row's own gap either side: 16pt to the buttons.
             // It was 24 with two buttons; with the mic as well, the muted
@@ -3460,7 +3497,7 @@ private struct QuietButtonView: View {
                 Image(systemName: VoiceText.quietButtonSymbol(button, muted: muted, paused: paused))
                     .font(.system(size: 11, weight: .medium))
                     .contentTransition(.symbolEffect(.replace))
-                    .mask { glyphMask }
+                    .modifier(NewsCut(on: news, dot: Self.dot, ring: Self.ring))
                     .overlay(alignment: .topTrailing) {
                         if news {
                             Circle()
@@ -3479,20 +3516,31 @@ private struct QuietButtonView: View {
         .accessibilityLabel(label)
         .accessibilityValue(news ? VoiceText.newsWaitingValue : "")
     }
+}
 
-    /// The symbol whole, or with a ring cut out where the dot sits.
-    @ViewBuilder
-    private var glyphMask: some View {
-        Rectangle()
-            .overlay(alignment: .topTrailing) {
-                if news {
-                    Circle()
-                        .frame(width: Self.dot + 2 * Self.ring, height: Self.dot + 2 * Self.ring)
-                        .offset(x: Self.dot / 2 + Self.ring, y: -Self.dot / 2 + 1 - Self.ring)
-                        .blendMode(.destinationOut)
-                }
+/// A ring cut out of a symbol where the news dot sits (`QuietButtonView`),
+/// and no mask at all without the dot.
+@available(macOS 26.0, *)
+private struct NewsCut: ViewModifier {
+    let on: Bool
+    let dot: CGFloat
+    let ring: CGFloat
+
+    func body(content: Content) -> some View {
+        if on {
+            content.mask {
+                Rectangle()
+                    .overlay(alignment: .topTrailing) {
+                        Circle()
+                            .frame(width: dot + 2 * ring, height: dot + 2 * ring)
+                            .offset(x: dot / 2 + ring, y: -dot / 2 + 1 - ring)
+                            .blendMode(.destinationOut)
+                    }
+                    .compositingGroup()
             }
-            .compositingGroup()
+        } else {
+            content
+        }
     }
 }
 

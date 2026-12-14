@@ -4984,7 +4984,10 @@ final class SessionManager {
         let id = session.id
         reportsBegan[id] = Date()
         silenceChecks.removeValue(forKey: id)?.cancel()
-        if session.silentAgent != nil { session.silentAgent = nil }
+        if session.silentAgent != nil {
+            session.silentAgent = nil
+            session.silentAgentVersion = nil
+        }
     }
 
     /// The program that was reporting is gone: its agent ended, or the shell
@@ -5084,65 +5087,94 @@ final class SessionManager {
 
     // MARK: An agent too old to report
 
-    /// How long an agent that can report its state gets to do so before it
-    /// is taken for a version that can't. Codex reports at its first draw,
-    /// Claude Code and Pi as soon as their question is answered: all inside a
-    /// second or two.
-    private static let silencePatience: TimeInterval = 20
     @ObservationIgnored private var silenceChecks: [Session.ID: DispatchWorkItem] = [:]
 
     /// An agent run began in `session` (`marker`), or ended (nil). If it is an
-    /// agent known to report its state, it says nothing, and the version
-    /// running is older than the first that reports (`AgentVersion`), the
-    /// sidebar's bar and its row say so for as long as it runs: with nothing
-    /// guessed, an old Codex shows no spinner and no dot, and nothing else
-    /// tells someone why (`docs/decisions.md`, 2026-11-19 and 2026-12-03).
+    /// agent known to report its state and the version running is older than
+    /// the first that reports (`AgentVersion`), the sidebar's bar and its row
+    /// say so for as long as it runs: with nothing guessed, an old Codex shows
+    /// no spinner and no dot, and nothing else tells someone why
+    /// (`docs/decisions.md`, 2026-11-19, 2026-12-03 and 2026-12-14).
+    ///
+    /// Said as soon as the version is read, which is as soon as its interface
+    /// is up (it turned on bracketed paste, a second or two after it starts),
+    /// looked for every half second (`ReportedStatus.oldVersionLook`). It
+    /// waited 20 seconds of silence first, a leftover from when silence was
+    /// the evidence: since 2026-12-03 the version alone decides.
     ///
     /// Only an agent seen starting, because one that was already running may
     /// have asked its question of a Wortel that could not answer yet. And
-    /// only one that has its interface up (it turned on bracketed paste):
-    /// `codex exec` and `claude -p` report nothing however new they are.
+    /// only one that has its interface up: `codex exec` and `claude -p`
+    /// report nothing however new they are.
     private func watchForSilence(_ session: Session, marker: AgentMarker?) {
         let id = session.id
         silenceChecks.removeValue(forKey: id)?.cancel()
-        if session.silentAgent != nil { session.silentAgent = nil }
+        if session.silentAgent != nil {
+            session.silentAgent = nil
+            session.silentAgentVersion = nil
+        }
         guard let marker, ReportedStatus.knownReporters[marker.agent] != nil else { return }
-        let agent = marker.agent, started = marker.startedAt
+        lookForOldVersion(session, agent: marker.agent, started: marker.startedAt, watchBegan: Date())
+    }
+
+    /// One look of `watchForSilence`, `ReportedStatus.interfaceLook` from now.
+    private func lookForOldVersion(_ session: Session, agent: String, started: Date?, watchBegan: Date) {
+        let id = session.id
         let work = DispatchWorkItem { [weak self, weak session] in
             guard let self, let session else { return }
             self.silenceChecks[id] = nil
-            guard session.runningAgent == agent, session.runningStartedAt == started,
-                  !self.reports(session),
-                  let terminal = session.surfaceView?.keeperSession,
-                  TerminalModeRecorder.shared.modes(for: terminal).bracketedPaste,
-                  let reporter = ReportedStatus.knownReporters[agent] else { return }
-            // Silence is not proof of an old version: a new one that took its
-            // question for unanswered says nothing for its whole run too. So
-            // "update" only for a version read and found older; a new one, or
-            // one whose version can't be read, is left without a word rather
-            // than told to update what is already up to date (2026-12-03).
-            let version = AgentVersion.running(agent: agent, shellPID: session.runningShellPID,
-                                               table: GhosttyRuntime.recentProcessTable())
-            guard let version, AgentVersion.isOlder(version, than: reporter.since) else {
+            guard session.runningAgent == agent, session.runningStartedAt == started else { return }
+            let interfaceUp = session.surfaceView?.keeperSession
+                .map { TerminalModeRecorder.shared.modes(for: $0).bracketedPaste } ?? false
+            switch ReportedStatus.oldVersionLook(sinceWatchBegan: Date().timeIntervalSince(watchBegan),
+                                                 interfaceUp: interfaceUp, reporting: self.reports(session)) {
+            case .stop:
+                return
+            case .wait:
+                self.lookForOldVersion(session, agent: agent, started: started, watchBegan: watchBegan)
+            case .read:
+                self.readOldVersion(session, agent: agent, started: started)
+            }
+        }
+        silenceChecks[id] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + ReportedStatus.interfaceLook, execute: work)
+    }
+
+    /// Reads the running version off main, and says so if it is too old.
+    /// Silence is not proof of an old version: a new one that took its
+    /// question for unanswered says nothing for its whole run too. So
+    /// "update" only for a version read and found older; a new one, or one
+    /// whose version can't be read, is left without a word rather than told
+    /// to update what is already up to date (2026-12-03).
+    private func readOldVersion(_ session: Session, agent: String, started: Date?) {
+        let id = session.id, shellPID = session.runningShellPID
+        Task { @MainActor [weak self, weak session] in
+            let version = await Task.detached(priority: .utility) {
+                AgentVersion.running(agent: agent, shellPID: shellPID)
+            }.value
+            guard let self, let session, session.runningAgent == agent, session.runningStartedAt == started,
+                  !self.reports(session) else { return }
+            guard let reporter = ReportedStatus.outdated(agent: agent, version: version) else {
                 AgentStatusLog.log.debug("""
                     status: \(agent, privacy: .public) \(version ?? "of a version not known", privacy: .public) \
-                    said nothing in \(Int(Self.silencePatience))s, not told to update \
+                    has its interface up, not told to update \
                     id=\(id.uuidString, privacy: .public)
                     """)
                 return
             }
+            guard session.silentAgent != agent else { return }
             session.silentAgent = agent
+            session.silentAgentVersion = version
             // How often the triangle is really shown, per agent: what decides
             // whether helping with the update is worth building.
             Telemetry.capture(.agentOutdated(agent: AgentName(command: agent)))
             AgentStatusLog.log.debug("""
-                status: \(agent, privacy: .public) \(version, privacy: .public) said nothing in \
-                \(Int(Self.silencePatience))s, saying so \
+                status: \(agent, privacy: .public) \(version ?? "", privacy: .public) is older than \
+                \(reporter.since, privacy: .public), saying so \
                 id=\(id.uuidString, privacy: .public)
                 """)
+            if #available(macOS 26.0, *) { VoiceCall.current?.agentOutOfDate(session) }
         }
-        silenceChecks[id] = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.silencePatience, execute: work)
     }
 
     /// The agents running somewhere in a version too old to report, each

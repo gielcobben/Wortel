@@ -269,6 +269,29 @@ extension VoiceText {
         }
     }
 
+    // MARK: - An agent too old for the call
+
+    /// The call card's line for an agent too old to say what it is doing,
+    /// which the call never sends to (`typing`, `.silent`), and its
+    /// button: "Pi 0.82.1 can't take messages from a call." and "Update
+    /// Pi". nil for an agent with no reporting at all (it is typed to, as
+    /// before), one whose version can't be read, and one new enough
+    /// (`ReportedStatus.outdated`).
+    static func outdatedAgentLine(agent: String?, version: String?) -> (says: String, button: String)? {
+        guard let reporter = ReportedStatus.outdated(agent: agent, version: version), let version else { return nil }
+        return ("\(reporter.name) \(version) can't take messages from a call.", "Update \(reporter.name)")
+    }
+
+    /// The same for the mind, in each `<session_state>` note: so it says it
+    /// once, when the user asks for something to be sent, rather than
+    /// finding out from the refusal.
+    static func outdatedAgentNote(agent: String?, version: String?) -> String? {
+        guard let reporter = ReportedStatus.outdated(agent: agent, version: version), let version else { return nil }
+        return "\(reporter.name) \(version) is too old to take messages from this call: it needs version \(reporter.since) or later. "
+            + "If the user asks you to send it something, tell them once that \(reporter.name) needs updating first, "
+            + "and that the card's warning shows how."
+    }
+
     // MARK: - Shared
 
     /// The lines of a tail written at or after `since`: from the end back

@@ -3133,6 +3133,30 @@ answer" is not limited: it is the latest, whenever.
   or that its messages can't, rather than guessing; `read_agent_session`
   says its conversation can't be read.
 
+**An agent too old for the call (2026-12-14).** An agent that can report
+its state (`ReportedStatus.knownReporters`) and doesn't is never sent to
+(`VoiceText.typing`, `.silent`), and the mind found that out from the
+first refusal. Now a call on a session whose agent is a version too old
+to report says so at once. At the call's start (`checkAgentVersion`) the
+version the sidebar's watch read is used (`Session.silentAgentVersion`),
+else it is read then, off main, as the watch reads it (`AgentVersion`):
+so a call on an agent that was running before Wortel was, or one whose
+watch hasn't looked yet, knows too. And the watch finding it during the
+call tells the call (`agentOutOfDate`). Then:
+
+- The card says "Pi 0.82.1 can't take messages from a call." where the
+  words go whenever no turn is shown, in the turn's large grey type, with
+  an "Update Pi" button that opens the sidebar's update popover, off the
+  button (`OutdatedAgentLine`, `AgentUpdateNotice.show(_:from:)`). Read
+  to VoiceOver once.
+- Each `<session_state>` note carries a line for the mind: the version,
+  the one it needs, and to say once, if the user asks for something to be
+  sent, that it needs updating first (`VoiceText.outdatedAgentNote`).
+
+Nothing for an agent with no reporting at all (Gemini CLI, goose: it is
+typed to, as before), one that reports, one current, or one whose version
+can't be read. Both go once the agent quits or is started again.
+
 **Claude Code only:** an answer given while background agents still run
 ("An answer while background agents run", its reading of the transcript's
 `turn_duration` line, and the callback's look on a `working` report).

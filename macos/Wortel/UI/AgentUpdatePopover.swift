@@ -70,6 +70,9 @@ final class AgentUpdateNotice: NSObject, NSPopoverDelegate {
     var reporters: [ReportedStatus.Reporter] = []
     private var popover: NSPopover?
     private weak var anchor: HoverFillButton?
+    /// What the popover showing hangs off: the bar's icon, or a voice
+    /// call's card (`show(_:from:)`).
+    private weak var shownFrom: NSView?
     /// Whoever had the keyboard (the terminal), given it back on close.
     private weak var responder: NSResponder?
     /// See `UpdateNotice.closedAt`: the click on the icon that closes the
@@ -101,8 +104,24 @@ final class AgentUpdateNotice: NSObject, NSPopoverDelegate {
         show()
     }
 
+    /// From a voice call's card (`VoiceCallCard.agentOutdated`): the same
+    /// popover, for the call's agent, off the card's button. The keyboard
+    /// stays where it was: the card never takes it.
+    func show(_ reporters: [ReportedStatus.Reporter], from view: NSView) {
+        if let popover, popover.isShown {
+            popover.close()
+            return
+        }
+        guard Date().timeIntervalSince(closedAt) > 0.3, view.window != nil, !reporters.isEmpty else { return }
+        present(reporters, from: view, takesFocus: false)
+    }
+
     private func show() {
         guard let anchor, !reporters.isEmpty else { return }
+        present(reporters, from: anchor, takesFocus: true)
+    }
+
+    private func present(_ reporters: [ReportedStatus.Reporter], from anchor: NSView, takesFocus: Bool) {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
@@ -113,18 +132,20 @@ final class AgentUpdateNotice: NSObject, NSPopoverDelegate {
                 NSWorkspace.shared.open(url)
             }))
         self.popover = popover
-        responder = anchor.window?.firstResponder
+        shownFrom = anchor
+        responder = takesFocus ? anchor.window?.firstResponder : nil
         popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-        anchor.isSelected = true
+        (anchor as? HoverFillButton)?.isSelected = true
     }
 
     func popoverDidClose(_ notification: Notification) {
         closedAt = Date()
-        if let window = anchor?.window, let responder {
+        if let window = shownFrom?.window, let responder {
             window.makeKey()
             window.makeFirstResponder(responder)
         }
-        anchor?.isSelected = false
+        (shownFrom as? HoverFillButton)?.isSelected = false
+        shownFrom = nil
         responder = nil
         popover = nil
     }

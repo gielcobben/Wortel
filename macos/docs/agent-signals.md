@@ -371,13 +371,16 @@ since it says nothing new until its state changes.
 
 **An agent too old to report.** Codex, Claude Code, Pi, opencode and crush are
 known to report (`ReportedStatus.knownReporters`, with the version each needs
-and where its release notes are). One of them seen starting, with its
-interface up (it turned on bracketed paste, so not `codex exec` or
-`claude -p`), that has said nothing after 20s, may be an old version
-(`SessionManager.watchForSilence`). May: a new one that took its question for
-unanswered says nothing for its whole run too, and on 2026-12-03 the triangle
-told someone running Claude Code 2.1.335 it needed 2.1.295. So the
-version running is read first (`AgentVersion`), from where it runs from, and
+and where its release notes are). One of them seen starting has its version
+read as soon as its interface is up (it turned on bracketed paste, so not
+`codex exec` or `claude -p`; looked for every half second for 20s,
+`ReportedStatus.oldVersionLook`), and is told to update at once if that
+version is too old (`SessionManager.watchForSilence`). Until 2026-12-14 it
+first had to say nothing for 20s, a leftover from when silence was the
+evidence. It isn't: a new one that took its question for unanswered says
+nothing for its whole run too, and on 2026-12-03 the triangle told someone
+running Claude Code 2.1.335 it needed 2.1.295. So the version running
+decides (`AgentVersion`), read from where it runs from, and
 nothing is run to ask: Claude Code's own installer runs
 `~/.local/share/claude/versions/<version>`, Homebrew a folder named for the
 version under one named for the agent (any other number in a path is a
@@ -385,8 +388,10 @@ toolchain's and says nothing), and npm, bun and pnpm a file in a package whose `
 (for `node cli.js` the script is read, never node, whose Homebrew folder names
 node's version). Only a version found older than the one each needs is told
 to update. One new enough, or one whose version can't be read (a binary in
-`~/go/bin`), gets nothing: the debug log says it said nothing and what was
-read, and the session shows no status, as an agent that never reports does.
+`~/go/bin`), gets nothing: the debug log says what was read, and the session
+shows no status, as an agent that never reports does. A voice call on the
+session says so too, on its card (`docs/voice-call.md`, "An agent too old
+for the call").
 Only a version known to be old leaves the person something to do. With
 nothing guessed, such a session shows
 no spinner and no dot, so it says why, in two places while the agent runs. Its

@@ -378,4 +378,33 @@ final class ReportedStatusTests: XCTestCase {
         XCTAssertEqual(effects(.working, replayed: true), [.working])
         XCTAssertEqual(effects(.idle, replayed: true), [.resting])
     }
+
+    // MARK: - An agent too old to report
+
+    /// The version is read the moment the interface is up, not after 20
+    /// seconds of silence: half a second in is enough. Before it is up, the
+    /// watch keeps looking, until `interfaceWait`; one that reports is no
+    /// old version, whenever.
+    func testAnOldVersionIsReadAsSoonAsTheInterfaceIsUp() {
+        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 0.5, interfaceUp: true, reporting: false), .read)
+        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 0.5, interfaceUp: false, reporting: false), .wait)
+        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 19.5, interfaceUp: false, reporting: false), .wait)
+        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 20, interfaceUp: false, reporting: false), .stop,
+                       "`codex exec`, `claude -p`: no interface, no word")
+        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 0.5, interfaceUp: true, reporting: true), .stop)
+        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 25, interfaceUp: true, reporting: false), .read,
+                       "an interface that came up late is still read")
+        XCTAssertLessThanOrEqual(ReportedStatus.interfaceLook, 1)
+    }
+
+    /// Told to update only for a version read and found older than the
+    /// first that reports; never an agent with no reporting at all.
+    func testOnlyAVersionReadAsOldIsOutdated() {
+        XCTAssertEqual(ReportedStatus.outdated(agent: "pi", version: "0.82.1")?.name, "Pi")
+        XCTAssertNil(ReportedStatus.outdated(agent: "pi", version: "1.10.0"))
+        XCTAssertNil(ReportedStatus.outdated(agent: "pi", version: nil), "a version that can't be read says nothing")
+        XCTAssertNil(ReportedStatus.outdated(agent: "gemini", version: "0.1.0"), "nothing to update to")
+        XCTAssertNil(ReportedStatus.outdated(agent: nil, version: "0.1.0"))
+        XCTAssertEqual(ReportedStatus.outdated(agent: "codex", version: "0.163.0")?.since, "0.164")
+    }
 }

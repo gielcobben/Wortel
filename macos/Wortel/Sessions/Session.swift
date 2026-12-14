@@ -397,6 +397,9 @@ final class Session: Identifiable {
     /// because nothing else tells someone why their notifications are the
     /// guessed kind. Set by `SessionManager.watchForSilence`. Not stored.
     var silentAgent: String?
+    /// The version of `silentAgent` that was read ("0.82.1"), for what a
+    /// voice call says of it (`VoiceText.outdatedAgentLine`).
+    var silentAgentVersion: String?
 
     /// The folder this session stands in has been deleted (a removed worktree,
     /// a demo repo, a branch's folder cleaned up by an agent). Said on the row

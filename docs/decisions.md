@@ -5758,3 +5758,15 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   conversation Pi started in: following a guess there is what put four
   sessions into one conversation (2026-11-20). `macos/docs/voice-call.md`,
   "Which Pi file".
+- **2026-12-14. The warning comes when the version is read, not after 20 s
+  of silence.** An agent that can report and runs a version too old to was
+  told to update only after it had said nothing for 20 seconds: a leftover
+  from when silence was the evidence, which 2026-12-03 ended. Now the
+  version is read as soon as the agent's interface is up (bracketed paste
+  on, looked for every half second), and the triangle comes then. Still
+  only for an agent seen starting, never for a version that can't be read
+  or is current, and `agent_outdated` once per run. A voice call on such a
+  session says so on its card and to its mind from the start, reading the
+  version itself when the watch hasn't. `macos/docs/agent-signals.md`, "An
+  agent too old to report"; `macos/docs/voice-call.md`, "An agent too old
+  for the call".

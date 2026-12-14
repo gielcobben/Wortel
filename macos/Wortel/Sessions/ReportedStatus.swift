@@ -185,8 +185,8 @@ enum ReportedStatus {
     }
 
     /// Agents known to report their state, by the name their marker carries.
-    /// One of these running in silence, in a version read as older than
-    /// `since` (`AgentVersion`), is told to update
+    /// One of these running in a version read as older than `since`
+    /// (`AgentVersion`), is told to update
     /// (`SessionManager.watchForSilence`). Not a list detection depends on:
     /// anything that reports is heard, named here or not.
     ///
@@ -209,6 +209,43 @@ enum ReportedStatus {
         "crush": Reporter(name: "Crush", since: "0.98.0",
                           notes: URL(string: "https://github.com/charmbracelet/crush/releases")!),
     ]
+
+    /// The reporter `agent` is to be told to update to, when `version` was
+    /// read and is older than the first that reports; nil for an agent with
+    /// no reporting (nothing to update to), a version that can't be read,
+    /// or one new enough (2026-12-03).
+    static func outdated(agent: String?, version: String?) -> Reporter? {
+        guard let agent, let reporter = knownReporters[agent], let version,
+              AgentVersion.isOlder(version, than: reporter.since) else { return nil }
+        return reporter
+    }
+
+    /// What a look for an old version does (`SessionManager.watchForSilence`).
+    enum OldVersionLook: Equatable {
+        /// Its interface isn't up yet: look again in `interfaceLook`.
+        case wait
+        /// Its interface is up: read its version now.
+        case read
+        /// It reports, so it isn't old; or its interface never came up
+        /// (`codex exec`, `claude -p`) within `interfaceWait`.
+        case stop
+    }
+
+    /// How often the interface is looked for.
+    static let interfaceLook: TimeInterval = 0.5
+    /// How long after its start an agent's interface is waited for. Codex
+    /// turns bracketed paste on at its first draw, Claude Code and Pi as
+    /// their interface comes up: inside a second or two.
+    static let interfaceWait: TimeInterval = 20
+
+    /// The version is read the moment the interface is up, not after a
+    /// wait for silence: the version alone decides (2026-12-14).
+    static func oldVersionLook(sinceWatchBegan elapsed: TimeInterval, interfaceUp: Bool,
+                               reporting: Bool) -> OldVersionLook {
+        if reporting { return .stop }
+        if interfaceUp { return .read }
+        return elapsed >= interfaceWait ? .stop : .wait
+    }
 
     /// Programs read to say `done` when a turn finishes, by the `app` they
     /// report. Their `idle` after `working` is a stop (an interrupt, a

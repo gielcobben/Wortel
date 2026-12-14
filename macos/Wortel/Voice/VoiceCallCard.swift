@@ -1193,6 +1193,20 @@ final class VoiceCallCard {
         model.status = nil
     }
 
+    /// The session's agent is too old to take messages from the call: said
+    /// where the words go whenever no turn is shown (`VoiceCallModel.outdated`),
+    /// and to VoiceOver once. nil when it no longer is.
+    func agentOutdated(says: String, button: String, reporter: ReportedStatus.Reporter) {
+        let outdated = VoiceCallModel.Outdated(says: says, button: button, reporter: reporter)
+        guard model.outdated != outdated else { return }
+        model.outdated = outdated
+        announce(says, priority: .high)
+    }
+
+    func agentCurrent() {
+        model.outdated = nil
+    }
+
     /// The call couldn't go on: why, where the words go, as there is no more
     /// to say.
     func failed(_ message: String) {
@@ -1639,6 +1653,18 @@ final class VoiceCallModel {
         var name: String
         /// Chosen, and taken by the call at the next pause.
         var switching: Bool
+    }
+
+    /// The session's agent is a version too old to take messages from the
+    /// call (`VoiceCall.checkAgentVersion`): said where the words go while
+    /// no turn is shown, with a button that opens the update popover.
+    var outdated: Outdated?
+    struct Outdated: Equatable {
+        /// "Pi 0.82.1 can't take messages from a call."
+        var says: String
+        /// "Update Pi".
+        var button: String
+        var reporter: ReportedStatus.Reporter
     }
 
     /// Each of the voice's tools that takes a moment, while it runs. Hanging
@@ -2343,6 +2369,10 @@ struct VoiceCallCardView: View {
                 if let failure = model.failure {
                     Self.large(Text(failure), color: .secondary)
                         .transition(.opacity)
+                } else if let outdated = model.outdated, model.shownLines.isEmpty {
+                    // Between turns, so it never covers what is said.
+                    OutdatedAgentLine(outdated: outdated)
+                        .transition(swap)
                 } else {
                     transcript
                         .transition(swap)
@@ -2377,6 +2407,7 @@ struct VoiceCallCardView: View {
         switch model.phase {
         case .call:
             if let failure = model.failure { return failure }
+            if let outdated = model.outdated, model.shownLines.isEmpty { return outdated.says }
             return model.shownLines.first.map { $0.words.map(\.text).joined(separator: " ") } ?? ""
         case .incoming, .missed:
             return model.caller?.headline ?? ""
@@ -3705,6 +3736,53 @@ private struct CardCloseButton: View {
         .help("Close")
         .accessibilityLabel("Close")
     }
+}
+
+/// The words area's line for an agent too old to take messages from the
+/// call (`VoiceCallModel.outdated`): what it can't do, in the turn's large
+/// type and grey, as a failure is, and the button that opens what the
+/// sidebar's warning opens (`AgentUpdateNotice`), off itself.
+@available(macOS 26.0, *)
+private struct OutdatedAgentLine: View {
+    let outdated: VoiceCallModel.Outdated
+    @State private var anchor = PopoverAnchor()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(outdated.says)
+                .font(CaptionLine.font)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                guard let view = anchor.view else { return }
+                AgentUpdateNotice.shared.show([outdated.reporter], from: view)
+            } label: {
+                Label(outdated.button, systemImage: "exclamationmark.triangle")
+            }
+            .controlSize(.small)
+            .tint(Color(nsColor: .systemOrange))
+            .background(PopoverAnchorView(anchor: anchor))
+            .help("Which version it needs, and its release notes")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Where an AppKit popover hangs off a SwiftUI view: the view behind it.
+@MainActor
+private final class PopoverAnchor {
+    weak var view: NSView?
+}
+
+private struct PopoverAnchorView: NSViewRepresentable {
+    let anchor: PopoverAnchor
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        anchor.view = view
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
 }
 
 /// A button that gives a little under the finger.

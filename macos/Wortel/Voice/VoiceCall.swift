@@ -425,6 +425,7 @@ final class VoiceCall {
     // MARK: Start and end
 
     private func start() {
+        Task { await checkAgentVersion() }
         Task {
             do {
                 try await begin()
@@ -2991,11 +2992,76 @@ final class VoiceCall {
     /// one and start another during the call.
     private var agentName: String { VoiceText.agentName(session?.runningAgent) }
 
+    // MARK: An agent too old for the call
+
+    /// The session's agent, read as a version too old to say what it is
+    /// doing (`ReportedStatus.outdated`), so the call never sends to it:
+    /// which run, and the version. Found at the call's start
+    /// (`checkAgentVersion`) or when the sidebar's watch finds it
+    /// (`agentOutOfDate`).
+    private var outdated: (agent: String, started: Date?, version: String)?
+
+    /// The sidebar's watch has just found the session's agent too old
+    /// (`SessionManager.watchForSilence`).
+    func agentOutOfDate(_ outdatedSession: Session) {
+        guard outdatedSession === session, state != .ended else { return }
+        Task { await checkAgentVersion() }
+    }
+
+    /// Whether the session's agent is a version too old for the call, said
+    /// at once on the card and to the mind. What the sidebar's watch read,
+    /// else read now, off main, as it reads it: a call started on an agent
+    /// that was running before Wortel was, or one whose watch hasn't looked
+    /// yet, is not left to find out from the first refusal. Nothing for an
+    /// agent with no reporting at all, one that reports, or one current.
+    private func checkAgentVersion() async {
+        guard let session, let agent = session.runningAgent, ReportedStatus.knownReporters[agent] != nil,
+              !manager.reports(session) else { return }
+        let started = session.runningStartedAt
+        var version = session.silentAgent == agent ? session.silentAgentVersion : nil
+        if version == nil {
+            let shellPID = session.runningShellPID
+            version = await Task.detached(priority: .utility) {
+                AgentVersion.running(agent: agent, shellPID: shellPID)
+            }.value
+        }
+        guard state != .ended, session.runningAgent == agent, session.runningStartedAt == started,
+              let version, let line = VoiceText.outdatedAgentLine(agent: agent, version: version),
+              let reporter = ReportedStatus.knownReporters[agent] else { return }
+        if let outdated, outdated.agent == agent, outdated.started == started { return }
+        outdated = (agent, started, version)
+        VoiceAudio.log.notice("agent: \(agent, privacy: .public) \(version, privacy: .public) is too old for the call, said on the card")
+        panel.agentOutdated(says: line.says, button: line.button, reporter: reporter)
+    }
+
+    /// The line for the mind while the agent the call found too old still
+    /// runs.
+    private var outdatedNote: String? {
+        guard let session, let outdated, session.runningAgent == outdated.agent,
+              session.runningStartedAt == outdated.started, !manager.reports(session) else { return nil }
+        return VoiceText.outdatedAgentNote(agent: outdated.agent, version: outdated.version)
+    }
+
+    /// The agent's state at this moment (`liveState`), with what the call
+    /// knows of it being too old to take messages (`outdatedNote`).
+    private func sessionState() -> String {
+        let live = liveState()
+        guard let note = outdatedNote else {
+            // The agent it was about quit, or was updated and started again.
+            if outdated != nil {
+                outdated = nil
+                panel.agentCurrent()
+            }
+            return live
+        }
+        return live + "\n" + note
+    }
+
     /// The agent's state at this moment, in a line or two: working (for how
     /// long, and its latest step), waiting for the user, or idle (since when).
     /// Busy and attention are live; the step is as of `refreshActivity`, and
     /// its age is counted to now.
-    private func sessionState() -> String {
+    private func liveState() -> String {
         guard let session else { return "The session has closed." }
         guard session.sleep.agent == nil, session.runningAgent != nil else {
             return "No agent is running in this session."

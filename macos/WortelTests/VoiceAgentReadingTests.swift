@@ -202,4 +202,25 @@ final class VoiceAgentReadingTests: XCTestCase {
         let read = VoiceText.readSession(messages, query: "", last: 6, now: Date(), agent: "Pi")
         XCTAssertTrue(read.contains("[2] Pi"), read)
     }
+
+    // MARK: - An agent too old for the call
+
+    /// The card's line and the mind's note for a version too old to take
+    /// messages; nothing for a current one or one with no reporting.
+    func testAnAgentTooOldForTheCallIsSaidSo() throws {
+        let line = try XCTUnwrap(VoiceText.outdatedAgentLine(agent: "pi", version: "0.82.1"))
+        XCTAssertEqual(line.says, "Pi 0.82.1 can't take messages from a call.")
+        XCTAssertEqual(line.button, "Update Pi")
+        let note = try XCTUnwrap(VoiceText.outdatedAgentNote(agent: "pi", version: "0.82.1"))
+        XCTAssertTrue(note.contains("1.1.0"), note)
+        XCTAssertTrue(note.contains("once"), note)
+        for text in [line.says, line.button, note] {
+            XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}") || text.contains(" - "), text)
+        }
+        XCTAssertNil(VoiceText.outdatedAgentLine(agent: "pi", version: "1.10.0"))
+        XCTAssertNil(VoiceText.outdatedAgentNote(agent: "pi", version: "1.10.0"))
+        XCTAssertNil(VoiceText.outdatedAgentLine(agent: "pi", version: nil))
+        XCTAssertNil(VoiceText.outdatedAgentLine(agent: "goose", version: "1.0.0"), "no reporting: typed to, as before")
+        XCTAssertEqual(VoiceText.outdatedAgentLine(agent: "claude", version: "2.1.200")?.button, "Update Claude Code")
+    }
 }

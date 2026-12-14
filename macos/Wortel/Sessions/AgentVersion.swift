@@ -2,9 +2,10 @@ import Foundation
 
 /// Which version of an agent is running, read from where it runs from.
 ///
-/// Asked once, when an agent that can report its state has said nothing
-/// (`SessionManager.watchForSilence`): silence alone is no proof of an old
-/// version. Claude Code 2.1.335 was told to update by the sidebar's triangle
+/// Asked once, as soon as an agent that can report its state has its
+/// interface up (`SessionManager.watchForSilence`), and by a voice call
+/// starting on one that doesn't report (`VoiceCall.checkAgentVersion`):
+/// silence alone is no proof of an old version. Claude Code 2.1.335 was told to update by the sidebar's triangle
 /// while it was the latest there was, because a Claude Code that takes its
 /// question for unanswered stays silent for its whole run however new it is
 /// (`docs/agent-signals.md`). So "update" is said only of a version read and

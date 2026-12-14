@@ -233,8 +233,8 @@ def events_for(sid):
     out = []
     for _, text in lines_for(sid):
         if text.startswith("status: "):
-            # Silent past the wait: told to update (H), or of a version that
-            # is new enough or not known, and left alone (Q).
+            # Its version read once its interface is up: told to update (H),
+            # or new enough or not known, and left alone (Q).
             out.append(("Q",) if "not told to update" in text else ("H",))
         elif text.startswith("status "):
             state, _, child, replayed = parse_status(text)
@@ -475,7 +475,7 @@ scenario("unknown program learns to say done", None,
 
 # --- old versions and agents that do not report
 scenario("old codex: interface up, says nothing", "codex@0.150.0", ["tui", "hold:26"], 25,
-         lambda ev, st: has(ev, "H") and kinds(ev) == [], "marked as out of date after 20s")
+         lambda ev, st: has(ev, "H") and kinds(ev) == [], "marked as out of date once its version is read, with no wait for silence")
 scenario("current codex: interface up, says nothing", "codex@0.170.0", ["tui", "hold:26"], 25,
          lambda ev, st: not has(ev, "H") and has(ev, "Q") and kinds(ev) == [],
          "not marked: silence from a version new enough to report is not an old version")

@@ -156,7 +156,6 @@ extension VoiceCallCore {
         case voiceAudible = "wire (speaker.onFirstAudio)"
         case voicePlayed = "wire (speaker.onPlayed)"
         case voiceFinished = "wire (speaker.onFinished)"
-        case goodbyeHeardWhole = "interrupt (a goodbye said whole)"
         case voiceStopped = "tellVoiceStopped"
         case breakPoint = "wire (speaker.onBreakPoint)"
         case update = "queueUpdate"
@@ -187,7 +186,7 @@ extension VoiceCallCore {
             case .mindError: [.mindError, .mindGone]
             case .voiceAudible: [.voiceAudible]
             case .voicePlayed: [.voicePlayed]
-            case .voiceFinished, .goodbyeHeardWhole: [.voiceFinished]
+            case .voiceFinished: [.voiceFinished]
             case .voiceStopped: [.voiceStopped]
             case .breakPoint: [.breakPoint]
             case .update: [.update]

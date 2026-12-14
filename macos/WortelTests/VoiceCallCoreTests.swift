@@ -2168,10 +2168,11 @@ final class VoiceCallCoreTests: XCTestCase {
 
     /// The owner's call: a call-back asked for, an old answer of the
     /// session's found as the reply began, the goodbye said, and the mind
-    /// looping on `stay_quiet` behind it for 13 s. The call now finishes
-    /// the voice at the first `stay_quiet` with a hang-up owed, and its
-    /// finish hangs up once, the call-back kept, the old answer untold
-    /// (it is not the call-back's: written before the request).
+    /// looping on `stay_quiet` behind it. The first `stay_quiet` finishes
+    /// the voice (the core's `finishReply`, as the call does), and its
+    /// finish hangs up once, the call-back kept, the old answer untold in
+    /// the call (the call hands it to the call-back: `untoldAtHangUp`),
+    /// and no difference adopted.
     func testACallBacksGoodbyeHangsUpWithTheMindStillBusy() {
         var call = Self.listening()
         call.hear(4)
@@ -2183,33 +2184,126 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.mindTool(.callBack, reply: id))
         XCTAssertTrue(call.armed)
         call.on(.voiceAudible(reply: id))
-        // The goodbye heard; the mind's stay_quiet finishes the voice, its
-        // own turn not over.
-        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        call.on(.mindTool(.stayQuiet, reply: id))
+        XCTAssertTrue(call.did(.voice(.finishReply(id))))
+        // A second in the same reply changes nothing.
+        call.on(.mindTool(.stayQuiet, reply: id))
+        XCTAssertEqual(call.effects, [])
+        let saidAt = call.now + 1.2
+        call.on(.voiceFinished(reply: id, nodAnswers: false), after: 1.2)
         XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertEqual(call.now - saidAt, 0, accuracy: 0.001)
         XCTAssertTrue(call.armed)
         XCTAssertEqual(call.step.calls, [.hangUpForCallBack(by: .tool)])
-        XCTAssertFalse(call.effects.contains { if case .send = $0 { true } else { false } }, "the old answer not told")
+        XCTAssertFalse(call.did(.count(.adopted(.voiceFinished))), "the mind still busy is no difference")
+        XCTAssertFalse(call.effects.contains { if case .send = $0 { true } else { false } }, "not said into the goodbye")
         XCTAssertEqual(call.problems, [])
         XCTAssertEqual(call.forbidden, [])
     }
 
-    /// The same, the owner saying "okay" as the goodbye ends, all of it
-    /// said: the call reads it as played out (`goodbyeHeardWhole`) and
-    /// feeds the voice's finish, whatever the core made of the words.
-    func testWordsAfterAGoodbyeSaidWholeHangUp() {
-        var call = Self.goodbye()
+    /// A call-back's goodbye said whole, the mind still busy behind it, and
+    /// words over it as it ends: set aside for the turn (`whole`), which
+    /// decides as it ends.
+    static func goodbyeHeardWholeTalkedOver(_ words: Int = 1) -> Call {
+        var call = Self.listening()
+        call.hear(4)
+        call.on(.turn(Turn(words: 4)))
         call.on(.update(news: true))
-        call.on(.gate(open: true))
-        call.on(.words(Words(inHand: 1, takesTurn: true)))
-        call.on(.voiceFinished(reply: Self.goodbye().id, nodAnswers: false))
+        call.on(.mindText(reply: call.id))
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        call.on(.gate(open: true), after: 1.2)
+        call.on(.words(Words(inHand: words, takesTurn: true)))
+        call.on(.voiceStopped(talkedOver: true, whole: true))
+        call.on(.gate(open: false), after: 0.4)
+        return call
+    }
+
+    /// "Okay" as the goodbye ends (the 23:04 call, end to end): hung up at
+    /// the turn's end, the call-back kept, once.
+    func testAnAcknowledgementAfterAGoodbyeSaidWholeHangsUp() {
+        var call = Self.goodbyeHeardWholeTalkedOver()
+        XCTAssertTrue(call.armed, "set aside, not called off")
+        XCTAssertFalse(call.ended, "not on the words: the turn decides")
+        XCTAssertEqual(call.core.view(callBackArmed: call.armed).owed, .callBack)
+        let spokeAt = call.now
+        call.on(.turn(Turn(words: 1, takesTurn: false)), after: 0.6)
         XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertLessThan(call.now - spokeAt, 1.5)
+        XCTAssertTrue(call.armed)
+        XCTAssertEqual(call.step.calls.filter { if case .hangUpForCallBack = $0 { true } else { false } }.count, 1)
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+        // A filler, or no words, the same.
+        for turn in [Turn(words: 1, fillersOnly: true), Turn(words: 0)] {
+            var other = Self.goodbyeHeardWholeTalkedOver()
+            other.on(.turn(turn))
+            XCTAssertEqual(other.phase, .ended(.callBack))
+            XCTAssertTrue(other.armed)
+        }
+        // Its words dropped without a turn: it played out.
+        var dropped = Self.goodbyeHeardWholeTalkedOver()
+        dropped.on(.turn(Turn(words: 1, echo: true)))
+        XCTAssertEqual(dropped.phase, .ended(.callBack))
+        XCTAssertTrue(dropped.armed)
+        XCTAssertEqual(dropped.problems, [])
+    }
+
+    func testAGoodbyeAfterAGoodbyeSaidWholeHangsUp() {
+        var call = Self.goodbyeHeardWholeTalkedOver(2)
+        call.on(.turn(Turn(words: 2, goodbye: true)))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertEqual(call.step.calls, [.hangUpForCallBack(by: .goodbyeOverGoodbye)])
         XCTAssertTrue(call.armed)
         XCTAssertEqual(call.problems, [])
+    }
+
+    /// "Wait, one more thing, what about X?": the call-back is called off
+    /// and the call goes on with the question.
+    func testAQuestionAfterAGoodbyeSaidWholeKeepsTheCall() {
+        var call = Self.goodbyeHeardWholeTalkedOver(6)
+        call.on(.turn(Turn(words: 6)))
+        XCTAssertFalse(call.ended)
+        XCTAssertFalse(call.armed)
+        XCTAssertEqual(call.sent, .turn(mutedNote: false, trailedOff: false))
+        XCTAssertTrue(call.step.calls.contains(.callOff(.callBack, talkedOver: true)))
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+    }
+
+    /// "Actually, don't call me back": off for good, and the call stays.
+    func testARefusalAfterAGoodbyeSaidWholeCancelsTheCallBack() {
+        var call = Self.goodbyeHeardWholeTalkedOver(5)
+        call.on(.turn(Turn(words: 5, refusesCallBack: true)))
+        XCTAssertFalse(call.ended)
+        XCTAssertFalse(call.armed)
+        XCTAssertTrue(call.step.calls.contains(.cancelCallBack))
+        XCTAssertNil(call.core.callBackNet, "no safety net")
+        XCTAssertEqual(call.problems, [])
+        // Not whole, a nod called it off as before.
+        var notWhole = Self.goodbyeTalkedOver()
+        notWhole.on(.turn(Turn(words: 1, takesTurn: false)))
+        XCTAssertFalse(notWhole.ended)
+        XCTAssertFalse(notWhole.armed)
         XCTAssertTrue(VoiceText.goodbyeHeardWhole(unsaid: "", unspoken: " ", callBackOwed: true))
         XCTAssertFalse(VoiceText.goodbyeHeardWhole(unsaid: "bye for now", unspoken: "", callBackOwed: true))
         XCTAssertFalse(VoiceText.goodbyeHeardWhole(unsaid: "", unspoken: "Talk soon.", callBackOwed: true))
         XCTAssertFalse(VoiceText.goodbyeHeardWhole(unsaid: "", unspoken: "", callBackOwed: false))
+    }
+
+    /// An answer queued long before the call-back was armed and untold at
+    /// its hang-up rings with it: handed on as coming at the hang-up. As it
+    /// was, it counted from when it was queued, and the call-back stayed
+    /// waiting for a next answer.
+    func testNewsUntoldAtTheCallBacksHangUpRingsWithIt() {
+        let queued = Date(timeIntervalSince1970: 1000)
+        let armed = queued.addingTimeInterval(VoiceText.callbackAnswerSlack + 5)
+        let hangUp = armed.addingTimeInterval(3)
+        XCTAssertEqual(VoiceText.callBackAtEnd(armedSince: armed, untoldNewsAt: queued), .stays, "the bug")
+        let at = VoiceText.untoldNewsAtHangUp(armedSince: armed, hangUpAt: hangUp)
+        XCTAssertEqual(at, hangUp)
+        XCTAssertEqual(VoiceText.callBackAtEnd(armedSince: armed, untoldNewsAt: at), .ringsWithNews)
+        XCTAssertNil(VoiceText.untoldNewsAtHangUp(armedSince: nil, hangUpAt: hangUp))
     }
 
     /// The mind asking for the call-back again in the same reply changes
@@ -3219,8 +3313,14 @@ final class VoiceCallCoreTests: XCTestCase {
                         scheduleFinish()
                         return
                     }
+                    // A call-back's goodbye all written, now and then said
+                    // whole as it is talked over (`VoiceText.goodbyeHeardWhole`).
+                    var wholeRng = rng(16, run.events)
+                    let whole = voice?.finishRequested == true && core.afterSpeaking?.action == .callBack
+                        && wholeRng.chance(0.5)
+                    if whole { run.reached["a call-back's goodbye said whole, talked over", default: 0] += 1 }
                     voice = nil
-                    schedule(.voiceStopped(talkedOver: true), in: 0)
+                    schedule(.voiceStopped(talkedOver: true, whole: whole), in: 0)
                 case .stopQuietly, .discard:
                     voice = nil
                 case .cut, .carryOn, .chime:

@@ -4872,14 +4872,20 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   that owes a hang-up or pause finishes the voice (nothing after it is
   said anyway), so the hang-up follows the goodbye's sound; a second
   `stay_quiet` in the same reply is told to end its turn
-  (`VoiceText.quietAgain`); words over a call-back's goodbye with nothing
-  of it left to say are its end, not a call-off
-  (`VoiceText.goodbyeHeardWhole`); and the same reply asking for the
-  call-back again changes nothing. An update that comes while the goodbye
-  is owed waits, as every update waits for a reply, and goes with the
-  call if it is still waiting at the hang-up: never said into a goodbye.
-  An answer written before the request is not the call-back's either
-  (above), so the ring tells the session's next answer.
+  (`VoiceText.quietAgain`); and the same reply asking for the call-back
+  again changes nothing. Words over a call-back's goodbye with nothing of
+  it left to say (`VoiceText.goodbyeHeardWhole`) leave it to the turn, as
+  over any goodbye: a goodbye keeps it and hangs up, and so, the goodbye
+  said whole, does an acknowledgement, a nod or a filler ("okay",
+  "thanks"); "don't call me back" cancels it, and a question or request
+  calls it off and keeps the call (review of 2d723518: hanging up on the
+  words themselves cut "wait, one more thing" off, and kept a call-back
+  refused). An update that comes while the goodbye is owed waits, as
+  every update waits for a reply, and is never said into a goodbye. The
+  session's news still untold at the call-back's hang-up rings with it
+  once the call has ended (`VoiceCallback.untoldAtHangUp`), however long
+  before the request it came: dropped, the ring waited for a next answer
+  that might never come.
 - **An answer no report announces rings too** (2026-12-12). Claude Code
   ends a turn that leaves a background agent running by reporting itself
   `working`, not `done` (`docs/agent-signals.md`), and a `done` can be

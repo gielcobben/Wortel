@@ -214,6 +214,21 @@ final class VoiceCallback {
         watchTranscripts()
     }
 
+    /// The call hung up for `session`'s call-back with its news still
+    /// untold (`VoiceCall.hangUpKeepingCallBack`): the call-back rings
+    /// with it once the end is over, as with news that came into the call
+    /// (`newsInCall`, `ended`), whenever it came. An answer from before
+    /// `call_back_when_done` was lost at the hang-up, and the ring waited
+    /// for an answer that might never come (review of 2d723518).
+    func untoldAtHangUp(_ session: Session, kind: AttentionKind, body: String, now: Date = Date()) {
+        guard let since = armed[session.id]?.since, newsInCall[session.id] == nil,
+              let at = VoiceText.untoldNewsAtHangUp(armedSince: since, hangUpAt: now) else { return }
+        VoiceAudio.log.notice("callback: hung up with the session's news untold, it rings with it")
+        let incoming = VoiceIncoming(session: session, sessionName: session.name,
+                                     agent: VoiceText.agentName(session.runningAgent), kind: kind, body: body)
+        newsInCall[session.id] = (incoming, at)
+    }
+
     /// The user said not to call back (`VoiceCallCore.Call.cancelCallBack`):
     /// nothing rings for `session` after this call, neither the mind's
     /// call-back nor one armed before the call, nor news queued for it.

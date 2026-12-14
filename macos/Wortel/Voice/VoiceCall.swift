@@ -240,6 +240,13 @@ final class VoiceCall {
     /// can cut it back to what was heard.
     private var replyText = ""
     private var replyEntry: Int?
+    /// The latest of the session's news among `pendingUpdates`, as a ring
+    /// would say it: handed to a call-back when the call hangs up for it
+    /// untold (`hangUpKeepingCallBack`).
+    private var untoldNews: (kind: AttentionKind, body: String)?
+    /// The voice finished the reply at its `stay_quiet`, a hang-up or
+    /// pause owed (`tool`): the mind's done doesn't finish it again.
+    private var voiceFinishedEarly = false
     /// What happens once the voice has finished what it is saying: the
     /// `call_back_when_done` and `pause_call` tools, after their goodbye
     /// or their line. Talking over it calls it off. (`end_call` hangs up at once,
@@ -557,7 +564,7 @@ final class VoiceCall {
             Task {
                 let text = await callbackOpening(incoming)
                 guard state != .ended else { return }
-                queueUpdate(text, news: true)
+                queueUpdate(text, news: true, about: (incoming.kind, incoming.body))
             }
         }
     }
@@ -1596,16 +1603,18 @@ final class VoiceCall {
         cutInThisTurn = true
         let (heard, unsaid) = speaker.stop()
         // A call-back's goodbye said whole, the mind still busy behind it:
-        // it played out, so the call hangs up with the call-back kept (the
-        // core, at the voice's finish), whatever the words over it are.
-        if VoiceText.goodbyeHeardWhole(unsaid: unsaid, unspoken: unspoken, callBackOwed: afterSpeaking == .callBack) {
-            VoiceAudio.log.notice("barge-in: the call-back's goodbye was said whole, hung up as at its end")
+        // the turn decides as it ends, as over any goodbye, and an
+        // acknowledgement then hangs up too, the call-back kept (the core,
+        // `keepsTalkedOverCallBack`). Hung up here, "wait, one more thing"
+        // and "don't call me back" hung up too (review of 2d723518).
+        let whole = VoiceText.goodbyeHeardWhole(unsaid: unsaid, unspoken: unspoken, callBackOwed: afterSpeaking == .callBack)
+        if whole {
+            VoiceAudio.log.notice("barge-in: words over the call-back's goodbye said whole, the turn decides")
             listener.mark("callback goodbye heard whole")
-            shadow.drive(.voiceFinished(reply: shadow.voiceID, nodAnswers: false), from: .goodbyeHeardWhole)
-            if state == .ended { return }
         }
-        // What the reply asked for after it is called off by the core.
-        tellVoiceStopped(talkedOver: true)
+        // What the reply asked for after it is called off by the core, or
+        // set aside for the turn.
+        tellVoiceStopped(talkedOver: true, whole: whole)
         noteHeard(heard)
         panel.model.endClaudeLine()
         brain.interrupt(heard: heard, unsaid: [unsaid, unspoken].filter { !$0.isEmpty }.joined(separator: " "))
@@ -1617,8 +1626,8 @@ final class VoiceCall {
     /// the core's one fact for calling off a hang-up or pause owed
     /// (`VoiceCallCore.Event.voiceStopped`). The core never calls one off
     /// on its own judgement of a barge-in: the voice is the call's.
-    private func tellVoiceStopped(talkedOver: Bool) {
-        shadow.feed(.voiceStopped(talkedOver: talkedOver), from: .voiceStopped)
+    private func tellVoiceStopped(talkedOver: Bool, whole: Bool = false) {
+        shadow.feed(.voiceStopped(talkedOver: talkedOver, whole: whole), from: .voiceStopped)
     }
 
     /// The record keeps what the user heard of a cut-off reply: the entry of
@@ -1813,6 +1822,7 @@ final class VoiceCall {
         replyEntry = nil
         unspoken = ""
         replyTools = []
+        voiceFinishedEarly = false
         unsaidAfterQuiet = 0
         firstPieceOfReply = true
         speaker?.beginReply()
@@ -1903,8 +1913,11 @@ final class VoiceCall {
         unspoken = ""
         asked = nil
         // Finished at once, with nothing left to say, the voice says so
-        // (`onFinished`), and what the reply asked for follows there.
-        speaker.finishReply()
+        // (`onFinished`), and what the reply asked for follows there. Not
+        // again for a reply its `stay_quiet` finished: a second finish of
+        // a stopped voice was a second `onFinished` (a pause's twice).
+        if !voiceFinishedEarly { speaker.finishReply() }
+        voiceFinishedEarly = false
         // An update waiting on the mind's reply: it is all in, so the
         // voice may break in on the rest of it.
         considerBreakingIn()
@@ -1942,13 +1955,13 @@ final class VoiceCall {
                     VoiceAudio.log.notice("update: the held turn ended with nothing new since the answer told")
                 }
                 queueUpdate(VoiceText.turnDoneUpdate(message: message, toldWhileHeld: told, agent: agentName), news: true,
-                            answerEndedAt: Date())
+                            answerEndedAt: Date(), about: (.turnDone, AgentAnswer.summary(ofMarkdown: message) ?? body))
             }
             return
         }
         Task {
             guard let text = await updateText(kind: kind, body: body), state != .ended else { return }
-            queueUpdate(text, news: true)
+            queueUpdate(text, news: true, about: (kind, body))
         }
     }
 
@@ -1979,7 +1992,7 @@ final class VoiceCall {
             heldAnswerTold = message
             VoiceAudio.log.notice("update: answered while \(held.pieces, privacy: .public) background agents run, told (message \(message == nil ? "unread" : "read", privacy: .public))")
             queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: held.pieces), news: true,
-                        answerEndedAt: held.since ?? Date())
+                        answerEndedAt: held.since ?? Date(), about: Self.answer(message))
         }
     }
 
@@ -1994,7 +2007,8 @@ final class VoiceCall {
                                          message: message, told: heldAnswerTold) else { return }
         heldAnswerTold = message
         VoiceAudio.log.notice("update: answered while \(agents, privacy: .public) background agents run, found in the transcript, told")
-        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents), news: true, answerEndedAt: endedAt)
+        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents), news: true, answerEndedAt: endedAt,
+                    about: Self.answer(message))
     }
 
     /// Claude Code's Stop hook: the answer is written (`VoiceCallback.stopped`).
@@ -2007,7 +2021,8 @@ final class VoiceCall {
               VoiceText.tellsHookAnswer(running: running, message: message, told: heldAnswerTold) else { return }
         heldAnswerTold = message
         VoiceAudio.log.notice("update: answered while \(running, privacy: .public) background pieces run, from the hook, told")
-        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: running), news: true, answerEndedAt: Date())
+        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: running), news: true, answerEndedAt: Date(),
+                    about: Self.answer(message))
     }
 
     /// What the mind is told of a report.
@@ -2062,8 +2077,10 @@ final class VoiceCall {
     /// `answerEndedAt`: the update tells the session's answer that ended
     /// then, which counts as told once it is sent (`deliverUpdates`), not
     /// while it waits.
-    private func queueUpdate(_ text: String, news: Bool, answerEndedAt: Date? = nil) {
+    private func queueUpdate(_ text: String, news: Bool, answerEndedAt: Date? = nil,
+                             about: (kind: AttentionKind, body: String)? = nil) {
         pendingUpdates.add(text, news: news, answerEndedAt: answerEndedAt, at: Date())
+        if news, let about { untoldNews = about }
         listener.mark("update queued")
         shadow.drive(.update(news: news), from: .update)
         if state == .paused {
@@ -2106,6 +2123,7 @@ final class VoiceCall {
             return
         }
         guard let taken = pendingUpdates.take() else { return }
+        untoldNews = nil
         let text = taken.text
         // Sent to the mind is told, and uses up a call-back from before
         // the call. Queued is not: a call can end with it held (muted), and
@@ -2286,6 +2304,7 @@ final class VoiceCall {
                     if let last = VoiceText.lastPiece(unspoken) { speaker.say(last) }
                     unspoken = ""
                     speaker.finishReply()
+                    voiceFinishedEarly = true
                 }
             }
             return "Nothing was said, and the call is listening again. Your reply ends here: nothing you write after this is spoken, so write nothing more."
@@ -2525,7 +2544,19 @@ final class VoiceCall {
     /// asked for it would have. Its line stays in the record.
     private func hangUpKeepingCallBack(by: VoiceCallCore.EndedBy) {
         afterSpeakingEntry = nil
+        // The session's news still untold here rings with the call-back,
+        // whenever it came: an answer from before `call_back_when_done`
+        // was lost at the hang-up, and the ring waited for a next answer
+        // that might never come (review of 2d723518).
+        if let session, let news = untoldNews, pendingUpdates.newsQueuedAt != nil {
+            VoiceCallback.shared.untoldAtHangUp(session, kind: news.kind, body: news.body)
+        }
         end(by: by)
+    }
+
+    /// What a ring says of an answer of the session's: its summary.
+    private static func answer(_ message: String?) -> (kind: AttentionKind, body: String) {
+        (.turnDone, message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "")
     }
 
     /// A reply asked for a hang-up or a pause once it is spoken: its line

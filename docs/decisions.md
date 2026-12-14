@@ -5670,7 +5670,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   owner's "okay" after a goodbye said whole called the call-back off. Now
   the first `stay_quiet` with a hang-up or pause owed finishes the voice, a
   second one in the same reply is told to end the turn, and words over a
-  goodbye with nothing of it left to say hang up as its end would, the
-  call-back kept. An update that comes meanwhile waits and is not said into
-  the goodbye; the ring tells the session's next answer.
+  goodbye with nothing of it left to say leave it to the turn, where an
+  acknowledgement hangs up too, the call-back kept, while a question or a
+  refusal does not. An update that comes meanwhile waits and is not said
+  into the goodbye; news still untold at the hang-up rings with the
+  call-back.
   `macos/docs/voice-call.md`, "Hung up: Wortel rings".

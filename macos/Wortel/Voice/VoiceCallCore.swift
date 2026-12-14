@@ -247,6 +247,12 @@ struct VoiceCallCore: Equatable {
     /// A goodbye of the user's own (`Turn.goodbye`) keeps it and hangs up;
     /// any other turn calls it off. Still armed meanwhile, as owed.
     private(set) var callBackTalkedOver: AfterSpeaking?
+    /// The goodbye talked over had been said whole (`voiceStopped`'s
+    /// `whole`): an acknowledgement or a nod as the turn ends keeps the
+    /// call-back and hangs up too, as does its words dropped without a
+    /// turn (the owner's call of 2026-12-13, 23:04: "okay" as it ended
+    /// called it off). Only while `callBackTalkedOver` is set.
+    private(set) var callBackHeardWhole = false
     /// The safety net after a call-back was called off by talking over its
     /// goodbye: the mind's `end_call` in the reply to that turn (or, the
     /// call-back called off with no words in hand, to the next turn), or
@@ -403,7 +409,9 @@ struct VoiceCallCore: Equatable {
         /// reply begun in its place. The only call-off of an owed hang-up
         /// or mute the room can cause; a call-back's, talked over with
         /// words in hand, waits for the turn (`callBackTalkedOver`).
-        case voiceStopped(talkedOver: Bool)
+        /// `whole`: a call-back's goodbye talked over with all of it said
+        /// and nothing written still to say (`VoiceText.goodbyeHeardWhole`).
+        case voiceStopped(talkedOver: Bool, whole: Bool = false)
         /// The sentence a break-in for an update waits for is ending.
         case breakPoint(reply: Int)
         // Audio.
@@ -527,15 +535,16 @@ struct VoiceCallCore: Equatable {
             if reply?.id == id { watch(now) }
         case .voiceFinished(let id, let nodAnswers):
             voiceFinished(id, nodAnswers: nodAnswers, now, &out)
-        case .voiceStopped(let talkedOver):
+        case .voiceStopped(let talkedOver, let whole):
             // The call stopped what it was playing: what that reply asked
             // for after it goes (S7). Its own reply model the core keeps.
             guard isLive else { break }
             if talkedOver, let after = afterSpeaking, after.action == .callBack {
-                if (heard ?? 0) > 0 {
+                if (heard ?? 0) > 0 || whole {
                     // Its fate is the turn's, as it ends.
                     afterSpeaking = nil
                     callBackTalkedOver = after
+                    callBackHeardWhole = whole
                 } else {
                     dropAfterSpeaking(&out)
                     callBackNet = .nextTurn
@@ -820,8 +829,10 @@ struct VoiceCallCore: Equatable {
             callBackTalkedOver = after
         }
         if let over = callBackTalkedOver, !turn.echo {
+            let keeps = keepsTalkedOverCallBack(turn)
             callBackTalkedOver = nil
-            if turn.goodbye, !turn.refusesCallBack {
+            callBackHeardWhole = false
+            if keeps {
                 if let reply {
                     if reply.speculative { throwSpeculation(&out) } else { stop(reply, &out) }
                 }
@@ -894,8 +905,21 @@ struct VoiceCallCore: Equatable {
     /// goodbye of the user's over the call-back's goodbye. The call asks
     /// before telling the turn, to keep the user's words in the record.
     func goodbyeKeepsCallBack(_ turn: Turn) -> Bool {
-        guard isLive, turn.goodbye, !turn.refusesCallBack, !turn.echo, hears(turn) else { return false }
-        return callBackTalkedOver != nil || takesOverCallBacksGoodbye(turn)
+        guard isLive, !turn.echo, hears(turn) else { return false }
+        if callBackTalkedOver != nil { return keepsTalkedOverCallBack(turn) }
+        return turn.goodbye && !turn.refusesCallBack && takesOverCallBacksGoodbye(turn)
+    }
+
+    /// Whether a turn ending over a call-back's goodbye talked over keeps
+    /// it and hangs up: a goodbye of the user's; or, the goodbye said
+    /// whole, an acknowledgement, a nod or nothing ("okay", "thanks", a
+    /// filler). Saying not to call back never does, and a question or a
+    /// request calls it off and keeps the call (review of 2d723518: the
+    /// call hung up on any words over a goodbye said whole).
+    private func keepsTalkedOverCallBack(_ turn: Turn) -> Bool {
+        guard !turn.refusesCallBack else { return false }
+        if turn.goodbye { return true }
+        return callBackHeardWhole && (turn.words == 0 || turn.fillersOnly || !turn.takesTurn)
     }
 
     /// What a turn that ended asks of the mind, if anything, with what it
@@ -1147,7 +1171,17 @@ struct VoiceCallCore: Equatable {
         case .pause:
             dropAfterSpeaking(&out)
             afterSpeaking = AfterSpeaking(action: .pause, reply: id)
-        case .stayQuiet, .other:
+        case .stayQuiet:
+            // With a hang-up or pause owed, nothing after it is said: the
+            // voice has the whole reply, and finishes, while the mind's turn
+            // goes on (`VoiceCall.tool`, 2026-12-13). Its finish is then no
+            // difference to adopt.
+            if ours, afterSpeaking != nil, var reply {
+                reply.mindDone = true
+                self.reply = reply
+                out.append(.voice(.finishReply(id)))
+            }
+        case .other:
             break
         }
     }
@@ -1395,9 +1429,18 @@ struct VoiceCallCore: Equatable {
         // no goodbye of the user's, so the call-back is called off.
         if let over = callBackTalkedOver, heard == nil, mutedTurn != .ending {
             callBackTalkedOver = nil
+            // Said whole, nothing of the user's came of it: it played out.
+            if callBackHeardWhole {
+                callBackHeardWhole = false
+                if let reply {
+                    if reply.speculative { throwSpeculation(&out) } else { stop(reply, &out) }
+                }
+                return end(.callBack, &out)
+            }
             afterSpeaking = over
             dropAfterSpeaking(&out)
         }
+        if callBackTalkedOver == nil { callBackHeardWhole = false }
         if reply == nil || paused { deadlines.reply = nil }
         if reply?.givingWay == nil { deadlines.confirm = nil }
         if reply?.speculative != true { deadlines.speculation = nil }
@@ -1690,7 +1733,7 @@ extension VoiceCallCore {
             if let old = before.afterSpeaking {
                 let carriedOut = ended || (kind == .voiceFinished && after.paused)
                 let moved = after.afterSpeaking?.action == old.action && (kind == .mindError || kind == .mindGone)
-                let talkedOver = if case .voiceStopped(true) = event { true } else { hearing.contains(kind) }
+                let talkedOver = if case .voiceStopped(true, _) = event { true } else { hearing.contains(kind) }
                 // Set aside for the turn to decide (`callBackTalkedOver`):
                 // not called off yet.
                 let aside = after.callBackTalkedOver != nil && before.callBackTalkedOver == nil

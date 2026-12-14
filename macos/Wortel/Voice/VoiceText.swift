@@ -3776,6 +3776,15 @@ enum VoiceText {
     /// `armedSince`: the call-back still armed as the call ends, if any.
     /// `untoldNewsAt`: when the session's news came into the call, if it
     /// did and the call never told it (`VoiceCallback.told` clears it).
+    /// News untold as a call hangs up for its call-back counts as coming
+    /// then (`VoiceCallback.untoldAtHangUp`), after the arming, so it rings
+    /// with it (`callBackAtEnd`), however long before it was queued. Nil
+    /// with no call-back armed.
+    static func untoldNewsAtHangUp(armedSince: Date?, hangUpAt: Date) -> Date? {
+        guard let armedSince else { return nil }
+        return max(armedSince, hangUpAt)
+    }
+
     static func callBackAtEnd(armedSince: Date?, untoldNewsAt: Date?) -> CallBackAtEnd {
         guard let armedSince else { return .nothing }
         guard let untoldNewsAt, armedSince <= untoldNewsAt else { return .stays }

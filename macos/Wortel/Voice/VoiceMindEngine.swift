@@ -143,6 +143,13 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     /// The repository `folder` is in: the nearest folder up from it with a
     /// `.git`, never the home folder or `/` (a home kept in git would put
     /// every install folder in it). Nil when there is none.
+    /// Whether `folder` is `home` or a folder above it ("/", "/Users").
+    static func holdsHome(_ folder: String, home: String) -> Bool {
+        let folder = URL(fileURLWithPath: folder).standardizedFileURL.path
+        let home = URL(fileURLWithPath: home).standardizedFileURL.path
+        return home == folder || home.hasPrefix(folder == "/" ? "/" : folder + "/")
+    }
+
     static func repositoryRoot(of folder: String, home: String) -> String? {
         var url = URL(fileURLWithPath: folder).standardizedFileURL
         let home = URL(fileURLWithPath: home).standardizedFileURL.path

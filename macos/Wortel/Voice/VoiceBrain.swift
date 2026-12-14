@@ -362,7 +362,16 @@ final class VoiceBrain {
         server.stop()
         mind?.stop()
         mind = nil
-        if let folder { try? FileManager.default.removeItem(at: folder) }
+        // Removed once the mind's process has surely gone (stdin closed,
+        // SIGTERM at 1 s, SIGKILL at 3 s: `VoiceMindProcess.end`), so a
+        // login refresh in its last moment still writes through the
+        // folder's links into the user's own file (review of
+        // 1d8df1b2..6b23b5fc).
+        if let folder {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                try? FileManager.default.removeItem(at: folder)
+            }
+        }
         folder = nil
     }
 

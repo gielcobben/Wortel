@@ -570,7 +570,13 @@ final class VoiceCall {
     /// call never takes its engine from.
     static func folders(of session: Session) -> [String] {
         let home = NSHomeDirectory()
+        // Home itself, or a folder above it, is never ruled out: it holds
+        // every install under home (`~/.local/bin`, fnm, `~/.codex`), and
+        // a session started at `~` would then have no mind but its own
+        // agent (review of 1d8df1b2..6b23b5fc). `repositoryRoot` stops at
+        // home the same way.
         let folders = Array(Set([session.runningCwd, session.cwd].compactMap { $0 }))
+            .filter { !VoiceMindEngine.holdsHome($0, home: home) }
         return folders + folders.compactMap { VoiceMindEngine.repositoryRoot(of: $0, home: home) }
     }
 

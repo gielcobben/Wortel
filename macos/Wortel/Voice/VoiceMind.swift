@@ -245,6 +245,18 @@ final class PiMind: VoiceMind {
     private let process = VoiceMindProcess(label: "pi")
     private var parser = PiRPCParser()
     private var queue = VoiceMindQueue()
+    /// Whether Pi has read input: it answered the readiness probe (`start`).
+    /// Until then a prompt is held, not written.
+    private var gate = PiStartGate()
+    private var watchdog: Task<Void, Never>?
+
+    /// How long Pi may take to start reading input before the call gives up
+    /// on it. A normal start is one or two seconds; a package that connects
+    /// to a server first may take longer.
+    nonisolated(unsafe) static var startLimit: Duration = .seconds(30)
+
+    /// What a turn says when Pi never started reading input.
+    static let notReadyMessage = "Pi didn\u{2019}t finish starting, so the call can\u{2019}t think. One of its extensions may be waiting for an answer. End the call and start it again."
 
     var isAlive: Bool { process.isAlive }
 
@@ -263,6 +275,27 @@ final class PiMind: VoiceMind {
         let arguments = VoiceMindLaunch.pi(system: setup.system, agentDir: agentDir.path,
                                            extensionPath: extensionFile.path, model: setup.model)
         try process.run(setup.executable, arguments: arguments, environment: environment, in: setup.work)
+        // Pi reads no input until its extensions have started, and one that
+        // waits for an answer it can't get keeps it from ever doing so
+        // (measured 2026-12-14, Pi 1.10.0). Its answer to this says input
+        // is being read; the first prompt waits for it.
+        process.write(VoiceMindLaunch.piReadyProbe)
+        watchdog = Task { [weak self] in
+            try? await Task.sleep(for: Self.startLimit)
+            guard !Task.isCancelled else { return }
+            self?.gaveUp()
+        }
+    }
+
+    /// Pi never answered the probe: nothing a call sends would be read.
+    private func gaveUp() {
+        guard gate.gaveUp() else { return }
+        VoiceAudio.log.error("mind: pi never started reading input, stopped")
+        process.end()
+        if queue.running {
+            onEvent?(.turnDone(error: Self.notReadyMessage, cache: nil))
+            if let next = queue.finished() { prompt(next) }
+        }
     }
 
     /// The environment the user's Pi has in a terminal: that of the Pi
@@ -287,7 +320,10 @@ final class PiMind: VoiceMind {
         if runStarted { abort() }
     }
 
-    func stop() { process.end() }
+    func stop() {
+        watchdog?.cancel()
+        process.end()
+    }
 
     /// The running prompt's run has started.
     private var runStarted = false
@@ -299,10 +335,25 @@ final class PiMind: VoiceMind {
 
     private func prompt(_ text: String) {
         runStarted = false
-        process.write(["type": "prompt", "message": text])
+        switch gate.prompt(text) {
+        case .write(let text):
+            process.write(["type": "prompt", "message": text])
+        case .hold:
+            break
+        case .fail:
+            onEvent?(.turnDone(error: Self.notReadyMessage, cache: nil))
+            if let next = queue.finished() { prompt(next) }
+        }
     }
 
     private func received(_ object: [String: Any]) {
+        if VoiceMindLaunch.isPiReady(object) {
+            guard !gate.isReady else { return }
+            let held = gate.becameReady()
+            watchdog?.cancel()
+            if let held { prompt(held) }
+            return
+        }
         if object["type"] as? String == "extension_ui_request" {
             if let reply = VoiceMindLaunch.piUIAnswer(object) {
                 // Fixed words only: what an extension asked may be anything.
@@ -1028,6 +1079,9 @@ enum VoiceMinds {
     /// project can't put one (`locate`). Until the security review of
     /// 1d8df1b2 the session agent's `PATH` came first, so a project could
     /// have a `pi` of its own run with the user's login.
+    ///
+    /// Pi is the exception to "the session agent's file first": the login
+    /// shell's `pi` comes before it (`VoiceMindEngine.commandSources`).
     static func choose(_ search: VoiceMindSearch) async -> Result<(engine: VoiceMindEngine, url: URL), VoiceCallError> {
         let own = search.own
         let first = search.agent.flatMap(VoiceMindEngine.init(rawValue:))
@@ -1042,8 +1096,14 @@ enum VoiceMinds {
         for engine in candidates {
             let isAgents = engine == first
             var url: URL?
-            if isAgents, let command = search.agentCommand { url = await runnable(engine, at: command) }
-            if url == nil { url = await runnable(engine, excluding: search.excluded) }
+            for source in engine.commandSources(isSessionAgent: isAgents) where url == nil {
+                switch source {
+                case .loginShell: url = await runnableFromShell(engine, excluding: search.excluded)
+                case .sessionAgent:
+                    if let command = search.agentCommand { url = await runnable(engine, at: command) }
+                case .places: url = await runnable(engine, excluding: search.excluded, shellFirst: false)
+                }
+            }
             guard let url else { continue }
             if engine == .codex, let problem = CodexMind.signInProblem(own: own, agent: isAgents ? search.agentEnvironment : nil) {
                 VoiceAudio.log.notice("mind: codex is here but can't sign in for a call (\(problem, privacy: .public))")
@@ -1094,11 +1154,24 @@ enum VoiceMinds {
     /// Every place is tried in order until one is new enough, so an old
     /// `codex` on PATH or a half-written release folder doesn't hide the
     /// Codex app's good copy (review of 1d8df1b2..6b23b5fc).
-    static func runnable(_ engine: VoiceMindEngine, excluding excluded: [String]) async -> URL? {
+    ///
+    /// For an engine that prefers the login shell's, that one is tried
+    /// first (`shellFirst`, off for a caller that has tried it already).
+    static func runnable(_ engine: VoiceMindEngine, excluding excluded: [String], shellFirst: Bool = true) async -> URL? {
+        if shellFirst, engine.prefersLoginShell, let url = await runnableFromShell(engine, excluding: excluded) {
+            return url
+        }
         for url in await locate(engine.command, excluding: excluded) where await isNewEnough(engine, url) {
             return url
         }
         return nil
+    }
+
+    /// What the login shell runs as `engine`'s command, when a call may
+    /// take it (`VoiceMindEngine.isTrusted`) and it is new enough.
+    static func runnableFromShell(_ engine: VoiceMindEngine, excluding excluded: [String]) async -> URL? {
+        guard let url = await shellCommand(engine.command, excluding: excluded), await isNewEnough(engine, url) else { return nil }
+        return url
     }
 
     /// `url`, the command the session's agent runs, when it can still be
@@ -1173,17 +1246,22 @@ enum VoiceMinds {
             let candidate = URL(fileURLWithPath: place).appendingPathComponent(command)
             if FileManager.default.isExecutableFile(atPath: candidate.path) { found.append(candidate) }
         }
-        // Asked again when what it said has gone (fnm's folders are a
-        // shell's own, and are cleaned up).
-        if shellPaths == nil || shellPaths?[command].map({ !FileManager.default.isExecutableFile(atPath: $0) }) == true {
-            shellPaths = await askShell()
-        }
-        if let shell = shellPaths?[command], VoiceMindEngine.isTrusted(shell, excluding: excluded) {
-            found.append(URL(fileURLWithPath: shell))
-        }
+        if let shell = await shellCommand(command, excluding: excluded) { found.append(shell) }
         // One file reached by two places (a link and its target) is asked once.
         var seen = Set<String>()
         return found.filter { seen.insert($0.resolvingSymlinksInPath().path).inserted }
+    }
+
+    /// `command` as the login shell runs it (`command -v`), when a call may
+    /// take it. The shell is asked once, for every engine's command, and
+    /// again when what it said has gone (fnm's folders are a shell's own,
+    /// and are cleaned up).
+    static func shellCommand(_ command: String, excluding excluded: [String]) async -> URL? {
+        if shellPaths == nil || shellPaths?[command].map({ !FileManager.default.isExecutableFile(atPath: $0) }) == true {
+            shellPaths = await askShell()
+        }
+        guard let shell = shellPaths?[command], VoiceMindEngine.isTrusted(shell, excluding: excluded) else { return nil }
+        return URL(fileURLWithPath: shell)
     }
 
     /// What the login shell says each engine's command is, by name: only

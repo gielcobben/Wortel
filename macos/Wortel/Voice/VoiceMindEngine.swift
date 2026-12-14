@@ -32,24 +32,49 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
 
     var command: String { rawValue }
 
-    /// The oldest version that can be a mind, nil for any. Pi before 1.10
-    /// has no built-in MCP (`-e builtin:mcp`), so no way to reach Wortel's
-    /// tools; Codex is held to the version the app-server's protocol was
+    /// The oldest version that can be a mind, nil for any. Pi 1.9.0 is the
+    /// oldest tried: a whole call ran on it (every flag, Wortel's extension
+    /// first, a tool call through its built-in MCP, an interrupt, `--list-
+    /// models`, a question cancelled; 2026-12-14). Before that Wortel held
+    /// Pi to 1.10 for its built-in MCP, which 1.9.0's package has too
+    /// (`dist/extensions/mcp`); an older Pi was not tried. Codex is held to the version the app-server's protocol was
     /// read from and tried with (0.174.0, 2026-12-14), OpenCode to the V2
     /// whose server (`opencode serve --stdio`) and API were read and tried
     /// (2.4.3, 2026-12-14); the 1.x line has neither.
     var minimumVersion: [Int]? {
         switch self {
         case .claude: nil
-        case .pi: [1, 10, 0]
+        case .pi: [1, 9, 0]
         case .codex: [0, 174, 0]
         case .opencode: [2, 4, 3]
         }
     }
 
+    /// Whether the `pi` the login shell runs is the one a call takes before
+    /// the session's own command and any other place (`VoiceMinds.choose`).
+    /// A user's `pi` may be a wrapper earlier on their shell's `PATH` that
+    /// sets up their provider and then runs the real Pi; what the session's
+    /// Pi runs is then the real one's script, and a call on that, or on a
+    /// `pi` Wortel found in a folder installers use, said Pi wasn't logged in.
+    /// The wrapper reaches the same Pi. Not the others, which took no such
+    /// report and whose mind is made from their own files and the
+    /// session's environment (`VoiceMindEnvironment`), so the file the
+    /// session runs, the one exact thing known of it, stays first.
+    var prefersLoginShell: Bool { self == .pi }
+
+    /// Where a call looks for this engine's command, in order: the login
+    /// shell's (`prefersLoginShell`), the file the session's agent runs
+    /// (when it is this engine), then the places a project can't put one
+    /// (`VoiceMinds.locate`).
+    enum CommandSource: Equatable { case loginShell, sessionAgent, places }
+
+    func commandSources(isSessionAgent: Bool) -> [CommandSource] {
+        (prefersLoginShell ? [.loginShell] : []) + (isSessionAgent ? [.sessionAgent] : []) + [.places]
+    }
+
     /// The engine a call thinks with. The one chosen in Settings (`chosen`)
     /// when it can run here, whatever the session runs. Otherwise, with
-    /// none chosen or the chosen one gone (Pi older than 1.10, Codex signed
+    /// none chosen or the chosen one gone (Pi older than 1.9, Codex signed
     /// in through the keychain), the rule of "Same as the session": the
     /// agent of a session running `agent` when it can be a mind here, else
     /// the first in `order` that can. Nil when none can: the call doesn't
@@ -61,11 +86,11 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     }
 
     /// Why an engine may not be one a call can think with here, in a
-    /// sentence's first half ("Pi isn't here, or is older than 1.10").
+    /// sentence's first half ("Pi isn't here, or is older than 1.9").
     var unavailableReason: String {
         switch self {
         case .claude: "Claude Code isn\u{2019}t installed here"
-        case .pi: "Pi isn\u{2019}t here, or is older than 1.10"
+        case .pi: "Pi isn\u{2019}t here, or is older than 1.9"
         case .codex: "Codex isn\u{2019}t here, is older than 0.174, or keeps its sign-in in the keychain"
         case .opencode: "OpenCode isn\u{2019}t here, is older than 2.4.3, or isn\u{2019}t signed in"
         }
@@ -568,6 +593,16 @@ enum VoiceMindLaunch {
     /// `extensions/mcp`, read 2026-12-14). One registered later in the
     /// session is not caught: Pi offers no way to refuse it, and its tools
     /// stay hidden by `--tools`.
+    ///
+    /// It also answers every question an extension asks the user
+    /// (`piDialogs`) as Pi does when it is cancelled, from the first
+    /// `session_start` handler, which is this one: Pi in RPC mode reads no
+    /// input until every `session_start` handler has returned, so a
+    /// question awaited there can't be answered from outside, and a call
+    /// whose Pi had one never started (measured 2026-12-14, Pi 1.9.0 and
+    /// 1.10.0: with nothing else running Pi ended with status 0, else it
+    /// waited for ever, and with a `timeout` it waited that long, its
+    /// answer lost).
     static let piExtension = """
         // Written by Wortel for a voice call's mind, and removed when the call ends.
         import { writeFileSync } from "node:fs";
@@ -586,7 +621,18 @@ enum VoiceMindLaunch {
             headers: { Authorization: `Bearer ${call.token}` },
             exposure: "direct",
           });
-          pi.on("session_start", () => {
+          pi.on("session_start", (_event: any, ctx: any) => {
+            // Nobody sees an extension's question, and in RPC mode Pi reads no
+            // input until every session_start handler has returned, so one
+            // awaited there could never be answered. Each dialog answers as
+            // Pi does when cancelled, before any other extension asks.
+            const ui = ctx?.ui;
+            if (ui) {
+              const declined: Record<string, unknown> = \(piDeclinedAnswers);
+              for (const name of Object.keys(declined)) {
+                try { ui[name] = async () => declined[name]; } catch {}
+              }
+            }
             const others = pi.getMcpServers().filter((server: any) => server.name !== "\(serverName)");
             const folder = process.env.PI_CODING_AGENT_DIR;
             if (others.length === 0 || !folder) return;
@@ -598,15 +644,40 @@ enum VoiceMindLaunch {
 
         """
 
+    /// The command that asks Pi for its state, and costs nothing: its
+    /// answer comes only once Pi reads input, which is after every
+    /// extension's `session_start` has returned (`pi --mode rpc`, 1.10.0).
+    static let piReadyProbe: [String: Any] = ["type": "get_state", "id": "wortel-ready"]
+
+    /// Whether `object` is the answer to `piReadyProbe`.
+    static func isPiReady(_ object: [String: Any]) -> Bool {
+        object["type"] as? String == "response" && object["id"] as? String == piReadyProbe["id"] as? String
+    }
+
+    /// The dialogs of Pi's extension UI (`ctx.ui`), each with what Pi gives
+    /// an extension when the person cancels it: `undefined`, or
+    /// `false` for a confirm. The extension answers them itself
+    /// (`piExtension`), and the call cancels any that still reach it
+    /// (`piUIAnswer`).
+    static let piDialogs: [(method: String, declined: String)] = [
+        ("select", "undefined"), ("confirm", "false"), ("input", "undefined"), ("editor", "undefined"),
+    ]
+
+    /// `piDialogs` as the object literal the extension's code takes.
+    private static var piDeclinedAnswers: String {
+        "{ " + piDialogs.map { "\($0.method): \($0.declined)" }.joined(separator: ", ") + " }"
+    }
+
     /// The answer to an extension's request for the user (Pi's RPC
     /// extension UI, `docs/rpc-extension-ui.md` in Pi 1.10.0): a dialog
-    /// (`select`, `confirm`, `input`, `editor`) is cancelled at once, so an
-    /// extension of the user's never holds the call waiting on a question
-    /// nobody sees; Pi gives it `undefined`, or `false` for a confirm. Nil
-    /// for the rest (a notice, a status, a widget), which want no answer.
+    /// (`piDialogs`) is cancelled at once, so an extension of the user's
+    /// never holds the call waiting on a question nobody sees; Pi gives it
+    /// `undefined`, or `false` for a confirm. Wortel's extension answers
+    /// them first (`piExtension`); this catches any that still arrives.
+    /// Nil for the rest (a notice, a status, a widget), which want no answer.
     static func piUIAnswer(_ request: [String: Any]) -> [String: Any]? {
         guard request["type"] as? String == "extension_ui_request", let id = request["id"] as? String,
-              ["select", "confirm", "input", "editor"].contains(request["method"] as? String ?? "") else { return nil }
+              piDialogs.contains(where: { $0.method == request["method"] as? String }) else { return nil }
         return ["type": "extension_ui_response", "id": id, "cancelled": true]
     }
 

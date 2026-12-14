@@ -6006,3 +6006,22 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   out of it once read, an extension's question cancelled at once. Claude
   Code and Codex keep their narrow environments. The privacy page says so.
   `macos/docs/voice-call.md`, "Pi on a work setup".
+
+- **2026-12-14. A call's Pi is the one the login shell runs, takes
+  startup questions itself, and may be 1.9.0.** Three general lessons of
+  one user's report: their `pi` is a wrapper script earlier on their
+  shell's `PATH` that sets up their provider; a package asks a question
+  while Pi starts; their Pi is 1.9.0. Pi's command is now looked for as
+  the login shell finds it first, then the file the session's Pi runs,
+  then the rest, since the session's Pi is what the wrapper starts and
+  running that file alone skips the wrapper; the others keep the
+  session's file first (nothing says their commands are wrappers). Pi
+  reads no input until every extension has started, so a question
+  awaited at startup can't be answered from outside; Wortel's extension
+  answers every dialog itself as a cancel does, the first prompt waits
+  for Pi to read input, and a Pi that doesn't in 30 s is stopped with
+  words to say. The minimum is 1.9.0, not 1.10: a whole call ran on it
+  (flags, extension order, a real tool call, interrupt, model list,
+  cancelled questions), and the "no built-in MCP before 1.10" the
+  minimum rested on was wrong for 1.9.0. Older was not tried.
+  `macos/docs/voice-call.md`, "Pi in general".

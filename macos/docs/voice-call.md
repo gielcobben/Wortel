@@ -3215,7 +3215,7 @@ user's own agent, and every engine works the same way
   (`VoiceMindEngine.choose`, tested with a chosen agent and with one that can't run). None: the call doesn't start, and says "A
   call needs Claude Code, Pi, Codex or OpenCode installed. Install one,
   then call again." "Runs here" is the command found and its `--version`
-  answering, at least Pi 1.10.0 (built-in MCP), Codex 0.174.0 and
+  answering, at least Pi 1.9.0 (built-in MCP; "Pi in general", below), Codex 0.174.0 and
   OpenCode 2.4.3 (the V2 server; the 1.x line has none)
   (`VoiceMinds.runnable`; a version good enough is kept by the file, its
   links followed, and its date, one too old is asked again). The command
@@ -3227,7 +3227,10 @@ user's own agent, and every engine works the same way
   folders, never a `node_modules` one, and nothing in the session's
   folders or their repositories (`VoiceMindEngine.searchPlaces`). Until
   the security review of 1d8df1b2 the session agent's `PATH` came first,
-  so a project could have its own `pi` run with the user's login. Codex
+  so a project could have its own `pi` run with the user's login. Pi
+  alone is looked for the other way round: the `pi` the login shell runs
+  comes first, then the session's own file, then the rest
+  (`VoiceMindEngine.commandSources`, "Pi in general", below). Codex
   whose login can't be used, and OpenCode not signed in (below), are
   passed over, and when nothing else runs the card says why.
 - **Which model.** The agent's own default: no `--model` is passed, for
@@ -3235,7 +3238,7 @@ user's own agent, and every engine works the same way
   rows (the owner, 2026-12-14: simplicity and consistency). **Agent**:
   "Same as the session" (default), then Claude Code, Pi, Codex and OpenCode, only
   those that run here; a stored one that doesn't is still shown, with a line
-  saying why ("Pi isn't here, or is older than 1.10, so a call follows the
+  saying why ("Pi isn't here, or is older than 1.9, so a call follows the
   session's agent."), and the call follows "Same as the session". **Model**:
   the chosen agent's models, "<Agent>'s default" first: Claude Code's are
   the aliases haiku, sonnet and opus; Pi's are `pi --list-models` on an
@@ -3524,12 +3527,14 @@ environment. What still differs from their Pi:
   the same way (extensions loaded, the login shell's environment), so a
   provider a package adds is offered.
 - **An extension's question** (Pi's RPC extension UI: `select`,
-  `confirm`, `input`, `editor`) is cancelled at once
+  `confirm`, `input`, `editor`) is answered at once as Pi answers a
+  cancelled one (`undefined`, `false` for a confirm): by Wortel's extension
+  itself, from the first `session_start` handler, and for any that still
+  reaches the call, by a cancel written back
   (`VoiceMindLaunch.piUIAnswer`), logged in fixed words; a notice, a
-  status or a widget wants no answer and is dropped. One asked while the
-  session starts can't be answered: Pi reads no input until
-  `session_start` has run, and with nothing else pending its process
-  ended (status 0) on a stand-in that asked there (measured 2026-12-14).
+  status or a widget wants no answer and is dropped. Until 2026-12-14
+  only the second existed, and a question asked while the session starts
+  could not be answered ("Pi in general", below).
 - A settings file that is a link (a dotfiles folder's) is now read
   through it, for Claude Code's too (`VoiceMindEnvironment.readSettings`):
   unresolved, it read as no file.
@@ -3557,6 +3562,96 @@ guards (the user's `mcp.json` linked, no override) had both stand-ins
 contacted within a second. Not tried: the real work setup, a call in the
 app, a login refresh through the links on this path, an extension that
 registers its server after the session started.
+
+### Pi in general (2026-12-14)
+
+A user's report, after the work-setup change: their terminal's `pi` is a
+wrapper script earlier on their login shell's `PATH` that sets up their
+provider and then runs the real Pi. A call ran another `pi` (the first on
+Wortel's own `PATH` or in an install folder, or the node script the
+session's Pi runs, which is behind the wrapper) and said "not logged in".
+A package in their `settings.json` asks a `select` while Pi starts, and the
+call hung. Their Pi is 1.9.0, which Wortel refused. Three general fixes,
+nothing specific to their setup:
+
+- **The login shell's `pi` first.** For Pi the order is the `pi` the login
+  shell finds (`command -v`, an absolute path that
+  `VoiceMindEngine.isTrusted` allows and that is new enough), then the
+  file the session's Pi runs, then Wortel's own `PATH`, the install
+  folders and the rest (`VoiceMindEngine.commandSources`,
+  `VoiceMinds.choose`). The shell is asked once, for every engine's
+  command, and again when what it said has gone (`VoiceMinds.shellCommand`);
+  a function or an alias can't be started and is passed over. The
+  session's folders stay out. The same order is Settings' list (so the
+  model list is the same Pi's). Claude Code, Codex and OpenCode are left as
+  they were: their command is not a wrapper that sets up a provider
+  (Claude Code's routing and Codex's and OpenCode's logins are read from
+  the session's environment and their own files), and for them the file the
+  session runs is the one exact thing known. Not measured for them.
+- **A question at startup.** Pi in RPC mode (1.9.0 and 1.10.0 alike) reads
+  no input until every extension's `session_start` handler has returned,
+  so an extension that awaits a dialog there can never be answered from
+  outside. On a stand-in package: awaited with nothing else running, Pi
+  ended with status 0 and the call said the agent stopped; awaited with
+  anything keeping Pi alive (a timer, as an open connection does), it
+  waited for ever and the call's first turn never began; awaited with a
+  `timeout`, the cancel written back was lost and Pi waited out the
+  timeout (4.9 s to first text with 3 s of it); only a question not
+  awaited by `session_start` was answered by the cancel, and the prompt
+  written at once got through. Two changes. Wortel's extension, the first
+  `session_start` handler, replaces the four dialogs on `ctx.ui` (the one
+  object every extension is given) with answers as a cancel gives
+  (`piDialogs`), so nothing is asked and `session_start` returns. And
+  `PiMind` holds the first prompt until Pi answers a `get_state` it was
+  sent at start (`PiStartGate`): the answer comes only once Pi reads input.
+  A Pi that doesn't answer in 30 s (`PiMind.startLimit`) is stopped, and
+  its turns end with "Pi didn't finish starting, so the call can't think.
+  One of its extensions may be waiting for an answer." instead of waiting
+  for ever.
+- **Pi 1.9.0.** Run whole through the real `PiMind` and `VoiceToolServer`
+  (see below), it did everything 1.10.0 does. The minimum is now 1.9.0.
+  Older was not tried.
+
+Measured 2026-12-14 on this Mac, outside the app, the real `PiMind`, tool
+server and `VoiceMinds.choose`, a throwaway agent folder holding a copy of
+this Mac's Pi login (the real `~/.pi` never touched):
+
+- **Wrapper.** A `pi` script first on a fake login shell's `PATH`
+  (`ZDOTDIR`'s `.zshrc`) that exports a variable and runs the real Pi, the
+  session's Pi being the real script behind it. Before: `choose` picked the
+  session's script, the wrapper never ran. After: `choose` picked the
+  wrapper; it ran for `--version` and for the call's Pi, whose own
+  extension saw the wrapper's variable, and the first turn was answered
+  (1.4 s to first text).
+- **A question at startup**, through the wrapper, Pi 1.10.0, before and
+  after (first text, s): awaited with a timer keeping Pi alive, no answer
+  in 40 s, then 1.6; awaited with nothing else, Pi gone (status 0), then
+  1.5; awaited with a 3 s timeout, 4.9, then 1.2; not awaited, 2.0 and
+  2.1; a `confirm` before the agent starts, 0.85 and 0.95. The extension's
+  log shows the dialogs answered `undefined` or `false` and `session_start`
+  done before the first prompt reached Pi. The watchdog and the held
+  prompt are in the unit tests (`PiStartGate`); not made to fire against a
+  real Pi, which no stand-in could keep from reading once the extension
+  declines.
+- **Pi 1.9.0** (`npm install --prefix`, never global) on that same agent
+  folder: every flag the call passes is accepted (each is in 1.9.0's
+  argument parser); Wortel's extension loads first (the call's `mcp.json`
+  named the stand-in package's server off, and that server, a listener,
+  was never contacted); first text 1.0 s; a turn with a real `check_agent`
+  call went through Pi's built-in MCP to the tool server (2.96 s to first
+  text, the tool server saw `check_agent`); an interrupt after 20 words
+  gave two turn ends and "Ready." for the next; `--list-models` as the app
+  asks it answered (17 lines, status 0); each of the five startup
+  questions above, answered. Without Wortel's extension's declining (the
+  earlier build), the same hang and the same delay happen on 1.9.0, and the cancel
+  written back answered a question not awaited by `session_start` and a
+  `confirm` there, as on 1.10.0. No process was left.
+
+Not verified: the reporter's own wrapper, package and gateway; a call in
+the app with any of this; Pi older than 1.9.0; a question an extension asks
+by another route than `ctx.ui` (a terminal it opens itself); the wrapper
+case on a Mac where the session's Pi and the login shell's differ in
+version.
 
 ## What the session is told about a call (2026-12-12)
 

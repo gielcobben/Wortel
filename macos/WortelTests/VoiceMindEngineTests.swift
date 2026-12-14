@@ -39,7 +39,7 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", chosen: nil, canRun: all), .pi)
     }
 
-    /// A chosen agent that can't run any more (Pi older than 1.10, Codex
+    /// A chosen agent that can't run any more (Pi older than 1.9, Codex
     /// on the keychain): the rule of "Same as the session".
     func testChosenAgentThatCantRunFallsBack() {
         XCTAssertEqual(VoiceMindEngine.choose(agent: "codex", chosen: .pi, canRun: { $0 != .pi }), .codex)
@@ -62,9 +62,14 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertNil(VoiceMindEngine.version(in: "command not found"))
         XCTAssertTrue(VoiceMindEngine.isNewEnough([1, 10, 0], minimum: [1, 10, 0]))
         XCTAssertTrue(VoiceMindEngine.isNewEnough([1, 11], minimum: [1, 10, 0]))
-        // Pi 1.9 has no built-in MCP, so no way to Wortel's tools.
         XCTAssertFalse(VoiceMindEngine.isNewEnough([1, 9, 9], minimum: [1, 10, 0]))
-        XCTAssertFalse(VoiceMindEngine.isNewEnough([0, 82, 1], minimum: [1, 10, 0]))
+        // Pi 1.9.0 ran a whole call (2026-12-14); 1.8 and 0.x were not tried.
+        let pi = VoiceMindEngine.pi.minimumVersion ?? []
+        XCTAssertEqual(pi, [1, 9, 0])
+        XCTAssertTrue(VoiceMindEngine.isNewEnough([1, 9, 0], minimum: pi))
+        XCTAssertTrue(VoiceMindEngine.isNewEnough([1, 10, 0], minimum: pi))
+        XCTAssertFalse(VoiceMindEngine.isNewEnough([1, 8, 9], minimum: pi))
+        XCTAssertFalse(VoiceMindEngine.isNewEnough([0, 82, 1], minimum: pi))
         XCTAssertFalse(VoiceMindEngine.isNewEnough([0, 173, 9], minimum: [0, 174, 0]))
         // OpenCode 1.x has neither `serve --stdio` nor the V2 API.
         XCTAssertEqual(VoiceMindEngine.version(in: "2.4.3\n"), [2, 4, 3])
@@ -95,7 +100,7 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertEqual(menu.map(\.title), ["Same as the session", "Claude Code", "Pi"])
         XCTAssertEqual(menu.map(\.isOn), [false, false, true])
         let note = VoiceMindModels.agentNote(engines: [.claude], chosen: .pi)
-        XCTAssertEqual(note, "Pi isn\u{2019}t here, or is older than 1.10, so a call follows the session\u{2019}s agent.")
+        XCTAssertEqual(note, "Pi isn\u{2019}t here, or is older than 1.9, so a call follows the session\u{2019}s agent.")
         XCTAssertTrue(VoiceMindModels.agentNote(engines: [.pi], chosen: .codex).contains("keychain"))
         // Nothing wrong: the plain line, which mentions no problem.
         XCTAssertFalse(VoiceMindModels.agentNote(engines: [.claude, .pi], chosen: .pi).contains("so a call follows"))

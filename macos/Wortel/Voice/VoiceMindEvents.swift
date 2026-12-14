@@ -460,3 +460,50 @@ struct VoiceMindQueue {
         return waiting.removeFirst()
     }
 }
+
+/// Whether Pi has started reading input, and what to do with a prompt
+/// meanwhile. Pi in RPC mode reads nothing until every extension's
+/// `session_start` has returned (1.9.0 and 1.10.0, 2026-12-14), and an
+/// extension that waits there for an answer keeps it from ever reading, so
+/// a prompt written at the start sits in the pipe, unread, for as long as
+/// that lasts. Held until Pi answers a probe (`VoiceMindLaunch.piReadyProbe`),
+/// and given up on when it doesn't in time.
+struct PiStartGate {
+    enum Action: Equatable {
+        /// Write it now.
+        case write(String)
+        /// It waits for Pi.
+        case hold
+        /// Pi never started: the turn ends with words to say.
+        case fail
+    }
+
+    private(set) var isReady = false
+    private(set) var hasFailed = false
+    private(set) var held: String?
+
+    mutating func prompt(_ text: String) -> Action {
+        if hasFailed { return .fail }
+        guard isReady else {
+            held = text
+            return .hold
+        }
+        return .write(text)
+    }
+
+    /// Pi answered the probe: the prompt held, if any, to write now.
+    mutating func becameReady() -> String? {
+        guard !isReady, !hasFailed else { return nil }
+        isReady = true
+        defer { held = nil }
+        return held
+    }
+
+    /// Pi didn't answer in time. True when this is what ended the wait.
+    mutating func gaveUp() -> Bool {
+        guard !isReady, !hasFailed else { return false }
+        hasFailed = true
+        held = nil
+        return true
+    }
+}

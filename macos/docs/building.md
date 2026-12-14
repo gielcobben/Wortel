@@ -118,16 +118,15 @@ every one a glob matches.
   hosts that `ssh` already set up on their next `ssh`, because the cache in
   `Resources/ghostty/bin/ghostty` is keyed by the file's checksum.
 - **`Resources/SmartTurn.mlpackage` is the voice call's model, compiled by
-  Xcode, in Debug only.** No step of its own: it is in the app target's
+  Xcode, in every configuration.** No step of its own: it is in the app target's
   sources, and Xcode's `CoreMLModelCompile` turns it into
   `Contents/Resources/SmartTurn.mlmodelc` (no generated Swift class,
   `COREML_CODEGEN_LANGUAGE: None`; compiled for macOS 15, as an ML Program
-  needs). The Release configuration leaves it out
-  (`EXCLUDED_SOURCE_FILE_NAMES`), so a release has no model and no
-  compile step for it. It is made once, outside the build, by
+  needs). Until 2026-12-14 the Release configuration left it out; the
+  voice call ships since then, and so does the model's 9 MB. It is made once, outside the build, by
   `scripts/smart-turn/` (its README says how, from which weights).
 - **FluidAudio is the voice call's second voice and its third and fourth
-  recognisers, linked in Debug only.**
+  recognisers, linked in every configuration since 2026-12-14.**
   The package (https://github.com/FluidInference/FluidAudio, Apache-2.0) is
   pinned `exactVersion: 0.18.7` (commit `a4a26795`), the first with
   `Supertonic3Manager` and the int6 voice it defaults to, and with
@@ -140,16 +139,12 @@ every one a glob matches.
   a universal Release). Linking it, even unused, made the Release app 48 MB
   larger (111,840 KB to 159,480 KB: its static archive is mostly NeMo's
   text-processing library, 62 MB a slice) and added Core ML,
-  NaturalLanguage, Accelerate and CFNetwork to what it loads. So Release
-  leaves out the package's four object files (`EXCLUDED_SOURCE_FILE_NAMES`:
-  `FluidAudio.o`, `FastClusterWrapper.o`, `MachTaskSelfWrapper.o`,
-  `LuxTtsG2pResources.o`), and the build phase "No voice call in a release"
-  deletes the `FluidAudio_*.bundle` Xcode copies in anyway. Measured after:
-  the Release app is 111,840 KB again, both slices' segments the size of
-  the baseline's, the same libraries linked, and no FluidAudio symbol or
-  bundle in it. Its sources are all `#if DEBUG`, so nothing in Release asks
-  for the symbols. When the version moves, check those four names still
-  cover what `nm` finds of it in a Release build.
+  NaturalLanguage, Accelerate and CFNetwork to what it loads. Until
+  2026-12-14 Release left out the package's four object files
+  (`EXCLUDED_SOURCE_FILE_NAMES`) and a build phase deleted the
+  `FluidAudio_*.bundle`, while the voice call was `#if DEBUG`. The call
+  ships since then (`../../docs/decisions.md`), so a release links it all
+  and carries the bundle, and pays those 48 MB.
 - **Package versions are pinned in `macos/Package.resolved`** (tracked; the
   project's own copy is generated and ignored). `release.sh` copies it into the
   generated project and builds with `-onlyUsePackageVersionsFromResolvedFile`,

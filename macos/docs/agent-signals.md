@@ -139,7 +139,7 @@ file-system event source while a call or a callback needs it
 `pendingBackgroundAgentCount` are Claude Code's own and may change; if they
 go, the callback rings at the real `done`.
 
-**Wortel's Stop hook** (Debug builds, since 2026-12-12; `AgentHooks`,
+**Wortel's Stop hook** (since 2026-12-12, every build on macOS 26 since 2026-12-14; `AgentHooks`,
 `AgentHookInbox`). Claude Code's documented signal for "the answer is
 written" is its Stop hook (https://code.claude.com/docs/en/hooks.md#stop-input),
 and the owner loosened "nothing installed into an agent" for it

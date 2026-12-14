@@ -40,11 +40,12 @@ A row that survives gets a dated line in `docs/decisions.md`.
 | Beta updates | `WortelBetaUpdates` in the app's defaults, through `Updater.getsBetaUpdates` and `setGetsBetaUpdates` | `Updater.allowedChannels(for:)`, which Sparkle asks on each check |
 | Share anonymous usage data | `TelemetrySettings.isEnabledByUser`, through `Telemetry.setReporting` | `TelemetrySettings.isEnabled` |
 
-A Debug build on macOS 26 has a third tab, Voice, holding the voice call
+On macOS 26 there is a third tab, Voice, holding the voice call
 prototype's settings (`docs/voice-call.md`). It is not held to the rules
-above: the call is a prototype that never ships, and the tab is for trying it
-different ways. Before the call could ship, each of its rows would have to be
-argued for like any other, and most would go. Its rows are in three boxes, Hearing,
+above: the tab is for trying the call different ways. Since 2026-12-14 it
+ships in betas with the call, as it is (the owner's call: testers know a
+feature may be unfinished). Before the call leaves its prototype, each of
+its rows has to be argued for like any other, and most would go. Its rows are in three boxes, Hearing,
 Speaking and Thinking (Speaking starts with the engine, and for Supertonic 3
 a row for its model's download, `VoiceModelRow`; Hearing has the same row
 under the recogniser for Nemotron's and for Parakeet's. They are the only rows in Settings

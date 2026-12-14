@@ -1,12 +1,16 @@
 # Voice call (prototype)
 
 A voice call with a session: you talk, Claude answers out loud, and anything
-that needs the code goes to the agent in the session. Debug builds only, macOS
-26 and later, behind Session ▸ Start Voice Call (⌃⌘T). Not decided for a
-release, and kept to development builds until the privacy question is
-settled (2026-12-11). The voice runs on the user's own Claude subscription
-through the `claude` command, so Wortel itself sends nothing to Anthropic;
-what the user says still goes to Anthropic, through `claude`. The first
+that needs the code goes to the agent in the session. macOS 26 and later,
+behind Session ▸ Start Voice Call (⌃⌘T). Kept to development builds until
+the privacy question was settled (2026-12-11); since 2026-12-14 it ships in
+betas and releases as it is, with no switch to turn it on: beta testers know
+a feature may be unfinished (`../../docs/decisions.md`). Debug keeps only
+the developer's tools: Record This Call ("Recording a call", below). The
+voice runs on the user's own Claude Code through the `claude` command, so
+Wortel itself sends nothing to Anthropic; what the user says still goes to
+Anthropic (or the provider their Claude Code is set to), through `claude`
+("Privacy, before it shipped", below). The first
 route, the Messages API with a key in the data folder, sent it from Wortel
 itself; it was kept as a fallback for a day and taken out (2026-12-11).
 
@@ -21,11 +25,48 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
 | Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `pause_call` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, on macOS 26 and later, in three boxes. Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The call's core | `Wortel/Voice/VoiceCallCore.swift` | Pure, tested (`VoiceCallCoreTests`): the call's phase, quiet, reply and what waits on them, as a value with its invariants. Not yet driving the call ("The call's core", below) |
 | The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a pause glyph while paused, a struck-through mic while muted), and the call's language as a pull-down with the call's menu, then the mic, pause and hang-up buttons |
+
+## Privacy, before it shipped (2026-12-14)
+
+A read-only audit of the call before its first beta, and what changed for
+it. The public account is the voice call section of `web/src/content/legal/privacy.md`
+(drafted on the branch, not published until the owner approves its words).
+
+- **What leaves the Mac, and how.** Speech is recognised on the Mac (Apple's
+  `SpeechAnalyzer`, or a downloaded Nemotron or Parakeet). What the user
+  says, and what the call reads of the session (the agent's messages, the
+  session's name and folder), goes to the mind, a `claude -p` of the
+  user's own, which sends it under their account. Wortel sends none of it,
+  and no `TelemetryEvent` is about a call (no case of it takes a `String`,
+  and none was added for the call). Scorecards, the log and Debug's
+  recordings stay on the Mac.
+- **The mind keeps the user's routing** (`VoiceMindEnvironment`). It used
+  to lose every `ANTHROPIC_` and `CLAUDE_CODE_` variable, so a Bedrock,
+  Vertex or proxy user's words went to Anthropic's consumer service, and
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` was dropped. Now routing,
+  credentials and opt-outs pass, from Wortel's environment and from the
+  `env` block of Claude Code's user settings (read for those names alone,
+  as `--setting-sources ""` drops the block), and what ties the mind to a
+  session is still dropped. Open: a variable a `.zshrc` exports never
+  reaches Wortel's own environment, so it isn't seen; reading it from the
+  session's running agent (`KERN_PROCARGS2`, as `ProcessTable.sessionTag`
+  reads `WORTEL_SESSION_ID`) is the next step. Whether `--setting-sources
+  ""` also drops managed (policy) settings was not checked.
+- **No typing into a prompt.** `ask_agent` and `draft_for_agent` type
+  nothing while the agent waits on the user, judged by the program's own
+  state (its OSC 7501 block, how its last turn ended), not the sidebar's
+  dot, which showing the session clears; and nothing into an agent that
+  can report and doesn't (`VoiceText.mayType`, `SessionManager.waitsOnUser`).
+- **No Hugging Face token** goes with a model download: Wortel's process
+  forgets `HF_TOKEN` and its two other names at launch (`main.swift`),
+  which FluidAudio's `HFClient` would send as a Bearer header.
+- **Recordings** (Debug's Record This Call) are swept at launch as well as
+  at a call's start, and a ring's failure is logged as private.
 
 ## Muted and paused (2026-12-13)
 
@@ -826,7 +867,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   (`VoiceText.ClaudeActivity.ended`, `heldAnswerState`) and give its last
   message. The voice is told the moment it answers, once: from the
   transcript (`VoiceCall.answeredInTranscript`, heard by
-  `VoiceTranscriptWatch`) and, in a Debug build, sooner from Claude Code's
+  `VoiceTranscriptWatch`) and, on macOS 26, sooner from Claude Code's
   Stop hook (`VoiceCall.answeredByHook`), whichever comes first.
 - Timing, once a turn, to the `voice-call` log category ("timing:" lines): gate
   to first words, how far the recogniser runs behind the audio (what was fed
@@ -1978,7 +2019,7 @@ runs the old way were identical too).
 
 ## Supertonic 3, a second voice (2026-12-12)
 
-A second engine, Debug only like the call: Supertone's Supertonic 3, run
+A second engine: Supertone's Supertonic 3, run
 on the Neural Engine through FluidAudio (`Wortel/Voice/VoiceSupertonic.swift`,
 the choice in `VoiceSpeaking.swift`). It sounded best of the voices tried
 in Dutch and well in English. Apple's voice stays the default and needs
@@ -2129,20 +2170,21 @@ no sound is made by Apple's voice instead, and the log says
 `voice: supertonic-3 couldn't make a piece (failed)` (or `timed out`,
 `no sound`, `not loaded`). The call never goes quiet over the model.
 
-**Release.** Not in it: the package is compiled but not linked, and its
-resource bundle is removed (`docs/building.md`). A release's size, linked
-libraries and symbols were checked against one without it.
+**Release.** Linked, as in Debug, since 2026-12-14, with its resource
+bundle. Until then a release compiled the package but didn't link it and
+removed the bundle (`docs/building.md`); linked, it adds about 48 MB to a
+universal binary (measured 2026-12-12).
 
 **Licences.** This is diligence, not legal advice.
 - FluidAudio is Apache-2.0: a copy of the licence and its notices with
-  what is distributed. It is linked into Debug builds only, which Wortel
-  doesn't distribute; it is credited in `THIRD-PARTY-NOTICES.md` all the
-  same. Linked with it in Debug: fastcluster (BSD-2-Clause), FluidAudio's
+  what is distributed. Every build links it since 2026-12-14, a release
+  included, and `THIRD-PARTY-NOTICES.md` carries the licence and the
+  credits, which travel in the app's `Contents/Resources`. Linked with it: fastcluster (BSD-2-Clause), FluidAudio's
   `text-processing-rs` (Apache-2.0, with Apache-2.0 and MIT parts), and a
   resource bundle of LuxTTS pronunciation data from espeak-ng
   (GPL-3.0-or-later) and word keys from FrequencyWords (CC-BY-SA-4.0),
-  which Wortel doesn't use. Wortel is GPL-3.0, so it can carry them; Release
-  carries none of it.
+  which Wortel doesn't use. Wortel is GPL-3.0, so it can carry them, and a
+  release does.
 - The weights are Supertone's, under BigScience OpenRAIL-M (2022-08-18),
   converted by FluidInference. Wortel doesn't ship them: the person's Mac
   fetches them from Hugging Face when they choose the voice. Paragraph 4
@@ -2160,7 +2202,10 @@ libraries and symbols were checked against one without it.
 
 To judge the turn rules on real turns, and Smart Turn after them (the
 plan's step 6), the owner can record a call and replay it through the
-real gate and turn end. Debug builds only, as the call is.
+real gate and turn end. Debug builds only, though the call itself ships
+(2026-12-14): it is a developer's tool, and a release has no Record This
+Call item to start one. Old recordings are swept at launch as well as at
+a call's start, so a Mac that stops calling still loses them on time.
 
 - **Turned on by hand, for one call.** Record This Call, with a
   checkmark, in the menu bar item's call section
@@ -2520,7 +2565,7 @@ change made things worse.
 At a call's end, one line of counts and times (`VoiceScorecard`): in the
 `voice-call` log (`scorecard: {…}`) and appended to
 `voice-scorecards.jsonl` in the data folder, one JSON object a line.
-Debug only, as the call is; never sent anywhere. It is counted from the
+Kept on this Mac, never sent anywhere. It is counted from the
 call's own marks (`VoiceListener.onMark`: the lines a recording's events
 file holds, with or without a recording), so a count means the same as in
 the events. Written once, on the main loop's turn after the end, so the
@@ -3034,8 +3079,8 @@ with misheard names in it, and the answer came back as a table for someone
 who was in the kitchen. Two things now say so.
 
 - **The skill** (`AgentSkill`, `Resources/wortel-skill.md`) is the context
-  Wortel gives every agent: its description is in every conversation. A
-  Debug build adds a section to it, `Resources/wortel-skill-voice.md`,
+  Wortel gives every agent: its description is in every conversation.
+  Wortel adds a section to it, `Resources/wortel-skill-voice.md`,
   "When a voice call drives this session", and a clause to the description
   so the agent reads the section when a message says it comes from the
   voice call (`AgentSkill.withVoiceCall`, `voiceCallTrigger`). The section
@@ -3045,9 +3090,9 @@ who was in the kitchen. Two things now say so.
   that stands alone and starts with what matters, sayable aloud; a
   question is one thing with its choices named; a terminal prompt waits
   for the keyboard; answer first and keep working; an app restart ends the
-  call; write to the person, not the voice. A release leaves the file out
-  (`EXCLUDED_SOURCE_FILE_NAMES`) and installs the skill as it was, so on a
-  Mac where both run, whichever launched last has written its own.
+  call; write to the person, not the voice. Until 2026-12-14 a release
+  left the file out and installed the skill without it; every build now
+  installs the same skill.
 - **The voice starts what it sends with "From the voice call:"**
   (`VoiceBrain.tools`, the description of `ask_agent`), and writes a
   name it is unsure of as heard, saying so. It did this by itself in most
@@ -3159,12 +3204,11 @@ long, and often wanted the last word.
 The pause rule ends a turn on how long the user has been quiet and how
 their last words look. Smart Turn v3.2 (Daily's, for Pipecat) hears from
 the sound itself, its rhythm and its pitch, whether the user has finished,
-in 23 languages including English and Dutch. It is in the Debug app as a
+in 23 languages including English and Dutch. It is in the app as a
 Core ML model, `Contents/Resources/SmartTurn.mlmodelc` (9 MB, from
 `Resources/SmartTurn.mlpackage`; how it was made and checked:
 `scripts/smart-turn/README.md`), and runs on the Mac: nothing is fetched,
-nothing leaves. A release doesn't carry it (`project.yml` leaves it out of
-the Release configuration).
+nothing leaves. A release carries it too since 2026-12-14.
 
 **It only watches, and may hold one kind of turn open, and since
 2026-12-13 make a pause it is sure of longer** ("Smart Turn decides the
@@ -4139,7 +4183,7 @@ NVIDIA's Nemotron-Labs-Unified-ASR 0.6B, through FluidAudio's
 the same seam as Apple's two ("Hearing", above). It hears 25 languages,
 Dutch among them, with one model (`VoiceText.nemotronLanguages`), streams
 a guess about every 0.2 s, and in the research never rewrote a word it had
-given (0 of 859 guesses). Debug only, as the call is.
+given (0 of 859 guesses).
 
 **How a final is made.** It has no finals of its own and nothing like
 Apple's `finalize(through:)`. A loop on main (`NemotronRecogniser.run`)
@@ -5035,7 +5079,7 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   the same one-at-a-time rule. No timer, and nothing read until a write.
   It ends with the call or the callback. It reads the same undocumented
   `turn_duration` line, as a fallback only.
-- **Claude Code's Stop hook** (Debug builds, 2026-12-12; `AgentHooks`,
+- **Claude Code's Stop hook** (2026-12-12, every build on macOS 26 since 2026-12-14; `AgentHooks`,
   `AgentHookInbox`, `docs/agent-signals.md`): the signal meant for this
   moment, for a Claude Code started in a shell opened since the build that
   installs it. Each `Stop` (the answer written, background work or not, a

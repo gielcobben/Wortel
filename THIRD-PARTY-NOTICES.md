@@ -27,10 +27,10 @@ and `spm.ref` for Ghostty. When a pin changes, check this file.
 | [SwiftTreeSitter and tree-sitter](#swifttreesitter-and-tree-sitter) | BSD-3-Clause, MIT | Diff syntax highlighting |
 | [tree-sitter grammars](#tree-sitter-grammars) | MIT | Diff syntax highlighting; four scanners vendored in `macos/Grammars` |
 | [herdr](#herdr) | Apache-2.0 | Two word lists in `macos/Wortel/Git/GitWorktree.swift` |
-| [Smart Turn](#smart-turn) | BSD-2-Clause, with Whisper's MIT | The voice call's model, `macos/Resources/SmartTurn.mlpackage`: Debug builds only, not in a release |
-| [FluidAudio and Supertonic 3](#fluidaudio-and-supertonic-3) | Apache-2.0, with BSD-2-Clause parts; the weights OpenRAIL-M | The voice call's second voice: linked into Debug builds only, not in a release; the weights are downloaded on demand, not shipped |
-| [Nemotron](#nemotron) | OpenMDW-1.1 (the weights) | The voice call's third recogniser, through FluidAudio: Debug builds only; the weights are downloaded on demand, not shipped |
-| [Parakeet](#parakeet) | CC-BY-4.0 (the weights) | The voice call's fourth recogniser, through FluidAudio: Debug builds only; the weights are downloaded on demand, not shipped |
+| [Smart Turn](#smart-turn) | BSD-2-Clause, with Whisper's MIT | The voice call's model, `macos/Resources/SmartTurn.mlpackage`, in every build since 2026-12-14 |
+| [FluidAudio and Supertonic 3](#fluidaudio-and-supertonic-3) | Apache-2.0, with BSD-2-Clause parts; the weights OpenRAIL-M | The voice call's second voice: linked into every build since 2026-12-14; the weights are downloaded on demand, not shipped |
+| [Nemotron](#nemotron) | OpenMDW-1.1 (the weights) | The voice call's third recogniser, through FluidAudio; the weights are downloaded on demand, not shipped |
+| [Parakeet](#parakeet) | CC-BY-4.0 (the weights) | The voice call's fourth recogniser, through FluidAudio; the weights are downloaded on demand, not shipped |
 | [Photos on the website](#photos-on-the-website) | Unsplash License | `web/public/img`, not in the app |
 
 Full texts of the longer licences are at the end: [Apache License 2.0](#apache-license-20),
@@ -2335,7 +2335,7 @@ Wortel uses the two lists unchanged.
 
 ## Smart Turn
 
-The voice call (a Debug build's feature, not in a release) hears whether the
+The voice call (macOS 26 and later) hears whether the
 user has finished speaking with Smart Turn v3.2, by Daily for the Pipecat
 project: the code from https://github.com/pipecat-ai/smart-turn (commit
 `4e12f2bbef04e47c348836f57100885f6973a5ae`) and the weights from
@@ -2345,7 +2345,7 @@ The model was converted to Core ML by Wortel: rebuilt in PyTorch with those
 weights, a log-mel front end added, and its weights palettised to 8 bits
 (`macos/scripts/smart-turn/`, whose README says how). It is
 `macos/Resources/SmartTurn.mlpackage` in the repository and
-`Wortel.app/Contents/Resources/SmartTurn.mlmodelc` in a Debug build.
+`Wortel.app/Contents/Resources/SmartTurn.mlmodelc` in the app.
 
 ```text
 BSD 2-Clause License
@@ -2404,19 +2404,20 @@ SOFTWARE.
 
 ## FluidAudio and Supertonic 3
 
-The voice call (a Debug build's feature, not in a release) can speak with
+The voice call (macOS 26 and later) can speak with
 Supertone's Supertonic 3, run through FluidAudio by FluidInference
 (https://github.com/FluidInference/FluidAudio, version 0.18.7, commit
 `a4a2679591e9c9c2fa73c417f60c5cdc1930bdfb`), under the Apache License 2.0
 (full text [below](#apache-license-20)). FluidAudio publishes no NOTICE file
-of its own. A Debug build links it with the parts it brings: fastcluster
+of its own. Every build links it with the parts it brings: fastcluster
 (BSD-2-Clause, below), FluidInference's `text-processing-rs` v0.3.4
 (Apache-2.0, with Apache-2.0 and MIT parts; its prebuilt
 `NemoTextProcessing.xcframework`, which neither the voice nor Nemotron
 calls) and a resource bundle of LuxTTS
 pronunciation data, which Wortel doesn't use and FluidAudio lists as derived
-from eSpeak NG (GPL-3.0-or-later) and FrequencyWords (CC-BY-SA-4.0). A
-release links none of it and carries no bundle (`macos/docs/building.md`).
+from eSpeak NG (GPL-3.0-or-later) and FrequencyWords (CC-BY-SA-4.0). Until
+2026-12-14 a release linked none of it and carried no bundle; since then it
+carries all of it, as a Debug build does.
 
 ```text
 Copyright:
@@ -2460,7 +2461,7 @@ restrictions. Supertone claims no rights in what is said with it.
 
 ## Nemotron
 
-The voice call (a Debug build's feature, not in a release) can hear with
+The voice call (macOS 26 and later) can hear with
 NVIDIA's Nemotron-Labs-Unified-ASR 0.6B
 (https://huggingface.co/nvidia/nemotron-labs-unified-asr-0.6b), Copyright
 (c) 2026 NVIDIA Corporation & Affiliates, run through FluidAudio (above) from
@@ -2478,7 +2479,7 @@ https://huggingface.co/FluidInference/nemotron-labs-unified-asr-0.6b-coreml/blob
 
 ## Parakeet
 
-The voice call (a Debug build's feature, not in a release) can hear with
+The voice call (macOS 26 and later) can hear with
 NVIDIA's Parakeet TDT 0.6B v3
 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), by NVIDIA
 Corporation, run through FluidAudio (above) from FluidInference's Core ML

@@ -397,10 +397,10 @@ While marking up, the keyboard is in the note. ⌘R, ⌘L and ⌘+ still reach t
 page, and going anywhere else with them ends mark-up and drops the note. So
 does switching a file between Diff, Source and Rendered.
 
-## A voice call (Debug builds)
+## A voice call
 
-The voice call is a prototype in Debug builds on macOS 26 and later
-(`docs/voice-call.md`). Its keys are in the Session menu and work with Wortel
+The voice call is a prototype on macOS 26 and later, in betas since
+2026-12-14 (`docs/voice-call.md`). Its keys are in the Session menu and work with Wortel
 in front.
 
 | Action | Shortcut | Same as |

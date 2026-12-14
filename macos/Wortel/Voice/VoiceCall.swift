@@ -97,7 +97,7 @@ final class VoiceCall {
     /// Paused, muted, or neither: the word the card and the menu bar show.
     var quiet: VoiceText.Quiet? { state == .ended ? nil : VoiceText.quietLook(muted: muted, paused: paused) }
     /// The wake phrase, as the title bar's tooltip names it: the agent's
-    /// in a Pi, Codex or OpenCode session (`VoiceText.wakeCall`).
+    /// in a Pi, Codex, OpenCode or Gemini CLI session (`VoiceText.wakeCall`).
     var wakeCall: String { VoiceText.wakeCall(agent: wakeAgent) }
     /// The agent whose name wakes the call besides Claude's: the session's,
     /// running or asleep. Read each time it is needed, so a paused card

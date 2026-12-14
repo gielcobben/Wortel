@@ -1,6 +1,7 @@
 import Foundation
 
-/// The agent a voice call's mind runs on: Claude Code, Pi, Codex or OpenCode, each
+/// The agent a voice call's mind runs on: Claude Code, Pi, Codex, OpenCode or
+/// Gemini CLI, each
 /// headless, with Wortel's tools and nothing of the user's work set up
 /// (`VoiceMind`, `docs/voice-call.md`, "The mind runs on the session's
 /// agent"). Foundation only, so `VoiceMindEngineTests` can hold it: which
@@ -14,12 +15,13 @@ import Foundation
 /// model for each agent in one menu.
 enum VoiceMindEngine: String, CaseIterable, Sendable {
     // The agent's command, as `Session.runningAgent` names it.
-    case claude, pi, codex, opencode
+    case claude, pi, codex, opencode, gemini
 
     /// Tried in this order when the session's own agent can't be the mind
     /// (another agent, none, or one not installed here). OpenCode, added
-    /// last (2026-12-14), comes last, so no one's call moved.
-    static let order: [VoiceMindEngine] = [.claude, .pi, .codex, .opencode]
+    /// last (2026-12-14), and Gemini CLI after it (the same day), so no one's
+    /// call moved.
+    static let order: [VoiceMindEngine] = [.claude, .pi, .codex, .opencode, .gemini]
 
     var name: String {
         switch self {
@@ -27,10 +29,17 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         case .pi: "Pi"
         case .codex: "Codex"
         case .opencode: "OpenCode"
+        case .gemini: "Gemini CLI"
         }
     }
 
     var command: String { rawValue }
+
+    /// Whether the engine's stream says what a tool call's input is. Gemini
+    /// CLI's doesn't (its `tool_call` update has a title with the arguments
+    /// cut short, no more), so an acting call is matched to the wanted
+    /// turn's block by its tool alone (`VoiceBrain.turnOf`).
+    var knowsToolInput: Bool { self != .gemini }
 
     /// The oldest version that can be a mind, nil for any. Pi 1.9.0 is the
     /// oldest tried: a whole call ran on it (every flag, Wortel's extension
@@ -40,13 +49,15 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     /// (`dist/extensions/mcp`); an older Pi was not tried. Codex is held to the version the app-server's protocol was
     /// read from and tried with (0.174.0, 2026-12-14), OpenCode to the V2
     /// whose server (`opencode serve --stdio`) and API were read and tried
-    /// (2.4.3, 2026-12-14); the 1.x line has neither.
+    /// (2.4.3, 2026-12-14); the 1.x line has neither. Gemini CLI to the one
+    /// whose `--acp` was read and tried (0.73.0, 2026-12-14).
     var minimumVersion: [Int]? {
         switch self {
         case .claude: nil
         case .pi: [1, 9, 0]
         case .codex: [0, 174, 0]
         case .opencode: [2, 4, 3]
+        case .gemini: [0, 73, 0]
         }
     }
 
@@ -59,7 +70,11 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     /// The wrapper reaches the same Pi. Not the others, which took no such
     /// report and whose mind is made from their own files and the
     /// session's environment (`VoiceMindEnvironment`), so the file the
-    /// session runs, the one exact thing known of it, stays first.
+    /// session runs, the one exact thing known of it, stays first. Gemini
+    /// CLI is one of them: its setup is its settings file and the routing in
+    /// the user's shell (`VoiceMindEnvironment.gemini`), neither of which
+    /// a wrapper in front of `gemini` is needed to read, and no one has
+    /// reported such a wrapper.
     var prefersLoginShell: Bool { self == .pi }
 
     /// Where a call looks for this engine's command, in order: the login
@@ -93,19 +108,27 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         case .pi: "Pi isn\u{2019}t here, or is older than 1.9"
         case .codex: "Codex isn\u{2019}t here, is older than 0.174, or keeps its sign-in in the keychain"
         case .opencode: "OpenCode isn\u{2019}t here, is older than 2.4.3, or isn\u{2019}t signed in"
+        case .gemini: "Gemini CLI isn\u{2019}t here, is older than 0.73, or isn\u{2019}t signed in"
         }
     }
 
+    /// The engines' names as a sentence lists them, in `order`: "Claude Code,
+    /// Pi and Codex", with `last` before the final one ("and", "or").
+    static func nameList(excluding excluded: VoiceMindEngine? = nil, last: String) -> String {
+        let names = order.filter { $0 != excluded }.map(\.name)
+        return names.dropLast().joined(separator: ", ") + " \(last) " + (names.last ?? "")
+    }
+
     /// What the card says when no engine can run.
-    static let noneMessage = "A call needs Claude Code, Pi, Codex or OpenCode installed. Install one, then call again."
+    static var noneMessage: String {
+        "A call needs \(nameList(last: "or")) installed. Install one, then call again."
+    }
 
     /// What the card says when none can run and one that is here couldn't
     /// sign in (Codex, `VoiceMindLaunch.codexSignIn`; OpenCode,
-    /// `openCodeSignedOutMessage`): why first, then the others.
+    /// `openCodeSignedOutMessage`, Gemini CLI's): why first, then the others.
     static func noneMessage(cant engine: VoiceMindEngine, because reason: String) -> String {
-        let others = order.filter { $0 != engine }.map(\.name)
-        let list = others.dropLast().joined(separator: ", ") + " or " + (others.last ?? "")
-        return "\(reason) A call needs \(list) then. Install one, then call again."
+        "\(reason) A call needs \(nameList(excluding: engine, last: "or")) then. Install one, then call again."
     }
 
     /// The package a script-run agent's file lives in, once its links are
@@ -116,6 +139,7 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         case .pi: "pi-coding-agent"
         case .codex: "@openai/codex"
         case .opencode: "@opencode/cli"
+        case .gemini: "@google/gemini-cli"
         }
     }
 
@@ -293,6 +317,20 @@ enum VoiceMindModels {
         return models
     }
 
+    /// Gemini CLI's models from `session/new`'s `models.availableModels`:
+    /// each by its id and name, as `-m` takes the id. Its own `auto` is
+    /// among them, the default of a Gemini CLI whose settings name no model.
+    static func gemini(fromAvailable list: [[String: Any]]) -> [VoiceMindModel] {
+        var models: [VoiceMindModel] = []
+        var seen = Set<String>()
+        for item in list {
+            guard let id = item["modelId"] as? String, isModelID(id), seen.insert(id).inserted else { continue }
+            let name = (item["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? id
+            models.append(VoiceMindModel(id: id, name: name))
+        }
+        return models
+    }
+
     /// Codex's models from the app-server's `model/list` result: those it
     /// doesn't hide from its own picker, by their display name.
     static func codex(fromList result: [String: Any]) -> [VoiceMindModel] {
@@ -339,11 +377,11 @@ enum VoiceMindModels {
     /// for the agents here.
     static func agentNote(engines: [VoiceMindEngine]?, chosen: VoiceMindEngine?) -> String {
         guard let engines else { return "Which agent thinks for a call." }
-        if engines.isEmpty { return "No agent here can think for a call. Install Claude Code, Pi, Codex or OpenCode." }
+        if engines.isEmpty { return "No agent here can think for a call. Install \(VoiceMindEngine.nameList(last: "or"))." }
         if let chosen, !engines.contains(chosen) {
             return "\(chosen.unavailableReason), so a call follows the session\u{2019}s agent."
         }
-        return "With Same as the session, a call uses the session\u{2019}s agent, else the first of Claude Code, Pi, Codex and OpenCode here."
+        return "With Same as the session, a call uses the session\u{2019}s agent, else the first of \(VoiceMindEngine.nameList(last: "and")) here."
     }
 
     /// The Model menu: the chosen agent's models, its default first. With
@@ -412,6 +450,14 @@ enum VoiceMindModels {
               let model = (object["defaultModel"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) else { return nil }
         guard let provider = (object["defaultProvider"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) else { return model }
         return "\(provider)/\(model)"
+    }
+
+    /// Gemini CLI's default model from its `settings.json`: `model.name`.
+    /// Nil when it names none, or not an id (then Gemini CLI's own `auto`).
+    static func geminiDefault(settings: Data?) -> String? {
+        guard let settings, let object = try? JSONSerialization.jsonObject(with: settings) as? [String: Any],
+              let name = (object["model"] as? [String: Any])?["name"] as? String, isModelID(name) else { return nil }
+        return name
     }
 
     /// Claude Code's default model from its settings files, the last that
@@ -948,6 +994,152 @@ enum VoiceMindLaunch {
     /// The traces in `data`: none when there is no file or it can't be read.
     static func openCodeTraces(in data: Data?) -> [OpenCodeTrace] {
         data.flatMap { try? JSONDecoder().decode([OpenCodeTrace].self, from: $0) } ?? []
+    }
+
+    // MARK: Gemini CLI (2026-12-14)
+
+    /// `gemini --acp`: the Agent Client Protocol, JSON-RPC a line each way
+    /// over stdio, one process for the call, ended by closing its stdin
+    /// (measured with 0.73.0: its child goes with it). No extensions
+    /// (`-e none`), and every tool call approved without asking
+    /// (`--approval-mode yolo`: a question nobody sees would hold the turn
+    /// for ever), though the only tools it has are Wortel's
+    /// (`geminiSettings`). `-m` only when a model is set, else Gemini CLI's
+    /// own default (`auto`, unless the user's settings name one). The
+    /// tool server's token is in `session/new` (`geminiSession`), on stdin,
+    /// never on a command line.
+    static func gemini(model: String?) -> [String] {
+        var arguments = ["--acp", "-e", "none", "--approval-mode", "yolo"]
+        if let model { arguments += ["-m", model] }
+        return arguments
+    }
+
+    static let geminiSettingsName = "settings.json"
+    static let geminiPromptName = "system.md"
+    static let geminiSignedOutMessage = "Gemini CLI isn\u{2019}t signed in."
+
+    /// A context file's name nothing has, so no `GEMINI.md` of a folder
+    /// above the call's is read.
+    private static let geminiNoContextFile = "WORTEL-NO-CONTEXT-FILE.md"
+
+    /// What Gemini CLI calls Wortel's tool: `mcp_<server>_<tool>`
+    /// (`geminiToolName`). Its `tools.core` lists exactly these: with a
+    /// wildcard the tools were shown to the model and every call refused
+    /// (measured 2026-12-14, 0.73.0).
+    static func geminiToolName(_ tool: String) -> String { "mcp_\(serverName)_\(tool)" }
+
+    /// Wortel's tool a Gemini CLI tool call is for, from its call id
+    /// (`mcp_wortel_check_agent__call_17784200289137505106`); nil for any
+    /// other tool.
+    static func geminiTool(callID: String) -> String? {
+        let prefix = geminiToolName("")
+        guard callID.hasPrefix(prefix), let end = callID.range(of: "__call_") else { return nil }
+        let name = String(callID[callID.index(callID.startIndex, offsetBy: prefix.count)..<end.lowerBound])
+        return name.isEmpty ? nil : name
+    }
+
+    /// How a call signs in, the user's own choice (`security.auth.selectedType`
+    /// of their settings), else what Gemini CLI itself reads from the
+    /// environment (`getAuthTypeFromEnv`, read from 0.73.0). Nil for neither.
+    static func geminiAuthType(settings: Data?, environment: [String: String]) -> String? {
+        let object = settings.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        if let chosen = (((object?["security"] as? [String: Any])?["auth"] as? [String: Any])?["selectedType"] as? String),
+           !chosen.isEmpty { return chosen }
+        func set(_ name: String) -> Bool { !(environment[name] ?? "").isEmpty }
+        if environment["GOOGLE_GENAI_USE_GCA"] == "true" { return "oauth-personal" }
+        if environment["GOOGLE_GENAI_USE_VERTEXAI"] == "true" { return "vertex-ai" }
+        if set("GOOGLE_GEMINI_BASE_URL") { return "gateway" }
+        if set("GEMINI_API_KEY") { return "gemini-api-key" }
+        if environment["CLOUD_SHELL"] == "true" || environment["GEMINI_CLI_USE_COMPUTE_ADC"] == "true" {
+            return "compute-default-credentials"
+        }
+        return nil
+    }
+
+    /// Whether the sign-in `authType` names is there for a call to use: an
+    /// API key in `environment` (`GEMINI_API_KEY`), Google's cloud sign-in
+    /// (`oauth_creds.json`, `hasCredentials`), Vertex AI's key or project
+    /// and location, a gateway's address, or the machine's own
+    /// credentials. Nothing of the key is read here, only that it is set.
+    /// A key typed into Gemini CLI's own sign-in dialog is kept by it in the
+    /// keychain: not seen here, so such a Gemini CLI isn't offered.
+    static func geminiSignedIn(authType: String?, environment: [String: String], hasCredentials: Bool) -> Bool {
+        func set(_ name: String) -> Bool { !(environment[name] ?? "").isEmpty }
+        switch authType {
+        case "gemini-api-key": return set("GEMINI_API_KEY")
+        case "oauth-personal": return hasCredentials
+        case "vertex-ai":
+            return set("GOOGLE_API_KEY") || ((set("GOOGLE_CLOUD_PROJECT") || set("GOOGLE_CLOUD_PROJECT_ID")) && set("GOOGLE_CLOUD_LOCATION"))
+        case "gateway": return set("GOOGLE_GEMINI_BASE_URL")
+        case "compute-default-credentials": return true
+        default: return false
+        }
+    }
+
+    /// The call's `settings.json` (in its own `.gemini`, `GEMINI_CLI_HOME`):
+    /// nothing of the user's but how it signs in (`authType`) and the model
+    /// their settings name, and everything Gemini CLI would otherwise
+    /// load or send turned off, each measured against 0.73.0 on
+    /// 2026-12-14: usage statistics (it connected to play.googleapis.com by
+    /// default), telemetry, checkpoints, updates, the context file and the
+    /// directory tree, every MCP server but Wortel's, hooks, skills, the
+    /// to-do tool, agents, memory, and the trust question for a folder.
+    /// `tools.core` is Wortel's tools and nothing else. Thinking is low,
+    /// as Claude Code's `--effort low` is (`geminiThinking`).
+    static func geminiSettings(user: Data?, tools: [String], authType: String?) -> Data {
+        var auth: [String: Any] = [:]
+        if let authType { auth["selectedType"] = authType }
+        var settings: [String: Any] = [
+            "privacy": ["usageStatisticsEnabled": false],
+            "telemetry": ["enabled": false],
+            "general": ["checkpointing": ["enabled": false], "enableAutoUpdate": false],
+            "context": ["fileName": geminiNoContextFile, "memoryBoundaryMarkers": [] as [String],
+                        "includeDirectoryTree": false] as [String: Any],
+            "mcp": ["allowed": [serverName]],
+            "hooksConfig": ["enabled": false],
+            "skills": ["enabled": false],
+            "useWriteTodos": false,
+            "experimental": ["enableAgents": false, "autoMemory": false],
+            "security": ["folderTrust": ["enabled": false], "auth": auth] as [String: Any],
+            "tools": ["core": tools.map(geminiToolName)],
+            "modelConfigs": ["overrides": geminiThinking],
+        ]
+        if let model = VoiceMindModels.geminiDefault(settings: user) { settings["model"] = ["name": model] }
+        return (try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    /// Low thinking, for every model Gemini CLI offers: its own names for
+    /// the two families of chat settings (`chat-base-3`, which the Gemini 3
+    /// models and `auto`'s extend, and `chat-base-2.5`), which an override
+    /// matches the way it matches a model's own name. Thoughts are not
+    /// asked for. Measured with 0.73.0: a turn's first words came after 3.0
+    /// to 3.9 s on `gemini-3.8-flash` and after 1.4 to 1.8 s with it, and
+    /// the thought tokens were gone from its usage. The 2.5 family can't
+    /// switch thinking off (128 is the least `gemini-2.5-pro` takes), and
+    /// the key tried here was refused it ("no longer available to new
+    /// users"), so that one was not tried.
+    static let geminiThinking: [[String: Any]] = [
+        ["match": ["model": "chat-base-3"],
+         "modelConfig": ["generateContentConfig": ["thinkingConfig": ["thinkingLevel": "LOW", "includeThoughts": false]]]],
+        ["match": ["model": "chat-base-2.5"],
+         "modelConfig": ["generateContentConfig": ["thinkingConfig": ["thinkingBudget": 128, "includeThoughts": false]]]],
+    ]
+
+    static let geminiInitialize: [String: Any] = ["protocolVersion": 1, "clientCapabilities": [:] as [String: Any]]
+
+    /// `session/new`: the call's folder, and Wortel's tool server as the only
+    /// MCP server, its token in a header, as ACP carries them.
+    static func geminiSession(folder: String, url: String, token: String?) -> [String: Any] {
+        guard let token else { return ["cwd": folder, "mcpServers": [] as [Any]] }
+        return ["cwd": folder, "mcpServers": [[
+            "type": "http", "name": serverName, "url": url,
+            "headers": [["name": "Authorization", "value": "Bearer \(token)"]],
+        ] as [String: Any]]]
+    }
+
+    /// `session/prompt` for one turn.
+    static func geminiPrompt(session: String, text: String) -> [String: Any] {
+        ["sessionId": session, "prompt": [["type": "text", "text": text]]]
     }
 
     // MARK: Files

@@ -120,6 +120,25 @@ final class VoiceMindEventsTests: XCTestCase {
     data: {"type":"session.execution.failed","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.","status":429}}}
     """#
 
+    /// Gemini CLI 0.73.0's `--acp`, 2026-12-14: a turn with a tool call (the
+    /// words before it, its `tool_call` with a title and no input, its
+    /// result, the words after), a stopped one, and a refused one. Thoughts,
+    /// usage and the command list cut to what is read.
+    static let gemini = #"""
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"memory","description":"Manage memory."}]}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"**Executing external tool call**\nI am preparing"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"I will check the agent for you right now."}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"usage_update","used":307,"size":1048576}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"tool_call","toolCallId":"mcp_wortel_check_agent__call_5425803771631777912","status":"in_progress","title":"check_agent (wortel MCP Server)","content":[],"locations":[],"kind":"other"}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"tool_call_update","toolCallId":"mcp_wortel_check_agent__call_5425803771631777912","status":"completed","content":[{"type":"content","content":{"type":"text","text":"Pi is idle."}}]}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"It says that Pi is idle and all 212"}}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" tests pass."}}}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":895,"outputTokens":49,"thoughtTokens":354,"totalTokens":944}}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"006a3ffd","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"One, two, three, four, five,"}}}}
+{"jsonrpc":"2.0","id":4,"result":{"stopReason":"cancelled"}}
+{"jsonrpc":"2.0","id":5,"error":{"code":500,"message":"This model models/gemini-2.5-pro is no longer available to new users."}}
+"""#
+
     /// A reply, then two turns stopped before a word.
     static let openCodeStopped = #"""
     data: {"type":"session.text.delta","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","assistantMessageID":"msg_2761604ee001BcnjwXxU8taoy7","ordinal":0,"delta":"Rivers carve paths through the earth, nourish life along their banks, and carry stories to the sea."}}
@@ -376,6 +395,61 @@ final class VoiceMindEventsTests: XCTestCase {
         XCTAssertEqual(voiceToolName("mcp__wortel__ask_agent"), "ask_agent")
         XCTAssertEqual(voiceToolName("ask_agent"), "ask_agent")
         XCTAssertEqual(voiceToolName("mcp__other__ask_agent"), "mcp__other__ask_agent")
+    }
+
+    // MARK: Gemini CLI
+
+    /// The words as they come, Wortel's tool by its own name with no id and
+    /// no input (Gemini CLI's stream has neither), a space between the
+    /// block before the tool and the one after, and each prompt's response
+    /// as the turn's end: done, stopped, or failed with its reason. Another
+    /// conversation's updates, thoughts and usage are nothing.
+    func testGeminiTurnsFromRecordedOutput() {
+        var parser = GeminiACPParser()
+        parser.session = "006a3ffd"
+        var events: [VoiceMindEvent] = []
+        let all = objects(Self.gemini)
+        // The three turns' updates and ends: prompt ids 3, 4 and 5, each sent
+        // before its updates come, as the call does.
+        let ends = all.indices.filter { all[$0]["id"] != nil }
+        var start = 0
+        for (index, id) in zip(ends, [3, 4, 5]) {
+            parser.promptSent(id: id)
+            for object in all[start...index] { events += parser.parse(object) }
+            start = index + 1
+        }
+    }
+
+    /// A response that isn't the prompt's (`session/new`'s), a session that
+    /// isn't the call's, and a tool of Gemini CLI's own are nothing, and a
+    /// turn that stopped for another reason says so.
+    func testGeminiLeavesOutWhatIsNotTheTurns() {
+        var parser = GeminiACPParser()
+        parser.session = "a"
+        parser.promptSent(id: 7)
+        func line(_ json: String) -> [VoiceMindEvent] {
+            parser.parse(try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any])
+        }
+        XCTAssertTrue(line(#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"a"}}"#).isEmpty)
+        XCTAssertTrue(line(#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"b","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hi"}}}}"#).isEmpty)
+        XCTAssertTrue(line(#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a","update":{"sessionUpdate":"tool_call","toolCallId":"read_file__call_1","title":"ReadFile"}}}"#).isEmpty)
+        // A tool call reported twice is one block.
+        let call = #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a","update":{"sessionUpdate":"tool_call","toolCallId":"mcp_wortel_ask_agent__call_9","title":"ask_agent"}}}"#
+        XCTAssertEqual(summary(line(call)), ["tool 1 ask_agent nil"])
+        XCTAssertTrue(line(call).isEmpty)
+        XCTAssertEqual(summary(line(#"{"jsonrpc":"2.0","id":7,"result":{"stopReason":"max_tokens"}}"#)), ["done The reply was cut off."])
+        // Its end is counted once.
+        XCTAssertTrue(line(#"{"jsonrpc":"2.0","id":7,"result":{"stopReason":"end_turn"}}"#).isEmpty)
+    }
+
+    func testGeminiToolNames() {
+        XCTAssertEqual(VoiceMindLaunch.geminiTool(callID: "mcp_wortel_check_agent__call_5425803771631777912"), "check_agent")
+        XCTAssertEqual(VoiceMindLaunch.geminiTool(callID: "mcp_wortel_search_this_call__call_1"), "search_this_call")
+        XCTAssertNil(VoiceMindLaunch.geminiTool(callID: "read_file__call_1"))
+        XCTAssertNil(VoiceMindLaunch.geminiTool(callID: "mcp_other_check_agent__call_1"))
+        XCTAssertNil(VoiceMindLaunch.geminiTool(callID: "mcp_wortel___call_1"))
+        XCTAssertFalse(VoiceMindEngine.gemini.knowsToolInput)
+        XCTAssertTrue(VoiceMindEngine.opencode.knowsToolInput)
     }
 
     // MARK: OpenCode

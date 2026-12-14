@@ -17,9 +17,12 @@ final class VoiceMindEngineTests: XCTestCase {
     }
 
     /// Another agent, none, or the session's own not here: Claude Code,
-    /// then Pi, then Codex, then OpenCode.
+    /// then Pi, then Codex, then OpenCode, then Gemini CLI.
     func testFallbackOrder() {
-        XCTAssertEqual(VoiceMindEngine.order, [.claude, .pi, .codex, .opencode])
+        XCTAssertEqual(VoiceMindEngine.order, [.claude, .pi, .codex, .opencode, .gemini])
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "gemini", canRun: { _ in true }), .gemini)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: nil, canRun: { $0 == .gemini }), .gemini)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "gemini", canRun: { $0 != .gemini }), .claude)
         XCTAssertEqual(VoiceMindEngine.choose(agent: "crush", canRun: { _ in true }), .claude)
         XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", canRun: { $0 != .opencode }), .claude)
         XCTAssertEqual(VoiceMindEngine.choose(agent: nil, canRun: { $0 == .opencode }), .opencode)
@@ -903,12 +906,140 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertFalse(VoiceMindLaunch.openCodeSignedIn(authList: "No authenticated integrations\n"))
         XCTAssertFalse(VoiceMindLaunch.openCodeSignedIn(authList: ""))
         let message = VoiceMindEngine.noneMessage(cant: .opencode, because: VoiceMindLaunch.openCodeSignedOutMessage)
-        XCTAssertEqual(message, "OpenCode isn\u{2019}t signed in. A call needs Claude Code, Pi or Codex then. Install one, then call again.")
+        XCTAssertEqual(message, "OpenCode isn\u{2019}t signed in. A call needs Claude Code, Pi, Codex or Gemini CLI then. Install one, then call again.")
         for text in [message, VoiceMindEngine.noneMessage, VoiceMindEngine.opencode.unavailableReason,
                      VoiceMindModels.agentNote(engines: [.claude], chosen: .opencode)] {
             XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)
         }
         XCTAssertTrue(VoiceMindEngine.noneMessage.contains("OpenCode"))
+        XCTAssertEqual(VoiceMindEngine.noneMessage,
+                       "A call needs Claude Code, Pi, Codex, OpenCode or Gemini CLI installed. Install one, then call again.")
+    }
+
+    // MARK: Gemini CLI (2026-12-14)
+
+    /// ACP on stdio, no extensions, tools approved without a question (the
+    /// only tools are Wortel's), a model only when one is set, and no token
+    /// on the line.
+    func testGeminiArguments() {
+        XCTAssertEqual(VoiceMindLaunch.gemini(model: nil), ["--acp", "-e", "none", "--approval-mode", "yolo"])
+        XCTAssertEqual(VoiceMindLaunch.gemini(model: "gemini-3.8-flash"),
+                       ["--acp", "-e", "none", "--approval-mode", "yolo", "-m", "gemini-3.8-flash"])
+        XCTAssertEqual(VoiceMindEngine.agentCommand(.gemini, executable: "/usr/local/bin/node",
+                                                    arguments: ["/usr/local/bin/node", "node", "/usr/local/lib/node_modules/@google/gemini-cli/bundle/gemini.js", "--acp"]),
+                       "/usr/local/lib/node_modules/@google/gemini-cli/bundle/gemini.js")
+        XCTAssertEqual(VoiceMindEngine.gemini.minimumVersion, [0, 73, 0])
+        XCTAssertFalse(VoiceMindEngine.gemini.prefersLoginShell)
+    }
+
+    /// The models `session/new` lists, by id, each once.
+    func testGeminiModelList() {
+        let list: [[String: Any]] = [
+            ["modelId": "auto", "name": "Auto", "description": "Let Gemini CLI decide"],
+            ["modelId": "gemini-3.1-pro-preview-customtools", "name": "gemini-3.1-pro-preview"],
+            ["modelId": "gemini-3.8-flash"],
+            ["modelId": "auto", "name": "Auto"],
+            ["modelId": "has a space"],
+            ["name": "no id"],
+        ]
+        let models = VoiceMindModels.gemini(fromAvailable: list)
+        XCTAssertEqual(models.map(\.id), ["auto", "gemini-3.1-pro-preview-customtools", "gemini-3.8-flash"])
+        XCTAssertEqual(models.map(\.name), ["Auto", "gemini-3.1-pro-preview", "gemini-3.8-flash"])
+    }
+
+    /// The call's `settings.json`: nothing of Gemini CLI's to load or send,
+    /// Wortel's tools the only tools (by the names it gives them), the
+    /// user's sign-in and model, and low thinking.
+    func testGeminiSettings() throws {
+        let user = Data(#"{"model":{"name":"gemini-3-flash-preview"},"mcpServers":{"theirs":{"command":"x"}},"hooks":{"a":1},"theme":"dark","security":{"auth":{"selectedType":"gemini-api-key"}}}"#.utf8)
+        let data = VoiceMindLaunch.geminiSettings(user: user, tools: ["ask_agent", "check_agent"], authType: "gemini-api-key")
+        let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        func at(_ path: String...) -> Any? {
+            path.reduce(Optional<Any>(settings)) { ($0 as? [String: Any])?[$1] }
+        }
+        XCTAssertEqual(at("privacy", "usageStatisticsEnabled") as? Bool, false)
+        XCTAssertEqual(at("telemetry", "enabled") as? Bool, false)
+        XCTAssertEqual(at("general", "checkpointing", "enabled") as? Bool, false)
+        XCTAssertEqual(at("general", "enableAutoUpdate") as? Bool, false)
+        XCTAssertEqual(at("hooksConfig", "enabled") as? Bool, false)
+        XCTAssertEqual(at("skills", "enabled") as? Bool, false)
+        XCTAssertEqual(at("useWriteTodos") as? Bool, false)
+        XCTAssertEqual(at("experimental", "enableAgents") as? Bool, false)
+        XCTAssertEqual(at("experimental", "autoMemory") as? Bool, false)
+        XCTAssertEqual(at("security", "folderTrust", "enabled") as? Bool, false)
+        XCTAssertEqual(at("context", "includeDirectoryTree") as? Bool, false)
+        XCTAssertEqual(at("context", "memoryBoundaryMarkers") as? [String], [])
+        XCTAssertEqual(at("mcp", "allowed") as? [String], ["wortel"])
+        XCTAssertEqual(at("tools", "core") as? [String], ["mcp_wortel_ask_agent", "mcp_wortel_check_agent"])
+        // Their sign-in and model, and nothing else of theirs.
+        XCTAssertEqual(at("security", "auth", "selectedType") as? String, "gemini-api-key")
+        XCTAssertEqual(at("model", "name") as? String, "gemini-3-flash-preview")
+        XCTAssertNil(at("mcpServers"))
+        XCTAssertNil(at("hooks"))
+        XCTAssertNil(at("theme"))
+        // Low thinking for both families, thoughts not asked for.
+        let overrides = try XCTUnwrap(at("modelConfigs", "overrides") as? [[String: Any]])
+        XCTAssertEqual(overrides.compactMap { ($0["match"] as? [String: String])?["model"] }, ["chat-base-3", "chat-base-2.5"])
+        let json = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(json.contains(#""thinkingLevel":"LOW""#))
+        XCTAssertTrue(json.contains(#""includeThoughts":false"#))
+        // No model of theirs, none set; no sign-in known, none set.
+        let alone = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: VoiceMindLaunch.geminiSettings(user: nil, tools: [], authType: nil)) as? [String: Any])
+        XCTAssertNil(alone["model"])
+        XCTAssertEqual(((alone["security"] as? [String: Any])?["auth"] as? [String: Any])?.count, 0)
+        XCTAssertEqual((alone["tools"] as? [String: Any])?["core"] as? [String], [])
+    }
+
+    func testGeminiDefaultModel() {
+        XCTAssertEqual(VoiceMindModels.geminiDefault(settings: Data(#"{"model":{"name":"gemini-2.5-pro"}}"#.utf8)), "gemini-2.5-pro")
+        XCTAssertNil(VoiceMindModels.geminiDefault(settings: Data(#"{"model":{"name":"not a model id"}}"#.utf8)))
+        XCTAssertNil(VoiceMindModels.geminiDefault(settings: Data(#"{"model":"x"}"#.utf8)))
+        XCTAssertNil(VoiceMindModels.geminiDefault(settings: nil))
+    }
+
+    /// How a call signs in: the user's own choice, else what Gemini CLI reads
+    /// from the environment, in its order. Signed in is a key, a project, a
+    /// gateway or a login that is there; never the key's value.
+    func testGeminiSignIn() {
+        let chosen = Data(#"{"security":{"auth":{"selectedType":"oauth-personal"}}}"#.utf8)
+        XCTAssertEqual(VoiceMindLaunch.geminiAuthType(settings: chosen, environment: ["GEMINI_API_KEY": "k"]), "oauth-personal")
+        XCTAssertEqual(VoiceMindLaunch.geminiAuthType(settings: nil, environment: ["GEMINI_API_KEY": "k"]), "gemini-api-key")
+        XCTAssertEqual(VoiceMindLaunch.geminiAuthType(settings: nil, environment: ["GEMINI_API_KEY": "k", "GOOGLE_GENAI_USE_VERTEXAI": "true"]), "vertex-ai")
+        XCTAssertEqual(VoiceMindLaunch.geminiAuthType(settings: nil, environment: ["GOOGLE_GENAI_USE_GCA": "true"]), "oauth-personal")
+        XCTAssertEqual(VoiceMindLaunch.geminiAuthType(settings: nil, environment: ["GOOGLE_GEMINI_BASE_URL": "https://gw"]), "gateway")
+        XCTAssertNil(VoiceMindLaunch.geminiAuthType(settings: nil, environment: ["GEMINI_API_KEY": ""]))
+        XCTAssertTrue(VoiceMindLaunch.geminiSignedIn(authType: "gemini-api-key", environment: ["GEMINI_API_KEY": "k"], hasCredentials: false))
+        XCTAssertFalse(VoiceMindLaunch.geminiSignedIn(authType: "gemini-api-key", environment: [:], hasCredentials: true))
+        XCTAssertTrue(VoiceMindLaunch.geminiSignedIn(authType: "oauth-personal", environment: [:], hasCredentials: true))
+        XCTAssertFalse(VoiceMindLaunch.geminiSignedIn(authType: "oauth-personal", environment: ["GEMINI_API_KEY": "k"], hasCredentials: false))
+        XCTAssertTrue(VoiceMindLaunch.geminiSignedIn(authType: "vertex-ai", environment: ["GOOGLE_CLOUD_PROJECT": "p", "GOOGLE_CLOUD_LOCATION": "l"], hasCredentials: false))
+        XCTAssertFalse(VoiceMindLaunch.geminiSignedIn(authType: "vertex-ai", environment: ["GOOGLE_CLOUD_PROJECT": "p"], hasCredentials: false))
+        XCTAssertFalse(VoiceMindLaunch.geminiSignedIn(authType: nil, environment: ["GEMINI_API_KEY": "k"], hasCredentials: true))
+        let message = VoiceMindEngine.noneMessage(cant: .gemini, because: VoiceMindLaunch.geminiSignedOutMessage)
+        XCTAssertEqual(message, "Gemini CLI isn\u{2019}t signed in. A call needs Claude Code, Pi, Codex or OpenCode then. Install one, then call again.")
+        for text in [message, VoiceMindEngine.gemini.unavailableReason, VoiceMindModels.agentNote(engines: [.claude], chosen: .gemini),
+                     VoiceMindModels.agentNote(engines: [], chosen: nil)] {
+            XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)
+        }
+    }
+
+    /// `session/new` carries the tool server and its token, on stdin; the
+    /// call's folder first. And the requests are JSON-RPC's.
+    func testGeminiRequests() throws {
+        let session = VoiceMindLaunch.geminiSession(folder: "/call/work", url: "http://127.0.0.1:5000/mcp", token: "tok")
+        XCTAssertEqual(session["cwd"] as? String, "/call/work")
+        let servers = try XCTUnwrap(session["mcpServers"] as? [[String: Any]])
+        XCTAssertEqual(servers.count, 1)
+        XCTAssertEqual(servers[0]["type"] as? String, "http")
+        XCTAssertEqual(servers[0]["name"] as? String, "wortel")
+        XCTAssertEqual(servers[0]["url"] as? String, "http://127.0.0.1:5000/mcp")
+        let header = try XCTUnwrap((servers[0]["headers"] as? [[String: String]])?.first)
+        XCTAssertEqual(header, ["name": "Authorization", "value": "Bearer tok"])
+        XCTAssertEqual((VoiceMindLaunch.geminiSession(folder: "/c", url: "", token: nil)["mcpServers"] as? [Any])?.count, 0)
+        let prompt = VoiceMindLaunch.geminiPrompt(session: "s", text: "Hi")
+        XCTAssertEqual(prompt["sessionId"] as? String, "s")
+        XCTAssertEqual((prompt["prompt"] as? [[String: String]])?.first, ["type": "text", "text": "Hi"])
     }
 
     private func temporaryFolder() throws -> URL {

@@ -6025,3 +6025,30 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   cancelled questions), and the "no built-in MCP before 1.10" the
   minimum rested on was wrong for 1.9.0. Older was not tried.
   `macos/docs/voice-call.md`, "Pi in general".
+- **2026-12-14. Gemini CLI is a fifth mind, and its sessions are resumed
+  by id.** The call can think with the user's own Gemini CLI, last in the
+  fallback order (Claude Code, Pi, Codex, OpenCode, Gemini CLI), so no
+  one's call moved, and offered only when a login exists in the shell's
+  environment or Gemini's sign-in file (never `authenticate`: a login
+  Wortel would create is not the user's to make). It runs as `gemini
+  --acp`, JSON-RPC over stdio, in a private home with settings of the
+  call's own and Wortel's tool server as its only MCP server, the token in
+  the JSON on stdin. Three things differ, all measured: Gemini's tool
+  updates carry no input and the tool server gets no id, so an acting call
+  is matched to the turn by its name alone (the same as Pi's and
+  OpenCode's, and the one case `knowsToolInput` is false); low thinking is
+  set through `modelConfigs` because the first words took 3.0 to 3.9 s
+  without it and 1.4 to 1.8 s with it; and it finds its command as
+  Claude Code, Codex and OpenCode do, not as Pi does, because Pi's rule
+  exists since a wrapper is Pi's setup, and nothing like that is known of
+  Gemini. A chat reader for the call (its answers, progress) is left out:
+  Gemini CLI stays "another agent" there. In sessions: an unnamed Gemini
+  session was named `Ready (folder)`, so a state word with a trailing
+  bracketed folder is a state; and since Gemini says nothing of its
+  conversation, Wortel types `gemini --session-id <uuid>` for a new one and
+  resumes it with `gemini --resume <uuid>`, so two Gemini sessions in one
+  folder come back each in its own (tried in a test copy after a keeper
+  loss: three sessions, three conversations, each remembered its word). A
+  chat in which nothing was said is no conversation, as Gemini itself
+  deletes it. The privacy page says what Gemini's call loads.
+  `macos/docs/voice-call.md`, `macos/docs/architecture/sessions.md`.

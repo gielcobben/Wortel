@@ -423,7 +423,78 @@ struct OpenCodeEventParser {
     }
 }
 
-/// The turns of an engine that takes one at a time (Pi, Codex, OpenCode), held in
+/// `gemini --acp`: the Agent Client Protocol, JSON-RPC 2.0 a line each way
+/// over stdio. The reply's words come as `session/update` notifications
+/// (`agent_message_chunk`), Wortel's tool calls as `tool_call` updates
+/// (`toolCallId` is `mcp_wortel_<tool>__call_<n>`), and the turn's end as
+/// the response to `session/prompt` (`stopReason`: `end_turn`, or
+/// `cancelled` after `session/cancel`). Its thoughts, usage, command list
+/// and every tool of its own are nothing here.
+///
+/// A `tool_call` carries no input (only a title with the arguments cut
+/// short for display), and the call Gemini CLI then makes over the tool
+/// server carries no tool-use id either, so a block has neither:
+/// `VoiceMindEngine.knowsToolInput` is false and the call
+/// (`VoiceBrain.turnOf`) matches an acting call to the wanted turn's block
+/// by its tool alone. The update is
+/// sent before the call is made (read from 0.73.0's code and measured:
+/// the block always led the call). Read from Gemini CLI 0.73.0's output
+/// (2026-12-14).
+struct GeminiACPParser {
+    /// The call's session; nil until `session/new` has answered.
+    var session: String?
+    /// The id of the `session/prompt` request being answered, nil between.
+    var prompt: Int?
+    private var nextKey = 0
+    private var seen: Set<String> = []
+    private var joiner = VoiceMindJoiner()
+
+    /// A prompt is sent: its response is the turn's end.
+    mutating func promptSent(id: Int) {
+        prompt = id
+        seen = []
+        joiner.turnStarts()
+    }
+
+    mutating func parse(_ message: [String: Any]) -> [VoiceMindEvent] {
+        if message["method"] as? String == "session/update" {
+            guard let params = message["params"] as? [String: Any],
+                  params["sessionId"] as? String == session,
+                  let update = params["update"] as? [String: Any],
+                  let kind = update["sessionUpdate"] as? String else { return [] }
+            switch kind {
+            case "agent_message_chunk":
+                guard let content = update["content"] as? [String: Any], content["type"] as? String == "text",
+                      let text = content["text"] as? String else { return [] }
+                let joined = joiner.join(text)
+                return joined.isEmpty ? [] : [.text(joined)]
+            case "tool_call":
+                guard let id = update["toolCallId"] as? String, let name = VoiceMindLaunch.geminiTool(callID: id),
+                      seen.insert(id).inserted else { return [] }
+                nextKey += 1
+                joiner.blockStarts()
+                return [.toolStarted(key: nextKey, id: nil, name: name)]
+            default:
+                return []
+            }
+        }
+        // A response: only the prompt's ends a turn.
+        guard message["method"] == nil, let id = message["id"] as? Int, id == prompt else { return [] }
+        prompt = nil
+        if let error = message["error"] as? [String: Any] {
+            let text = (error["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return [.turnDone(error: text.isEmpty ? "The reply stopped." : String(text.prefix(300)), cache: nil)]
+        }
+        let reason = (message["result"] as? [String: Any])?["stopReason"] as? String
+        switch reason {
+        case "max_tokens", "max_turn_requests": return [.turnDone(error: "The reply was cut off.", cache: nil)]
+        case "refusal": return [.turnDone(error: "The model wouldn\u{2019}t reply to that.", cache: nil)]
+        default: return [.turnDone(error: nil, cache: nil)]
+        }
+    }
+}
+
+/// The turns of an engine that takes one at a time (Pi, Codex, OpenCode, Gemini CLI), held in
 /// the order they were sent, so the call sees each end once and in order,
 /// as `claude`, which queues them itself, has them.
 struct VoiceMindQueue {

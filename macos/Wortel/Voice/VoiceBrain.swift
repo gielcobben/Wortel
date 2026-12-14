@@ -1,8 +1,8 @@
 import Foundation
 
 /// The mind of a call (`VoiceCall`): the agent the session runs, or the
-/// first of Claude Code, Pi, Codex and OpenCode on this Mac, signed in as the user
-/// has it (`VoiceMinds.choose`, since 2026-12-14; until then always
+/// first of Claude Code, Pi, Codex, OpenCode and Gemini CLI on this Mac,
+/// signed in as the user has it (`VoiceMinds.choose`, since 2026-12-14; until then always
 /// `claude -p`). One headless process for the whole call, streaming both
 /// ways (`VoiceMind`): each turn is a message, and the reply comes back as
 /// it is written. The call's tools (`tools`) are served to it by Wortel
@@ -12,8 +12,8 @@ import Foundation
 /// Measured 2026-12-11 (`claude` 2.1.345, on Haiku 5.5, before Sonnet
 /// became the default): first words 0.8 s
 /// after the first turn was sent, process start included, and 0.3 s on the
-/// next; with a tool call in the turn, about 1 s. Pi, Codex and OpenCode:
-/// `PiMind`, `CodexMind`, `OpenCodeMind`.
+/// next; with a tool call in the turn, about 1 s. Pi, Codex, OpenCode and
+/// Gemini CLI: `PiMind`, `CodexMind`, `OpenCodeMind`, `GeminiMind`.
 ///
 /// The engine keeps the conversation, so an interrupted reply can't be
 /// rewritten to what was heard. It is
@@ -115,6 +115,8 @@ final class VoiceBrain {
         let turn: Int
         let name: String
         var input: [String: Any]?
+        /// The engine never says the input (`VoiceMindEngine.knowsToolInput`).
+        var inputUnknown = false
         var claimed = false
     }
     private var streamBlocks: [StreamBlock] = []
@@ -163,6 +165,14 @@ final class VoiceBrain {
     /// when that block asks for exactly the same thing, and the next
     /// turn's own call, finding its block claimed, is refused: what is done
     /// is what the wanted turn asked for, once.
+    ///
+    /// Gemini CLI's stream never says a block's input (`VoiceMindEngine.
+    /// knowsToolInput`), so its block matches by its tool alone: an
+    /// identical withdrawn call could take the wanted turn's block, as one
+    /// with the same input could above, and the call is then refused as
+    /// claimed, never done twice. Its turns run one at a time, and the
+    /// block leads the call (the update is awaited before the call is
+    /// made), which keeps the window narrow.
     func turnOf(toolCall id: String?, name: String, input: [String: Any]) async -> Int {
         let began = Date()
         func waited() -> Bool { Date().timeIntervalSince(began) >= VoiceText.streamLeadLimit }
@@ -174,7 +184,7 @@ final class VoiceBrain {
                 guard wanted > 0 else { return nil }
                 return streamBlocks.firstIndex { block in
                     block.turn == wanted && !block.claimed && block.name == voiceToolName(name)
-                        && block.input.map { NSDictionary(dictionary: $0).isEqual(to: input) } == true
+                        && (block.inputUnknown || block.input.map { NSDictionary(dictionary: $0).isEqual(to: input) } == true)
                 }
             }
             var found = match()
@@ -549,7 +559,7 @@ final class VoiceBrain {
             onText?(text)
         case .toolStarted(let key, let id, let name):
             noteTurn(streamTurn)
-            streamBlocks.append(StreamBlock(turn: streamTurn, name: name))
+            streamBlocks.append(StreamBlock(turn: streamTurn, name: name, inputUnknown: engine?.knowsToolInput == false))
             blockKeys[key] = streamBlocks.count - 1
             if streamTools.turn != streamTurn { streamTools = (streamTurn, 0, 0) }
             streamTools.started += 1

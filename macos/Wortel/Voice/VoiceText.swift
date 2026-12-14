@@ -1000,7 +1000,7 @@ enum VoiceText {
     /// session, "Hey Codex" in a Codex one. "Hey Claude" wakes it in every
     /// session: the voice is Claude. Each name with what the recognisers a
     /// call uses wrote for it, measured, not guessed (`wakeAgentSpellings`).
-    static let wakeAgents: [String: String] = ["pi": "Pi", "codex": "Codex", "opencode": "OpenCode"]
+    static let wakeAgents: [String: String] = ["pi": "Pi", "codex": "Codex", "opencode": "OpenCode", "gemini": "Gemini"]
 
     /// The agent's name as the recognisers wrote it after "hey", "hi",
     /// "okay", "hé", "hoi" and "oké": generated speech (`say`, six English
@@ -1019,13 +1019,15 @@ enum VoiceText {
     /// two-word ones ("code x", "called x").
     ///
     /// OpenCode's are its name as it is written, one word or two
-    /// ("opencode", "open code"), not measured (2026-12-14): a spelling a
+    /// ("opencode", "open code"), and Gemini's "gemini", not measured
+    /// (2026-12-14): a spelling a
     /// recogniser makes of it wakes nothing until it is, and "Hey Claude"
     /// still does. A spelling of two words is matched word for word.
     static let wakeAgentSpellings: [String: Set<String>] = [
         "pi": ["pi", "pie", "p", "pai", "pae"],
         "codex": ["codex", "kodex", "codix", "codics", "cordex", "codec", "codecs", "kodak", "dex"],
         "opencode": ["opencode", "open code"],
+        "gemini": ["gemini"],
     ]
 
     /// The greetings an agent's name may follow: `wakeGreetings` without
@@ -1045,7 +1047,7 @@ enum VoiceText {
         }
     }
 
-    /// The agent's name as the card says it, for a Pi, Codex or OpenCode session; nil
+    /// The agent's name as the card says it, for a Pi, Codex, OpenCode or Gemini CLI session; nil
     /// for any other, whose wake phrase is Claude's alone.
     static func wakeAgentName(_ agent: String?) -> String? {
         agent.flatMap { wakeAgents[$0] }
@@ -1099,8 +1101,8 @@ enum VoiceText {
     /// side: "Claude what's the status" said in one breath, with no comma
     /// from recognition, stays paused.
     ///
-    /// `agent`: the session's (`Session.runningAgent`). In a Pi, Codex or
-    /// OpenCode session its name after a greeting wakes the call too
+    /// `agent`: the session's (`Session.runningAgent`). In a Pi, Codex,
+    /// OpenCode or Gemini CLI session its name after a greeting wakes the call too
     /// (`wakeAgentSpellings`), never alone.
     static func afterWake(_ turn: String, stretches: [String] = [], agent: String? = nil) -> String? {
         // The name alone with a pause after it: its stretch has nothing

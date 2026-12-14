@@ -340,6 +340,53 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertNil(alone["OPENCODE_CONFIG"])
     }
 
+    // MARK: Gemini CLI (2026-12-14)
+
+    /// Gemini CLI's: Wortel's environment without a session's markers, the
+    /// routing of the user's shell (their key, Vertex AI and cloud settings,
+    /// proxies), a home and system prompt of the call's, no second process,
+    /// and never its sandbox or what ties it to an editor.
+    func testGeminiEnvironment() {
+        let own = ["PATH": "/usr/bin", "HOME": "/h", "GEMINI_CLI_HOME": "/h/mine", "GEMINI_SANDBOX": "docker",
+                   "GEMINI_CLI_IDE_SERVER_PORT": "1234", "GEMINI_SYSTEM_MD": "/h/theirs.md", "OPENCODE_SESSION_ID": "ses_x"]
+        let shell = ["PATH": "/shell/bin", "GEMINI_API_KEY": "key", "GOOGLE_CLOUD_PROJECT": "proj", "GOOGLE_GENAI_USE_VERTEXAI": "true",
+                     "HTTPS_PROXY": "http://proxy:1", "GEMINI_MODEL": "gemini-3.8-flash", "GEMINI_SANDBOX": "docker",
+                     "GITHUB_TOKEN": "gh", "ANTHROPIC_API_KEY": "claude-key", "GEMINI_CLI_HOME": "/h/other",
+                     "GEMINI_SYSTEM_MD": "/h/other.md"]
+        let env = VoiceMindEnvironment.gemini(own: own, shell: shell, home: "/tmp/call/gemini-home", system: "/tmp/call/system.md", folder: "/b")
+        XCTAssertEqual(env["GEMINI_API_KEY"], "key")
+        XCTAssertEqual(env["GOOGLE_CLOUD_PROJECT"], "proj")
+        XCTAssertEqual(env["GOOGLE_GENAI_USE_VERTEXAI"], "true")
+        XCTAssertEqual(env["HTTPS_PROXY"], "http://proxy:1")
+        XCTAssertEqual(env["GEMINI_MODEL"], "gemini-3.8-flash")
+        XCTAssertEqual(env["GEMINI_CLI_HOME"], "/tmp/call/gemini-home")
+        XCTAssertEqual(env["GEMINI_SYSTEM_MD"], "/tmp/call/system.md")
+        XCTAssertEqual(env["GEMINI_CLI_NO_RELAUNCH"], "1")
+        XCTAssertEqual(env["PATH"], "/b:/usr/bin")
+        XCTAssertNil(env["GEMINI_SANDBOX"])
+        XCTAssertNil(env["GEMINI_CLI_IDE_SERVER_PORT"])
+        XCTAssertNil(env["GITHUB_TOKEN"])
+        XCTAssertNil(env["OPENCODE_SESSION_ID"])
+        XCTAssertNil(env["ANTHROPIC_API_KEY"])
+        XCTAssertEqual(env["HOME"], "/h")
+        // The tool server's token is not in the environment: it goes on stdin.
+        XCTAssertFalse(env.values.contains("tok"))
+        XCTAssertTrue(VoiceMindEnvironment.isGeminiRouting("GOOGLE_API_KEY"))
+        XCTAssertTrue(VoiceMindEnvironment.isGeminiRouting("GOOGLE_APPLICATION_CREDENTIALS"))
+        XCTAssertFalse(VoiceMindEnvironment.isGeminiRouting("GEMINI_SANDBOX"))
+        XCTAssertFalse(VoiceMindEnvironment.isGeminiRouting("GEMINI_SYSTEM_MD"))
+    }
+
+    /// Where the user's own `.gemini` is: the home their shell (or the app)
+    /// names for it, else the home folder.
+    func testUserGeminiFolder() {
+        let home = URL(fileURLWithPath: "/h")
+        XCTAssertEqual(VoiceMindEnvironment.userGeminiFolder(shell: nil, own: [:], home: home).path, "/h/.gemini")
+        XCTAssertEqual(VoiceMindEnvironment.userGeminiFolder(shell: ["GEMINI_CLI_HOME": "/w"], own: [:], home: home).path, "/w/.gemini")
+        XCTAssertEqual(VoiceMindEnvironment.userGeminiFolder(shell: [:], own: ["GEMINI_CLI_HOME": "/o"], home: home).path, "/o/.gemini")
+        XCTAssertEqual(VoiceMindEnvironment.userGeminiFolder(shell: ["GEMINI_CLI_HOME": ""], own: [:], home: home).path, "/h/.gemini")
+    }
+
     /// Where the user's login is, as OpenCode 2.4.3 finds its database.
     func testUserOpenCodeDatabase() {
         let home = URL(fileURLWithPath: "/h")

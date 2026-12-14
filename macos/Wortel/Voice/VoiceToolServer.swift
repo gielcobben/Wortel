@@ -4,7 +4,7 @@ import Network
 /// The call's tools (`VoiceBrain.tools`: asking the agent, checking on it,
 /// searching the call, hanging up and the like), served to
 /// the process that is the voice (`VoiceBrain`, `VoiceMind`: Claude Code,
-/// Pi, Codex or OpenCode) as an MCP server over HTTP on 127.0.0.1, for the length of
+/// Pi, Codex, OpenCode or Gemini CLI) as an MCP server over HTTP on 127.0.0.1, for the length of
 /// a call. The tools themselves
 /// stay the call's (`onTool`): this only carries the calls in and the
 /// results out.

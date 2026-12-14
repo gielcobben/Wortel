@@ -302,10 +302,7 @@ final class PiMind: VoiceMind {
     /// running in the session (`agent`, given only when it is Pi), else
     /// their login shell's, else, when the shell didn't answer, Wortel's.
     static func shellEnvironment(_ agent: [String: String]?, own: [String: String]) async -> [String: String] {
-        if let agent { return agent }
-        if let shell = await VoiceMinds.loginShellEnvironment() { return shell }
-        VoiceAudio.log.notice("mind: the login shell gave no environment, Pi gets Wortel's")
-        return own
+        await VoiceMinds.shellEnvironment(agent, own: own, name: "Pi")
     }
 
     func send(_ text: String) {
@@ -1046,6 +1043,220 @@ private extension String {
     }
 }
 
+// MARK: Gemini CLI
+
+/// `gemini --acp` (`VoiceMindLaunch.gemini`): the Agent Client Protocol,
+/// JSON-RPC over stdio. One session (`session/new`, with the tool server as
+/// its one MCP server and its token in that request), a `session/prompt`
+/// per turn, `session/cancel` to stop one, and the reply read from
+/// `session/update` notifications (`GeminiACPParser`).
+///
+/// Its home is the call's own (`GEMINI_CLI_HOME`, `VoiceMindEnvironment.
+/// gemini`): the settings of `VoiceMindLaunch.geminiSettings` and, for a
+/// user signed in with Google, a link to their `oauth_creds.json` (a
+/// refreshed token is written beside the link, never into their file).
+/// What it saves of the conversation is in that home, and goes with the
+/// call. Nothing of the user's `~/.gemini` is written, and nothing but its
+/// settings' sign-in and model and that one file is read. How it signs in
+/// is the user's: the key in their shell's environment, or their Google
+/// login, never asked of Gemini CLI itself (its `authenticate` request
+/// deletes the login when its method isn't the saved one).
+///
+/// Asked to stop, it is asked again if the turn is still running after a
+/// second, as Pi's and OpenCode's are when a stop reaches them too early.
+@available(macOS 26.0, *)
+@MainActor
+final class GeminiMind: VoiceMind {
+    var onEvent: ((VoiceMindEvent) -> Void)?
+    var onExit: ((Int32) -> Void)?
+    private let process = VoiceMindProcess(label: "gemini")
+    private var parser = GeminiACPParser()
+    private var queue = VoiceMindQueue()
+    private var nextId = 0
+    private var waiting: [Int: CheckedContinuation<[String: Any], Error>] = [:]
+    private var session: String?
+
+    var isAlive: Bool { process.isAlive }
+
+    /// How long Gemini CLI may take to answer a request while the call
+    /// starts (it took 2 to 4 s to answer `session/new`, 2026-12-14).
+    nonisolated(unsafe) static var startLimit: TimeInterval = 30
+
+    func start(_ setup: VoiceMindSetup) async throws {
+        try await open(setup, mcp: true)
+        let made = try await request("session/new", VoiceMindLaunch.geminiSession(folder: setup.work.path, url: setup.url, token: setup.token))
+        guard let id = made["sessionId"] as? String else {
+            throw VoiceCallError("Gemini CLI didn\u{2019}t start the call\u{2019}s conversation.")
+        }
+        session = id
+        parser.session = id
+    }
+
+    /// The process, its own home, and the handshake (`initialize`).
+    private func open(_ setup: VoiceMindSetup, mcp: Bool) async throws {
+        process.onObject = { [weak self] object in self?.received(object) }
+        process.onExit = { [weak self] status in
+            guard let self else { return }
+            failWaiting("Gemini CLI stopped.")
+            onExit?(status)
+        }
+        let agent = setup.agentIsThis ? setup.agent : nil
+        let shell = await VoiceMinds.shellEnvironment(agent, own: setup.own, name: "Gemini CLI")
+        let user = VoiceMindEnvironment.userGeminiFolder(shell: shell, own: setup.own, home: FileManager.default.homeDirectoryForCurrentUser)
+        let userSettings = VoiceMindEnvironment.readSettings(user.appendingPathComponent(VoiceMindLaunch.geminiSettingsName))
+        let authType = VoiceMindLaunch.geminiAuthType(settings: userSettings, environment: shell)
+        let home = setup.folder.appendingPathComponent("gemini-home")
+        let config = home.appendingPathComponent(".gemini")
+        try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let prompt = setup.folder.appendingPathComponent(VoiceMindLaunch.geminiPromptName)
+        try VoiceMindLaunch.writePrivate(Data(setup.system.utf8), to: prompt)
+        try VoiceMindLaunch.writePrivate(
+            VoiceMindLaunch.geminiSettings(user: userSettings, tools: mcp ? setup.tools : [], authType: authType),
+            to: config.appendingPathComponent(VoiceMindLaunch.geminiSettingsName))
+        let login = user.appendingPathComponent(Self.loginFile)
+        if authType == "oauth-personal", FileManager.default.fileExists(atPath: login.path) {
+            try FileManager.default.createSymbolicLink(at: config.appendingPathComponent(Self.loginFile), withDestinationURL: login)
+        }
+        let environment = VoiceMindEnvironment.gemini(own: setup.own, shell: shell, home: home.path, system: prompt.path,
+                                                      folder: setup.executable.deletingLastPathComponent().path)
+        try process.run(setup.executable, arguments: VoiceMindLaunch.gemini(model: setup.model),
+                        environment: environment, in: setup.work)
+        _ = try await request("initialize", VoiceMindLaunch.geminiInitialize)
+    }
+
+    /// Gemini CLI's own name for the Google login it keeps.
+    private static let loginFile = "oauth_creds.json"
+
+    /// Whether a call could sign in as Gemini CLI does for the user: a key
+    /// (or a cloud project) in their shell's environment, or their Google
+    /// login (`VoiceMindLaunch.geminiSignedIn`).
+    static func isSignedIn(own: [String: String], agent: [String: String]?) async -> Bool {
+        let shell = await VoiceMinds.shellEnvironment(agent, own: own, name: "Gemini CLI")
+        let user = VoiceMindEnvironment.userGeminiFolder(shell: shell, own: own, home: FileManager.default.homeDirectoryForCurrentUser)
+        let settings = VoiceMindEnvironment.readSettings(user.appendingPathComponent(VoiceMindLaunch.geminiSettingsName))
+        let signedIn = VoiceMindLaunch.geminiSignedIn(
+            authType: VoiceMindLaunch.geminiAuthType(settings: settings, environment: shell), environment: shell,
+            hasCredentials: FileManager.default.fileExists(atPath: user.appendingPathComponent(loginFile).path))
+        if !signedIn { VoiceAudio.log.notice("mind: gemini is here but not signed in") }
+        return signedIn
+    }
+
+    func send(_ text: String) {
+        if let now = queue.send(text) { prompt(now) }
+    }
+
+    func interrupt() {
+        guard queue.interrupt(), let session, let running = parser.prompt else { return }
+        queue.stopWanted = false
+        cancel(session: session, prompt: running, attempt: 0)
+    }
+
+    func stop() {
+        failWaiting("The call ended.")
+        process.end()
+    }
+
+    private func prompt(_ text: String) {
+        guard let session else {
+            onEvent?(.turnDone(error: "Gemini CLI isn\u{2019}t ready.", cache: nil))
+            if let next = queue.finished() { prompt(next) }
+            return
+        }
+        nextId += 1
+        parser.promptSent(id: nextId)
+        process.write(["jsonrpc": "2.0", "id": nextId, "method": "session/prompt",
+                       "params": VoiceMindLaunch.geminiPrompt(session: session, text: text)])
+    }
+
+    /// `session/cancel`, a notification. A stop that arrives before the
+    /// prompt's run has begun could be lost, so a turn still running a
+    /// second later, and still the same, is asked to stop again, up to
+    /// four times. (Measured 2026-12-14: a stop ended the turn within 20 ms.)
+    private func cancel(session: String, prompt id: Int, attempt: Int) {
+        process.write(["jsonrpc": "2.0", "method": "session/cancel", "params": ["sessionId": session]])
+        guard attempt < 4 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.parser.prompt == id else { return }
+                VoiceAudio.log.notice("mind: gemini still running after a stop (try \(attempt + 2, privacy: .public))")
+                self.cancel(session: session, prompt: id, attempt: attempt + 1)
+            }
+        }
+    }
+
+    private func request(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+        nextId += 1
+        let id = nextId
+        process.write(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
+        return try await withCheckedThrowingContinuation { continuation in
+            waiting[id] = continuation
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.startLimit) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.waiting.removeValue(forKey: id)?.resume(throwing: VoiceCallError("Gemini CLI didn\u{2019}t answer in time."))
+                }
+            }
+        }
+    }
+
+    private func failWaiting(_ message: String) {
+        let all = waiting
+        waiting = [:]
+        for continuation in all.values { continuation.resume(throwing: VoiceCallError(message)) }
+    }
+
+    private func received(_ object: [String: Any]) {
+        if let method = object["method"] as? String {
+            // Gemini CLI asks something of the client: nothing is allowed
+            // and nothing is read for it (the call's tools are its MCP
+            // server's), and a request left unanswered would hold the turn.
+            if let id = object["id"] {
+                if method == "session/request_permission" {
+                    process.write(["jsonrpc": "2.0", "id": id, "result": ["outcome": ["outcome": "cancelled"]]])
+                } else {
+                    process.write(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Not supported."]])
+                }
+                return
+            }
+        } else if let id = object["id"] as? Int, let continuation = waiting.removeValue(forKey: id) {
+            if let error = object["error"] as? [String: Any] {
+                let text = (error["message"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(200)) } ?? "no reason given"
+                continuation.resume(throwing: VoiceCallError("Gemini CLI couldn\u{2019}t start the call: \(text)"))
+            } else {
+                continuation.resume(returning: object["result"] as? [String: Any] ?? [:])
+            }
+            return
+        }
+        for event in parser.parse(object) {
+            onEvent?(event)
+            if case .turnDone = event, let next = queue.finished() { prompt(next) }
+        }
+    }
+
+    /// Gemini CLI's models, from a short-lived process on a home made as a
+    /// call's is: those `session/new` says it offers (`availableModels`),
+    /// `auto` among them. Empty when it couldn't say.
+    static func models(executable: URL, own: [String: String]) async -> [VoiceMindModel] {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-models-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mind = GeminiMind()
+        do {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("work"), withIntermediateDirectories: true)
+            try await mind.open(VoiceMindSetup(executable: executable, system: "", url: "http://127.0.0.1:9/mcp", token: "",
+                                               mcpConfig: "", tools: [], model: nil, folder: folder, own: own, agent: nil,
+                                               agentIsThis: false), mcp: false)
+            let made = try await mind.request("session/new", VoiceMindLaunch.geminiSession(
+                folder: folder.appendingPathComponent("work").path, url: "", token: nil))
+            mind.stop()
+            let list = (made["models"] as? [String: Any])?["availableModels"] as? [[String: Any]] ?? []
+            return VoiceMindModels.gemini(fromAvailable: list)
+        } catch {
+            mind.stop()
+            VoiceAudio.log.notice("mind: Gemini CLI's models couldn't be read: \(error.localizedDescription, privacy: .private)")
+            return []
+        }
+    }
+}
+
 // MARK: Which, where, and with what
 
 /// What a call looks for its engine with: the session's agent (its
@@ -1115,6 +1326,10 @@ enum VoiceMinds {
                 signInProblem = signInProblem ?? (.opencode, VoiceMindLaunch.openCodeSignedOutMessage)
                 continue
             }
+            if engine == .gemini, await !GeminiMind.isSignedIn(own: own, agent: isAgents ? search.agentEnvironment : nil) {
+                signInProblem = signInProblem ?? (.gemini, VoiceMindLaunch.geminiSignedOutMessage)
+                continue
+            }
             found[engine] = url
             break
         }
@@ -1135,6 +1350,7 @@ enum VoiceMinds {
             if engine == .codex, CodexMind.signInProblem(own: ProcessInfo.processInfo.environment, agent: nil) != nil { continue }
             if engine == .opencode,
                await !OpenCodeMind.isSignedIn(executable: url, own: ProcessInfo.processInfo.environment, agent: nil) { continue }
+            if engine == .gemini, await !GeminiMind.isSignedIn(own: ProcessInfo.processInfo.environment, agent: nil) { continue }
             found[engine] = url
         }
         return found
@@ -1146,6 +1362,7 @@ enum VoiceMinds {
         case .pi: PiMind()
         case .codex: CodexMind()
         case .opencode: OpenCodeMind()
+        case .gemini: GeminiMind()
         }
     }
 
@@ -1294,6 +1511,17 @@ enum VoiceMinds {
         return found
     }
 
+    /// The environment an engine the user runs in a terminal has there:
+    /// that of the one running in the session (`agent`, given only when it
+    /// is this engine), else their login shell's, else, when the shell
+    /// didn't answer, Wortel's.
+    static func shellEnvironment(_ agent: [String: String]?, own: [String: String], name: String) async -> [String: String] {
+        if let agent { return agent }
+        if let shell = await loginShellEnvironment() { return shell }
+        VoiceAudio.log.notice("mind: the login shell gave no environment, \(name, privacy: .public) gets Wortel's")
+        return own
+    }
+
     /// The environment the user's login shell makes (login and
     /// interactive, as a session's shell starts, so `.zprofile` and
     /// `.zshrc` exports are in it), from Wortel's own, as a terminal's
@@ -1336,6 +1564,11 @@ enum VoiceMinds {
             return VoiceMindLaunch.codexRouting(userConfig: config).model
         case .opencode:
             return OpenCodeMind.routing(own: own)["model"] as? String
+        case .gemini:
+            if let model = (agent?["GEMINI_MODEL"] ?? own["GEMINI_MODEL"]), VoiceMindModels.isModelID(model) { return model }
+            let folder = VoiceMindEnvironment.userGeminiFolder(shell: agent, own: own, home: home)
+            return VoiceMindModels.geminiDefault(settings: VoiceMindEnvironment.readSettings(
+                folder.appendingPathComponent(VoiceMindLaunch.geminiSettingsName)))
         }
     }
 
@@ -1346,7 +1579,7 @@ enum VoiceMinds {
     private(set) static var models: [VoiceMindEngine: [VoiceMindModel]] = [:]
     private static var modelsRead: (key: String, at: Date)?
 
-    /// Reads Pi's, Codex's and OpenCode's models again, off main, and the engines that
+    /// Reads Pi's, Codex's, OpenCode's and Gemini CLI's models again, off main, and the engines that
     /// can run here. Settings asks when its Voice page is shown.
     static func refreshModels() async -> [VoiceMindEngine] {
         let found = await available()
@@ -1368,6 +1601,8 @@ enum VoiceMinds {
                 models[.codex] = await CodexMind.models(executable: url, own: own, agent: nil)
             case .opencode:
                 models[.opencode] = await OpenCodeMind.models(executable: url, own: own)
+            case .gemini:
+                models[.gemini] = await GeminiMind.models(executable: url, own: own)
             }
         }
         return VoiceMindEngine.order.filter { found[$0] != nil }

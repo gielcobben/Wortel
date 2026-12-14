@@ -4,8 +4,9 @@ import os
 /// The environment the call's mind (`VoiceBrain`, through a `VoiceMind`)
 /// starts with. Foundation only, so `VoiceMindEnvironmentTests` can hold it.
 ///
-/// Since 2026-12-14 the mind runs on Claude Code, Pi, Codex or OpenCode
-/// (`VoiceMindEngine`). Claude Code, Codex and OpenCode start from
+/// Since 2026-12-14 the mind runs on Claude Code, Pi, Codex, OpenCode or
+/// Gemini CLI (`VoiceMindEngine`). Claude Code, Codex, OpenCode and Gemini
+/// CLI start from
 /// `base`: Wortel's own environment with every agent's session markers
 /// dropped. Claude Code's is `make`, described below. Codex's (`codex`)
 /// and OpenCode's (`openCode`) add only that engine's routing
@@ -109,6 +110,7 @@ enum VoiceMindEnvironment {
             if name.hasPrefix("PI_") { return isPiRouting(name) }
             if name.hasPrefix("CODEX_") { return isCodexRouting(name) }
             if name.hasPrefix("OPENCODE_") { return isOpenCodeRouting(name) }
+            if name.hasPrefix("GEMINI_") { return isGeminiRouting(name) }
             return true
         }
     }
@@ -280,6 +282,7 @@ enum VoiceMindEnvironment {
         if name.hasPrefix("CLAUDE_CODE_") { return !isRouting(name) }
         if name.hasPrefix("CODEX_") { return !isCodexRouting(name) }
         if name.hasPrefix("OPENCODE_") { return !isOpenCodeRouting(name) }
+        if name.hasPrefix("GEMINI_") { return !isGeminiRouting(name) }
         return false
     }
 
@@ -439,6 +442,59 @@ enum VoiceMindEnvironment {
     private static func userOpenCodeFolder(_ xdg: String?, home: URL, fallback: String) -> URL {
         let base = xdg.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil } ?? home.appendingPathComponent(fallback)
         return base.appendingPathComponent("opencode")
+    }
+
+    // MARK: Gemini CLI (2026-12-14)
+
+    /// What Gemini CLI reads to reach a model, from its code (0.73.0): the
+    /// API key (`GEMINI_API_KEY`) and the model the user's shell names
+    /// (`GEMINI_MODEL`), every `GOOGLE_` name (Vertex AI's key, project,
+    /// location and credentials, a gateway's address, which sign-in is
+    /// used), the machine's own credentials (`GEMINI_CLI_USE_COMPUTE_ADC`,
+    /// `CLOUD_SHELL`, `GCLOUD_PROJECT`, `CLOUDSDK_CONFIG`), custom headers,
+    /// and the proxies and certificates any agent goes through. Not where
+    /// its files are (`GEMINI_CLI_HOME`: read to find the user's own, and
+    /// replaced by the call's), its sandbox, its system prompt, nor what
+    /// ties it to an editor.
+    static func isGeminiRouting(_ name: String) -> Bool {
+        if name.hasPrefix("GOOGLE_") { return true }
+        return geminiNames.contains(name) || proxyNames.contains(name) || name == "SSL_CERT_FILE"
+    }
+
+    private static let geminiNames: Set<String> = [
+        "GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_API_KEY_AUTH_MECHANISM", "GEMINI_CLI_CUSTOM_HEADERS",
+        "GEMINI_CLI_USE_COMPUTE_ADC", "CLOUD_SHELL", "GCLOUD_PROJECT", "CLOUDSDK_CONFIG",
+    ]
+
+    /// Gemini CLI's environment: Wortel's, without what ties it to a
+    /// session, with the routing of the user's shell (`shell`: that of the
+    /// Gemini CLI running in the session when it is the session's agent,
+    /// else the login shell's, `PiMind.shellEnvironment`), so a key
+    /// exported from a `.zshrc` is there, a home of the call's own
+    /// (`home`, `GEMINI_CLI_HOME`: its `.gemini` holds the call's settings
+    /// and, as chats, whatever it saves, all removed with the call), its
+    /// system prompt's file (`system`), no second process
+    /// (`GEMINI_CLI_NO_RELAUNCH`: without it a child node with an 8 GB
+    /// heap), and Gemini CLI's folder first on `PATH`, as it is a Node
+    /// script that finds `node` there. The tool server's token isn't here:
+    /// it goes in `session/new`, on stdin.
+    static func gemini(own: [String: String], shell: [String: String], home: String, system: String,
+                       folder: String) -> [String: String] {
+        var environment = base(own: own)
+        for (name, value) in shell where isGeminiRouting(name) { environment[name] = value }
+        environment["GEMINI_CLI_HOME"] = home
+        environment["GEMINI_SYSTEM_MD"] = system
+        environment["GEMINI_CLI_NO_RELAUNCH"] = "1"
+        environment["PATH"] = withFolder(folder, environment["PATH"])
+        return environment
+    }
+
+    /// The user's own `.gemini` folder, where their settings and sign-in
+    /// are: `GEMINI_CLI_HOME` as their shell (or Wortel) has it, else the
+    /// home folder.
+    static func userGeminiFolder(shell: [String: String]?, own: [String: String], home: URL) -> URL {
+        let set = (shell?["GEMINI_CLI_HOME"] ?? own["GEMINI_CLI_HOME"]).flatMap { $0.isEmpty ? nil : $0 }
+        return (set.map { URL(fileURLWithPath: $0) } ?? home).appendingPathComponent(".gemini")
     }
 
     private static func withFolder(_ folder: String, _ path: String?) -> String {

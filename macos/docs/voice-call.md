@@ -3209,14 +3209,15 @@ user's own agent, and every engine works the same way
 - **Which.** The agent chosen in Settings, Voice, Agent, when it runs
   here, whatever the session runs. With "Same as the session" (the
   default), or when the one chosen can't run any more: the session's own
-  agent when it is Claude Code, Pi, Codex or OpenCode and runs here;
-  otherwise the first of those four that does, in that order (OpenCode,
-  added last, is last, so no one's call moved)
+  agent when it is Claude Code, Pi, Codex, OpenCode or Gemini CLI and runs
+  here; otherwise the first of those five that does, in that order (the
+  last added is last, so no one's call moved)
   (`VoiceMindEngine.choose`, tested with a chosen agent and with one that can't run). None: the call doesn't start, and says "A
-  call needs Claude Code, Pi, Codex or OpenCode installed. Install one,
-  then call again." "Runs here" is the command found and its `--version`
-  answering, at least Pi 1.9.0 (built-in MCP; "Pi in general", below), Codex 0.174.0 and
-  OpenCode 2.4.3 (the V2 server; the 1.x line has none)
+  call needs Claude Code, Pi, Codex, OpenCode or Gemini CLI installed.
+  Install one, then call again." "Runs here" is the command found and its
+  `--version` answering, at least Pi 1.9.0 (built-in MCP; "Pi in general",
+  below), Codex 0.174.0, OpenCode 2.4.3 (the V2 server; the 1.x line has
+  none) and Gemini CLI 0.73.0 (`--acp` with HTTP MCP servers)
   (`VoiceMinds.runnable`; a version good enough is kept by the file, its
   links followed, and its date, one too old is asked again). The command
   of the session's own agent is the file its process runs
@@ -3230,14 +3231,17 @@ user's own agent, and every engine works the same way
   so a project could have its own `pi` run with the user's login. Pi
   alone is looked for the other way round: the `pi` the login shell runs
   comes first, then the session's own file, then the rest
-  (`VoiceMindEngine.commandSources`, "Pi in general", below). Codex
-  whose login can't be used, and OpenCode not signed in (below), are
+  (`VoiceMindEngine.commandSources`, "Pi in general", below). Gemini CLI
+  looks for its command as Claude Code, Codex and OpenCode do, not as Pi:
+  Pi's wrapper is Pi's setup, and Gemini's settings and key are read from
+  its files and the shell's environment either way. Codex
+  whose login can't be used, and OpenCode and Gemini CLI not signed in (below), are
   passed over, and when nothing else runs the card says why.
 - **Which model.** The agent's own default: no `--model` is passed, for
   Claude Code too, which was held to Sonnet 5.5. Settings, Voice has two
   rows (the owner, 2026-12-14: simplicity and consistency). **Agent**:
-  "Same as the session" (default), then Claude Code, Pi, Codex and OpenCode, only
-  those that run here; a stored one that doesn't is still shown, with a line
+  "Same as the session" (default), then Claude Code, Pi, Codex, OpenCode and
+  Gemini CLI, only those that run here; a stored one that doesn't is still shown, with a line
   saying why ("Pi isn't here, or is older than 1.9, so a call follows the
   session's agent."), and the call follows "Same as the session". **Model**:
   the chosen agent's models, "<Agent>'s default" first: Claude Code's are
@@ -3245,7 +3249,8 @@ user's own agent, and every engine works the same way
   agent folder, flags and environment as a call's (below), so a model a
   package of the user's adds is there; Codex's the app-server's
   `model/list`; OpenCode's `opencode models`, run as a call's would be
-  (below).
+  (below); Gemini CLI's the `availableModels` its ACP session reports (`auto`
+  and the models its login can use), asked with no MCP server.
   With "Same as the session" the Model row holds only "The agent's
   default". A list that can't be read leaves the agent its default
   (`VoiceMindModels.modelMenu`, tested). Stored as one agent and one model
@@ -3266,8 +3271,9 @@ user's own agent, and every engine works the same way
   `VoiceMindEvent` (text, a tool started, its input, the turn's end), and
   `VoiceBrain` keeps its turn accounting on those alone: every message
   sent gets exactly one turn's end, in order. Claude Code queues messages
-  itself; Pi, Codex and OpenCode take one turn at a time (OpenCode steers
-  a message sent mid-turn into the running one), so their adapters queue
+  itself; Pi, Codex, OpenCode and Gemini CLI take one turn at a time
+  (OpenCode steers a message sent mid-turn into the running one), so their
+  adapters queue
   (`VoiceMindQueue`). The parsers are tested on recorded output
   (`VoiceMindEventsTests`).
 - **What it is told it is.** The prompt opens with what the mind is
@@ -3275,7 +3281,8 @@ user's own agent, and every engine works the same way
   wake by the wake phrase, thinking with that engine on that model (the one
   chosen, else its default when its settings say: Claude Code's
   `ANTHROPIC_MODEL` or `model`, Pi's `defaultProvider`/`defaultModel`,
-  Codex's `model`, OpenCode's global config's `model`), and never claiming
+  Codex's `model`, OpenCode's global config's `model`, Gemini CLI's
+  `GEMINI_MODEL` or settings' `model.name`), and never claiming
   a model it isn't. So the engine is
   chosen before the prompt is made. Until the review of 1d8df1b2 it was
   "You are Claude" on every engine, and a mind on GPT said it was Claude.
@@ -3430,10 +3437,48 @@ user's own agent, and every engine works the same way
   in."), since without one it still lists anonymous free models. Every
   command runs `--standalone`: without it OpenCode asks the user's
   background service, which takes none of the call's settings.
+- **Gemini CLI** (2026-12-14) is `gemini --acp -e none --approval-mode
+  yolo` (and `-m <model>` when one is chosen) in the call's empty folder:
+  JSON-RPC over its stdin and stdout (`GeminiMind`, `GeminiACPParser`:
+  `initialize`, `session/new`, `session/prompt`, `session/cancel`, and
+  `session/update`'s `agent_message_chunk` and `tool_call`). Wortel's tool
+  server is its only MCP server, its URL and token in `session/new`'s
+  JSON on stdin (an HTTP server with an `Authorization` header), so the
+  token is on no command line. The folder holds a private home
+  (`GEMINI_CLI_HOME`) with a `settings.json` of the call's own (0600):
+  usage statistics, telemetry, checkpointing, updates, the context file
+  and directory tree, hooks, skills, to-dos, agents, memory and folder
+  trust all off, `mcp.allowed` Wortel's server only, `tools.core` the exact
+  names of Wortel's tools (`mcp_wortel_<tool>`), and low thinking for every
+  model (`modelConfigs.overrides` on `chat-base-3` and `chat-base-2.5`:
+  first words after 3.0 to 3.9 s on `gemini-3.8-flash` without, 1.4 to
+  1.8 s with it). The prompt is a `GEMINI_SYSTEM_MD` file. Of the user's
+  own settings only the model (`model.name`) and the auth type are
+  taken. **Login:** an API key (and Vertex, gateway and compute settings)
+  comes from the login shell's environment, or from the session's shell
+  when the session is Gemini's, as Codex's and OpenCode's routing does,
+  only its own names (`GEMINI_API_KEY`, `GOOGLE_*`, a proxy); an OAuth login
+  is the user's `oauth_creds.json`, linked into the private home. Wortel
+  never calls ACP's `authenticate`. Gemini CLI is offered only when one of
+  these exists (`GeminiMind.isSignedIn`); a key Gemini keeps in the
+  keychain, typed into its own dialog, is not seen, so such a Gemini isn't
+  offered ("Gemini CLI isn't here, is older than 0.73, or isn't signed in").
+  A stop is `session/cancel`, repeated each second while the same prompt
+  still runs (a cancel is a notification, and one sent before Gemini has
+  started the turn is lost); `session/request_permission` is answered
+  "cancelled" and any other request from Gemini is refused. Gemini's
+  `tool_call` updates carry neither the input nor the tool-use id, and the
+  tool server's `tools/call` has none either, so an acting call is matched
+  to the turn's block by its name alone (`VoiceMindEngine.knowsToolInput`,
+  `StreamBlock.inputUnknown`). Each engine is on its own default model:
+  Gemini starts on `auto`. Nothing is left in `~/.gemini`: the call's
+  home is its own.
+
 - **The tool's id.** Claude Code's tools/call carries
   `_meta["claudecode/toolUseId"]`, Codex's `_meta.callId` (the item's id),
-  Pi's and OpenCode's nothing, so their tool calls are matched by name, as
-  before. OpenCode names Wortel's tools `wortel_<tool>`.
+  Pi's, OpenCode's and Gemini CLI's nothing, so their tool calls are matched by
+  name, as before. OpenCode names Wortel's tools `wortel_<tool>`, Gemini CLI
+  `mcp_wortel_<tool>`.
 
 Measured on 2026-12-14 with a harness outside the app (the real adapters,
 the real `VoiceToolServer`, a stand-in `check_agent`), on this Mac's own
@@ -3458,13 +3503,30 @@ call's conversation was gone from the user's database after each run,
 and one left by a run that quit without stopping was deleted by the
 next.
 
+Gemini CLI 0.73.0 on `auto` (2026-12-14, the same harness, signed in with an
+API key, the real adapter and tool server, a stand-in `check_agent`;
+proxied through a logger): the process starts the session in 0.46 to
+0.54 s; the warm-up's first words came after 2.0 to 2.6 s, "Say hello in
+five words." 1.5 to 2.1 s, a `check_agent` turn 1.5 to 2.3 s with its end
+at 3.1 to 3.7 s (the tool server saw one `check_agent`); a stop sent while
+a long reply was being said ended the turn 25 ms later; sent, stopped and
+sent again gave two ends; no process was left; the only host contacted was
+`generativelanguage.googleapis.com`; `~/.gemini` was the same, file by
+file, before and after. The model list was `auto`,
+`gemini-3.1-pro-preview-customtools`, `gemini-3-flash-preview`,
+`gemini-2.5-pro`, `gemini-3.8-flash` and `gemini-3.5-flash-lite`. Not tried:
+an OAuth login (none here), Vertex or a gateway, the 2.5 models' thinking
+setting (the key was refused `gemini-2.5-pro`), a call in the app, a Gemini
+wake word's spelling, and reading a Gemini session for the call (it has
+none: Gemini CLI is "another agent" below).
+
 Codex is slow on a tool turn: it says what it will do and looks the tool
 up before calling it ("I'll look up the check_agent tool…"). Turning off
 `features.incremental_tools` and `tool_suggest` didn't change it (4.7 s),
 and the server's tools have no exposure setting in 0.174.0 (`exposure`
 and `tool_exposure` are refused as unknown). Left as it is.
 
-Not tried: a call in the app with Pi, Codex or OpenCode, an OpenCode
+Not tried: a call in the app with Pi, Codex, OpenCode or Gemini CLI, an OpenCode
 reading of a session in the app, a Codex whose credentials
 are in the keychain (the rule above is read from Codex's code), a Codex or
 Pi on a provider of the user's own, a token refresh through the links

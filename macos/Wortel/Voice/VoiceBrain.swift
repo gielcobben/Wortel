@@ -569,7 +569,7 @@ final class VoiceBrain {
         do {
             try input.write(contentsOf: data)
         } catch {
-            VoiceAudio.log.error("mind: couldn't write to claude: \(error.localizedDescription, privacy: .public)")
+            VoiceAudio.log.error("mind: couldn't write to claude: \(error.localizedDescription, privacy: .private)")
         }
     }
 

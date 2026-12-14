@@ -228,6 +228,12 @@ final class VoiceCall {
     /// it was sent in: a call-back armed in that turn waits on an answer
     /// newer than it (`VoiceCallback.arm`, `VoiceText.callbackAnswered`).
     private var requestSent: (turn: Int, at: Date)?
+    /// When the call last left text typed and unsent in a session's agent
+    /// with no reporting (`VoiceText.Typing.typeOnly`): nothing more is
+    /// typed there until the user has typed in that terminal since
+    /// (`VoiceText.typesOntoUnsent`), or it would join the text and go
+    /// with it.
+    private var typedUnsent: [Session.ID: Date] = [:]
     /// When this call began, so an answer found in the transcript is told
     /// only if it landed during the call (`answeredInTranscript`).
     private let began = Date()
@@ -2878,6 +2884,12 @@ final class VoiceCall {
         }
         if case .refuse(let why) = manager.typing(session) { return VoiceText.refusal(why, agent: agentName) }
         guard let view = manager.warmSurface(of: session) else { return "The session has no terminal right now." }
+        if let at = typedUnsent[session.id] {
+            if VoiceText.typesOntoUnsent(typedAt: at, userInputAt: view.lastUserInputAt) {
+                return VoiceText.unsentStillThere(agent: agentName)
+            }
+            typedUnsent[session.id] = nil
+        }
         let name = pressReturn ? VoiceBrain.askTool : VoiceBrain.draftTool
         let entry = VoiceText.CallEntry(at: Date(), who: .sent, text: pressReturn ? message : "(typed, not sent) " + message)
         record.append(entry)
@@ -2908,11 +2920,13 @@ final class VoiceCall {
         let sentAt = Date()
         view.sendText(message, scripted: true)
         guard pressReturn else {
+            if typing == .typeOnly { typedUnsent[session.id] = sentAt }
             return "Typed into \(agentName)'s input box and not sent. The user can change it and send it with Return. If you told the user what you were doing before this, there is nothing more to say about it now."
         }
         // An agent whose state can't be read: the text is in, Return is the
         // user's (`VoiceText.typing`).
         guard typing == .send else {
+            typedUnsent[session.id] = sentAt
             rewrite(entry, as: "(typed, not sent: Return is the user's) " + message)
             return VoiceText.typedForTheUser(agent: agentName)
         }

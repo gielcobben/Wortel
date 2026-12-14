@@ -3975,6 +3975,15 @@ final class VoiceTextTests: XCTestCase {
             XCTAssertFalse(answer.contains("\u{2014}") || answer.contains("\u{2013}"), "no dashes in what the voice is told")
         }
         XCTAssertTrue(VoiceText.typedForTheUser(agent: "Codex").contains("Return is the user's"))
+        // Unsent text left there: nothing more until the user has typed
+        // in that terminal since.
+        let typedAt = Date(timeIntervalSince1970: 1_000)
+        XCTAssertTrue(VoiceText.typesOntoUnsent(typedAt: typedAt, userInputAt: nil))
+        XCTAssertTrue(VoiceText.typesOntoUnsent(typedAt: typedAt, userInputAt: typedAt.addingTimeInterval(-5)))
+        XCTAssertFalse(VoiceText.typesOntoUnsent(typedAt: typedAt, userInputAt: typedAt.addingTimeInterval(2)))
+        for answer in [VoiceText.unsentStillThere(agent: "Pi"), VoiceText.typedForTheUser(agent: "Pi")] {
+            XCTAssertFalse(answer.contains("\u{2014}") || answer.contains("\u{2013}"), "no dashes in what the voice is told")
+        }
     }
 
     /// What the voice types can't act as a key: a newline can't press

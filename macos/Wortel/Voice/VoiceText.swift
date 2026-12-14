@@ -3964,7 +3964,19 @@ enum VoiceText {
     /// The tool's answer when the text went in and Return is the user's,
     /// as `typeOnly` has it.
     static func typedForTheUser(agent: String) -> String {
-        "Typed into \(agent)'s input box and not sent: Wortel can't tell whether \(agent) is waiting on a prompt, so Return is the user's. Tell the user it is typed and waits for them to press Return."
+        "Typed into \(agent)'s input box and not sent: Wortel can't tell whether \(agent) is waiting on a prompt, so Return is the user's. Tell the user it is typed and waits for them to press Return. Don't type anything more to \(agent) until they have sent it: it would join this text."
+    }
+
+    /// Whether text typed now would land on what the call left unsent
+    /// (`typeOnly`) at `typedAt`: so until the user has typed in that
+    /// terminal since, a Return or an edit of theirs.
+    static func typesOntoUnsent(typedAt: Date, userInputAt: Date?) -> Bool {
+        (userInputAt ?? .distantPast) < typedAt
+    }
+
+    /// The tool's answer while `typesOntoUnsent`.
+    static func unsentStillThere(agent: String) -> String {
+        "Nothing was typed: the text typed before is still in \(agent)'s input box, waiting for the user's Return, and more would join it. Tell the user it is waiting for them to send it."
     }
 
     /// The tool's answer when a prompt came up between the text going in

@@ -79,8 +79,10 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   paste (`?2004` on, as Wortel last saw it), so it arrives as a paste and
   not as keystrokes; that is no sign no prompt is up, since terminal
   interfaces (Ink, crossterm) keep `?2004` on through approval dialogs.
-  The voice tells the user it waits for their Return (`VoiceText.typing`,
-  `SessionManager.typing`). What is typed is one line with no control
+  The voice tells the user it waits for their Return, and types nothing
+  more there until the user has typed in that terminal, a Return or an
+  edit (`VoiceText.typing`, `SessionManager.typing`,
+  `VoiceText.typesOntoUnsent`). What is typed is one line with no control
   character or escape sequence in it (`VoiceText.typeable`), so a newline
   in it can't press Return.
 - **No Hugging Face token** goes with a model download: Wortel's process

@@ -171,8 +171,8 @@ purpose beyond running your shell.
 ### The voice call
 
 The voice call is optional, and on macOS 26 and later. Speech is recognised on
-your Mac. What you say, and what the call reads from your agent (its messages,
-the session's name and folder), is sent to Anthropic by your own Claude Code,
+your Mac. What you say, and what the call reads from your agent (its
+conversation, the session's name and folder), is sent to Anthropic by your own Claude Code,
 under your account and its terms. If your Claude Code goes through another
 provider or gateway (Amazon Bedrock, Google Vertex AI, Microsoft Foundry or
 a base URL of its own), and that is set in your own Claude Code settings, in
@@ -183,10 +183,19 @@ exported in that shell without naming a route, and a project's own Claude
 Code settings, are not used for the call. Wortel sends
 none of it itself and reports nothing about calls. Optional speech models
 download from Hugging Face only when you click Download, with no account of
-yours attached.
+yours attached. The first call in a language may have macOS download Apple's
+speech recognition files for it, through macOS, as dictation does.
+
+What the call keeps on your Mac, in Wortel's data folder, and never sends:
+the speech models you downloaded (`voice-models/`); one line of counts and
+times per call, with none of its words (`voice-scorecards.jsonl`); and, for
+Claude Code, a small plugin Wortel loads in its sessions (`agent-plugin/`)
+whose hook copies each answer into `agent-hooks/` only while a call or a
+call-back is on, so the call can hear it.
 
 The other things the app talks to are the update server, described next, which
-the switch above does not cover, and Hugging Face, only for that Download.
+the switch above does not cover, Hugging Face, only for that Download, and
+Apple, through macOS, for those speech files.
 
 ## The update server
 

@@ -344,7 +344,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   reply twice and its final then had no words (a ducked guess kept, then
   one kept by the tail test; the echo level and the code were the same
   as before, so a lone guess could always do this). A turn that ends
-  while its words are still a guess, as both did, asks recognition for
+  while its words are still such a guess, as both did (not a nod or a
+  cough), asks recognition for
   its final first (`VoiceListener.waitsForFinal`: `turn: its words still
   a guess over the voice, waiting for their final`, at most
   `VoiceText.recognitionLag`, 1 s, once a turn; Nemotron's asked-for

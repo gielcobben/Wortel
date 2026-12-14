@@ -1174,6 +1174,7 @@ final class VoiceListener {
         heldWords = nil
         sentByUser = false
         stopCatchingUp()
+        waitedForFinal = false
         pauseFrom = nil
         let fed = fedSeconds
         heardFrom = fed
@@ -1205,6 +1206,7 @@ final class VoiceListener {
         heldWords = nil
         sentByUser = false
         stopCatchingUp()
+        waitedForFinal = false
         pauseFrom = nil
         let fed = fedSeconds
         _ = heard.handOn(fed: fed, through: fed, remember: false)

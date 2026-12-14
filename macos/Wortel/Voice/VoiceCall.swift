@@ -821,10 +821,11 @@ final class VoiceCall {
         speaker.onPieceSounded = { [weak self] text, seconds, cut in self?.listener.noteVoice(text, seconds: seconds, cut: cut) }
         listener.onTalkingChanged = { [weak self] talking in self?.talkingChanged(talking) }
         // Over a voice that gave way, a turn whose words are still a guess
-        // waits for their final before it ends (`guessOverSince`).
+        // that would stop it waits for their final before it ends
+        // (`guessOverSince`); a nod or a cough doesn't keep it down longer.
         listener.waitsForFinal = { [weak self] in
             guard let self, !self.muted, let speaker = self.speaker else { return false }
-            return speaker.isGivingWay
+            return speaker.isGivingWay && self.guessOverSince != nil
         }
         listener.onWords = { [weak self] words in self?.wordsArrived(words) }
         listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }

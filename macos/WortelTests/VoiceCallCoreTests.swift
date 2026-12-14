@@ -709,6 +709,17 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertNotNil(turn.sent)
         XCTAssertEqual(turn.problems, [])
 
+        // The turn ends on the guess and is dropped as the voice's echo:
+        // plays on, the core as the call (review of 897af25c).
+        var echoTurn = guessed
+        echoTurn.on(.turn(Turn(words: 1, echo: true)))
+        XCTAssertNil(echoTurn.core.reply?.guessSince)
+        echoTurn.fire(.confirm)
+        XCTAssertEqual(echoTurn.phase, .speaking)
+        XCTAssertTrue(echoTurn.did(.voice(.resume)))
+        XCTAssertFalse(echoTurn.did(.mind(.interrupt)))
+        XCTAssertEqual(echoTurn.problems, [])
+
         // A backchannel's final: plays on.
         var nod = guessed
         nod.on(.words(Words(inHand: 1)))

@@ -989,6 +989,9 @@ struct VoiceCallCore: Equatable {
         }
         if turn.echo {
             wokeThisTurn = false
+            // A guess the voice waited on was its own echo: judged as any
+            // sound, so it plays on (review of 897af25c).
+            forgetGuess(now)
             out.append(.mind(.turnDropped))
             return nil
         }

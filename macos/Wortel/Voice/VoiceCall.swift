@@ -1576,6 +1576,15 @@ final class VoiceCall {
         logReply("interrupted")
         cutInThisTurn = true
         let (heard, unsaid) = speaker.stop()
+        // A call-back's goodbye said whole, the mind still busy behind it:
+        // it played out, so the call hangs up with the call-back kept (the
+        // core, at the voice's finish), whatever the words over it are.
+        if VoiceText.goodbyeHeardWhole(unsaid: unsaid, unspoken: unspoken, callBackOwed: afterSpeaking == .callBack) {
+            VoiceAudio.log.notice("barge-in: the call-back's goodbye was said whole, hung up as at its end")
+            listener.mark("callback goodbye heard whole")
+            shadow.drive(.voiceFinished(reply: shadow.voiceID, nodAnswers: false), from: .goodbyeHeardWhole)
+            if state == .ended { return }
+        }
         // What the reply asked for after it is called off by the core.
         tellVoiceStopped(talkedOver: true)
         noteHeard(heard)
@@ -2242,10 +2251,23 @@ final class VoiceCall {
             // finishes at once, and the call listens (`onFinished`). Only
             // the timing line and the log say so; the card shows nothing.
             if brain?.isWanted(turn) == true {
+                // Again in the same reply: the mind is looping on it.
+                if replyTools.contains(name) { return VoiceText.quietAgain }
                 clock?.silent = true
                 replyTools.append(name)
                 VoiceAudio.log.notice("turn: answered with silence")
                 listener.mark("turn silent")
+                // Nothing after this is said, so with a hang-up or pause
+                // owed the voice's part is over: it finishes now and the
+                // core carries it out, not when the mind's turn ends. A mind
+                // looping on this kept a call-back's goodbye waiting 14 s
+                // (2026-12-13), and the user's "okay" after it called the
+                // call-back off.
+                if afterSpeaking != nil, let speaker {
+                    if let last = VoiceText.lastPiece(unspoken) { speaker.say(last) }
+                    unspoken = ""
+                    speaker.finishReply()
+                }
             }
             return "Nothing was said, and the call is listening again. Your reply ends here: nothing you write after this is spoken, so write nothing more."
         case VoiceBrain.readSessionTool:

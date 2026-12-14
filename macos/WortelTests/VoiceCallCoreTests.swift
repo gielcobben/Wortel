@@ -2096,6 +2096,74 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
+    // MARK: - The call that had trouble hanging up (2026-12-13, 23:04)
+
+    /// The owner's call: a call-back asked for, an old answer of the
+    /// session's found as the reply began, the goodbye said, and the mind
+    /// looping on `stay_quiet` behind it for 13 s. The call now finishes
+    /// the voice at the first `stay_quiet` with a hang-up owed, and its
+    /// finish hangs up once, the call-back kept, the old answer untold
+    /// (it is not the call-back's: written before the request).
+    func testACallBacksGoodbyeHangsUpWithTheMindStillBusy() {
+        var call = Self.listening()
+        call.hear(4)
+        call.on(.turn(Turn(words: 4)))
+        let id = call.id
+        call.on(.update(news: true))
+        XCTAssertNil(call.sent, "held behind the reply")
+        call.on(.mindText(reply: id))
+        call.on(.mindTool(.callBack, reply: id))
+        XCTAssertTrue(call.armed)
+        call.on(.voiceAudible(reply: id))
+        // The goodbye heard; the mind's stay_quiet finishes the voice, its
+        // own turn not over.
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
+        XCTAssertEqual(call.step.calls, [.hangUpForCallBack(by: .tool)])
+        XCTAssertFalse(call.effects.contains { if case .send = $0 { true } else { false } }, "the old answer not told")
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+    }
+
+    /// The same, the owner saying "okay" as the goodbye ends, all of it
+    /// said: the call reads it as played out (`goodbyeHeardWhole`) and
+    /// feeds the voice's finish, whatever the core made of the words.
+    func testWordsAfterAGoodbyeSaidWholeHangUp() {
+        var call = Self.goodbye()
+        call.on(.update(news: true))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 1, takesTurn: true)))
+        call.on(.voiceFinished(reply: Self.goodbye().id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
+        XCTAssertEqual(call.problems, [])
+        XCTAssertTrue(VoiceText.goodbyeHeardWhole(unsaid: "", unspoken: " ", callBackOwed: true))
+        XCTAssertFalse(VoiceText.goodbyeHeardWhole(unsaid: "bye for now", unspoken: "", callBackOwed: true))
+        XCTAssertFalse(VoiceText.goodbyeHeardWhole(unsaid: "", unspoken: "Talk soon.", callBackOwed: true))
+        XCTAssertFalse(VoiceText.goodbyeHeardWhole(unsaid: "", unspoken: "", callBackOwed: false))
+    }
+
+    /// The mind asking for the call-back again in the same reply changes
+    /// nothing: it disarmed and armed it at the same instant (23:04:09).
+    func testTheSameReplyAskingForTheCallBackAgainChangesNothing() {
+        var call = Self.goodbye()
+        call.on(.mindTool(.callBack, reply: call.id))
+        XCTAssertEqual(call.effects, [])
+        XCTAssertEqual(call.step.calls, [])
+        XCTAssertTrue(call.armed)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Talked over, the call-back is still owed in the core's view until
+    /// the turn decides, as in the call's (`core: differs after-speaking
+    /// core=none call=call-back after=voice-stopped`).
+    func testATalkedOverGoodbyeIsStillOwedInTheView() {
+        let call = Self.goodbyeTalkedOver()
+        XCTAssertNil(call.core.afterSpeaking)
+        XCTAssertEqual(call.core.view(callBackArmed: call.armed).owed, .callBack)
+    }
+
     // MARK: - Old behaviours now deliberately different (2026-12-13)
 
     /// Was: the mute stopped the voice and interrupted the mind.

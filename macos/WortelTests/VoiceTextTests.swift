@@ -1740,6 +1740,7 @@ final class VoiceTextTests: XCTestCase {
                 }
             }
         }
+        said.append(VoiceText.quietAgain)
         for text in said { XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}") || text.contains(" - "), text) }
     }
 

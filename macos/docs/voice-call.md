@@ -4863,6 +4863,23 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   rings once the call has ended (`CallbackRoute.queue`): it used to go
   into that call, which hung up before telling it (2026-12-12 review).
   Talking over the goodbye keeps the call, and the report is told in it.
+- **The goodbye doesn't wait on the mind** (2026-12-13). A call took 33 s
+  and three rounds to hang up: after its goodbye the mind called
+  `stay_quiet` 15 times in 13 s, each answer telling it to write nothing
+  more, and the voice's finish waited for the mind's turn to end; the
+  owner's "okay" after a goodbye said whole then counted as talking over
+  it and called the call-back off. Now the first `stay_quiet` of a reply
+  that owes a hang-up or pause finishes the voice (nothing after it is
+  said anyway), so the hang-up follows the goodbye's sound; a second
+  `stay_quiet` in the same reply is told to end its turn
+  (`VoiceText.quietAgain`); words over a call-back's goodbye with nothing
+  of it left to say are its end, not a call-off
+  (`VoiceText.goodbyeHeardWhole`); and the same reply asking for the
+  call-back again changes nothing. An update that comes while the goodbye
+  is owed waits, as every update waits for a reply, and goes with the
+  call if it is still waiting at the hang-up: never said into a goodbye.
+  An answer written before the request is not the call-back's either
+  (above), so the ring tells the session's next answer.
 - **An answer no report announces rings too** (2026-12-12). Claude Code
   ends a turn that leaves a background agent running by reporting itself
   `working`, not `done` (`docs/agent-signals.md`), and a `done` can be

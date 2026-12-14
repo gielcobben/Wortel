@@ -5664,3 +5664,13 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   reply ending leaves the call muted, and an error in it is said aloud,
   a call-back the reply armed carried out once that line has played.
   `macos/docs/voice-call.md`, "Muted and paused".
+- **2026-12-13. A call-back's goodbye doesn't wait on the mind.** A call
+  took 33 s and three rounds to hang up: after the goodbye the mind looped
+  on `stay_quiet`, the voice's finish waited for its turn to end, and the
+  owner's "okay" after a goodbye said whole called the call-back off. Now
+  the first `stay_quiet` with a hang-up or pause owed finishes the voice, a
+  second one in the same reply is told to end the turn, and words over a
+  goodbye with nothing of it left to say hang up as its end would, the
+  call-back kept. An update that comes meanwhile waits and is not said into
+  the goodbye; the ring tells the session's next answer.
+  `macos/docs/voice-call.md`, "Hung up: Wortel rings".

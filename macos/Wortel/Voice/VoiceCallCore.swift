@@ -1125,6 +1125,10 @@ struct VoiceCallCore: Equatable {
             }
             end(.tool, &out)
         case .callBack:
+            // The same reply asking again (a call of 2026-12-13 did, eight
+            // seconds on): nothing changes. It used to disarm and arm the
+            // call-back at the same instant.
+            if afterSpeaking == AfterSpeaking(action: .callBack, reply: id) { return }
             dropAfterSpeaking(&out)
             // A new call-back takes the place of one talked over.
             callBackTalkedOver = nil

@@ -1376,6 +1376,23 @@ enum VoiceText {
         callBackOwed && step == .pause
     }
 
+    /// Whether words over a call-back's goodbye come after all of it was
+    /// said: nothing of it unsaid, nothing written still to be said. Then
+    /// the goodbye played out, and the call hangs up with the call-back
+    /// kept, as at its end. Talking over it is for calling it off while it
+    /// is still being said (the owner, 2026-12-13: a goodbye said whole,
+    /// the mind still busy behind it, was called off by "okay" after it).
+    static func goodbyeHeardWhole(unsaid: String, unspoken: String, callBackOwed: Bool) -> Bool {
+        callBackOwed && unsaid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && unspoken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// `stay_quiet` called again in the reply that already stayed quiet. Its
+    /// first answer told the mind to write nothing more, and a mind took
+    /// that as a reason to call it again, 15 times in 13 s (2026-12-13):
+    /// this one says what ends the loop.
+    static let quietAgain = "You already stayed quiet, and that is done. End your turn now: write nothing and call no tool."
+
     /// Whether the end of the turn kept at a mute starts hearing again
     /// (`VoiceListener.forgetHeard`): only when the call was unmuted while
     /// it ended and is still unmuted. Muted again meanwhile, it is the

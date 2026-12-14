@@ -67,7 +67,9 @@ extension VoiceCallCore {
         case .ending?: .turnEnding
         case .answering?: .answering
         }
-        let owed: Snapshot.Owed = switch afterSpeaking?.action {
+        // Talked over, the call-back is still owed until the turn decides,
+        // as the call has it (its record's line stays until `callOff`).
+        let owed: Snapshot.Owed = switch (afterSpeaking ?? callBackTalkedOver)?.action {
         case .callBack?: .callBack
         case .pause?: .pause
         case nil: .none
@@ -154,6 +156,7 @@ extension VoiceCallCore {
         case voiceAudible = "wire (speaker.onFirstAudio)"
         case voicePlayed = "wire (speaker.onPlayed)"
         case voiceFinished = "wire (speaker.onFinished)"
+        case goodbyeHeardWhole = "interrupt (a goodbye said whole)"
         case voiceStopped = "tellVoiceStopped"
         case breakPoint = "wire (speaker.onBreakPoint)"
         case update = "queueUpdate"
@@ -184,7 +187,7 @@ extension VoiceCallCore {
             case .mindError: [.mindError, .mindGone]
             case .voiceAudible: [.voiceAudible]
             case .voicePlayed: [.voicePlayed]
-            case .voiceFinished: [.voiceFinished]
+            case .voiceFinished, .goodbyeHeardWhole: [.voiceFinished]
             case .voiceStopped: [.voiceStopped]
             case .breakPoint: [.breakPoint]
             case .update: [.update]

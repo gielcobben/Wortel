@@ -455,6 +455,7 @@ menu bar's End and Decline were missed until 2026-12-13).
 | `wire (speaker.onFirstAudio)` | `voice-audible` | the reply last begun or announced |
 | `wire (speaker.onPlayed)` | `voice-played` | |
 | `wire (speaker.onFinished)` | `voice-finished` | whether a nod kept over it answered its question (`VoiceText.nodAnswers`), judged at the finish. The call's fact: the core takes it whatever it believes of the reply (still held or ducked, already over) |
+| `interrupt (a goodbye said whole)` | `voice-finished` | words over a call-back's goodbye with nothing of it unsaid and nothing written still to say (`VoiceText.goodbyeHeardWhole`): it played out, so the voice's finish, and the call hangs up with the call-back kept (2026-12-13) |
 | `tellVoiceStopped` | `voice-stopped` | the call stopped the voice it was playing: talked over (`interrupt`, `takeBack`, an error line's barge-in) or another reply begun in its place (`beginReply`). The only call-off of an owed hang-up or pause |
 | `wire (speaker.onBreakPoint)` | `break-point` | |
 | `queueUpdate` | `update` | |

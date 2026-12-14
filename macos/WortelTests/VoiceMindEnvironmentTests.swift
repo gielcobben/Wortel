@@ -111,15 +111,16 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         let agentEnvironment = ["CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "work", "WORTEL_SESSION_ID": "x",
                                 "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "TERM": "xterm-ghostty",
                                 "HTTPS_PROXY": "http://proxy"]
-        let agent = VoiceMindEnvironment.agentRouting([nil, agentEnvironment, ["AWS_PROFILE": "second"]])
+        let agent = VoiceMindEnvironment.agentRouting(agentEnvironment)
         XCTAssertEqual(agent, ["CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "work", "HTTPS_PROXY": "http://proxy"])
-        XCTAssertNil(VoiceMindEnvironment.agentRouting([nil, nil]))
+        // The agent's environment unread: nothing from it.
+        XCTAssertNil(VoiceMindEnvironment.agentRouting(nil))
         let made = VoiceMindEnvironment.make(own: ["HOME": "/h", "AWS_PROFILE": "default"], agent: agent,
                                              settings: ["AWS_REGION": "eu-west-1"])
         XCTAssertEqual(made, ["HOME": "/h", "AWS_PROFILE": "work", "CLAUDE_CODE_USE_BEDROCK": "1",
                               "AWS_REGION": "eu-west-1", "HTTPS_PROXY": "http://proxy"])
         // A gateway named by its URL brings its own token.
-        let gateway = VoiceMindEnvironment.agentRouting([["ANTHROPIC_BASE_URL": "https://gw", "ANTHROPIC_AUTH_TOKEN": "t"]])
+        let gateway = VoiceMindEnvironment.agentRouting(["ANTHROPIC_BASE_URL": "https://gw", "ANTHROPIC_AUTH_TOKEN": "t"])
         XCTAssertEqual(gateway, ["ANTHROPIC_BASE_URL": "https://gw", "ANTHROPIC_AUTH_TOKEN": "t"])
     }
 
@@ -130,7 +131,7 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         let pi = ["ANTHROPIC_API_KEY": "work-key", "ANTHROPIC_AUTH_TOKEN": "work-token", "AWS_PROFILE": "work",
                   "HTTPS_PROXY": "http://proxy", "CLAUDE_CODE_USE_BEDROCK": "0",
                   "DISABLE_TELEMETRY": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"]
-        let agent = VoiceMindEnvironment.agentRouting([pi])
+        let agent = VoiceMindEnvironment.agentRouting(pi)
         XCTAssertEqual(agent, ["DISABLE_TELEMETRY": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"])
         let made = VoiceMindEnvironment.make(own: ["HOME": "/h", "ANTHROPIC_API_KEY": "own-key"], agent: agent,
                                              settings: [:])

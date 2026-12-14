@@ -99,9 +99,10 @@ enum VoiceMindEnvironment {
         return environment
     }
 
-    /// What the mind takes from the environment of the agent running in the
-    /// session, the first of `environments` the kernel answered for (one
-    /// running agent is the session's).
+    /// What the mind takes from `environment`, that of the agent running in
+    /// the session: its job's root process alone, the agent itself, never
+    /// a child it started (a tool's shell, a server with its own settings).
+    /// Nil, nothing, when the kernel didn't answer for it.
     ///
     /// Its opt-outs always (`isOptOut`). The rest of the routing only when
     /// that environment names a route (`namesRoute`: Bedrock, Vertex,
@@ -113,10 +114,10 @@ enum VoiceMindEnvironment {
     /// (an audit of 2026-12-14). Credentials without a route come from
     /// Wortel's environment and the user's settings alone, which is what
     /// the user's own Claude Code would use.
-    static func agentRouting(_ environments: [[String: String]?]) -> [String: String]? {
-        guard let found = environments.lazy.compactMap({ $0 }).first else { return nil }
-        let routed = namesRoute(found)
-        return found.filter { isOptOut($0.key) || (routed && isRouting($0.key)) }
+    static func agentRouting(_ environment: [String: String]?) -> [String: String]? {
+        guard let environment else { return nil }
+        let routed = namesRoute(environment)
+        return environment.filter { isOptOut($0.key) || (routed && isRouting($0.key)) }
     }
 
     /// Whether `environment` sends Claude Code somewhere of its own:

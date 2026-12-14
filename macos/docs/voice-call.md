@@ -51,7 +51,8 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` was dropped. Now routing,
   credentials and opt-outs pass, each over the one before: Wortel's own
   environment (launchd's), the environment of the agent running in the
-  session, read from the kernel (`ProcessTable.environment(of:)`,
+  session, its job's root process alone and nothing when that can't be
+  read, from the kernel (`ProcessTable.environment(of:)`,
   `KERN_PROCARGS2`: a `.zshrc` export, the usual Bedrock setup, is there;
   its opt-outs always, the rest only when it names a route, Bedrock,
   Vertex, Foundry or `ANTHROPIC_BASE_URL`, so a bare `ANTHROPIC_API_KEY`

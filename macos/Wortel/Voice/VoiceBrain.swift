@@ -516,8 +516,8 @@ final class VoiceBrain {
         sentCarried = nil
     }
 
-    /// The user's turn is gone without being sent (dropped as echo, put to
-    /// sleep, the call ended): a speculation's note that the turn goes on
+    /// The user's turn is gone without being sent (dropped as echo, a mute
+    /// or a pause, the call ended): a speculation's note that the turn goes on
     /// in the next message would be wrong there, so it becomes the note
     /// that the message was withdrawn.
     func turnDropped() {
@@ -747,7 +747,7 @@ extension VoiceBrain {
     static let checkTool = "check_agent"
     static let searchTool = "search_this_call"
     static let endTool = "end_call"
-    static let sleepTool = "sleep"
+    static let pauseTool = "pause_call"
     static let draftTool = "draft_for_agent"
     static let callBackTool = "call_back_when_done"
     static let readSessionTool = "read_agent_session"
@@ -817,15 +817,14 @@ extension VoiceBrain {
             ],
         ],
         [
-            "name": sleepTool,
+            "name": pauseTool,
             "description": """
-                Go quiet and stop listening for turns until the user says a wake phrase, such as hey \
-                Claude or wake up, or presses the mute button on the call card, without ending the call. \
-                Use it when the user wants a break but to keep the call, such as give me a minute, hold on, \
-                or mute. Tell them in a few words that they can say hey Claude or press the mute button to \
-                carry on; the call is muted once that has been spoken. While muted nothing the user says \
-                reaches you, and an update from the agent (finished, a question, an approval, an error) \
-                is told to you once they are back.
+                Pause the call, without ending it, until the user says a wake phrase, such as hey Claude \
+                or wake up, or presses play on the call card. Use it when the user wants a break but to \
+                keep the call, such as give me a minute, hold on, or pause. Tell them in a few words that \
+                they can say hey Claude or press play to carry on; the call pauses once that has been \
+                spoken. While paused nothing the user says reaches you, and an update from the agent \
+                (finished, a question, an approval, an error) is told to you once they are back.
                 """,
             "input_schema": [
                 "type": "object",

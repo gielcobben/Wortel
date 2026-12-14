@@ -5644,3 +5644,23 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   then (at most 80 s), to wake the Mac and unlock it.
   `macos/docs/voice-call.md`, "Call back".
   `macos/docs/voice-call.md`, "Call back".
+- **2026-12-13. A voice call is muted or paused, never asleep.** Mute
+  and sleep were one state with a flag: both stopped the voice and
+  dropped the reply, and either came back by "Hey Claude". The owner
+  wanted them apart: mute for talking to someone in the room while the
+  call goes on, pause for "not now". Mute is the microphone's alone: the
+  voice talks on (a reply plays to its end, a new one may start, the
+  session's news is told), only the words in hand at the press are
+  answered, and only a press of the mic unmutes. Pause stops the voice at
+  once and holds the reply where it was cut; the mind is not interrupted
+  and writes on; only "Hey Claude" is heard; a press or the phrase alone
+  plays the reply on from the start of the cut sentence, or plays the
+  ready tone if nothing was held (no "I'm here"); the phrase with more
+  words drops the held reply, tells the mind where it was cut, and is a
+  turn; news waits and is told on the resume. The mind's `sleep` tool is
+  `pause_call`. During a call-back's goodbye a pause hangs up at once and
+  a mute lets the goodbye play out, then hangs up, the call-back kept
+  both ways. What was "muted for a reply" is only the kept turn now: its
+  reply ending leaves the call muted, and an error in it is said aloud,
+  a call-back the reply armed carried out once that line has played.
+  `macos/docs/voice-call.md`, "Muted and paused".

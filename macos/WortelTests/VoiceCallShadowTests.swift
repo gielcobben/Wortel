@@ -26,24 +26,30 @@ final class VoiceCallShadowTests: XCTestCase {
         _ = muted.handle(.connected, at: 0)
         _ = muted.handle(.words(.init(inHand: 2)), at: 0.1)
         _ = muted.handle(.press(.mic), at: 0.2)
-        XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .listening, muting: .awaitingTurn))
+        XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .listening, muted: .turnEnding))
+        // Held while the kept turn ends; told once it is let go.
         _ = muted.handle(.update(news: true), at: 0.3)
+        XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .listening, muted: .turnEnding, updates: 1))
         _ = muted.handle(.deadline(.keptTurn), at: 5)
-        XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .muted, updates: 1))
+        XCTAssertEqual(muted.view(callBackArmed: false), Snapshot(phase: .thinking, muted: .yes, reply: true))
+        var paused = Core()
+        _ = paused.handle(.connected, at: 0)
+        _ = paused.handle(.press(.pause), at: 0.1)
+        _ = paused.handle(.update(news: true), at: 0.2)
+        XCTAssertEqual(paused.view(callBackArmed: false), Snapshot(phase: .paused, updates: 1))
     }
 
-    /// The mute after a kept turn's reply is owed as a sleep in the view,
-    /// as the call owes it (2026-12-13 calls, `after=kept-turn-ended`); a
-    /// call-back the reply arms takes its place, as in the call.
-    func testAKeptTurnsReplyOwesTheMuteAsASleep() {
+    /// A kept turn's reply owes nothing now (it used to owe the mute, as a
+    /// sleep): the call simply stays muted after it. A call-back the reply
+    /// arms is owed as in any reply.
+    func testAKeptTurnsReplyOwesNothing() {
         var core = Core()
         _ = core.handle(.connected, at: 0)
         _ = core.handle(.words(.init(inHand: 4)), at: 0.1)
         _ = core.handle(.press(.mic), at: 0.2)
         _ = core.handle(.turn(.init(words: 4)), at: 0.3)
         _ = core.handle(.keptTurnEnded, at: 0.31)
-        XCTAssertEqual(core.view(callBackArmed: false),
-                       Snapshot(phase: .thinking, muting: .replying, owed: .sleep, reply: true))
+        XCTAssertEqual(core.view(callBackArmed: false), Snapshot(phase: .thinking, muted: .answering, reply: true))
         _ = core.handle(.mindTool(.callBack, reply: core.reply!.id), at: 0.4)
         XCTAssertEqual(core.view(callBackArmed: true).owed, .callBack)
     }
@@ -51,14 +57,14 @@ final class VoiceCallShadowTests: XCTestCase {
     func testDifferencesAreFieldByField() {
         let same = Snapshot(phase: .speaking, reply: true)
         XCTAssertEqual(Core.differences(core: same, call: same), [])
-        let call = Snapshot(phase: .listening, muting: .replying, owed: .sleep, reply: false, speculating: true,
+        let call = Snapshot(phase: .listening, muted: .answering, owed: .pause, reply: false, speculating: true,
                             updates: 7, callBackArmed: true)
         let found = Core.differences(core: same, call: call)
         XCTAssertEqual(found.map(\.field), Core.Field.allCases)
         XCTAssertEqual(found.map(\.kind), [
             "phase core=speaking call=listening",
-            "muted-for-reply core=none call=replying",
-            "after-speaking core=none call=sleep",
+            "muted core=no call=answering",
+            "after-speaking core=none call=pause",
             "reply core=yes call=no",
             "speculation core=no call=yes",
             "updates core=0 call=3+",
@@ -124,7 +130,7 @@ final class VoiceCallShadowTests: XCTestCase {
 
     func testEveryEventSaysItsKindInItsCode() {
         let events: [Core.Event] = [
-            .press(.mic), .press(.moon), .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate(open: true),
+            .press(.mic), .press(.pause), .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate(open: true),
             .gate(open: false), .words(.init(inHand: 1)), .words(.init(inHand: 1, echo: true)), .turn(.init(words: 1)),
             .turn(.init(words: 1, late: true)), .keptTurnEnded, .speculate, .mindText(reply: 1),
             .mindToolStarting(reply: 1), .mindTool(.callBack, reply: 1), .mindDone(reply: 1), .mindError(reply: 1),
@@ -242,22 +248,23 @@ final class VoiceCallShadowTests: XCTestCase {
         shadow.perform = { calls.append($0) }
         shadow.feed(.connected, from: .connect)
         shadow.drive(.press(.mic), from: .press)
-        XCTAssertEqual(calls, [.goQuiet(.muted, noted: false)])
-        shadow.drive(.press(.moon), from: .press)
-        shadow.drive(.toggle, from: .toggleSleep)
-        XCTAssertEqual(calls, [.goQuiet(.muted, noted: false), .muteBecomesSleep,
-                               .comeBack(from: .asleep, how: .click, saysHere: true)])
+        XCTAssertEqual(calls, [.mute(keepingTurn: false)])
+        shadow.drive(.press(.pause), from: .press)
+        shadow.drive(.toggle, from: .togglePause)
+        shadow.drive(.press(.mic), from: .press)
+        XCTAssertEqual(calls, [.mute(keepingTurn: false), .pause(noted: false, holds: false),
+                               .resume(how: .click, held: .none), .unmute(forget: true)])
         // Words in hand at a mute: the kept turn ends inside the call's
         // work, and its event comes after the press.
         calls = []
         shadow.drive(.words(.init(inHand: 4)), from: .wordsArrived)
         shadow.perform = { [unowned shadow] call in
             calls.append(call)
-            if call == .muteForReply { shadow.drive(.turn(.init(words: 4)), from: .turnEnded) }
+            if call == .mute(keepingTurn: true) { shadow.drive(.turn(.init(words: 4)), from: .turnEnded) }
         }
         shadow.drive(.press(.mic), from: .press)
-        XCTAssertEqual(calls, [.muteForReply])
-        XCTAssertEqual(shadow.core.mutedForReply, .replying(lateMayJoin: true))
+        XCTAssertEqual(calls, [.mute(keepingTurn: true)])
+        XCTAssertEqual(shadow.core.mutedTurn, .answering(lateMayJoin: true))
         XCTAssertEqual(lines.filter { $0.contains("odd") || $0.contains("breaks") }, [])
     }
 
@@ -268,7 +275,7 @@ final class VoiceCallShadowTests: XCTestCase {
         shadow.feed(.connected, from: .connect)
         let slot = shadow.open(.wordsArrived)
         shadow.drive(.press(.mic), from: .press)
-        XCTAssertEqual(shadow.core.phase, .quiet(.muted))
+        XCTAssertTrue(shadow.core.muted)
         shadow.close(slot, .words(.init(inHand: 1)))
         XCTAssertEqual(lines, ["core: odd driven-inside after=press-mic"])
     }
@@ -292,19 +299,20 @@ final class VoiceCallShadowTests: XCTestCase {
     }
 
     /// Review of 9256af3c, nit 5: a kept turn answered into a mind known
-    /// gone begins a reply that fails at once, and the call is muted; the
-    /// call reads that it was answered (`mindRepliesBegun`) to show why.
+    /// gone begins a reply that fails at once, and the call stays muted;
+    /// the call reads that it was answered (`mindRepliesBegun`) to show why.
     func testAKeptTurnAnsweredIntoAGoneMindIsSeen() {
         let shadow = shadow()
         shadow.feed(.connected, from: .connect)
         shadow.feed(.mindGone, from: .mindError)
         shadow.feed(.words(.init(inHand: 3)), from: .wordsArrived)
         shadow.drive(.press(.mic), from: .press)
-        XCTAssertEqual(shadow.core.mutedForReply, .awaitingTurn)
+        XCTAssertEqual(shadow.core.mutedTurn, .ending)
         let begun = shadow.mindRepliesBegun
         shadow.drive(.turn(.init(words: 3)), from: .turnEnded)
         XCTAssertEqual(shadow.mindRepliesBegun, begun + 1)
-        XCTAssertEqual(shadow.core.phase, .quiet(.muted))
+        XCTAssertTrue(shadow.core.muted)
+        XCTAssertNil(shadow.core.mutedTurn)
         let unanswered = shadow.mindRepliesBegun
         shadow.drive(.words(.init(inHand: 0)), from: .wordsArrived)
         XCTAssertEqual(shadow.mindRepliesBegun, unanswered)
@@ -357,11 +365,12 @@ final class VoiceCallShadowTests: XCTestCase {
         shadow.feed(.connected, from: .connect)
         shadow.feed(.words(.init(inHand: 2)), from: .wordsArrived)
         shadow.feed(.press(.mic), from: .press)
-        XCTAssertEqual(shadow.core.mutedForReply, .awaitingTurn)
+        XCTAssertEqual(shadow.core.mutedTurn, .ending)
         // The call, say, never took the turn in hand.
         spin(Core.keptTurnLimit + 0.3)
-        XCTAssertEqual(shadow.core.phase, .quiet(.muted))
-        XCTAssertTrue(lines.contains("core: differs muted-for-reply core=awaiting-turn call=none after=press-mic"), "\(lines)")
+        XCTAssertNil(shadow.core.mutedTurn)
+        XCTAssertTrue(shadow.core.muted)
+        XCTAssertTrue(lines.contains("core: differs muted core=turn-ending call=no after=press-mic"), "\(lines)")
         callView.phase = .ended
         shadow.feed(.hangUp, from: .cardClosed)
         shadow.finish()

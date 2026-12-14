@@ -110,8 +110,21 @@ final class VoiceSpeaker {
     /// settled yet. Acting tools wait (`VoiceText.toolDecision`), and so
     /// does a hang-up the reply asked for (`VoiceCall.carryOutAfterSpeaking`).
     /// Switching too (`cut`): the user can't be heard then, so nothing may
-    /// go ahead on their silence.
-    var isUndecided: Bool { isPaused || isHeld || isDucked || isSwitching }
+    /// go ahead on their silence. And suspended (the call's pause,
+    /// `suspend`): nothing goes ahead until the person is back.
+    var isUndecided: Bool { isPaused || isHeld || isDucked || isSwitching || isSuspended }
+    /// The call is paused (`suspend`), until `unsuspend` or `stop`: nothing
+    /// is made or played, and the reply waits from the start of the piece
+    /// it was cut in. Not the barge-in's `isPaused`, which keeps the audio.
+    private(set) var isSuspended = false
+    /// When the suspension began, for the cancel windows it cut
+    /// (`unsuspend`).
+    private var suspendBegan: Date?
+    /// What of the reply was heard before the suspension: the pieces over,
+    /// whole, which stay heard, and the start of the piece cut, which is
+    /// heard only if the reply is stopped before it plays again (`stop`).
+    private var heardBeforeSuspend = ""
+    private var heardOfPieceCut = ""
     /// The sound device changed under the call (`cut`), until the new one
     /// is up (`carryOn`): nothing is made or played.
     private(set) var isSwitching = false
@@ -369,6 +382,84 @@ final class VoiceSpeaker {
         noteAudible()
     }
 
+    // MARK: The call's pause
+
+    /// The call is paused: the voice stops at once, and the reply keeps
+    /// what it hasn't said, from the start of the piece (a sentence, or a
+    /// first piece's clause) it was cut in. Pieces said meanwhile wait with
+    /// it; nothing is made or played until `unsuspend`, and the reply
+    /// doesn't finish (`isUndecided`). A duck, a barge-in pause or a hold
+    /// in play is let go: the pause decides for them. What played before
+    /// the cut stays heard (`stop`).
+    func suspend() {
+        guard !isSuspended else { return }
+        let played = audio.playedFrames
+        let cutAt = scheduled.firstIndex { $0.number > piecesOver }
+        if let cutAt, scheduled[cutAt].frames > 0, scheduled[cutAt].start < played {
+            let piece = scheduled[cutAt]
+            onPieceSounded?(piece.text, Double(min(played, piece.start + piece.frames) - piece.start)
+                                / audio.playFormat.sampleRate, true)
+        }
+        let all = heard(upTo: played, margin: frames(0.15)).heard
+        let before = scheduled[..<(cutAt ?? scheduled.count)].map(\.text).joined(separator: " ")
+        heardBeforeSuspend = [heardBeforeSuspend, before].filter { !$0.isEmpty }.joined(separator: " ")
+        heardOfPieceCut = all.count > before.count
+            ? String(all.dropFirst(before.count)).trimmingCharacters(in: .whitespaces) : ""
+        // The echo test's words: all that reached the microphone.
+        remember(heard(upTo: played + frames(0.3), margin: 0).heard)
+        isSuspended = true
+        suspendBegan = Date()
+        lastProgress = Date()
+        generation += 1
+        breakAfter = nil
+        breakCheck?.cancel()
+        breakCheck = nil
+        apple.cancel()
+        chosen?.cancel()
+        making = false
+        buffersInFlight = 0
+        if let cutAt {
+            waiting = scheduled[cutAt...].map { (text: $0.text, number: $0.number) } + waiting
+        }
+        scheduled = []
+        audio.stopPlayer()
+        audio.duck(false)
+        isDucked = false
+        isPaused = false
+        isHeld = false
+        gaveWay = []
+        gaveWayAt = nil
+        reachedBeforeCut = ""
+        finishAfterSwitch = false
+        // The first sound back is the reply's first again: the call goes
+        // from thinking to speaking by it.
+        firstAudioSent = false
+        noteAudible()
+    }
+
+    /// Back from the call's pause: the reply plays on from the start of the
+    /// piece it was cut in, with what came meanwhile. Words over within the
+    /// last cancel window before the pause are over now
+    /// (`VoiceText.cancelWindow`), so a send they announced gets its whole
+    /// window, as after a switch (`carryOn`).
+    func unsuspend() {
+        guard isSuspended else { return }
+        let now = Date()
+        isSuspended = false
+        heardOfPieceCut = ""
+        lastProgress = now
+        if let began = suspendBegan?.addingTimeInterval(-VoiceText.cancelWindow) {
+            let moved = overTimes.filter { $0.value >= began }.keys
+            for number in moved { overTimes[number] = now }
+            if !moved.isEmpty { onPlayed?() }
+        }
+        suspendBegan = nil
+        makeNext()
+        finishIfDone()
+        noteAudible()
+        if !isUndecided { onSettled?() }
+    }
+
     /// Speaking, or between the pieces of a reply that isn't over: the
     /// words before a tool call have played and the rest waits for the
     /// tool. Nothing is made or played then, yet the reply goes on.
@@ -608,16 +699,18 @@ final class VoiceSpeaker {
             onPieceSounded?(piece.text, Double(played - piece.start) / audio.playFormat.sampleRate, true)
         }
         let (all, unsaid) = heard(upTo: played, margin: frames(0.15))
-        let heard = heardLeavingOut(gaveWay, of: all, upTo: played)
+        let heardNow = heardLeavingOut(gaveWay, of: all, upTo: played)
         // A piece a switch cut is heard only once played again (`cut`), but
         // its start reached the microphone before.
-        let sounded = gaveWay.isEmpty ? heard : self.heard(upTo: played, margin: 0).heard
+        let sounded = gaveWay.isEmpty ? heardNow : self.heard(upTo: played, margin: 0).heard
         let reached = sounded.count >= reachedBeforeCut.count ? sounded : reachedBeforeCut
         let rest = (unsaid + waiting.map(\.text)).joined(separator: " ")
+        // Stopped after a suspension: what was heard before it comes first.
+        let heard = [heardBeforeSuspend, heardOfPieceCut, heardNow].filter { !$0.isEmpty }.joined(separator: " ")
         // Nothing in play (a mute or a hang-up after the reply was over, or
         // after an interrupt already stopped it): nothing was cut, and the
         // line used to read "0 characters heard, 0 not said".
-        if !quietly, !(all.isEmpty && rest.isEmpty) {
+        if !quietly, !(heard.isEmpty && all.isEmpty && rest.isEmpty) {
             VoiceAudio.log.notice("interrupted: \(heard.count, privacy: .public) characters heard, \(rest.count, privacy: .public) not said")
         }
         reset()
@@ -738,6 +831,10 @@ final class VoiceSpeaker {
         reachedBeforeCut = ""
         audio.duck(false)
         isDucked = false
+        isSuspended = false
+        suspendBegan = nil
+        heardBeforeSuspend = ""
+        heardOfPieceCut = ""
         noteAudible()
         // Dropped pieces are over: a tool waiting on them asks again, and
         // finds its turn withdrawn. A switch under way stays (`carryOn`).
@@ -767,8 +864,9 @@ final class VoiceSpeaker {
     static let cushionFrames: AVAudioFramePosition = 9_600
 
     private func makeNext() {
-        // Switching: made once the new engine is up (`carryOn`).
-        guard !making, !isSwitching, !waiting.isEmpty else { return }
+        // Switching: made once the new engine is up (`carryOn`); suspended,
+        // once the call is back (`unsuspend`).
+        guard !making, !isSwitching, !isSuspended, !waiting.isEmpty else { return }
         making = true
         let (text, number) = waiting.removeFirst()
         let generation = self.generation
@@ -945,6 +1043,7 @@ final class VoiceSpeaker {
         gaveWay = []
         reachedBeforeCut = ""
         finishAfterSwitch = false
+        heardBeforeSuspend = ""
         noteAudible()
         onFinished?()
     }

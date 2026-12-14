@@ -21,6 +21,21 @@ fixed. S4 and S5 are still open in `VoiceCall`: the core gives such a reply
 up after 30 s, and its shadow says so (section 7). Section 7 is where each
 event the call handles is fed to the core.
 
+**The controls rework (2026-12-13, after 1a925878)** changed the quiet this
+map describes. Asleep is gone. Mute is the microphone's alone: the voice
+talks on (the reply plays to its end, a new one may start, session news is
+told), only the turn in hand at the press is still answered, and only a
+press of the mic unmutes. Pause stops the voice at once and holds the reply
+(`VoiceSpeaker.suspend`); the mind is not interrupted and writes on; only
+"Hey Claude" is heard; a press or the phrase alone plays the reply on from
+the start of the sentence it was cut in, or, nothing held, the ready chime;
+the phrase with more words drops the held reply, tells the mind where it
+was cut, and is a turn. News waits while paused and is told on the resume.
+The mind's `sleep` tool is `pause_call`. Where sections 1 to 6 say asleep,
+the moon, `muting` or muted-for-reply, read them as the call before that;
+`voice-call.md` ("Muted and paused") has the call as it is, and the core
+(`VoiceCallCore`, section 7) is where it is decided.
+
 Where this map and the code disagreed, the code won; what was found is under
 "Where the map was wrong", at the end.
 
@@ -391,13 +406,19 @@ Since 2026-12-13 the core decides the quiet (`voice-call.md`, "The core
 decides the quiet"): each event's step (`VoiceCallCore.step`) is done by
 `VoiceCall.perform` as the event is handled. The sites whose handler needs
 that decision before it goes on feed with `drive`, decided at once:
-`press`, `toggleSleep`, `turnEnded` (the turn judged first),
+`press`, `togglePause`, `turnEnded` (the turn judged first),
 `keptTurnEnded`, `voiceFinished`, `mindError`, `mindTool`, `queueUpdate`.
 The rest feed as before. The variables of sections 1 and 2 that held the
 quiet (`muted`, `muting`, `keptTurnPending`, `keptTurnLast`,
 `unmutedWhileEnding`, `keptTurnID`, `afterSpeaking`, `wokeThisTurn`) are
-the core's now: what the map says of them is what the core does, and the
-invariants I4 to I9, I16 and I17 hold by the core.
+the core's now. Since the controls rework the core keeps the quiet as a
+phase, `paused`, and two fields beside it: `muted`, and `mutedTurn`, the
+turn kept at a mute (still ending, or being answered). Its invariants for
+it: a kept turn only while muted (`mutedTurnGoingNowhere`), nothing of the
+room's touching the voice or the mind while muted, the session's news
+aside (`roomTouchedWhileMuted`), nothing owed and no call-back net while
+paused (`owedWhilePaused`, `pausedNotOneThing`), and nothing the user says
+while paused reaching the mind but a wake turn (`pausedHeardByMind`).
 
 Every way of ending is a `VoiceCallCore.EndedBy`, which `end(by:)` and
 `fail(_:by:)` take instead of free words: each is an event fed there from
@@ -428,17 +449,17 @@ menu bar's End and Decline were missed until 2026-12-13).
 | `keptTurnEnded` | `kept-turn-ended` | |
 | `wire (brain.onText)` | `mind-text` | the reply last sent |
 | `wire (brain.onToolStarting)` | `mind-tool-starting` | |
-| `tool` | `mind-tool` | end call, call back, sleep, stay quiet, other; of the reply last sent while its turn is wanted, of none after. Fed once an acting tool may act |
+| `tool` | `mind-tool` | end call, call back, pause, stay quiet, other; of the reply last sent while its turn is wanted, of none after. Fed once an acting tool may act |
 | `replyDone` | `mind-done` | |
 | `wire (brain.onError)` | `mind-error`, `mind-gone` | |
 | `wire (speaker.onFirstAudio)` | `voice-audible` | the reply last begun or announced |
 | `wire (speaker.onPlayed)` | `voice-played` | |
 | `wire (speaker.onFinished)` | `voice-finished` | whether a nod kept over it answered its question (`VoiceText.nodAnswers`), judged at the finish. The call's fact: the core takes it whatever it believes of the reply (still held or ducked, already over) |
-| `tellVoiceStopped` | `voice-stopped` | the call stopped the voice it was playing: talked over (`interrupt`, `takeBack`, an error line's barge-in) or another reply begun in its place (`beginReply`). The only call-off of an owed hang-up or mute |
+| `tellVoiceStopped` | `voice-stopped` | the call stopped the voice it was playing: talked over (`interrupt`, `takeBack`, an error line's barge-in) or another reply begun in its place (`beginReply`). The only call-off of an owed hang-up or pause |
 | `wire (speaker.onBreakPoint)` | `break-point` | |
 | `queueUpdate` | `update` | |
-| `press` | `press` | the mic or the moon, and the words in the turn in hand (`listener.currentTurn`, words still undecided as echo included: the call's fact, which a mute goes by) |
-| `toggleSleep` | `toggle` | the menu bar's item |
+| `press` | `press` | the mic or pause, and the words in the turn in hand (`listener.currentTurn`, words still undecided as echo included: the call's fact, which a mute goes by) |
+| `togglePause` | `toggle` | the titlebar's call button and the menu bar's item: pause or resume |
 
 What the call handles and the core has no event for, as it decides nothing
 the core keeps: hearing lost and found, the recording switched, a turn held
@@ -449,7 +470,7 @@ again), which the core keeps as deadlines of its own.
 
 Hearing ended (`hearingEnded`, a recogniser stopping and another started
 in its place) feeds nothing, checked 2026-12-13: the listener keeps the
-turn in hand across the restart (only a mute, a sleep, echo and the
+turn in hand across the restart (only a mute, a pause, echo and the
 turn's own end empty it), so the call holds updates and speculation on
 it exactly as the core holds them on `heard`, and its end comes through
 `turnEnded` as any turn's does. Were a restart ever to lose the turn

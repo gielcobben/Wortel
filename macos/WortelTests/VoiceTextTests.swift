@@ -893,7 +893,7 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertGreaterThan(VoiceText.smartTurnHoldWait, VoiceText.smartTurnWait)
     }
 
-    /// Muted, asleep, or back by the card: a result whose audio begins
+    /// Muted, paused, or back by the card: a result whose audio begins
     /// before that point is dropped whole (a late final, a guess of a
     /// stretch still open); one that begins after it is heard, with a
     /// little slack for where recognition places a stretch's start.
@@ -1250,7 +1250,7 @@ final class VoiceTextTests: XCTestCase {
             XCTAssertTrue(note.hasPrefix("(") && note.hasSuffix(")"), note)
         }
         for why in [VoiceText.SpeculationEnd.revised, .wentOn, .timeout, .error] { XCTAssertTrue(why.turnGoesOn, why.rawValue) }
-        for why in [VoiceText.SpeculationEnd.echo, .sleep, .ended, .failed] { XCTAssertFalse(why.turnGoesOn, why.rawValue) }
+        for why in [VoiceText.SpeculationEnd.echo, .pressed, .ended, .failed] { XCTAssertFalse(why.turnGoesOn, why.rawValue) }
     }
 
     // MARK: - Withdrawn turns
@@ -1260,7 +1260,7 @@ final class VoiceTextTests: XCTestCase {
         for name in ["check_agent", "search_this_call", "read_agent_session"] {
             XCTAssertEqual(VoiceText.toolKind(name), .reading, name)
         }
-        for name in ["ask_agent", "draft_for_agent", "end_call", "sleep", "call_back_when_done",
+        for name in ["ask_agent", "draft_for_agent", "end_call", "pause_call", "call_back_when_done",
                      "a_tool_nobody_listed", ""] {
             XCTAssertEqual(VoiceText.toolKind(name), .acting, name)
         }
@@ -1361,14 +1361,14 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.streamCaughtUp(toolStarts: 0, ordinal: 1, waited: VoiceText.streamLeadLimit))
     }
 
-    /// Typing into the session waits to be heard; hanging up, sleep and a
+    /// Typing into the session waits to be heard; hanging up, the pause and a
     /// callback already wait for the voice to finish; reading never waits;
     /// an unknown tool does.
     func testWhichToolsWaitToBeHeard() {
         for name in ["ask_agent", "draft_for_agent", "a_tool_nobody_listed"] {
             XCTAssertTrue(VoiceText.waitsToBeHeard(name), name)
         }
-        for name in ["end_call", "sleep", "call_back_when_done", "check_agent", "search_this_call",
+        for name in ["end_call", "pause_call", "call_back_when_done", "check_agent", "search_this_call",
                      "read_agent_session"] {
             XCTAssertFalse(VoiceText.waitsToBeHeard(name), name)
         }
@@ -1565,36 +1565,36 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertNil(VoiceText.afterWake("Claude what's the status", stretches: ["Claude what's the status"]))
     }
 
-    /// The sleep line's echo doesn't wake it: by where the words' sound
+    /// The pause line's echo doesn't resume it: by where the words' sound
     /// began against where the voice went quiet, and by the clock only
     /// when that isn't known. The owner's call of 2026-12-12: asleep, the
     /// voice quiet at 225.502 s, a final of two words from 226.670 to
     /// 227.810 (the gate open at 226.916, the voice off), 3 s after the
     /// sleep line: the user, and it wakes.
-    func testTheSleepLinesEchoDoesNotWakeIt() {
+    func testThePauseLinesEchoDoesNotResumeIt() {
         let line = "Okay, I'll be quiet. Say hey Claude when you need me."
         let quiet = 225.502
         // The call's numbers: begun 1.2 s after the voice went quiet.
-        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: 226.670, voiceQuietAt: quiet, after: 2.9))
-        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: quiet + VoiceText.sleepEchoTail,
+        XCTAssertFalse(VoiceText.wakeIsThePauseLine("hey Claude", line: line, wordsStart: 226.670, voiceQuietAt: quiet, after: 2.9))
+        XCTAssertFalse(VoiceText.wakeIsThePauseLine("hey Claude", line: line, wordsStart: quiet + VoiceText.pauseEchoTail,
                                                      voiceQuietAt: quiet, after: 1))
         // Begun while the voice played, or in its tail: the line come back.
-        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude when you need me", line: line, wordsStart: 223.010,
+        XCTAssertTrue(VoiceText.wakeIsThePauseLine("hey Claude when you need me", line: line, wordsStart: 223.010,
                                                     voiceQuietAt: quiet, after: 1.5))
-        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: quiet + VoiceText.sleepEchoTail - 0.01,
+        XCTAssertTrue(VoiceText.wakeIsThePauseLine("hey Claude", line: line, wordsStart: quiet + VoiceText.pauseEchoTail - 0.01,
                                                     voiceQuietAt: quiet, after: 1))
         // The voice still playing: the echo test alone.
-        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: 225.0, voiceQuietAt: nil, after: 0.5))
+        XCTAssertTrue(VoiceText.wakeIsThePauseLine("hey Claude", line: line, wordsStart: 225.0, voiceQuietAt: nil, after: 0.5))
         // Other words, or no line: not the line.
-        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude, what's the status", line: line, wordsStart: 225.0,
+        XCTAssertFalse(VoiceText.wakeIsThePauseLine("hey Claude, what's the status", line: line, wordsStart: 225.0,
                                                      voiceQuietAt: quiet, after: 2))
-        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: "", wordsStart: 225.0, voiceQuietAt: quiet, after: 1))
+        XCTAssertFalse(VoiceText.wakeIsThePauseLine("hey Claude", line: "", wordsStart: 225.0, voiceQuietAt: quiet, after: 1))
         // No start: by the clock, as before.
-        XCTAssertTrue(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: nil, voiceQuietAt: quiet, after: 4))
-        XCTAssertFalse(VoiceText.wakeIsTheSleepLine("hey Claude", line: line, wordsStart: nil, voiceQuietAt: quiet,
-                                                     after: VoiceText.sleepEchoWindow))
+        XCTAssertTrue(VoiceText.wakeIsThePauseLine("hey Claude", line: line, wordsStart: nil, voiceQuietAt: quiet, after: 4))
+        XCTAssertFalse(VoiceText.wakeIsThePauseLine("hey Claude", line: line, wordsStart: nil, voiceQuietAt: quiet,
+                                                     after: VoiceText.pauseEchoWindow))
         // The tail is the echo rule's own.
-        XCTAssertEqual(VoiceText.sleepEchoTail, VoiceText.voiceTailGrace + VoiceText.openingMargin, accuracy: 1e-9)
+        XCTAssertEqual(VoiceText.pauseEchoTail, VoiceText.voiceTailGrace + VoiceText.openingMargin, accuracy: 1e-9)
     }
 
     /// After a greeting, a word that sounds like the name wakes it, and the
@@ -1628,8 +1628,8 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.soundsLikeTheName("code"))
     }
 
-    /// The shape a turn heard asleep is logged with: counts and yes or no.
-    func testTheShapeOfATurnHeardAsleep() {
+    /// The shape a turn heard paused is logged with: counts and yes or no.
+    func testTheShapeOfATurnHeardPaused() {
         func shape(_ turn: String) -> [Int] {
             let found = VoiceText.wakeShape(turn)
             return [found.words, found.greeting ? 1 : 0, found.nameSecond ? 1 : 0]
@@ -1666,87 +1666,91 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.dropping(handed: ["a", "b", "c", "d", "e", "f"], from: "a"), "")
     }
 
-    func testTheCardOnlyShrinksIntoAButtonInView() {
-        XCTAssertEqual(VoiceText.cardPlace(quiet: .asleep, buttonInView: true), .inButton)
-        // The last window closed or hidden, or Wortel behind another app:
-        // the whole card, never smaller.
-        XCTAssertEqual(VoiceText.cardPlace(quiet: .asleep, buttonInView: false), .out)
-        XCTAssertEqual(VoiceText.cardPlace(quiet: nil, buttonInView: true), .out)
-        XCTAssertEqual(VoiceText.cardPlace(quiet: nil, buttonInView: false), .out)
-        // Muted, the card stays where it is, Wortel in front or not.
-        XCTAssertEqual(VoiceText.cardPlace(quiet: .muted, buttonInView: true), .out)
-        XCTAssertEqual(VoiceText.cardPlace(quiet: .muted, buttonInView: false), .out)
+    /// The card stays out through a mute and a pause alike (2026-12-13):
+    /// it used to shrink into the titlebar's button while asleep.
+    func testTheCardStaysOutMutedOrPaused() {
+        for quiet in [VoiceText.Quiet.muted, .paused, nil] {
+            for inView in [false, true] {
+                XCTAssertEqual(VoiceText.cardPlace(quiet: quiet, buttonInView: inView), .out)
+            }
+        }
     }
 
-    /// The mic mutes and unmutes; the moon sleeps, a muted call too; either
-    /// wakes a call asleep.
-    func testWhatTheMicAndTheMoonDo() {
-        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: nil), .mute)
-        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: .muted), .unmute)
-        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: .asleep), .wake)
-        XCTAssertEqual(VoiceText.quietStep(.moon, quiet: nil), .sleep)
-        XCTAssertEqual(VoiceText.quietStep(.moon, quiet: .muted), .sleep)
-        XCTAssertEqual(VoiceText.quietStep(.moon, quiet: .asleep), .wake)
-        // The titlebar's button and the menu bar: one toggle, as for sleep.
-        XCTAssertEqual(VoiceText.toggleStep(quiet: nil), .sleep)
-        XCTAssertEqual(VoiceText.toggleStep(quiet: .muted), .unmute)
-        XCTAssertEqual(VoiceText.toggleStep(quiet: .asleep), .wake)
+    /// The mic mutes and unmutes, pause pauses and resumes: each its own
+    /// switch, whatever the other is. The titlebar's button and the menu
+    /// bar pause and resume; only the mic unmutes.
+    func testWhatTheMicAndPauseDo() {
+        for paused in [false, true] {
+            XCTAssertEqual(VoiceText.quietStep(.mic, muted: false, paused: paused), .mute)
+            XCTAssertEqual(VoiceText.quietStep(.mic, muted: true, paused: paused), .unmute)
+        }
+        for muted in [false, true] {
+            XCTAssertEqual(VoiceText.quietStep(.pause, muted: muted, paused: false), .pause)
+            XCTAssertEqual(VoiceText.quietStep(.pause, muted: muted, paused: true), .resume)
+        }
+        XCTAssertEqual(VoiceText.toggleStep(paused: false), .pause)
+        XCTAssertEqual(VoiceText.toggleStep(paused: true), .resume)
+        XCTAssertNil(VoiceText.quietLook(muted: false, paused: false))
+        XCTAssertEqual(VoiceText.quietLook(muted: true, paused: false), .muted)
+        XCTAssertEqual(VoiceText.quietLook(muted: false, paused: true), .paused)
+        XCTAssertEqual(VoiceText.quietLook(muted: true, paused: true), .paused, "the pause says more")
     }
 
-    /// Only one is lit at a time, and each says what a press does.
-    func testTheMicIsLitOnlyMutedAndTheMoonOnlyAsleep() {
-        XCTAssertFalse(VoiceText.isLit(.mic, quiet: nil))
-        XCTAssertTrue(VoiceText.isLit(.mic, quiet: .muted))
-        XCTAssertFalse(VoiceText.isLit(.mic, quiet: .asleep))
-        XCTAssertFalse(VoiceText.isLit(.moon, quiet: nil))
-        XCTAssertFalse(VoiceText.isLit(.moon, quiet: .muted))
-        XCTAssertTrue(VoiceText.isLit(.moon, quiet: .asleep))
-        XCTAssertEqual(VoiceText.quietButtonLabel(.mic, quiet: nil), "Mute")
-        XCTAssertEqual(VoiceText.quietButtonLabel(.mic, quiet: .muted), "Unmute")
-        XCTAssertEqual(VoiceText.quietButtonLabel(.mic, quiet: .asleep), "Wake")
-        XCTAssertEqual(VoiceText.quietButtonLabel(.moon, quiet: nil), "Sleep")
-        XCTAssertEqual(VoiceText.quietButtonLabel(.moon, quiet: .muted), "Sleep")
-        XCTAssertEqual(VoiceText.quietButtonLabel(.moon, quiet: .asleep), "Wake")
-        XCTAssertEqual(VoiceText.quietButtonSymbol(.mic, quiet: nil), "microphone.fill")
-        XCTAssertEqual(VoiceText.quietButtonSymbol(.mic, quiet: .muted), "microphone.slash.fill")
-        XCTAssertEqual(VoiceText.quietButtonSymbol(.mic, quiet: .asleep), "microphone.fill")
-        XCTAssertEqual(VoiceText.quietButtonSymbol(.moon, quiet: .muted), "moon.fill")
+    /// Each is lit while its own is on, and says what a press does.
+    func testTheMicIsLitMutedAndPauseLitPaused() {
+        XCTAssertFalse(VoiceText.isLit(.mic, muted: false, paused: true))
+        XCTAssertTrue(VoiceText.isLit(.mic, muted: true, paused: false))
+        XCTAssertTrue(VoiceText.isLit(.mic, muted: true, paused: true))
+        XCTAssertFalse(VoiceText.isLit(.pause, muted: true, paused: false))
+        XCTAssertTrue(VoiceText.isLit(.pause, muted: false, paused: true))
+        XCTAssertEqual(VoiceText.quietButtonLabel(.mic, muted: false, paused: false), "Mute")
+        XCTAssertEqual(VoiceText.quietButtonLabel(.mic, muted: true, paused: true), "Unmute")
+        XCTAssertEqual(VoiceText.quietButtonLabel(.pause, muted: false, paused: false), "Pause")
+        XCTAssertEqual(VoiceText.quietButtonLabel(.pause, muted: true, paused: true), "Resume")
+        XCTAssertEqual(VoiceText.quietButtonSymbol(.mic, muted: false, paused: false), "microphone.fill")
+        XCTAssertEqual(VoiceText.quietButtonSymbol(.mic, muted: true, paused: false), "microphone.slash.fill")
+        XCTAssertEqual(VoiceText.quietButtonSymbol(.pause, muted: false, paused: false), "pause.fill")
+        XCTAssertEqual(VoiceText.quietButtonSymbol(.pause, muted: false, paused: true), "play.fill")
     }
 
-    /// Muted reads as muted wherever sleeping would, in the same shape, and
-    /// no string a person reads has a dash in it.
-    func testMutedIsSaidAsMuted() {
-        XCTAssertEqual(VoiceText.quietStatus(.muted), "Muted. Say \u{201C}Hey Claude\u{201D} to unmute")
-        XCTAssertEqual(VoiceText.quietStatus(.asleep), "Sleeping. Say \u{201C}Hey Claude\u{201D} to wake")
+    /// Muted says only that; paused says how to resume, unless muted too,
+    /// when "Hey Claude" isn't heard. No string a person reads has a dash.
+    func testMutedAndPausedAreSaidPlainly() {
+        XCTAssertEqual(VoiceText.quietStatus(.muted), "Muted")
+        XCTAssertEqual(VoiceText.quietStatus(.paused), "Paused. Say \u{201C}Hey Claude\u{201D} to resume")
+        XCTAssertEqual(VoiceText.quietStatus(.paused, muted: true), "Paused")
         XCTAssertEqual(VoiceText.Quiet.muted.rawValue, "Muted")
-        XCTAssertEqual(VoiceText.Quiet.asleep.rawValue, "Sleeping")
+        XCTAssertEqual(VoiceText.Quiet.paused.rawValue, "Paused")
         XCTAssertEqual(VoiceText.backStatus(from: .muted), "Unmuted")
-        XCTAssertEqual(VoiceText.backStatus(from: .asleep), "Awake")
-        XCTAssertEqual(VoiceText.quietAnnouncement(.muted), "Muted")
-        XCTAssertEqual(VoiceText.quietAnnouncement(.asleep), "Asleep")
-        XCTAssertEqual(VoiceText.backAnnouncement(from: .muted), "Unmuted")
+        XCTAssertEqual(VoiceText.backStatus(from: .paused), "Resumed")
+        XCTAssertEqual(VoiceText.quietAnnouncement(.paused), "Paused")
+        XCTAssertEqual(VoiceText.backAnnouncement(from: .paused), "Resumed")
         XCTAssertTrue(VoiceText.quietDetail(.muted, recording: true, updateHeld: false).hasPrefix("Recording this call. "))
-        XCTAssertNotEqual(VoiceText.quietDetail(.muted, recording: false, updateHeld: true),
-                          VoiceText.quietDetail(.muted, recording: false, updateHeld: false))
-        var said: [String] = []
-        for quiet in [VoiceText.Quiet.muted, .asleep] {
+        XCTAssertNotEqual(VoiceText.quietDetail(.paused, recording: false, updateHeld: true),
+                          VoiceText.quietDetail(.paused, recording: false, updateHeld: false))
+        var said: [String] = [VoiceText.resumedNote, VoiceText.quietStatus(.paused, muted: true)]
+        for quiet in [VoiceText.Quiet.muted, .paused] {
             said += [VoiceText.quietStatus(quiet), VoiceText.backStatus(from: quiet), VoiceText.quietAnnouncement(quiet)]
             for recording in [false, true] {
                 for held in [false, true] { said.append(VoiceText.quietDetail(quiet, recording: recording, updateHeld: held)) }
             }
+            for button in [VoiceText.QuietButton.mic, .pause] {
+                for muted in [false, true] {
+                    said.append(VoiceText.quietButtonLabel(button, muted: muted, paused: quiet == .paused))
+                }
+            }
         }
-        for text in said { XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text) }
+        for text in said { XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}") || text.contains(" - "), text) }
     }
 
-    /// Unmuted by a click it says nothing aloud, and while muted it neither
-    /// wakes for a session update nor nudges the person talking to the room.
-    func testAMuteStaysQuietUntilTheyUnmute() {
-        XCTAssertFalse(VoiceText.saysImHere(comingBackFrom: .muted))
-        XCTAssertTrue(VoiceText.saysImHere(comingBackFrom: .asleep))
-        XCTAssertFalse(VoiceText.updateWakes(.muted))
-        XCTAssertTrue(VoiceText.updateWakes(.asleep))
-        XCTAssertFalse(VoiceText.hintsWhenTalkedTo(.muted))
-        XCTAssertTrue(VoiceText.hintsWhenTalkedTo(.asleep))
+    /// Paused, a whole turn without the wake phrase nudges the person with
+    /// how to resume; muted (paused or not), nothing does: the phrase
+    /// wouldn't be heard.
+    func testOnlyAPauseHintsHowToResume() {
+        XCTAssertTrue(VoiceText.hintsWhenTalkedTo(paused: true, muted: false))
+        XCTAssertFalse(VoiceText.hintsWhenTalkedTo(paused: true, muted: true))
+        XCTAssertFalse(VoiceText.hintsWhenTalkedTo(paused: false, muted: true))
+        XCTAssertFalse(VoiceText.hintsWhenTalkedTo(paused: false, muted: false))
     }
 
     func testOnceQuietOnlyTheVoicesLastWordsAreEcho() {
@@ -3460,24 +3464,19 @@ final class VoiceTextTests: XCTestCase {
     }
 
     /// A mute from the card with the user's words in hand answers them;
-    /// with none, the voice speaking or not, it is as it always was, and
-    /// so is the moon, words or not. Back from a mute or a sleep keeps
-    /// nothing.
+    /// with none, the voice speaking or not, it is as it always was. A
+    /// pause drops them, words or not. Back from either keeps nothing.
     func testAMuteWithWordsInHandAnswersThem() {
         XCTAssertEqual(VoiceText.muteTurn(.mute, wordsInHand: 42), .answered)
         XCTAssertEqual(VoiceText.muteTurn(.mute, wordsInHand: 1), .answered)
         XCTAssertEqual(VoiceText.muteTurn(.mute, wordsInHand: 0), .dropped)
-        XCTAssertEqual(VoiceText.muteTurn(.sleep, wordsInHand: 12), .dropped)
-        XCTAssertEqual(VoiceText.muteTurn(.sleep, wordsInHand: 0), .dropped)
+        XCTAssertEqual(VoiceText.muteTurn(.pause, wordsInHand: 12), .dropped)
+        XCTAssertEqual(VoiceText.muteTurn(.pause, wordsInHand: 0), .dropped)
         XCTAssertEqual(VoiceText.muteTurn(.unmute, wordsInHand: 5), .dropped)
-        XCTAssertEqual(VoiceText.muteTurn(.wake, wordsInHand: 5), .dropped)
-        // The mic is the only way to it: a mic press muted, never asleep.
-        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: nil), .mute)
-        // Muted for the reply, the mic unmutes and the moon puts it to
-        // sleep, which stops the reply as a sleep stops any.
-        XCTAssertEqual(VoiceText.quietStep(.mic, quiet: .muted), .unmute)
-        XCTAssertEqual(VoiceText.quietStep(.moon, quiet: .muted), .sleep)
-        XCTAssertEqual(VoiceText.toggleStep(quiet: .muted), .unmute)
+        XCTAssertEqual(VoiceText.muteTurn(.resume, wordsInHand: 5), .dropped)
+        // The mic is the only way to it.
+        XCTAssertEqual(VoiceText.quietStep(.mic, muted: false, paused: false), .mute)
+        XCTAssertEqual(VoiceText.quietStep(.mic, muted: true, paused: false), .unmute)
         // The mind's note: one sentence, no dash, saying not to ask.
         let note = VoiceText.mutedTurnNote
         XCTAssertFalse(note.contains("\u{2014}") || note.contains("\u{2013}") || note.contains(" - "))
@@ -3519,13 +3518,6 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.keptTurnAnswered("Yeah.", overReply: false))
     }
 
-    /// An error from the mind while muted for a reply ends the call only
-    /// when that reply asked for a call-back, which then rings as promised.
-    func testAnErrorWhileMutedHangsUpOnlyForACallBack() {
-        XCTAssertTrue(VoiceText.mutedErrorHangsUp(callBackOwed: true))
-        XCTAssertFalse(VoiceText.mutedErrorHangsUp(callBackOwed: false))
-    }
-
     /// Mute with words in hand, unmute during the wait, mute again: the
     /// second kept turn's end hears nothing again, as the call is muted.
     func testTheKeptTurnsEndHearsAgainOnlyWhenStillUnmuted() {
@@ -3544,16 +3536,16 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.heardBefore(cutoff: 10, start: 12))
     }
 
-    /// Mute or the moon during a call-back's goodbye hangs up at once,
-    /// the call-back kept; with no call-back owed, and for unmute or wake,
-    /// a press does what it always did.
-    func testAPressDuringTheCallBacksGoodbyeHangsUp() {
-        XCTAssertTrue(VoiceText.pressHangsUpForCallBack(.mute, callBackOwed: true))
-        XCTAssertTrue(VoiceText.pressHangsUpForCallBack(.sleep, callBackOwed: true))
+    /// A pause during a call-back's goodbye hangs up at once, the
+    /// call-back kept; a mute lets the goodbye play out (the core hangs up
+    /// at its end). With no call-back owed, a press does what it always did.
+    func testAPauseDuringTheCallBacksGoodbyeHangsUp() {
+        XCTAssertTrue(VoiceText.pressHangsUpForCallBack(.pause, callBackOwed: true))
+        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.mute, callBackOwed: true))
         XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.unmute, callBackOwed: true))
-        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.wake, callBackOwed: true))
+        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.resume, callBackOwed: true))
         XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.mute, callBackOwed: false))
-        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.sleep, callBackOwed: false))
+        XCTAssertFalse(VoiceText.pressHangsUpForCallBack(.pause, callBackOwed: false))
     }
 
     /// The turn kept at a mute is handed on by its own deadline, past the

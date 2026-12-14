@@ -181,14 +181,15 @@ struct Events {
     var turns: [TurnEnd] = []
     /// The call's own Smart Turn judgements (`smart p=` lines).
     var smart: [(at: Double, probability: Int)] = []
-    /// Muting, sleeping and coming back: `mute`, `sleep`, `unmute by=`,
-    /// `wake by=`, and `heard kept why=mute` (muted with words in hand:
-    /// that turn ends at once and is answered with the mic muted). `forgets`
+    /// Muting, pausing and coming back (2026-12-13): `mute`, `unmute by=`,
+    /// `paused`, `resumed by=`, and `heard kept why=mute` (muted with words
+    /// in hand: that turn ends at once and is answered). And a call
+    /// recorded before: `sleep` and `wake by=`, read as a pause. `forgets`
     /// is the word `VoiceListener.forgetHeard` is called with then, nil for
-    /// a wake by voice (the wake phrase's own rule keeps only what follows
-    /// it), "kept" for `endTurnNow`; `quiet` whether the call is muted or
-    /// asleep after it.
-    var quiet: [(at: Double, forgets: String?, quiet: Bool)] = []
+    /// a resume by voice (the wake phrase's own rule keeps only what
+    /// follows it), "kept" for `endTurnNow`; `muted` and `paused` what the
+    /// call is after it, nil where it doesn't change.
+    var quiet: [(at: Double, forgets: String?, muted: Bool?, paused: Bool?)] = []
 
     init(_ text: String) {
         for line in text.split(separator: "\n") where !line.hasPrefix("#") {
@@ -213,11 +214,11 @@ struct Events {
             case "gate close": gate.append(GateChange(at: at, open: false, run: Double(values["quiet"] ?? "") ?? 0))
             case "turn end": turns.append(TurnEnd(at: at, kind: values["kind"] ?? "?", words: values["words"].flatMap(Int.init)))
             case "smart": if let p = values["p"].flatMap(Int.init) { smart.append((at, p)) }
-            case "mute": quiet.append((at, "mute", true))
-            case "heard kept": if values["why"] == "mute" { quiet.append((at, "kept", true)) }
-            case "sleep": quiet.append((at, "sleep", true))
-            case "unmute": quiet.append((at, values["by"] == "voice" ? nil : "unmute", false))
-            case "wake": quiet.append((at, values["by"] == "voice" ? nil : "wake", false))
+            case "mute": quiet.append((at, "mute", true, nil))
+            case "heard kept": if values["why"] == "mute" { quiet.append((at, "kept", true, nil)) }
+            case "unmute": quiet.append((at, values["by"] == "voice" ? nil : "unmute", false, nil))
+            case "paused", "sleep": quiet.append((at, "pause", nil, true))
+            case "resumed", "wake": quiet.append((at, values["by"] == "voice" ? nil : "resume", nil, false))
             default: break
             }
         }
@@ -227,9 +228,14 @@ struct Events {
         quiet.sort { $0.at < $1.at }
     }
 
-    /// Whether the call was muted or asleep at `t`.
-    func quietAt(_ t: Double) -> Bool {
-        quiet.last { $0.at <= t }?.quiet ?? false
+    /// Whether the call was muted at `t`.
+    func mutedAt(_ t: Double) -> Bool {
+        quiet.last { $0.at <= t && $0.muted != nil }?.muted ?? false
+    }
+
+    /// Whether the call was paused at `t`.
+    func pausedAt(_ t: Double) -> Bool {
+        quiet.last { $0.at <= t && $0.paused != nil }?.paused ?? false
     }
 
     /// Whether the voice was audible at `t`.
@@ -482,9 +488,9 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     // The pause the listener reads (`VoiceSettings.pause`), in memory only.
     UserDefaults.standard.register(defaults: [VoiceSettings.Key.pause: pause])
     let listener = VoiceListener()
-    // Faint words are kept while the call was asleep (or muted: either way
-    // the call ignores the turn unless it holds the wake phrase).
-    listener.keepsFaintWords = { events.quietAt(replaySeconds()) }
+    // Faint words are kept while the call was paused: the call ignores the
+    // turn unless it holds the wake phrase.
+    listener.keepsFaintWords = { events.pausedAt(replaySeconds()) }
     // Smart Turn only with --smart: a program has no bundled model.
     listener.turnDetectorModel = smartModel
     // --results: what the call is told of the words, and Parakeet's results.
@@ -541,9 +547,11 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
         } else if event.hasPrefix("gate close") {
             changes.append(GateChange(at: at, open: false, run: Double(value("quiet") ?? "") ?? 0))
         } else if event.hasPrefix("turn end") {
-            // Muted or asleep, the call ignores a turn unless it holds the
-            // wake phrase.
-            let kind = (value("kind") ?? "?") + (events.quietAt(at) ? ", heard muted or asleep, ignored unless a wake" : "")
+            // Muted, the call ignores a turn but the one kept at the press;
+            // paused, one without the wake phrase.
+            let kind = (value("kind") ?? "?")
+                + (events.mutedAt(at) ? ", heard muted, ignored unless kept at the mute"
+                    : events.pausedAt(at) ? ", heard paused, ignored unless a wake" : "")
             turns.append(TurnEnd(at: at, kind: kind, words: value("words").flatMap(Int.init)))
         } else if event.hasPrefix("heard dropped") {
             notes.append((at, event))
@@ -569,7 +577,7 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
     // A turn with words counts towards the user's level as sent to the
     // mind when the call, too, ended a turn with words within 1.5 s of it
     // (the events file); with no events, every one. The call drops echo,
-    // turns heard asleep and turns whose words it never made out, which a
+    // turns heard muted or paused and turns whose words it never made out, which a
     // replay can't tell by itself.
     let sent = events.turns.filter { ($0.words ?? 0) > 0 }.map(\.at)
     // --click-held: the card's waiting line clicked that long after it
@@ -689,9 +697,9 @@ func full(_ samples: [Float], rate: Double, events: Events, pause: String, words
             var nextQuiet = 0
             for range in ranges {
                 let start = Double(range.start) / rate
-                // A mute, a sleep or a click back, at its place in the
+                // A mute, a pause or a click back, at its place in the
                 // audio: the listener forgets what was heard, as the call
-                // has it do (`VoiceCall.goToSleep`, `backFromTheCard`).
+                // has it do (`VoiceCall.mute`, `pause`, `resume`).
                 while nextQuiet < events.quiet.count, events.quiet[nextQuiet].at <= start {
                     if let why = events.quiet[nextQuiet].forgets {
                         DispatchQueue.main.async {

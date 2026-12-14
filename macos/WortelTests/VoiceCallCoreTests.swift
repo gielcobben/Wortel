@@ -3,7 +3,7 @@ import XCTest
 /// The voice call's core (`VoiceCallCore`): each event in each state, the
 /// past bugs and the suspected ones each pinned by name, and random
 /// sequences of events checked against the invariants after every event,
-/// then left to settle. A failure here is a call stuck on Thinking, muted
+/// then left to settle. A failure here is a call stuck on Thinking, paused
 /// for good, or hanging up when nobody asked: heard, not seen.
 ///
 /// The long run: `TEST_RUNNER_VOICE_CORE_SEQUENCES=100000 xcodebuild ...
@@ -108,12 +108,22 @@ final class VoiceCallCoreTests: XCTestCase {
         return call
     }
 
-    static func asleep() -> Call {
+    /// Paused with nothing held: the call was listening.
+    static func paused() -> Call {
         var call = listening()
-        call.on(.press(.moon))
+        call.on(.press(.pause))
         return call
     }
 
+    /// Paused over a reply of the mind's being spoken: held, from the
+    /// start of the sentence it was cut in.
+    static func pausedHolding() -> Call {
+        var call = speaking()
+        call.on(.press(.pause))
+        return call
+    }
+
+    /// Muted with nothing in hand: the microphone alone.
     static func muted() -> Call {
         var call = listening()
         call.on(.press(.mic))
@@ -143,6 +153,13 @@ final class VoiceCallCoreTests: XCTestCase {
         return call
     }
 
+    /// A call-back's goodbye being spoken.
+    static func goodbye() -> Call {
+        var call = speaking()
+        call.on(.mindTool(.callBack, reply: call.id))
+        return call
+    }
+
     static func ended() -> Call {
         var call = listening()
         call.on(.hangUp)
@@ -161,8 +178,8 @@ final class VoiceCallCoreTests: XCTestCase {
     /// Who does an effect, now that the core decides the quiet: the call on
     /// the core's word (`Core.Call`), the call by its own judgement (the
     /// core shadows it), or the call on the core's word only as part of a
-    /// quiet step (going quiet, muting for a reply, back by a click).
-    /// Exhaustive: a new kind of effect doesn't compile until it is placed.
+    /// quiet step (a mute, a pause, a resume). Exhaustive: a new kind of
+    /// effect doesn't compile until it is placed.
     enum Performer { case core, call, quietStep }
 
     static func performer(_ effect: Effect) -> Performer {
@@ -186,8 +203,9 @@ final class VoiceCallCoreTests: XCTestCase {
             }
         case .voice(let order):
             switch order {
-            case .stop, .discard, .announce: return .quietStep
-            case .beginReply, .finishReply, .hold, .release, .duck, .resume, .stopQuietly, .cut, .carryOn,
+            case .suspend, .unsuspend, .chime: return .core
+            case .stop, .discard, .release, .resume: return .quietStep
+            case .beginReply, .finishReply, .announce, .hold, .duck, .stopQuietly, .cut, .carryOn,
                  .considerBreakingIn: return .call
             }
         }
@@ -197,19 +215,24 @@ final class VoiceCallCoreTests: XCTestCase {
     /// by the call's own code), or by nobody.
     static func misattributed(_ step: Core.Step, _ effects: [Effect]) -> String? {
         var shadowed = step.shadowed
-        let quiet = step.calls.contains { if case .goQuiet = $0 { true } else { false } }
-        let muting = step.calls.contains(.muteForReply)
-        let clicked = step.calls.contains { if case .comeBack(_, .click, _) = $0 { true } else { false } }
+        let muting = step.calls.contains { if case .mute = $0 { true } else { false } }
+        let pausing = step.calls.contains { if case .pause = $0 { true } else { false } }
+        let resuming = step.calls.contains { if case .resume = $0 { true } else { false } }
         for effect in effects {
             let covered: Bool = switch performer(effect) {
             case .core: true
             case .call: false
             case .quietStep:
                 switch effect {
-                case .voice(.announce(.here, _)): clicked
-                case .voice(.announce): false
-                case .mind(.withdraw), .voice(.discard): quiet || muting
-                default: quiet
+                // A speculation thrown away, the turn in hand dropped.
+                case .mind(.withdraw), .mind(.turnDropped), .voice(.discard): muting || pausing
+                // A sound's hold or duck let go: nobody's, muted.
+                case .voice(.release), .voice(.resume): muting
+                // A line of the call's own stopped by a pause; a held reply
+                // dropped by the wake phrase with more words.
+                case .voice(.stop): pausing || resuming
+                case .mind(.interrupt): resuming
+                default: false
                 }
             }
             if let index = shadowed.firstIndex(of: effect) {
@@ -222,26 +245,55 @@ final class VoiceCallCoreTests: XCTestCase {
         return shadowed.isEmpty ? nil : "a shadowed effect the core never made"
     }
 
+    /// Whether `turn` is the call's to act on, said here apart from the
+    /// core's own rule (`Core.hears`): muted, only the turn kept at the
+    /// press; paused, only one with the wake phrase.
+    static func heard(_ before: Core, _ turn: Turn) -> Bool {
+        if let kept = before.keptTurn(late: turn.late) { return kept }
+        if before.muted { return false }
+        if before.paused { return turn.wakes || before.wokeThisTurn }
+        return true
+    }
+
     /// The pairs that must never happen, whatever the event: the voice told
-    /// to play while muted with no reply owed; the listener told to forget
-    /// while the turn kept at a mute is still ending (its last words); a
-    /// call-back disarmed by anything but its named events (talked over or
-    /// taken back, another tool of the mind's, the reply's watchdog).
+    /// to play while paused; a mute that stops the voice or hangs up; the
+    /// listener told to forget while the turn kept at a mute is still
+    /// ending (its last words); a call-back disarmed by anything but its
+    /// named events (talked over or taken back, another tool of the
+    /// mind's, the reply's watchdog).
     static func forbidden(before: Core, event: Event, effects: [Effect], after: Core) -> String? {
-        if after.quietPhase == .muted {
-            // Told to play and not stopped after (a turn sent to a mind that
-            // has stopped begins its reply and fails at once).
-            let plays = effects.lastIndex { effect in
+        if after.paused {
+            let plays = effects.contains { effect in
                 switch effect {
-                case .voice(.beginReply), .voice(.announce), .voice(.release), .voice(.resume): true
+                case .voice(.beginReply), .voice(.announce), .voice(.release), .voice(.resume), .voice(.unsuspend),
+                     .voice(.chime): true
                 default: false
                 }
             }
-            let stops = effects.lastIndex { $0 == .voice(.stop) || $0 == .voice(.discard) }
-            if let plays, stops.map({ $0 < plays }) ?? true { return "the voice told to play while muted" }
+            if plays { return "the voice told to play while paused" }
         }
-        if before.mutedForReply == .awaitingTurn, after.mutedForReply == nil, after.quietPhase == nil,
-           effects.contains(.ears(.forget)) {
+        if case .press(.mic, _) = event {
+            // The mute is the microphone's (2026-12-13): the reply playing
+            // plays on. (News told at once, muted, may begin a reply of its
+            // own, which a mind known gone replaces with its line.)
+            let began = effects.contains { effect in
+                switch effect {
+                case .send, .voice(.beginReply), .voice(.announce): true
+                default: false
+                }
+            }
+            if !began, effects.contains(.voice(.stop)) || effects.contains(.mind(.interrupt)) {
+                return "a mute stopped the voice"
+            }
+            if let playing = before.reply, !playing.speculative, !before.paused, !began, after.reply?.id != playing.id {
+                return "a mute dropped the reply"
+            }
+            if effects.contains(where: { if case .end = $0 { true } else { false } }) { return "a mute hung up" }
+        }
+        if !before.muted, before.paused, effects.contains(where: { if case .send(.turn, _) = $0 { true } else { false } }) {
+            return "a turn sent while paused"
+        }
+        if before.mutedTurn == .ending, !after.muted, after.mutedTurn == nil, effects.contains(.ears(.forget)) {
             return "forgot while the kept turn was ending"
         }
         if effects.contains(.callback(armed: false)), before.callBackTalkedOver == nil {
@@ -249,13 +301,14 @@ final class VoiceCallCoreTests: XCTestCase {
             case .voiceStopped, .mindTool: break
             // A turn that takes the turn from the goodbye as it ends, or
             // says not to call back.
-            case .turn(let turn) where !turn.echo && (turn.refusesCallBack || takesOverGoodbye(before, turn)): break
+            case .turn(let turn) where !turn.echo && heard(before, turn)
+                && (turn.refusesCallBack || takesOverGoodbye(before, turn)): break
             default: return "the call-back disarmed by \(Sim.describe(event))"
             }
         }
         // Talked over, it is called off only by a turn that is not a
         // goodbye, or its words dropped with no turn.
-        if case .turn(let turn) = event, turn.goodbye, !turn.refusesCallBack, !turn.echo,
+        if case .turn(let turn) = event, turn.goodbye, !turn.refusesCallBack, !turn.echo, heard(before, turn),
            before.callBackTalkedOver != nil || takesOverGoodbye(before, turn),
            after.phase != .ended(.callBack) {
             return "a goodbye over the call-back's goodbye did not hang up keeping it"
@@ -263,9 +316,15 @@ final class VoiceCallCoreTests: XCTestCase {
         // "Don't call me back" (a turn of the call's): nothing owed,
         // nothing to put back.
         let endedAfter: Bool = if case .ended = after.phase { true } else { false }
-        if case .turn(let turn) = event, turn.refusesCallBack, !turn.echo, !endedAfter,
-           before.keptTurn(late: turn.late) != false, after.callBackOwed || after.callBackNet != nil {
+        if case .turn(let turn) = event, turn.refusesCallBack, !turn.echo, !endedAfter, heard(before, turn),
+           after.callBackOwed || after.callBackNet != nil {
             return "a turn that refuses the call-back left it owed or netted"
+        }
+        // Muted, a turn said to the room is nobody's: nothing of the
+        // call-back follows from it.
+        if case .turn(let turn) = event, !heard(before, turn), before.muted,
+           effects.contains(where: { if case .callback = $0 { true } else if case .end = $0 { true } else { false } }) {
+            return "a turn said muted touched the call-back"
         }
         return nil
     }
@@ -275,7 +334,7 @@ final class VoiceCallCoreTests: XCTestCase {
     /// such turn could). Said here apart from the core's own rule.
     static func takesOverGoodbye(_ before: Core, _ turn: Turn?) -> Bool {
         guard before.callBackTalkedOver == nil, before.afterSpeaking?.action == .callBack,
-              before.mutedForReply == nil, let reply = before.reply, reply.kind == .mind, !reply.speculative
+              before.mutedTurn == nil, !before.muted, let reply = before.reply, reply.kind == .mind, !reply.speculative
         else { return false }
         guard let turn else { return true }
         return before.keptTurn(late: turn.late) == nil && !turn.echo && turn.words > 0 && turn.takesTurn && turn.overReply != false
@@ -293,44 +352,48 @@ final class VoiceCallCoreTests: XCTestCase {
             if let shadowed { XCTAssertEqual(call.step.shadowed, shadowed, name, line: line) }
             XCTAssertEqual(call.forbidden, [], name, line: line)
         }
-        check("mute", Self.listening(), .press(.mic), [.goQuiet(.muted, noted: false)], shadowed: [])
-        check("mute over the reply", Self.speaking(), .press(.mic), [.goQuiet(.muted, noted: false)], shadowed: [])
-        check("the moon", Self.thinking(), .press(.moon), [.goQuiet(.asleep, noted: false)], shadowed: [])
-        check("the moon while muted", Self.muted(), .press(.moon), [.muteBecomesSleep], shadowed: [])
-        check("unmuted by a click", Self.muted(), .press(.mic), [.comeBack(from: .muted, how: .click, saysHere: false)],
+        check("mute", Self.listening(), .press(.mic), [.mute(keepingTurn: false)], shadowed: [])
+        check("mute over the reply", Self.speaking(), .press(.mic), [.mute(keepingTurn: false)], shadowed: [])
+        check("pause", Self.listening(), .press(.pause), [.pause(noted: false, holds: false)], shadowed: [])
+        check("pause over the reply", Self.speaking(), .press(.pause), [.pause(noted: false, holds: true)],
               shadowed: [])
-        check("woken by a click", Self.asleep(), .toggle, [.comeBack(from: .asleep, how: .click, saysHere: true)],
+        check("pause while thinking", Self.thinking(), .toggle, [.pause(noted: false, holds: true)], shadowed: [])
+        check("pause while muted", Self.muted(), .press(.pause), [.pause(noted: false, holds: false)], shadowed: [])
+        check("unmuted by a click", Self.muted(), .press(.mic), [.unmute(forget: true)], shadowed: [])
+        check("resumed by a click, nothing held", Self.paused(), .toggle, [.resume(how: .click, held: .none)],
               shadowed: [])
-        check("woken by the phrase", Self.asleep(), .words(Words(inHand: 2, wakes: true)),
-              [.comeBack(from: .asleep, how: .voice, saysHere: false)])
-        var phrase = Self.asleep()
+        check("resumed by a click, the reply held", Self.pausedHolding(), .press(.pause),
+              [.resume(how: .click, held: .plays)], shadowed: [])
+        var phrase = Self.pausedHolding()
         phrase.on(.gate(open: true))
-        check("woken by the phrase at the turn's end", phrase, .turn(Turn(words: 4, wakes: true)),
-              [.comeBack(from: .asleep, how: .voice, saysHere: false)], shadowed: [
-                .voice(.beginReply(1)), .send(.wakeTurn, reply: 1)])
-        check("woken by an update", Self.asleep(), .update(news: true),
-              [.comeBack(from: .asleep, how: .update, saysHere: false)])
-        check("an update held while muted", Self.muted(), .update(news: true), [], shadowed: [])
-        check("muted with words in hand", Self.listening().with { $0.hear(4) }, .press(.mic), [.muteForReply],
+        phrase.on(.words(Words(inHand: 2, wakes: true)))
+        XCTAssertEqual(phrase.step.calls, [], "the phrase in a final waits for the turn's end")
+        check("resumed by the phrase alone", phrase, .turn(Turn(words: 2, wakes: true, restAfterWake: false)),
+              [.resume(how: .voice, held: .plays)], shadowed: [])
+        check("resumed by the phrase and more", phrase, .turn(Turn(words: 4, wakes: true)),
+              [.resume(how: .voice, held: .dropped)], shadowed: [.voice(.beginReply(2)), .send(.wakeTurn, reply: 2)])
+        check("an update held while paused", Self.paused(), .update(news: true), [], shadowed: [])
+        check("an update told while muted", Self.muted(), .update(news: true), [],
+              shadowed: [.voice(.beginReply(1)), .send(.update, reply: 1)])
+        check("muted with words in hand", Self.listening().with { $0.hear(4) }, .press(.mic), [.mute(keepingTurn: true)],
               shadowed: [])
-        check("unmuted while the kept turn ends", Self.awaitingTurn(), .press(.mic),
-              [.unmuteDuringReply(forget: false)], shadowed: [])
+        check("unmuted while the kept turn ends", Self.awaitingTurn(), .press(.mic), [.unmute(forget: false)],
+              shadowed: [])
         check("the kept turn ends after the unmute", Self.awaitingTurn().with { $0.on(.press(.mic)) }, .keptTurnEnded,
               [.hearAgain], shadowed: [])
-        check("unmuted during the kept turn's reply", Self.mutedReplySpeaking(), .press(.mic),
-              [.unmuteDuringReply(forget: true)], shadowed: [])
-        check("the kept turn not answered", Self.awaitingTurn(), .turn(Turn(words: 0)),
-              [.goQuiet(.muted, noted: false)], shadowed: [])
+        check("unmuted during the kept turn's reply", Self.mutedReplySpeaking(), .press(.mic), [.unmute(forget: true)],
+              shadowed: [])
+        check("the kept turn not answered", Self.awaitingTurn(), .turn(Turn(words: 0)), [],
+              shadowed: [.mind(.turnDropped)])
         var lost = Self.awaitingTurn()
         lost.fire(.keptTurn)
-        XCTAssertEqual(lost.step.calls, [.goQuiet(.muted, noted: false)])
+        XCTAssertEqual(lost.step.calls, [])
         XCTAssertEqual(lost.step.shadowed, [.count(.keptTurnLost)])
         let thinking = Self.thinking()
         check("the call-back asked for", thinking, .mindTool(.callBack, reply: thinking.id), [.armCallBack, .owe(.callBack)],
               shadowed: [])
-        check("the mute asked for", thinking, .mindTool(.sleep, reply: thinking.id), [.owe(.sleep)], shadowed: [])
-        var goodbye = Self.speaking()
-        goodbye.on(.mindTool(.callBack, reply: goodbye.id))
+        check("the pause asked for", thinking, .mindTool(.pause, reply: thinking.id), [.owe(.pause)], shadowed: [])
+        let goodbye = Self.goodbye()
         // The core's own barge-in calls nothing off: the voice is the call's.
         let talked = goodbye.with { $0.on(.gate(open: true)) }
         check("the goodbye talked over, as the core judges", talked, .words(Words(inHand: 3, takesTurn: true)), [],
@@ -346,23 +409,21 @@ final class VoiceCallCoreTests: XCTestCase {
               [.callOff(.callBack, talkedOver: true), .disarmCallBack])
         check("the goodbye talked over by a goodbye", stopped, .turn(Turn(words: 2, goodbye: true)),
               [.hangUpForCallBack(by: .goodbyeOverGoodbye)], shadowed: [.mind(.turnDropped)])
-        check("a press during the goodbye", goodbye, .press(.mic), [.hangUpForCallBack(by: .pressForCallBack)],
+        check("a pause during the goodbye", goodbye, .press(.pause), [.hangUpForCallBack(by: .pressForCallBack)],
               shadowed: [.voice(.stop)])
+        check("a mute during the goodbye", goodbye, .press(.mic), [.mute(keepingTurn: false)], shadowed: [])
         check("the goodbye spoken", goodbye.with { $0.on(.mindDone(reply: $0.id)) },
               .voiceFinished(reply: goodbye.id, nodAnswers: false), [.hangUpForCallBack(by: .tool)], shadowed: [])
         var rest = Self.speaking()
-        rest.on(.mindTool(.sleep, reply: rest.id))
+        rest.on(.mindTool(.pause, reply: rest.id))
         rest.on(.mindDone(reply: rest.id))
-        check("the mute asked for, carried out", rest, .voiceFinished(reply: rest.id, nodAnswers: false),
-              [.goQuiet(.muted, noted: true)], shadowed: [])
-        check("the mute asked for, called off by the moon", rest, .press(.moon),
-              [.callOff(.sleep, talkedOver: false), .goQuiet(.asleep, noted: false)], shadowed: [])
-        check("the kept turn's reply fails", Self.mutedReplySpeaking(), .mindError(reply: Self.mutedReplySpeaking().id),
-              [.goQuiet(.muted, noted: false)], shadowed: [])
-        var promised = Self.mutedReplySpeaking()
-        promised.on(.mindTool(.callBack, reply: promised.id))
-        check("the kept turn's goodbye fails", promised, .mindError(reply: promised.id),
-              [.hangUpForCallBack(by: .mutedError)], shadowed: [.voice(.stop)])
+        check("the pause asked for, carried out", rest, .voiceFinished(reply: rest.id, nodAnswers: false),
+              [.pause(noted: true, holds: false)], shadowed: [])
+        check("the pause asked for, pressed first", rest, .press(.pause),
+              [.callOff(.pause, talkedOver: false), .pause(noted: false, holds: true)], shadowed: [])
+        check("the kept turn's reply fails, said muted", Self.mutedReplySpeaking(),
+              .mindError(reply: Self.mutedReplySpeaking().id), [],
+              shadowed: [.voice(.stop), .voice(.announce(.error, reply: 2))])
         check("a turn while listening is the call's own", Self.listening(), .turn(Turn(words: 3)), [],
               shadowed: [.voice(.beginReply(1)), .send(.turn(mutedNote: false, trailedOff: false), reply: 1)])
     }
@@ -379,7 +440,8 @@ final class VoiceCallCoreTests: XCTestCase {
                      "ears(discard)", "ears(cut)", "ears(carryOn)", "mind(interrupt)", "mind(withdraw)",
                      "mind(turnDropped)", "mind(dropReply)", "mind(cancel)", "voice(stop)", "voice(discard)",
                      "voice(announce)", "voice(beginReply)", "voice(finishReply)", "voice(hold)", "voice(release)",
-                     "voice(duck)", "voice(resume)", "voice(cut)", "voice(carryOn)"] {
+                     "voice(duck)", "voice(resume)", "voice(cut)", "voice(carryOn)", "voice(suspend)",
+                     "voice(unsuspend)", "voice(chime)"] {
             XCTAssertTrue(seen.contains(kind), kind)
         }
     }
@@ -390,15 +452,22 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(Self.listening().phase, .listening)
         XCTAssertEqual(Self.thinking().phase, .thinking)
         XCTAssertEqual(Self.speaking().phase, .speaking)
-        XCTAssertEqual(Self.asleep().phase, .quiet(.asleep))
-        XCTAssertEqual(Self.muted().phase, .quiet(.muted))
-        XCTAssertEqual(Self.awaitingTurn().core.mutedForReply, .awaitingTurn)
-        XCTAssertEqual(Self.mutedReply().core.mutedForReply, .replying(lateMayJoin: true))
+        XCTAssertEqual(Self.paused().phase, .paused)
+        XCTAssertNil(Self.paused().core.reply)
+        XCTAssertEqual(Self.pausedHolding().phase, .paused)
+        XCTAssertNotNil(Self.pausedHolding().core.reply)
+        XCTAssertEqual(Self.muted().phase, .listening)
+        XCTAssertTrue(Self.muted().core.muted)
+        XCTAssertEqual(Self.awaitingTurn().core.mutedTurn, .ending)
+        XCTAssertEqual(Self.mutedReply().core.mutedTurn, .answering(lateMayJoin: true))
         XCTAssertEqual(Self.mutedReplySpeaking().phase, .speaking)
+        XCTAssertEqual(Self.goodbye().core.afterSpeaking?.action, .callBack)
         XCTAssertEqual(Self.ended().phase, .ended(.hungUp))
-        for call in [Self.listening(), Self.thinking(), Self.speaking(), Self.asleep(), Self.muted(),
-                     Self.awaitingTurn(), Self.mutedReply(), Self.mutedReplySpeaking(), Self.ended()] {
+        for call in [Self.listening(), Self.thinking(), Self.speaking(), Self.paused(), Self.pausedHolding(),
+                     Self.muted(), Self.awaitingTurn(), Self.mutedReply(), Self.mutedReplySpeaking(), Self.goodbye(),
+                     Self.ended()] {
             XCTAssertEqual(call.problems, [])
+            XCTAssertEqual(call.forbidden, [])
         }
     }
 
@@ -422,7 +491,7 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("the ring runs out", ringing, .ringRanOut, phase: .ended(.missed))
         cell("the mind stops", ringing, .mindGone, phase: .ended(.missed))
         cell("it can't start", ringing, .startFailed, phase: .ended(.missed))
-        for event: Event in [.press(.mic), .press(.moon), .toggle, .update(news: true), .connected, .gate(open: true),
+        for event: Event in [.press(.mic), .press(.pause), .toggle, .update(news: true), .connected, .gate(open: true),
                              .turn(Turn(words: 2)), .device(.began), .speculate] {
             cell("\(event) is nothing", ringing, event, phase: .ringing) { XCTAssertEqual($0.effects, []) }
         }
@@ -464,17 +533,22 @@ final class VoiceCallCoreTests: XCTestCase {
             XCTAssertNil($0.core.heard)
         }
         cell("a sound is nothing", listening, .gate(open: true), phase: .listening) { XCTAssertEqual($0.effects, []) }
-        cell("mic with nothing in hand mutes", listening, .press(.mic), phase: .quiet(.muted)) {
+        cell("mic with nothing in hand mutes", listening, .press(.mic), phase: .listening) {
+            XCTAssertTrue($0.core.muted)
             XCTAssertTrue($0.did(.ears(.forget)))
         }
         cell("mic with words in hand ends the turn", inHand, .press(.mic), phase: .listening) {
-            XCTAssertEqual($0.core.mutedForReply, .awaitingTurn)
+            XCTAssertTrue($0.core.muted)
+            XCTAssertEqual($0.core.mutedTurn, .ending)
             XCTAssertTrue($0.did(.ears(.endTurnNow)))
             XCTAssertNotNil($0.core.deadlines.keptTurn)
         }
-        cell("moon with words in hand sleeps", inHand, .press(.moon), phase: .quiet(.asleep))
-        cell("moon sleeps", listening, .press(.moon), phase: .quiet(.asleep))
-        cell("the toggle sleeps", listening, .toggle, phase: .quiet(.asleep))
+        cell("pause with words in hand drops them", inHand, .press(.pause), phase: .paused) {
+            XCTAssertTrue($0.did(.ears(.forget)))
+            XCTAssertNil($0.core.heard)
+        }
+        cell("pause pauses", listening, .press(.pause), phase: .paused) { XCTAssertFalse($0.core.muted) }
+        cell("the toggle pauses", listening, .toggle, phase: .paused)
         cell("an update is told", listening, .update(news: true), phase: .thinking) { XCTAssertEqual($0.sent, .update) }
         cell("a speculation is held and sent", inHand, .speculate, phase: .listening) {
             XCTAssertEqual($0.core.reply?.speculative, true)
@@ -541,11 +615,19 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("the mind stopping is said", thinking, .mindGone, phase: .listening) {
             XCTAssertEqual($0.announced, .stopped)
         }
-        cell("mic mutes and stops it", thinking, .press(.mic), phase: .quiet(.muted)) {
-            XCTAssertTrue($0.did(.mind(.interrupt)))
-            XCTAssertTrue($0.did(.voice(.stop)))
+        cell("mic mutes, the reply goes on", thinking, .press(.mic), phase: .thinking) {
+            XCTAssertTrue($0.core.muted)
+            XCTAssertFalse($0.did(.mind(.interrupt)))
+            XCTAssertFalse($0.did(.voice(.stop)))
+            XCTAssertEqual($0.core.reply?.id, id)
         }
-        cell("moon sleeps and stops it", thinking, .press(.moon), phase: .quiet(.asleep))
+        cell("pause holds the reply, the mind writing on", thinking, .press(.pause), phase: .paused) {
+            XCTAssertTrue($0.did(.voice(.suspend)))
+            XCTAssertFalse($0.did(.mind(.interrupt)))
+            XCTAssertFalse($0.did(.mind(.cancel)))
+            XCTAssertEqual($0.core.reply?.id, id)
+            XCTAssertNil($0.core.deadlines.reply)
+        }
         cell("an update waits for the reply", thinking, .update(news: true), phase: .thinking) {
             XCTAssertEqual($0.core.pendingUpdates, 1)
             XCTAssertNil($0.sent)
@@ -553,8 +635,8 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("a device done doesn't duck", thinking, .device(.done), phase: .thinking) {
             XCTAssertFalse($0.did(.voice(.duck)))
         }
-        cell("sleep tool waits for the end", thinking, .mindTool(.sleep, reply: id), phase: .thinking) {
-            XCTAssertEqual($0.core.afterSpeaking, .init(action: .sleep, reply: id))
+        cell("the pause tool waits for the end", thinking, .mindTool(.pause, reply: id), phase: .thinking) {
+            XCTAssertEqual($0.core.afterSpeaking, .init(action: .pause, reply: id))
         }
         cell("call-back tool arms", thinking, .mindTool(.callBack, reply: id), phase: .thinking) {
             XCTAssertTrue($0.did(.callback(armed: true)))
@@ -631,8 +713,22 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("the user talking as the voice comes back ducks it", talking, .device(.done), phase: .speaking) {
             XCTAssertTrue($0.did(.voice(.duck)))
         }
-        cell("mic mutes and stops it", speaking, .press(.mic), phase: .quiet(.muted)) {
-            XCTAssertTrue($0.did(.mind(.interrupt)))
+        cell("mic mutes, the voice talks on", speaking, .press(.mic), phase: .speaking) {
+            XCTAssertTrue($0.core.muted)
+            XCTAssertFalse($0.did(.voice(.stop)))
+        }
+        cell("mic over a duck plays on", ducked, .press(.mic), phase: .speaking) {
+            XCTAssertTrue($0.did(.voice(.resume)))
+            XCTAssertNil($0.core.reply?.givingWay)
+        }
+        cell("pause holds it at once", speaking, .press(.pause), phase: .paused) {
+            XCTAssertTrue($0.did(.voice(.suspend)))
+            XCTAssertFalse($0.did(.voice(.stop)))
+        }
+        cell("pause over a duck holds it too", ducked, .press(.pause), phase: .paused) {
+            XCTAssertTrue($0.did(.voice(.suspend)))
+            XCTAssertNil($0.core.reply?.givingWay)
+            XCTAssertNil($0.core.deadlines.confirm)
         }
         var quietAgain = ducked
         quietAgain.on(.gate(open: false))
@@ -642,85 +738,174 @@ final class VoiceCallCoreTests: XCTestCase {
         }
     }
 
-    func testAsleep() {
-        let asleep = Self.asleep()
-        cell("a turn without the phrase is nothing", asleep, .turn(Turn(words: 4)), phase: .quiet(.asleep)) {
+    func testPaused() {
+        let paused = Self.paused()
+        cell("a turn without the phrase is nothing", paused, .turn(Turn(words: 4)), phase: .paused) {
             XCTAssertNil($0.sent)
+            XCTAssertEqual($0.effects, [])
         }
-        cell("the phrase and more is sent", asleep, .turn(Turn(words: 4, wakes: true)), phase: .thinking) {
+        cell("the phrase and more is sent", paused, .turn(Turn(words: 4, wakes: true)), phase: .thinking) {
             XCTAssertEqual($0.sent, .wakeTurn)
         }
-        cell("the phrase alone is answered here", asleep, .turn(Turn(words: 2, wakes: true, restAfterWake: false)),
-             phase: .listening) { XCTAssertEqual($0.announced, .here) }
-        cell("the phrase in a final wakes at once", asleep, .words(Words(inHand: 2, wakes: true)), phase: .listening) {
-            XCTAssertTrue($0.core.wokeThisTurn)
-        }
-        cell("mic wakes it, and it says so", asleep, .press(.mic), phase: .listening) {
-            XCTAssertTrue($0.did(.ears(.forget)))
-            XCTAssertEqual($0.announced, .here)
-        }
-        cell("moon wakes it", asleep, .press(.moon), phase: .listening)
-        cell("the toggle wakes it", asleep, .toggle, phase: .listening)
-        cell("an update wakes it to be told", asleep, .update(news: true), phase: .thinking) {
-            XCTAssertTrue($0.did(.ears(.forget)))
-            XCTAssertEqual($0.sent, .update)
-        }
-        cell("the mind stopping is not said", asleep, .mindGone, phase: .quiet(.asleep)) {
+        cell("the phrase alone plays the ready chime", paused, .turn(Turn(words: 2, wakes: true, restAfterWake: false)),
+             phase: .listening) {
+            XCTAssertTrue($0.did(.voice(.chime)))
             XCTAssertNil($0.announced)
         }
-        cell("a sound is nothing", asleep, .gate(open: true), phase: .quiet(.asleep)) { XCTAssertEqual($0.effects, []) }
-        cell("a speculation is not started", asleep, .speculate, phase: .quiet(.asleep)) { XCTAssertNil($0.core.reply) }
+        cell("the phrase in a final waits for the turn's end", paused, .words(Words(inHand: 2, wakes: true)),
+             phase: .paused) {
+            XCTAssertTrue($0.core.wokeThisTurn)
+        }
+        var woke = paused
+        woke.on(.words(Words(inHand: 2, wakes: true)))
+        cell("a turn with the phrase heard before resumes", woke, .turn(Turn(words: 2, restAfterWake: false)),
+             phase: .listening)
+        cell("the phrase's echo resumes nothing", paused, .turn(Turn(words: 2, echo: true, wakes: true)),
+             phase: .paused) { XCTAssertEqual($0.effects, []) }
+        cell("pause resumes it, with the chime", paused, .press(.pause), phase: .listening) {
+            XCTAssertTrue($0.did(.ears(.forget)))
+            XCTAssertTrue($0.did(.voice(.chime)))
+            XCTAssertNil($0.announced)
+        }
+        cell("the toggle resumes it", paused, .toggle, phase: .listening)
+        cell("mic mutes it, still paused", paused, .press(.mic), phase: .paused) { XCTAssertTrue($0.core.muted) }
+        cell("an update is held", paused, .update(news: true), phase: .paused) {
+            XCTAssertEqual($0.core.pendingUpdates, 1)
+            XCTAssertTrue($0.core.newsWaiting)
+            XCTAssertNil($0.sent)
+        }
+        var news = paused
+        news.on(.update(news: true))
+        cell("held news is told on the resume", news, .press(.pause), phase: .thinking) {
+            XCTAssertEqual($0.sent, .update)
+            XCTAssertFalse($0.core.newsWaiting)
+        }
+        cell("the mind stopping is not said", paused, .mindGone, phase: .paused) { XCTAssertNil($0.announced) }
+        cell("a sound is nothing", paused, .gate(open: true), phase: .paused) { XCTAssertEqual($0.effects, []) }
+        cell("a speculation is not started", paused, .speculate, phase: .paused) { XCTAssertNil($0.core.reply) }
+        cell("at rest", paused, .gate(open: false), phase: .paused) { XCTAssertTrue($0.core.isAtRest) }
+    }
+
+    func testPausedHoldingAReply() {
+        let holding = Self.pausedHolding()
+        let id = holding.id
+        cell("the mind writes on", holding, .mindText(reply: id), phase: .paused) {
+            XCTAssertEqual($0.effects, [])
+            XCTAssertNil($0.core.deadlines.reply)
+        }
+        cell("its end is told the voice, which waits", holding, .mindDone(reply: id), phase: .paused) {
+            XCTAssertTrue($0.did(.voice(.finishReply(id))))
+        }
+        cell("its tool waits for the resume", holding, .mindTool(.callBack, reply: id), phase: .paused) {
+            XCTAssertEqual($0.effects, [])
+            XCTAssertNil($0.core.afterSpeaking)
+        }
+        cell("an error ends it where it is, unsaid", holding, .mindError(reply: id), phase: .paused) {
+            XCTAssertTrue($0.did(.voice(.finishReply(id))))
+            XCTAssertNil($0.announced)
+        }
+        cell("a press plays it on from the cut sentence", holding, .press(.pause), phase: .thinking) {
+            XCTAssertTrue($0.did(.voice(.unsuspend)))
+            XCTAssertFalse($0.did(.voice(.chime)))
+            XCTAssertEqual($0.core.deadlines.reply ?? 0, $0.now + Core.replyLimit, accuracy: 0.001)
+        }
+        var back = holding
+        back.on(.press(.pause))
+        cell("and speaks when it sounds", back, .voiceAudible(reply: id), phase: .speaking)
+        cell("the phrase alone plays it on", holding, .turn(Turn(words: 2, wakes: true, restAfterWake: false)),
+             phase: .thinking) {
+            XCTAssertTrue($0.did(.voice(.unsuspend)))
+            XCTAssertFalse($0.did(.ears(.forget)))
+        }
+        cell("the phrase and more drops it, telling the mind", holding, .turn(Turn(words: 5, wakes: true)),
+             phase: .thinking) {
+            XCTAssertTrue($0.did(.voice(.stop)))
+            XCTAssertTrue($0.did(.mind(.interrupt)))
+            XCTAssertEqual($0.sent, .wakeTurn)
+            XCTAssertNotEqual($0.id, id)
+        }
+        cell("a stale finish is nothing", holding, .voiceFinished(reply: id, nodAnswers: false), phase: .paused) {
+            XCTAssertEqual($0.effects, [])
+        }
+        cell("hung up", holding, .hangUp, phase: .ended(.hungUp)) { XCTAssertNil($0.core.reply) }
+        cell("at rest", holding, .gate(open: false), phase: .paused) { XCTAssertTrue($0.core.isAtRest) }
     }
 
     func testMuted() {
         let muted = Self.muted()
-        cell("a turn without the phrase is nothing", muted, .turn(Turn(words: 4)), phase: .quiet(.muted)) {
+        cell("a turn is nobody's", muted, .turn(Turn(words: 4)), phase: .listening) {
+            XCTAssertNil($0.sent)
+            XCTAssertEqual($0.effects, [])
+        }
+        cell("the phrase too", muted, .turn(Turn(words: 4, wakes: true)), phase: .listening) {
             XCTAssertNil($0.sent)
         }
+        cell("words are nobody's", muted, .words(Words(inHand: 2, takesTurn: true, wakes: true)), phase: .listening) {
+            XCTAssertEqual($0.effects, [])
+            XCTAssertNil($0.core.heard)
+        }
         cell("mic unmutes, saying nothing", muted, .press(.mic), phase: .listening) {
+            XCTAssertFalse($0.core.muted)
             XCTAssertTrue($0.did(.ears(.forget)))
             XCTAssertNil($0.announced)
         }
-        cell("moon makes it a sleep", muted, .press(.moon), phase: .quiet(.asleep)) { XCTAssertEqual($0.effects, []) }
-        cell("the toggle unmutes", muted, .toggle, phase: .listening)
-        cell("an update is held", muted, .update(news: true), phase: .quiet(.muted)) {
-            XCTAssertEqual($0.core.pendingUpdates, 1)
-            XCTAssertNil($0.sent)
-        }
-        cell("the phrase unmutes", muted, .words(Words(inHand: 2, wakes: true)), phase: .listening)
-        cell("the mind stopping is not said", muted, .mindGone, phase: .quiet(.muted)) { XCTAssertNil($0.announced) }
-        var held = muted
-        held.on(.update(news: true))
-        cell("held updates are told on unmuting", held, .press(.mic), phase: .thinking) {
+        cell("the toggle pauses, still muted", muted, .toggle, phase: .paused) { XCTAssertTrue($0.core.muted) }
+        cell("an update is told", muted, .update(news: true), phase: .thinking) { XCTAssertEqual($0.sent, .update) }
+        var talking = muted
+        talking.on(.gate(open: true))
+        cell("an update is told over the room", talking, .update(news: true), phase: .thinking) {
             XCTAssertEqual($0.sent, .update)
+        }
+        cell("the mind stopping is said", muted, .mindGone, phase: .listening) { XCTAssertEqual($0.announced, .stopped) }
+        cell("a speculation is not started", muted, .speculate, phase: .listening) { XCTAssertNil($0.core.reply) }
+        cell("at rest", muted, .gate(open: false), phase: .listening) { XCTAssertTrue($0.core.isAtRest) }
+        var pausedToo = muted
+        pausedToo.on(.press(.pause))
+        cell("muted and paused, the phrase resumes nothing", pausedToo, .turn(Turn(words: 2, wakes: true)),
+             phase: .paused) { XCTAssertEqual($0.effects, []) }
+        cell("muted and paused, a press resumes", pausedToo, .press(.pause), phase: .listening) {
+            XCTAssertTrue($0.core.muted)
         }
     }
 
-    func testMutedForReplyAwaitingTheTurn() {
+    func testMutedTurnEnding() {
         let awaiting = Self.awaitingTurn()
         cell("the kept turn is sent with the note", awaiting, .turn(Turn(words: 5)), phase: .thinking) {
             XCTAssertEqual($0.sent, .turn(mutedNote: true, trailedOff: false))
-            XCTAssertEqual($0.core.mutedForReply, .replying(lateMayJoin: true))
+            XCTAssertEqual($0.core.mutedTurn, .answering(lateMayJoin: true))
         }
-        cell("an echo kept turn mutes", awaiting, .turn(Turn(words: 5, echo: true)), phase: .quiet(.muted))
-        cell("handed on with nothing mutes", awaiting, .keptTurnEnded, phase: .quiet(.muted))
+        cell("an echo kept turn is let go, still muted", awaiting, .turn(Turn(words: 5, echo: true)), phase: .listening) {
+            XCTAssertNil($0.core.mutedTurn)
+            XCTAssertTrue($0.core.muted)
+        }
+        cell("handed on with nothing, let go", awaiting, .keptTurnEnded, phase: .listening) {
+            XCTAssertNil($0.core.mutedTurn)
+            XCTAssertTrue($0.core.muted)
+        }
         var late = awaiting
         late.now += Core.keptTurnLimit
-        cell("never handed on, it mutes anyway", late, .deadline(.keptTurn), phase: .quiet(.muted)) {
+        cell("never handed on, let go anyway", late, .deadline(.keptTurn), phase: .listening) {
             XCTAssertTrue($0.did(.count(.keptTurnLost)))
+            XCTAssertNil($0.core.mutedTurn)
         }
         cell("a sound is ignored", awaiting, .gate(open: true), phase: .listening) { XCTAssertEqual($0.effects, []) }
         cell("words are ignored", awaiting, .words(Words(inHand: 9, takesTurn: true)), phase: .listening) {
             XCTAssertEqual($0.effects, [])
         }
+        cell("an update waits for the kept turn", awaiting, .update(news: true), phase: .listening) {
+            XCTAssertNil($0.sent)
+        }
         cell("mic unmutes, the turn still ending", awaiting, .press(.mic), phase: .listening) {
-            XCTAssertNil($0.core.mutedForReply)
+            XCTAssertNil($0.core.mutedTurn)
             XCTAssertFalse($0.did(.ears(.forget)))
         }
-        cell("moon sleeps", awaiting, .press(.moon), phase: .quiet(.asleep))
+        cell("pause drops the turn", awaiting, .press(.pause), phase: .paused) {
+            XCTAssertNil($0.core.mutedTurn)
+            XCTAssertTrue($0.did(.ears(.forget)))
+        }
     }
 
-    func testMutedForReplyReplying() {
+    func testMutedTurnAnswering() {
         let replying = Self.mutedReplySpeaking()
         let id = replying.id
         cell("a sound doesn't duck it", replying, .gate(open: true), phase: .speaking) { XCTAssertEqual($0.effects, []) }
@@ -735,29 +920,36 @@ final class VoiceCallCoreTests: XCTestCase {
         }
         var done = replying
         done.on(.mindDone(reply: id))
-        cell("spoken to its end, muted", done, .voiceFinished(reply: id, nodAnswers: false), phase: .quiet(.muted)) {
-            XCTAssertNil($0.core.mutedForReply)
+        cell("spoken to its end, still muted", done, .voiceFinished(reply: id, nodAnswers: false), phase: .listening) {
+            XCTAssertNil($0.core.mutedTurn)
+            XCTAssertTrue($0.core.muted)
         }
-        cell("an error mutes, not said", replying, .mindError(reply: id), phase: .quiet(.muted)) {
-            XCTAssertNil($0.announced)
+        cell("an error is said, still muted", replying, .mindError(reply: id), phase: .listening) {
+            XCTAssertEqual($0.announced, .error)
+            XCTAssertNil($0.core.mutedTurn)
+            XCTAssertTrue($0.core.muted)
         }
         cell("mic unmutes, the reply plays on", replying, .press(.mic), phase: .speaking) {
-            XCTAssertNil($0.core.mutedForReply)
+            XCTAssertNil($0.core.mutedTurn)
             XCTAssertTrue($0.did(.ears(.forget)))
             XCTAssertFalse($0.did(.voice(.stop)))
         }
-        cell("moon sleeps, the reply stopped", replying, .press(.moon), phase: .quiet(.asleep)) {
-            XCTAssertTrue($0.did(.voice(.stop)))
+        cell("pause holds the reply", replying, .press(.pause), phase: .paused) {
+            XCTAssertTrue($0.did(.voice(.suspend)))
+            XCTAssertNil($0.core.mutedTurn)
         }
-        cell("an update is held", replying, .update(news: true), phase: .speaking) {
+        cell("an update waits for it", replying, .update(news: true), phase: .speaking) {
             XCTAssertFalse($0.did(.voice(.considerBreakingIn)))
         }
-        cell("hung up", replying, .hangUp, phase: .ended(.hungUp)) { XCTAssertNil($0.core.mutedForReply) }
+        cell("hung up", replying, .hangUp, phase: .ended(.hungUp)) {
+            XCTAssertNil($0.core.mutedTurn)
+            XCTAssertFalse($0.core.muted)
+        }
     }
 
     func testEndedTakesNothing() {
         let ended = Self.ended()
-        let events: [Event] = [.press(.mic), .press(.moon), .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut,
+        let events: [Event] = [.press(.mic), .press(.pause), .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut,
                                .gate(open: true), .words(Words(inHand: 2, takesTurn: true)), .turn(Turn(words: 3)),
                                .keptTurnEnded, .speculate, .mindText(reply: 1), .mindToolStarting(reply: 1),
                                .mindTool(.endCall, reply: 1), .mindDone(reply: 1), .mindError(reply: 1), .mindGone,
@@ -864,24 +1056,25 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
-    /// The same race over a sleep's line and a muted reply's end: the mute
-    /// comes at the finish, not 30 s on.
-    func testASleepOrMutedReplyFinishedWhileTheCoreStillDucksMutes() {
-        var sleep = Self.speaking()
-        sleep.on(.mindTool(.sleep, reply: sleep.id))
-        sleep.on(.mindDone(reply: sleep.id))
-        sleep.on(.gate(open: true))
-        sleep.on(.voiceFinished(reply: sleep.id, nodAnswers: false))
-        XCTAssertEqual(sleep.phase, .quiet(.muted))
-        XCTAssertEqual(sleep.problems, [])
+    /// The same race over the pause tool's line and a kept turn's reply:
+    /// the pause comes at the finish, not 30 s on.
+    func testAPauseOrKeptTurnReplyFinishedWhileTheCoreStillDucksSettles() {
+        var pause = Self.speaking()
+        pause.on(.mindTool(.pause, reply: pause.id))
+        pause.on(.mindDone(reply: pause.id))
+        pause.on(.gate(open: true))
+        pause.on(.voiceFinished(reply: pause.id, nodAnswers: false))
+        XCTAssertEqual(pause.phase, .paused)
+        XCTAssertEqual(pause.problems, [])
 
         var muted = Self.mutedReply()
         muted.on(.mindText(reply: muted.id))
         muted.on(.voiceAudible(reply: muted.id))
         muted.on(.mindDone(reply: muted.id))
         muted.on(.voiceFinished(reply: muted.id, nodAnswers: false))
-        XCTAssertEqual(muted.phase, .quiet(.muted))
-        XCTAssertNil(muted.core.mutedForReply)
+        XCTAssertEqual(muted.phase, .listening)
+        XCTAssertTrue(muted.core.muted)
+        XCTAssertNil(muted.core.mutedTurn)
         XCTAssertEqual(muted.problems, [])
     }
 
@@ -1107,7 +1300,7 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.gate(open: true))
         XCTAssertNil(call.core.heard)
         call.on(.press(.mic, wordsInHand: 3))
-        XCTAssertEqual(call.core.mutedForReply, .awaitingTurn)
+        XCTAssertEqual(call.core.mutedTurn, .ending)
         XCTAssertTrue(call.did(.ears(.endTurnNow)))
         XCTAssertTrue(call.did(.count(.adopted(.wordsInHand))))
         // And the other way: the core's words were the call's echo after
@@ -1116,12 +1309,13 @@ final class VoiceCallCoreTests: XCTestCase {
         none.on(.gate(open: true))
         none.on(.words(Words(inHand: 2)))
         none.on(.press(.mic, wordsInHand: 0))
-        XCTAssertEqual(none.phase, .quiet(.muted))
-        XCTAssertNil(none.core.mutedForReply)
-        // The moon drops words whatever their count.
+        XCTAssertEqual(none.phase, .speaking)
+        XCTAssertTrue(none.core.muted)
+        XCTAssertNil(none.core.mutedTurn)
+        // The pause drops words whatever their count.
         var moon = Self.speaking()
-        moon.on(.press(.moon, wordsInHand: 4))
-        XCTAssertEqual(moon.phase, .quiet(.asleep))
+        moon.on(.press(.pause, wordsInHand: 4))
+        XCTAssertEqual(moon.phase, .paused)
         XCTAssertFalse(moon.did(.count(.adopted(.wordsInHand))))
         XCTAssertEqual(call.problems + none.problems + moon.problems, [])
     }
@@ -1133,9 +1327,9 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 2, takesTurn: false)))
         call.on(.press(.mic))
-        XCTAssertEqual(call.core.mutedForReply, .awaitingTurn)
+        XCTAssertEqual(call.core.mutedTurn, .ending)
         call.on(.turn(Turn(words: 2, takesTurn: false, overReply: false)))
-        guard case .replying = call.core.mutedForReply else { return XCTFail("answered, as the call sends it") }
+        guard case .answering = call.core.mutedTurn else { return XCTFail("answered, as the call sends it") }
         XCTAssertTrue(call.did(.count(.adopted(.overReply))))
         XCTAssertEqual(call.problems, [])
     }
@@ -1152,17 +1346,20 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
-    /// 0e87c844: a mind that stopped while muted or asleep was said aloud
-    /// and woke the call.
-    func testErrorWhileQuietIsNotSaid_0e87c844() {
-        for start in [Self.asleep(), Self.muted()] {
-            var call = start
-            let phase = call.phase
-            call.on(.mindGone)
-            XCTAssertNil(call.announced)
-            XCTAssertEqual(call.phase, phase)
-            XCTAssertEqual(call.problems, [])
-        }
+    /// 0e87c844: a mind that stopped while asleep was said aloud and woke
+    /// the call. Paused, it still isn't; muted, it is said now, the voice
+    /// being on (2026-12-13).
+    func testErrorWhilePausedIsNotSaid_0e87c844() {
+        var call = Self.paused()
+        call.on(.mindGone)
+        XCTAssertNil(call.announced)
+        XCTAssertEqual(call.phase, .paused)
+        XCTAssertEqual(call.problems, [])
+        var muted = Self.muted()
+        muted.on(.mindGone)
+        XCTAssertEqual(muted.announced, .stopped)
+        XCTAssertTrue(muted.core.muted)
+        XCTAssertEqual(muted.problems, [])
     }
 
     /// 0e87c844: a report during a call-back's goodbye was lost. The core's
@@ -1194,11 +1391,15 @@ final class VoiceCallCoreTests: XCTestCase {
     }
 
     /// b52dc7b2: put to sleep in a reply's gap, the mind wasn't told what
-    /// was heard.
-    func testSleepInAReplysGapTellsTheMind_b52dc7b2() {
+    /// was heard. A pause no longer interrupts the mind (2026-12-13): it
+    /// writes on, held, and is told only if the reply is dropped.
+    func testAPauseInAReplysGapLetsTheMindWriteOn() {
         var call = Self.speaking()
-        call.on(.press(.moon))
-        XCTAssertTrue(call.did(.mind(.interrupt)))
+        call.on(.press(.pause))
+        XCTAssertFalse(call.did(.mind(.interrupt)))
+        XCTAssertTrue(call.did(.voice(.suspend)))
+        call.on(.turn(Turn(words: 4, wakes: true)))
+        XCTAssertTrue(call.did(.mind(.interrupt)), "told where it was cut, as talked over")
         XCTAssertEqual(call.problems, [])
     }
 
@@ -1210,7 +1411,9 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.mindText(reply: call.id))
         call.on(.voiceAudible(reply: call.id))
         Self.finish(&call)
-        XCTAssertEqual(call.phase, .quiet(.muted))
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertTrue(call.core.muted, "still muted: only a press unmutes")
+        XCTAssertNil(call.core.mutedTurn)
         XCTAssertEqual(call.problems, [])
     }
 
@@ -1228,15 +1431,15 @@ final class VoiceCallCoreTests: XCTestCase {
     }
 
     /// 0b5134f2: words said while muted were sent on the unmute.
-    func testUnmuteAndWakeForget_0b5134f2() {
+    func testUnmuteAndResumeForget_0b5134f2() {
         var muted = Self.muted()
         muted.on(.words(Words(inHand: 4)))
         muted.on(.press(.mic))
         XCTAssertTrue(muted.did(.ears(.forget)))
         XCTAssertNil(muted.core.heard)
-        var asleep = Self.asleep()
-        asleep.on(.press(.moon))
-        XCTAssertTrue(asleep.did(.ears(.forget)))
+        var paused = Self.paused()
+        paused.on(.press(.pause))
+        XCTAssertTrue(paused.did(.ears(.forget)))
         var replying = Self.mutedReplySpeaking()
         replying.on(.press(.mic))
         XCTAssertTrue(replying.did(.ears(.forget)))
@@ -1253,29 +1456,32 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertNil(call.sent)
         call.on(.turn(Turn(words: 4, late: true)))
         XCTAssertNil(call.sent)
-        XCTAssertEqual(call.core.mutedForReply, .replying(lateMayJoin: false))
+        XCTAssertEqual(call.core.mutedTurn, .answering(lateMayJoin: false))
         XCTAssertEqual(call.problems, [])
     }
 
-    /// A mind error during the muted reply left the call muted-for-reply
-    /// with nothing to end it.
-    func testMindErrorDuringTheMutedReplyMutes() {
+    /// A mind error during the kept turn's reply left the call
+    /// muted-for-reply with nothing to end it. Now the error is said, the
+    /// voice being on, and the call stays muted (2026-12-13).
+    func testMindErrorDuringTheKeptTurnsReplyIsSaid() {
         var call = Self.mutedReplySpeaking()
         call.on(.mindError(reply: call.id))
-        XCTAssertEqual(call.phase, .quiet(.muted))
-        XCTAssertNil(call.core.mutedForReply)
-        XCTAssertNil(call.announced)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertTrue(call.core.muted)
+        XCTAssertNil(call.core.mutedTurn)
+        XCTAssertEqual(call.announced, .error)
         XCTAssertEqual(call.problems, [])
     }
 
     /// The same with a dead mind, whose error comes inside the send, before
     /// anything after it is set.
-    func testKeptTurnToADeadMindMutes() {
+    func testKeptTurnToADeadMindLetsItGo() {
         var call = Self.awaitingTurn()
         call.on(.mindGone)
         call.on(.turn(Turn(words: 5)))
-        XCTAssertEqual(call.phase, .quiet(.muted))
-        XCTAssertNil(call.core.mutedForReply)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertTrue(call.core.muted)
+        XCTAssertNil(call.core.mutedTurn)
         XCTAssertEqual(call.problems, [])
     }
 
@@ -1305,7 +1511,7 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.keptTurnEnded)
         XCTAssertTrue(call.did(.ears(.forget)))
         XCTAssertFalse(call.core.hearsAgainAtKeptTurnEnd)
-        for again: Event in [.press(.mic), .press(.moon)] {
+        for again: Event in [.press(.mic), .press(.pause)] {
             var call = Self.awaitingTurn()
             call.on(.press(.mic))
             call.on(.words(Words(inHand: 3)))
@@ -1324,21 +1530,24 @@ final class VoiceCallCoreTests: XCTestCase {
             let event = event == .mindTool(.endCall, reply: 0) ? .mindTool(.endCall, reply: call.id) : event
             call.on(event)
             XCTAssertTrue(call.ended, "\(event)")
-            XCTAssertNil(call.core.mutedForReply)
+            XCTAssertNil(call.core.mutedTurn)
+            XCTAssertFalse(call.core.muted)
             XCTAssertEqual(call.problems, [], "\(event)")
         }
     }
 
     /// A faint final dropped before the kept turn was taken: the turn is
-    /// never handed on, and the mute still happens.
-    func testKeptTurnNeverHandedOnStillMutes() {
+    /// never handed on, and it is let go, the call still muted.
+    func testKeptTurnNeverHandedOnIsLetGo() {
         var call = Self.awaitingTurn()
         call.fire(.keptTurn)
-        XCTAssertEqual(call.phase, .quiet(.muted))
+        XCTAssertNil(call.core.mutedTurn)
+        XCTAssertTrue(call.core.muted)
         XCTAssertEqual(call.problems, [])
         var handedNothing = Self.awaitingTurn()
         handedNothing.on(.keptTurnEnded)
-        XCTAssertEqual(handedNothing.phase, .quiet(.muted))
+        XCTAssertNil(handedNothing.core.mutedTurn)
+        XCTAssertTrue(handedNothing.core.muted)
     }
 
     // MARK: - The suspects (S1 to S7)
@@ -1404,15 +1613,21 @@ final class VoiceCallCoreTests: XCTestCase {
     }
 
     /// 9023e38e: a mind error while muted for a reply that had armed a
-    /// call-back hangs up with the call-back kept, as a press during its
-    /// goodbye does; it used to mute and disarm it.
-    func testMutedErrorWithACallBackHangsUp_9023e38e() {
+    /// call-back hung up at once with the call-back kept. Muted, the voice
+    /// is on now (2026-12-13): the error is said, as unmuted, and the
+    /// call-back is carried out at the line's end.
+    func testMutedErrorWithACallBackIsSaidThenHangsUp() {
         var call = Self.mutedReplySpeaking()
         call.on(.mindTool(.callBack, reply: call.id))
         call.on(.mindError(reply: call.id))
+        XCTAssertEqual(call.announced, .error)
+        XCTAssertFalse(call.ended, "the error line first")
+        XCTAssertFalse(call.did(.callback(armed: false)))
+        let line = call.id
+        call.on(.voiceAudible(reply: line))
+        call.on(.voiceFinished(reply: line, nodAnswers: false))
         XCTAssertEqual(call.phase, .ended(.callBack))
         XCTAssertTrue(call.armed)
-        XCTAssertFalse(call.did(.callback(armed: false)))
         XCTAssertEqual(call.problems, [])
     }
 
@@ -1425,11 +1640,15 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.announced, .tooSlow)
         XCTAssertTrue(call.did(.mind(.cancel)))
         XCTAssertEqual(call.problems, [])
-        // Muted for a reply, it was a trap: only a press got out.
+        // Muted for a reply, it was a trap: only a press got out. Now it is
+        // said, as unmuted, and the call stays muted.
         var muted = Self.mutedReply()
         muted.core.watchdogActs = true
         muted.fire(.reply)
-        XCTAssertEqual(muted.phase, .quiet(.muted))
+        XCTAssertEqual(muted.phase, .listening)
+        XCTAssertEqual(muted.announced, .tooSlow)
+        XCTAssertTrue(muted.core.muted)
+        XCTAssertNil(muted.core.mutedTurn)
         XCTAssertEqual(muted.problems, [])
     }
 
@@ -1445,7 +1664,7 @@ final class VoiceCallCoreTests: XCTestCase {
         muted.on(.mindTool(.callBack, reply: id))
         muted.fire(.reply)
         XCTAssertEqual(muted.effects, [.count(.replyWatchdog)])
-        XCTAssertNotNil(muted.core.mutedForReply)
+        XCTAssertNotNil(muted.core.mutedTurn)
         XCTAssertTrue(muted.armed)
         muted.on(.mindText(reply: id))
         muted.on(.voiceAudible(reply: id))
@@ -1468,8 +1687,8 @@ final class VoiceCallCoreTests: XCTestCase {
     }
 
     /// S6: a mute that cut the reply left "you cut in" for the first turn
-    /// back.
-    func testS6_MuteDoesNotLeaveACutIn() {
+    /// back. A mute cuts nothing now; a pause still drops the cut-in.
+    func testS6_MuteOrPauseDoesNotLeaveACutIn() {
         var call = Self.speaking()
         call.on(.press(.mic))
         XCTAssertFalse(call.core.cutInThisTurn)
@@ -1478,25 +1697,25 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.turn(Turn(words: 0)))
         XCTAssertNil(call.sent, "a cough after the unmute is no turn")
         XCTAssertEqual(call.problems, [])
-        // Cut in by words, then put to sleep before the turn ended.
-        var asleep = Self.speaking()
-        asleep.on(.gate(open: true))
-        asleep.on(.words(Words(inHand: 2, takesTurn: true)))
-        XCTAssertTrue(asleep.core.cutInThisTurn)
-        asleep.on(.press(.moon))
-        asleep.on(.press(.moon))
-        asleep.on(.voiceFinished(reply: asleep.id, nodAnswers: false))
-        asleep.hear(0)
-        asleep.on(.turn(Turn(words: 0)))
-        XCTAssertNil(asleep.sent)
-        XCTAssertEqual(asleep.problems, [])
+        // Cut in by words, then paused before the turn ended.
+        var paused = Self.speaking()
+        paused.on(.gate(open: true))
+        paused.on(.words(Words(inHand: 2, takesTurn: true)))
+        XCTAssertTrue(paused.core.cutInThisTurn)
+        paused.on(.press(.pause))
+        XCTAssertFalse(paused.core.cutInThisTurn)
+        paused.on(.press(.pause))
+        paused.hear(0)
+        paused.on(.turn(Turn(words: 0)))
+        XCTAssertNil(paused.sent)
+        XCTAssertEqual(paused.problems, [])
     }
 
     /// S7: an error said aloud kept the reply's mute; talked over, it fired
     /// at the end of the next reply.
     func testS7_ErrorLineTalkedOverDropsTheMute() {
         var call = Self.speaking()
-        call.on(.mindTool(.sleep, reply: call.id))
+        call.on(.mindTool(.pause, reply: call.id))
         call.on(.mindError(reply: call.id))
         XCTAssertEqual(call.announced, .error)
         call.on(.voiceAudible(reply: call.id))
@@ -1506,7 +1725,7 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertNil(call.core.afterSpeaking)
         call.on(.mindText(reply: call.id))
         Self.finish(&call)
-        XCTAssertEqual(call.phase, .listening, "the next reply doesn't mute")
+        XCTAssertEqual(call.phase, .listening, "the next reply doesn't pause")
         XCTAssertEqual(call.problems, [])
     }
 
@@ -1523,48 +1742,69 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
-    /// The owner, 2026-12-13, as built in d14fce27: a mute or the moon
-    /// during a call-back's goodbye hangs up at once, the call-back kept
-    /// armed (`VoiceText.pressHangsUpForCallBack`); it used to disarm it
-    /// silently and leave the call muted. With words in hand too.
-    func testMuteDuringAGoodbyeHangsUpForTheCallBack() {
-        for press: VoiceText.QuietButton in [.mic, .moon] {
-            var call = Self.speaking()
-            call.on(.mindTool(.callBack, reply: call.id))
-            call.on(.press(press))
-            XCTAssertFalse(call.did(.callback(armed: false)), "\(press)")
-            XCTAssertTrue(call.did(.voice(.stop)), "\(press)")
-            XCTAssertEqual(call.phase, .ended(.callBack), "\(press)")
-            XCTAssertTrue(call.armed, "\(press)")
-            XCTAssertEqual(call.problems, [], "\(press)")
+    /// The owner, 2026-12-13, as built in d14fce27: a press during a
+    /// call-back's goodbye hangs up, the call-back kept armed
+    /// (`VoiceText.pressHangsUpForCallBack`). The pause does it at once;
+    /// the mute, being the microphone's alone now, lets the goodbye play
+    /// out and hangs up at its end. Words in hand are dropped by both.
+    func testAPressDuringAGoodbyeHangsUpForTheCallBack() {
+        var pause = Self.goodbye()
+        pause.on(.press(.pause))
+        XCTAssertFalse(pause.did(.callback(armed: false)))
+        XCTAssertTrue(pause.did(.voice(.stop)))
+        XCTAssertEqual(pause.phase, .ended(.callBack))
+        XCTAssertTrue(pause.armed)
+        XCTAssertEqual(pause.problems, [])
+        var toggle = Self.goodbye()
+        toggle.on(.toggle)
+        XCTAssertEqual(toggle.phase, .ended(.callBack))
+
+        var mute = Self.goodbye()
+        mute.on(.press(.mic))
+        XCTAssertFalse(mute.did(.voice(.stop)))
+        XCTAssertFalse(mute.did(.callback(armed: false)))
+        XCTAssertEqual(mute.phase, .speaking, "the goodbye plays out")
+        XCTAssertEqual(mute.core.afterSpeaking?.action, .callBack)
+        Self.finish(&mute)
+        XCTAssertEqual(mute.phase, .ended(.callBack))
+        XCTAssertTrue(mute.armed)
+        XCTAssertEqual(mute.problems, [])
+        // Muted, the user saying "no, wait" to the room calls nothing off.
+        var room = Self.goodbye()
+        room.on(.press(.mic))
+        room.on(.turn(Turn(words: 3, overReply: true, refusesCallBack: true)))
+        XCTAssertTrue(room.armed)
+        XCTAssertEqual(room.core.afterSpeaking?.action, .callBack)
+        XCTAssertEqual(room.problems, [])
+
+        for press: VoiceText.QuietButton in [.mic, .pause] {
+            var inHand = Self.goodbye()
+            inHand.on(.gate(open: true))
+            inHand.on(.words(Words(inHand: 2, takesTurn: false)))
+            inHand.on(.press(press))
+            XCTAssertFalse(inHand.did(.ears(.endTurnNow)), "\(press)")
+            XCTAssertNil(inHand.core.mutedTurn, "\(press)")
+            if press == .mic { Self.finish(&inHand) }
+            XCTAssertEqual(inHand.phase, .ended(.callBack), "\(press)")
+            XCTAssertTrue(inHand.armed, "\(press)")
+            XCTAssertEqual(inHand.problems, [], "\(press)")
         }
-        var inHand = Self.speaking()
-        inHand.on(.mindTool(.callBack, reply: inHand.id))
-        inHand.on(.gate(open: true))
-        inHand.on(.words(Words(inHand: 2, takesTurn: false)))
-        inHand.on(.press(.mic))
-        XCTAssertFalse(inHand.did(.ears(.endTurnNow)))
-        XCTAssertEqual(inHand.phase, .ended(.callBack))
-        XCTAssertTrue(inHand.armed)
-        XCTAssertEqual(inHand.problems, [])
         // Talked over first, with words in hand: the mute keeps the turn,
         // which decides as it ends; not a goodbye, the call-back is called
         // off (8a7a538b) and the turn answered muted.
-        var over = Self.speaking()
-        over.on(.mindTool(.callBack, reply: over.id))
+        var over = Self.goodbye()
         over.on(.gate(open: true))
         over.on(.words(Words(inHand: 4, takesTurn: true)))
         over.on(.voiceStopped(talkedOver: true))
         over.on(.press(.mic))
-        XCTAssertEqual(over.core.mutedForReply, .awaitingTurn)
+        XCTAssertEqual(over.core.mutedTurn, .ending)
         XCTAssertTrue(over.armed)
         over.on(.turn(Turn(words: 4)))
         XCTAssertFalse(over.armed)
-        guard case .replying = over.core.mutedForReply else { return XCTFail("answered muted") }
+        guard case .answering = over.core.mutedTurn else { return XCTFail("answered muted") }
         XCTAssertEqual(over.problems, [])
         // A goodbye as the kept turn: hung up, the call-back kept.
-        var bye = Self.speaking()
-        bye.on(.mindTool(.callBack, reply: bye.id))
+        var bye = Self.goodbye()
         bye.on(.gate(open: true))
         bye.on(.words(Words(inHand: 2, takesTurn: true)))
         bye.on(.voiceStopped(talkedOver: true))
@@ -1573,17 +1813,28 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(bye.phase, .ended(.callBack))
         XCTAssertTrue(bye.armed)
         XCTAssertEqual(bye.problems, [])
+        // Talked over, then paused: hung up, the call-back kept.
+        var overPaused = Self.goodbye()
+        overPaused.on(.gate(open: true))
+        overPaused.on(.words(Words(inHand: 4, takesTurn: true)))
+        overPaused.on(.voiceStopped(talkedOver: true))
+        overPaused.on(.press(.pause))
+        XCTAssertEqual(overPaused.phase, .ended(.callBack))
+        XCTAssertTrue(overPaused.armed)
+        XCTAssertEqual(overPaused.problems, [])
     }
 
     /// a694232c: the turn kept at a mute that isn't one to answer (no
-    /// words, fillers, a nod over the reply) starts no reply; the call is
-    /// muted as by any mute.
+    /// words, fillers, a nod over the reply) starts no reply; it is let
+    /// go, the call muted as by any mute.
     func testKeptTurnNotOneToAnswerStartsNoReply_a694232c() {
         for turn in [Turn(words: 0), Turn(words: 2, fillersOnly: true)] {
             var call = Self.awaitingTurn()
             call.on(.turn(turn))
             XCTAssertNil(call.sent, "\(turn)")
-            XCTAssertEqual(call.phase, .quiet(.muted), "\(turn)")
+            XCTAssertEqual(call.phase, .listening, "\(turn)")
+            XCTAssertNil(call.core.mutedTurn, "\(turn)")
+            XCTAssertTrue(call.core.muted, "\(turn)")
             XCTAssertEqual(call.problems, [], "\(turn)")
         }
         var nod = Self.speaking()
@@ -1592,22 +1843,27 @@ final class VoiceCallCoreTests: XCTestCase {
         nod.on(.press(.mic))
         nod.on(.turn(Turn(words: 1, takesTurn: false)))
         XCTAssertNil(nod.sent)
-        XCTAssertEqual(nod.phase, .quiet(.muted))
+        XCTAssertEqual(nod.phase, .speaking, "the reply nodded at plays on")
+        XCTAssertNil(nod.core.mutedTurn)
+        XCTAssertTrue(nod.core.muted)
         XCTAssertEqual(nod.problems, [])
     }
 
-    /// a694232c: a mind error while the kept turn is still ending mutes the
-    /// call at once; it used to leave it thinking.
-    func testErrorWhileTheTurnIsKeptMutesAtOnce_a694232c() {
+    /// a694232c: a mind error while the kept turn is still ending muted
+    /// the call at once; it used to leave it thinking. The reply in
+    /// progress is the one before the press now, still playing: its error
+    /// is said, and the kept turn is still answered.
+    func testErrorWhileTheTurnIsKeptIsSaidAndTheTurnAnswered_a694232c() {
         var call = Self.speaking()
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 2, takesTurn: false)))
         call.on(.press(.mic))
-        XCTAssertEqual(call.core.mutedForReply, .awaitingTurn)
+        XCTAssertEqual(call.core.mutedTurn, .ending)
         call.on(.mindError(reply: call.id))
-        XCTAssertEqual(call.phase, .quiet(.muted))
-        XCTAssertNil(call.core.mutedForReply)
-        XCTAssertNil(call.announced)
+        XCTAssertEqual(call.announced, .error)
+        XCTAssertEqual(call.core.mutedTurn, .ending)
+        call.on(.turn(Turn(words: 4)))
+        XCTAssertEqual(call.sent, .turn(mutedNote: true, trailedOff: false))
         XCTAssertEqual(call.problems, [])
     }
 
@@ -1632,10 +1888,285 @@ final class VoiceCallCoreTests: XCTestCase {
         call.now = handedOn
         call.on(.turn(Turn(words: 5)))
         call.on(.keptTurnEnded)
-        guard case .replying = call.core.mutedForReply else { return XCTFail("the kept words are answered") }
+        guard case .answering = call.core.mutedTurn else { return XCTFail("the kept words are answered") }
         XCTAssertNil(call.core.deadlines[.keptTurn])
         XCTAssertFalse(call.did(.count(.keptTurnLost)))
         XCTAssertEqual(call.problems, [])
+    }
+
+    // MARK: - The call's controls, 2026-12-13: muted and paused
+
+    /// Mute is the microphone's alone: the reply under way plays to its
+    /// end, and a new one can start (here an update's), all while muted.
+    func testMuteKeepsTheVoiceTalking() {
+        var call = Self.speaking()
+        call.on(.press(.mic))
+        XCTAssertFalse(call.did(.voice(.stop)))
+        XCTAssertFalse(call.did(.mind(.interrupt)))
+        call.on(.mindText(reply: call.id))
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertTrue(call.core.muted)
+        call.on(.update(news: true))
+        XCTAssertEqual(call.sent, .update, "news told aloud while muted")
+        call.on(.mindText(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        XCTAssertEqual(call.phase, .speaking)
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertTrue(call.core.muted)
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+    }
+
+    /// Muted, the room can't break in on the voice: no duck, no hold, no
+    /// barge-in, whatever is said.
+    func testMutedTheRoomTouchesNothing() {
+        var call = Self.speaking()
+        call.on(.press(.mic))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 4, takesTurn: true, stopsUngated: true)))
+        call.on(.device(.began))
+        call.on(.device(.done))
+        call.on(.turn(Turn(words: 4)))
+        XCTAssertEqual(call.phase, .speaking)
+        XCTAssertNil(call.core.reply?.givingWay)
+        XCTAssertNil(call.sent)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Words said before the press are answered; nothing said after it
+    /// reaches the mind (`mutedAt`, `pastMute`, the call's), and the
+    /// call stays muted once they are.
+    func testMuteAnswersWordsBeforeThePressOnly() {
+        var call = Self.awaitingTurn()
+        call.on(.words(Words(inHand: 9, takesTurn: true)))
+        XCTAssertEqual(call.effects, [], "words after the press are nobody's")
+        call.on(.turn(Turn(words: 5)))
+        XCTAssertEqual(call.sent, .turn(mutedNote: true, trailedOff: false))
+        call.on(.mindText(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        call.on(.turn(Turn(words: 3)))
+        XCTAssertNil(call.sent)
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertTrue(call.core.muted)
+        XCTAssertNil(call.core.mutedTurn)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Only a press (or a click) unmutes: not the wake phrase, not the
+    /// toggle (which pauses), not the end of a reply.
+    func testOnlyAPressUnmutes() {
+        var call = Self.muted()
+        call.on(.words(Words(inHand: 2, wakes: true)))
+        call.on(.turn(Turn(words: 2, wakes: true, restAfterWake: false)))
+        XCTAssertTrue(call.core.muted, "the wake phrase doesn't unmute")
+        call.on(.toggle)
+        XCTAssertTrue(call.core.muted)
+        XCTAssertEqual(call.phase, .paused)
+        call.on(.toggle)
+        XCTAssertTrue(call.core.muted)
+        XCTAssertEqual(call.phase, .listening)
+        call.on(.press(.mic))
+        XCTAssertFalse(call.core.muted)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// The pause stops the voice at once and keeps the reply; the mind is
+    /// not interrupted and writes on, and the press plays it from the cut
+    /// sentence (the speaker's `suspend`), the rest after it.
+    func testPauseHoldsTheReplyAndTheMindWritesOn() {
+        var call = Self.speaking()
+        let id = call.id
+        call.on(.press(.pause))
+        XCTAssertEqual(call.effects.filter { if case .voice = $0 { true } else { false } }, [.voice(.suspend)])
+        XCTAssertFalse(call.did(.mind(.interrupt)))
+        XCTAssertFalse(call.did(.mind(.cancel)))
+        call.on(.mindText(reply: id))
+        call.on(.mindText(reply: id))
+        call.on(.mindDone(reply: id))
+        XCTAssertTrue(call.did(.voice(.finishReply(id))))
+        XCTAssertEqual(call.phase, .paused)
+        call.on(.press(.pause))
+        XCTAssertTrue(call.did(.voice(.unsuspend)))
+        XCTAssertEqual(call.step.calls, [.resume(how: .click, held: .plays)])
+        call.on(.voiceAudible(reply: id))
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+    }
+
+    /// Paused, the microphone hears only the wake phrase: no turn, no
+    /// speculation, no barge-in, no hold.
+    func testPausedHearsOnlyTheWakePhrase() {
+        var call = Self.pausedHolding()
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 5, takesTurn: true, stopsUngated: true)))
+        call.on(.speculate)
+        call.on(.turn(Turn(words: 5)))
+        XCTAssertEqual(call.phase, .paused)
+        XCTAssertNil(call.sent)
+        XCTAssertFalse(call.core.reply?.speculative ?? false)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// "Hey Claude" alone resumes: a held reply plays on, or, nothing held,
+    /// the ready chime. It no longer says "I'm here".
+    func testHeyClaudeAloneResumes() {
+        var held = Self.pausedHolding()
+        held.on(.turn(Turn(words: 2, wakes: true, restAfterWake: false)))
+        XCTAssertEqual(held.phase, .thinking)
+        XCTAssertTrue(held.did(.voice(.unsuspend)))
+        XCTAssertNil(held.sent)
+        var none = Self.paused()
+        none.on(.turn(Turn(words: 2, wakes: true, restAfterWake: false)))
+        XCTAssertEqual(none.phase, .listening)
+        XCTAssertTrue(none.did(.voice(.chime)))
+        XCTAssertNil(none.announced, "no \"I'm here\"")
+        XCTAssertNil(none.sent)
+        XCTAssertEqual(held.problems + none.problems, [])
+        XCTAssertEqual(held.forbidden + none.forbidden, [])
+    }
+
+    /// "Hey Claude" with more words is a new turn: the held reply is
+    /// dropped and the mind told where it was cut, as when talked over.
+    func testHeyClaudeWithMoreIsANewTurn() {
+        var call = Self.pausedHolding()
+        let held = call.id
+        call.on(.turn(Turn(words: 6, wakes: true)))
+        XCTAssertTrue(call.did(.voice(.stop)))
+        XCTAssertTrue(call.did(.mind(.interrupt)))
+        XCTAssertEqual(call.sent, .wakeTurn)
+        XCTAssertNotEqual(call.id, held)
+        XCTAssertEqual(call.step.calls, [.resume(how: .voice, held: .dropped)])
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+    }
+
+    /// News while paused is held and shown waiting; told on the resume,
+    /// after the held reply.
+    func testNewsWhilePausedIsToldOnTheResumeAfterTheHeldReply() {
+        var call = Self.pausedHolding()
+        let id = call.id
+        call.on(.update(news: true))
+        call.on(.update(news: true))
+        XCTAssertTrue(call.core.newsWaiting)
+        XCTAssertNil(call.sent)
+        call.on(.mindDone(reply: id))
+        call.on(.press(.pause))
+        XCTAssertNil(call.sent, "the held reply first")
+        XCTAssertFalse(call.core.newsWaiting)
+        call.on(.voiceAudible(reply: id))
+        // Past the time the last turn's words could still come.
+        call.now += 2
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.sent, .update)
+        XCTAssertEqual(call.core.pendingUpdates, 0)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// The pause tool: the call pauses once its reply has been spoken.
+    func testThePauseToolPausesAfterItsReply() {
+        var call = Self.speaking()
+        call.on(.mindTool(.pause, reply: call.id))
+        XCTAssertEqual(call.phase, .speaking)
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .paused)
+        XCTAssertNil(call.core.reply)
+        XCTAssertEqual(call.step.calls, [.pause(noted: true, holds: false)])
+        call.on(.press(.pause))
+        XCTAssertTrue(call.did(.voice(.chime)))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Muted and paused at once: only a press resumes, and the call is
+    /// still muted after.
+    func testMutedAndPausedOnlyAPressResumes() {
+        var call = Self.pausedHolding()
+        call.on(.press(.mic))
+        XCTAssertTrue(call.core.muted)
+        call.on(.words(Words(inHand: 2, wakes: true)))
+        call.on(.turn(Turn(words: 2, wakes: true, restAfterWake: false)))
+        XCTAssertEqual(call.phase, .paused)
+        call.on(.press(.pause))
+        XCTAssertEqual(call.phase, .thinking)
+        XCTAssertTrue(call.core.muted)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    // MARK: - Old behaviours now deliberately different (2026-12-13)
+
+    /// Was: the mute stopped the voice and interrupted the mind.
+    func testWasMuteStoppedTheVoice() {
+        for start in [Self.thinking(), Self.speaking()] {
+            var call = start
+            call.on(.press(.mic))
+            XCTAssertFalse(call.did(.voice(.stop)))
+            XCTAssertFalse(call.did(.mind(.interrupt)))
+            XCTAssertNotNil(call.core.reply)
+            XCTAssertEqual(call.problems, [])
+        }
+    }
+
+    /// Was: "Hey Claude" unmuted. Now only the pause listens for it.
+    func testWasTheWakePhraseUnmuted() {
+        var call = Self.muted()
+        call.on(.words(Words(inHand: 2, wakes: true)))
+        XCTAssertTrue(call.core.muted)
+        XCTAssertFalse(call.core.wokeThisTurn)
+    }
+
+    /// Was: an update woke the sleeping call, and was held while muted.
+    /// Now it is held while paused and told at once while muted.
+    func testWasAnUpdateWokeTheCallOrWaitedOnTheMute() {
+        var paused = Self.paused()
+        paused.on(.update(news: true))
+        XCTAssertEqual(paused.phase, .paused)
+        XCTAssertNil(paused.sent)
+        var muted = Self.muted()
+        muted.on(.update(news: true))
+        XCTAssertEqual(muted.sent, .update)
+    }
+
+    /// Was: waking said "I'm here". Now a resume with nothing held plays
+    /// the ready chime, by press or by voice.
+    func testWasWakingSaidImHere() {
+        var press = Self.paused()
+        press.on(.press(.pause))
+        XCTAssertNil(press.announced)
+        XCTAssertTrue(press.did(.voice(.chime)))
+    }
+
+    /// Was: the sleep tool muted the call after its reply. Now it pauses.
+    func testWasTheSleepToolMuted() {
+        var call = Self.speaking()
+        call.on(.mindTool(.pause, reply: call.id))
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .paused)
+        XCTAssertFalse(call.core.muted)
+    }
+
+    /// Was: the kept turn's reply ended in the quiet (muted for a reply,
+    /// then muted). Now the call simply stays muted: there was no other
+    /// state to go to.
+    func testWasTheKeptTurnsReplyEndedInTheQuiet() {
+        var call = Self.mutedReplySpeaking()
+        Self.finish(&call)
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertTrue(call.core.muted)
+        XCTAssertEqual(call.step.calls, [])
+    }
+
+    /// Was: the pause (the moon) dropped the reply and interrupted the
+    /// mind. Now it holds it.
+    func testWasThePauseDroppedTheReply() {
+        var call = Self.speaking()
+        call.on(.press(.pause))
+        XCTAssertNotNil(call.core.reply)
+        XCTAssertFalse(call.did(.mind(.interrupt)))
+        XCTAssertFalse(call.did(.voice(.stop)))
     }
 
     // MARK: - Random sequences
@@ -1675,12 +2206,12 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertFalse(call.core.callBackFromBefore)
     }
 
-    /// The news came and was held (muted) when the call ended: untold, so
+    /// The news came and was held (paused) when the call ended: untold, so
     /// the call-back stays and rings with it.
     func testNewsUntoldAtTheEndKeepsTheCallBack() {
         var call = Call(callBackArmed: true)
         call.on(.connected)
-        call.on(.press(.mic))
+        call.on(.press(.pause))
         call.on(.update(news: true))
         XCTAssertNil(call.sent)
         call.on(.hangUp)
@@ -1887,6 +2418,16 @@ final class VoiceCallCoreTests: XCTestCase {
             return XCTFail("seed \(seed): \(failure), \(shrunk.acts.count) acts after shrinking (VOICE_CORE_SEED=\(seed) replays it)")
         }
         print("voice core: \(count) sequences from seed \(first) in \(String(format: "%.2f", Date().timeIntervalSince(started))) s, \(stats)")
+        // The controls' situations are reached, each by some sequences, and
+        // the call comes to rest paused as well as muted.
+        guard count >= 10_000 else { return }
+        for situation in ["muted over a reply", "muted and paused", "paused holding a reply",
+                          "resumed, the held reply plays", "resumed by the phrase, the held reply dropped",
+                          "resumed, the chime", "news waiting while paused", "the pause tool carried out",
+                          "a pause during the call-back's goodbye", "a mute during the call-back's goodbye"] {
+            XCTAssertGreaterThan(stats.reached[situation] ?? 0, 0, situation)
+        }
+        XCTAssertGreaterThan(stats.ends["paused"] ?? 0, 0)
     }
 
     /// The random sequences' world, and the shrinking.
@@ -1970,7 +2511,7 @@ final class VoiceCallCoreTests: XCTestCase {
                                   trailedOff: rng.chance(0.05)))
             case ..<0.65: return .speculate
             case ..<0.71: return .press(.mic)
-            case ..<0.745: return .press(.moon)
+            case ..<0.745: return .press(.pause)
             case ..<0.765: return .toggle
             case ..<0.772: return .hangUp
             case ..<0.80: return .answer
@@ -2077,6 +2618,9 @@ final class VoiceCallCoreTests: XCTestCase {
                 var audibleScheduled = false
                 var finishScheduled = false
                 var stuck = false
+                /// Held by the call's pause (`VoiceSpeaker.suspend`): says
+                /// nothing until the resume, and starts its sound again.
+                var suspended = false
                 /// Played on through a barge-in the core honoured (the call
                 /// let it play), with a call-back owed.
                 var playedThrough = false
@@ -2121,7 +2665,7 @@ final class VoiceCallCoreTests: XCTestCase {
                     // The call's count of the turn in hand: now and then
                     // words still undecided as echo the core never heard.
                     var rng = rng(14, run.events)
-                    let untold = core.quietPhase == nil && rng.chance(0.15) ? Int(rng.between(1, 5)) : 0
+                    let untold = !core.muted && !core.paused && rng.chance(0.15) ? Int(rng.between(1, 5)) : 0
                     let words = (inHand ?? 0) + untold
                     if untold > 0 {
                         inHand = words
@@ -2169,11 +2713,11 @@ final class VoiceCallCoreTests: XCTestCase {
             func stillHappens(_ event: Event) -> Bool {
                 switch event {
                 case .voiceAudible(let id):
-                    return voice.map { $0.id == id && !$0.held } ?? false
+                    return voice.map { $0.id == id && !$0.held && !$0.suspended } ?? false
                 case .voicePlayed(let id), .breakPoint(let id):
-                    return voice?.id == id
+                    return voice.map { $0.id == id && !$0.suspended } ?? false
                 case .voiceFinished(let id, _):
-                    return voice.map { $0.id == id && !$0.held && !$0.ducked } ?? false
+                    return voice.map { $0.id == id && !$0.held && !$0.ducked && !$0.suspended } ?? false
                 case .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError:
                     return mindAlive
                 case .voiceStopped:
@@ -2290,7 +2834,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 if before.phase == .ringing, core.phase == .starting { connect() }
                 // "Don't call me back": off, and no net to put it back.
                 if case .turn(let turn) = event, run.failure == nil, turn.refusesCallBack, !turn.echo,
-                   before.keptTurn(late: turn.late) != false, before.callBackOwed || before.callBackNet != nil {
+                   VoiceCallCoreTests.heard(before, turn), before.callBackOwed || before.callBackNet != nil {
                     if core.phase != .ended(.callBack), ended || (!core.callBackOwed && core.callBackNet == nil) {
                         run.reached["call-back refused, kept off", default: 0] += 1
                     } else {
@@ -2315,7 +2859,8 @@ final class VoiceCallCoreTests: XCTestCase {
                 }
                 // The goodbye the call let play through a barge-in the core
                 // would honour: its end hangs up, the call-back intact.
-                if before.callBackTalkedOver != nil, case .turn(let turn) = event, run.failure == nil {
+                if before.callBackTalkedOver != nil, case .turn(let turn) = event, run.failure == nil,
+                   VoiceCallCoreTests.heard(before, turn) {
                     if turn.goodbye, !turn.refusesCallBack, !turn.echo {
                         if core.phase == .ended(.callBack), armed {
                             run.reached["goodbye over the goodbye, call-back kept", default: 0] += 1
@@ -2334,7 +2879,7 @@ final class VoiceCallCoreTests: XCTestCase {
                     }
                 }
                 if playedThrough, let owed = before.afterSpeaking?.action, run.failure == nil {
-                    let carried = owed == .callBack ? core.phase == .ended(.callBack) && armed : core.phase == .quiet(.muted)
+                    let carried = owed == .callBack ? core.phase == .ended(.callBack) && armed : core.phase == .paused
                     if carried {
                         run.reached["\(owed) played through a barge-in", default: 0] += 1
                     } else {
@@ -2367,13 +2912,32 @@ final class VoiceCallCoreTests: XCTestCase {
             var ended: Bool { if case .ended = core.phase { true } else { false } }
 
             mutating func note(_ before: Core, _ event: Event, _ effects: [Effect]) {
-                if case .replying = before.mutedForReply {
+                if case .answering = before.mutedTurn {
                     run.reached["muted reply", default: 0] += 1
                     if case .device(.done) = event, before.gateOpen { run.reached["device done over a muted reply", default: 0] += 1 }
                     if case .mindError = event { run.reached["error in a muted reply", default: 0] += 1 }
                     if case .turn(let turn) = event, turn.late { run.reached["late words of a muted turn", default: 0] += 1 }
                 }
-                if before.mutedForReply == .awaitingTurn { run.reached["muted, turn ending", default: 0] += 1 }
+                if before.mutedTurn == .ending { run.reached["muted, turn ending", default: 0] += 1 }
+                if case .press(let button, _) = event {
+                    if button == .mic, !before.muted, before.reply != nil, !before.paused {
+                        run.reached["muted over a reply", default: 0] += 1
+                    }
+                    if before.afterSpeaking?.action == .callBack {
+                        run.reached[button == .mic ? "a mute during the call-back's goodbye" : "a pause during the call-back's goodbye", default: 0] += 1
+                    }
+                }
+                if core.muted, core.paused { run.reached["muted and paused", default: 0] += 1 }
+                if effects.contains(.voice(.suspend)) { run.reached["paused holding a reply", default: 0] += 1 }
+                if effects.contains(.voice(.unsuspend)) { run.reached["resumed, the held reply plays", default: 0] += 1 }
+                if effects.contains(.voice(.chime)) { run.reached["resumed, the chime", default: 0] += 1 }
+                if before.paused, !core.paused, effects.contains(.mind(.interrupt)) {
+                    run.reached["resumed by the phrase, the held reply dropped", default: 0] += 1
+                }
+                if core.newsWaiting { run.reached["news waiting while paused", default: 0] += 1 }
+                if before.afterSpeaking?.action == .pause, core.paused, !before.paused {
+                    run.reached["the pause tool carried out", default: 0] += 1
+                }
                 if before.afterSpeaking?.action == .callBack { run.reached["call-back goodbye", default: 0] += 1 }
                 if effects.contains(.mind(.dropReply)) { run.reached["taken back", default: 0] += 1 }
                 if effects.contains(.mind(.interrupt)) { run.reached["interrupted", default: 0] += 1 }
@@ -2463,7 +3027,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 // the user's goodbye.
                 let netted = core.callBackNet == .reply(id)
                 let pick = netted && rng.chance(0.5) ? 0.09 : rng.unit()
-                let tool: Core.Tool? = pick < 0.04 ? .sleep : pick < 0.08 ? .callBack : pick < 0.10 ? .endCall
+                let tool: Core.Tool? = pick < 0.04 ? .pause : pick < 0.08 ? .callBack : pick < 0.10 ? .endCall
                     : pick < 0.13 ? .stayQuiet : pick < 0.25 ? .other : nil
                 if let tool {
                     at += rng.between(0.1, 1.5)
@@ -2523,8 +3087,20 @@ final class VoiceCallCoreTests: XCTestCase {
                     schedule(.voiceStopped(talkedOver: true), in: 0)
                 case .stopQuietly, .discard:
                     voice = nil
-                case .cut, .carryOn:
+                case .cut, .carryOn, .chime:
                     break
+                case .suspend:
+                    // Held where it is: what was on its way is said again
+                    // from the cut sentence, at the resume.
+                    voice?.suspended = true
+                    voice?.held = false
+                    voice?.ducked = false
+                    voice?.audibleScheduled = false
+                    voice?.finishScheduled = false
+                case .unsuspend:
+                    voice?.suspended = false
+                    scheduleAudible()
+                    scheduleFinish()
                 case .considerBreakingIn:
                     guard let id = voice?.id else { return }
                     var rng = rng(6, id)
@@ -2539,14 +3115,14 @@ final class VoiceCallCoreTests: XCTestCase {
             }
 
             mutating func scheduleAudible() {
-                guard let voice, voice.textCame, !voice.held, !voice.audibleScheduled else { return }
+                guard let voice, voice.textCame, !voice.held, !voice.suspended, !voice.audibleScheduled else { return }
                 self.voice?.audibleScheduled = true
                 var rng = rng(7, voice.id)
                 schedule(.voiceAudible(reply: voice.id), in: rng.between(0.1, 0.4))
             }
 
             mutating func scheduleFinish() {
-                guard let voice, voice.finishRequested, !voice.held, !voice.ducked, !voice.stuck,
+                guard let voice, voice.finishRequested, !voice.held, !voice.ducked, !voice.stuck, !voice.suspended,
                       !voice.finishScheduled else { return }
                 self.voice?.finishScheduled = true
                 var rng = rng(8, voice.id &+ run.events)
@@ -2644,7 +3220,7 @@ final class VoiceCallCoreTests: XCTestCase {
         static func endWord(_ phase: Core.Phase) -> String {
             switch phase {
             case .ended(let how): "ended \(how.rawValue)"
-            case .quiet(let quiet): quiet == .muted ? "muted" : "asleep"
+            case .paused: "paused"
             case .listening: "listening"
             case .ringing: "ringing"
             case .starting: "starting"
@@ -2667,7 +3243,8 @@ final class VoiceCallCoreTests: XCTestCase {
                 if reply.nod { flags.append("nod") }
                 parts.append("reply=\(reply.id)(\(flags.joined(separator: ",")))")
             }
-            if let muted = core.mutedForReply { parts.append("mutedForReply=\(muted)") }
+            if core.muted { parts.append("muted") }
+            if let turn = core.mutedTurn { parts.append("mutedTurn=\(turn)") }
             if let after = core.afterSpeaking { parts.append("after=\(after.action)@\(after.reply)") }
             if core.pendingUpdates > 0 { parts.append("updates=\(core.pendingUpdates)") }
             if let heard = core.heard { parts.append("heard=\(heard)") }

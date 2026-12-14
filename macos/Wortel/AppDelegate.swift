@@ -2950,19 +2950,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// The titlebar's call button (`VoiceCallButton`): a call with the
-    /// session in front, or, during one, asleep or awake again. Ringing, it
+    /// session in front, or, during one, paused or resumed. Ringing, it
     /// answers; with a missed call on it, it calls that session back.
     @objc func voiceCallButton(_ sender: Any?) {
         guard #available(macOS 26.0, *) else { return }
         if let call = VoiceCall.current {
-            return call.state == .ringing ? call.answer() : call.toggleSleep()
+            return call.state == .ringing ? call.answer() : call.togglePause()
         }
         VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
         if VoiceCallback.shared.returnMissed() { return }
         toggleVoiceCall(sender)
     }
 
-    /// Where the call button is on screen, for the sleeping card to shrink
+    /// Where the call button is on screen, for the card to shrink
     /// into, while it can be seen: Wortel in front and its window showing.
     /// Nil otherwise, and the whole card stays out (`VoiceText.cardPlace`).
     private func voiceCallButtonFrame() -> NSRect? {

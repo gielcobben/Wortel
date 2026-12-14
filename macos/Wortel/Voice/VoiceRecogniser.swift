@@ -344,7 +344,7 @@ protocol VoiceRecogniser: AnyObject {
     /// main after the return). Throws once the recogniser has stopped.
     func finalize(through seconds: Double) async throws
     /// Nothing before `seconds` of the fed audio is to be heard any more
-    /// (`VoiceListener.forgetHeard`: a mute, a sleep, or back from one).
+    /// (`VoiceListener.forgetHeard`: a mute, a pause, or back from one).
     /// Apple's do nothing here: their stretches end on their own, and the
     /// listener drops what begins before it (`VoiceText.heardBefore`).
     /// Nemotron's and Parakeet's would run on across it, so they start

@@ -636,18 +636,17 @@ final class RunningButton: BadgedGlyphButton {
 // MARK: - The voice call
 
 /// The titlebar's call button (Debug, macOS 26): a phone that starts a voice
-/// call with the session in front, filled with a green dot during one, and a
-/// moon with an orange dot while the call is asleep, the mic still on and
+/// call with the session in front, filled with a green dot during one, and
+/// pause with an orange dot while the call is paused, the mic still on and
 /// listening for the wake phrase (orange, as the Mac's own mic-in-use dot).
 /// The dot is the running list's (`BadgedGlyphButton`), still, as every dot
 /// in the titlebar is: it breathed for a build, and looked unlike the rest
-/// (2026-12-11). The card shrinks into it then (`VoiceCallCard`), and a
-/// click wakes it. Muted (the card's mic), a struck-through mic with the
-/// same orange dot, the card staying out, and a click unmutes. During a
-/// call a click puts it to sleep; the card's red pill and ⌃⌘T end it.
+/// (2026-12-11). Muted (the card's mic), a struck-through mic with the same
+/// orange dot. During a call a click pauses it, and paused, resumes it;
+/// the card's red pill and ⌃⌘T end it.
 @MainActor
 final class VoiceCallButton: BadgedGlyphButton {
-    private enum Look: Equatable { case idle, inCall, muted, asleep, ringing(String), missed(String) }
+    private enum Look: Equatable { case idle, inCall, muted, paused, ringing(String), missed(String) }
     private var look: Look?
     private var observer: NSObjectProtocol?
 
@@ -672,9 +671,9 @@ final class VoiceCallButton: BadgedGlyphButton {
         if #available(macOS 26.0, *) {
             if let call = VoiceCall.current, call.state != .ended {
                 now = switch call.state {
-                case .sleeping: call.quiet == .muted ? .muted : .asleep
+                case .paused: .paused
                 case .ringing: .ringing(call.incoming?.sessionName ?? "a session")
-                default: .inCall
+                default: call.muted ? .muted : .inCall
                 }
             } else if let missed = VoiceCallback.shared.missedCall {
                 now = .missed(missed.sessionName)
@@ -684,13 +683,11 @@ final class VoiceCallButton: BadgedGlyphButton {
         look = now
         let (symbol, dot, tip): (String, NSColor?, String) = switch now {
         case .idle: ("phone", nil, "Start Voice Call (\u{2303}\u{2318}T)")
-        case .inCall: ("phone.fill", .systemGreen, "In a voice call. Click to put it to sleep")
-        // Muted, as asleep: the mic is on for the wake phrase alone, and a
-        // click brings the call back (unmuted, without a word).
-        case .muted: ("microphone.slash.fill", .systemOrange,
-                      "Muted, the mic is on and listening only for \u{201C}Hey Claude\u{201D}. Click to unmute")
-        case .asleep: ("moon.fill", .systemOrange,
-                       "Asleep, the mic is on and listening for \u{201C}Hey Claude\u{201D}. Click to wake it")
+        case .inCall: ("phone.fill", .systemGreen, "In a voice call. Click to pause it")
+        // Muted: Claude talks on and can't hear you; the card's mic unmutes.
+        case .muted: ("microphone.slash.fill", .systemOrange, "Muted, Claude can't hear you. Click to pause the call")
+        case .paused: ("pause.fill", .systemOrange,
+                       "Paused, the mic is on and listening for \u{201C}Hey Claude\u{201D}. Click to resume")
         case .ringing(let name): ("phone.arrow.down.left", .systemGreen, "Incoming call about \(name). Click to answer")
         case .missed(let name): ("phone.arrow.down.left", .systemRed, "Missed call about \(name). Click to call back")
         }

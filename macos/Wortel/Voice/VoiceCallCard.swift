@@ -21,8 +21,8 @@ import SwiftUI
 @MainActor
 final class VoiceCallCard {
     var onClose: (() -> Void)?
-    /// The moon: asleep, or awake again (`VoiceCall.press`).
-    var onSleep: (() -> Void)?
+    /// Pause or play: paused, or resumed (`VoiceCall.press`).
+    var onPause: (() -> Void)?
     /// The mic: muted, or unmuted (`VoiceCall.press`).
     var onMute: (() -> Void)?
     /// The call's menu (`VoiceCall.callMenu`): its language and voice, and
@@ -67,11 +67,12 @@ final class VoiceCallCard {
     private var shrink: DispatchWorkItem?
     private var ticker: Timer?
     /// Where the titlebar's call button is on screen, while it can be seen;
-    /// set by the app (`AppDelegate.voiceCallButtonFrame`). Asleep, the card
-    /// shrinks into it; with no button in view the whole card stays, as it
-    /// is (`VoiceText.cardPlace`).
+    /// set by the app (`AppDelegate.voiceCallButtonFrame`). The card shrank
+    /// into it while the call was asleep; since 2026-12-13 it stays out,
+    /// paused too (`VoiceText.cardPlace`), and the button's hiding of it is
+    /// still to come.
     static var buttonFrame: (() -> NSRect?)?
-    /// Shrunk into the call button and out of sight, asleep.
+    /// Shrunk into the call button and out of sight (`VoiceText.cardPlace`).
     private var inButton = false
     /// Where the window was before it shrank into the button, to come back.
     private var restingOrigin: NSPoint?
@@ -128,7 +129,7 @@ final class VoiceCallCard {
         let taken = Self.slot.open(self)?.giveWay()
         model.title = title
         model.onClose = { [weak self] in self?.closePressed() }
-        model.onSleep = { [weak self] in self?.onSleep?() }
+        model.onPause = { [weak self] in self?.onPause?() }
         model.onMute = { [weak self] in self?.onMute?() }
         model.callMenu = { [weak self] in self?.callMenu?() }
         model.onSwitch = { [weak self] in self?.onSwitch?() }
@@ -193,7 +194,7 @@ final class VoiceCallCard {
         }
         RunLoop.main.add(ticker, forMode: .common)
         self.ticker = ticker
-        // Asleep, where the card goes follows whether the button can be
+        // Where the card goes may follow whether the button can be
         // seen: Wortel coming to the front or going behind, a window shown,
         // hidden, covered or minimized.
         let names: [Notification.Name] = [
@@ -255,7 +256,7 @@ final class VoiceCallCard {
         savePlace(at: origin)
     }
 
-    // MARK: Asleep
+    // MARK: Into the call button
 
     /// After the windows have settled: an app coming forward orders its
     /// windows a moment after it says so.
@@ -268,8 +269,8 @@ final class VoiceCallCard {
         }
     }
 
-    /// Awake: the card. Asleep: shrunk into the call button when it can be
-    /// seen, and otherwise the card as it is, never gone with the mic on.
+    /// The card, or shrunk into the call button when `VoiceText.cardPlace`
+    /// says so, never gone with the mic on.
     /// The menu bar's Show Voice Call: the card in front of other windows,
     /// unless it is in the call button, which is then in sight.
     func bringForward() {
@@ -1060,24 +1061,17 @@ final class VoiceCallCard {
         CGFloat(min(1, max(0, (db + 55) / 40)))
     }
 
-    /// Muted for a reply (`VoiceCall.muting`): the mic lit, said to
-    /// VoiceOver as a mute is.
-    func showMutedForReply(_ on: Bool) {
-        guard on != model.mutedForReply else { return }
-        model.mutedForReply = on
-        if on { announce(VoiceText.quietAnnouncement(.muted), priority: .low) }
-    }
-
-    /// The call's state, and whether its sleep is a mute: the same state
-    /// with its own look (`VoiceText.Quiet`).
+    /// The call's state, and whether its microphone is muted, which goes
+    /// with any state (`VoiceText.Quiet`).
     func show(state: VoiceCall.State, muted: Bool = false) {
-        let muted = state == .sleeping && muted
+        let muted = state != .ended && muted
         let was = model.quietLook
+        let now = VoiceText.quietLook(muted: muted, paused: state == .paused)
         if state != model.state || muted != model.muted {
             model.lastActivity = Date()
-            if state == .sleeping {
-                announce(VoiceText.quietAnnouncement(muted ? .muted : .asleep), priority: .low)
-            } else if let was, state != .ended {
+            if let now, now != was {
+                announce(VoiceText.quietAnnouncement(now), priority: .low)
+            } else if let was, now == nil, state != .ended {
                 announce(VoiceText.backAnnouncement(from: was), priority: .low)
             }
         }
@@ -1090,7 +1084,8 @@ final class VoiceCallCard {
         }
         model.state = state
         model.muted = muted
-        // An ended call has no history to read; asleep, it has. Nor does
+        if state != .paused { model.newsWaiting = false }
+        // An ended call has no history to read; paused, it has. Nor does
         // it hear.
         if state == .ended {
             model.closeHistory()
@@ -1100,14 +1095,14 @@ final class VoiceCallCard {
     }
     func heard(_ words: String) { model.youSaid(words, final: false) }
     func you(_ turn: String) { model.youSaid(turn, final: true) }
-    /// Talked to while asleep: a soft pulse, and how to wake it.
-    func hintAsleep() {
-        status("Say \u{201C}Hey Claude\u{201D} to wake me", for: 4)
+    /// Talked to while paused: a soft pulse, and how to resume.
+    func hintPaused() {
+        status("Say \u{201C}Hey Claude\u{201D} to resume", for: 4)
         model.pulse += 1
     }
 
     /// What the call is doing, in the row's label in place of the state:
-    /// preparing, the voice it speaks with, ending, asleep. Every status goes
+    /// preparing, the voice it speaks with, ending, paused. Every status goes
     /// here, one line, the rest of what it could say in `detail`, the
     /// label's tooltip. Until the state changes, or `seconds` when given.
     /// They were notes in a slot under the captions, kept empty most of the
@@ -1558,23 +1553,21 @@ final class VoiceCallModel {
     var quiet = false
     /// The last word, change of state or loud moment. Not read by a view.
     @ObservationIgnored var lastActivity = Date()
-    /// Counted up to make the card pulse once (`hintAsleep`).
+    /// Counted up to make the card pulse once (`hintPaused`).
     var pulse = 0
     /// Shrinking into the call button, or out of it.
     var docked = false
-    /// Asleep, and the sleep is a mute: the mic lit, the card in place
+    /// The microphone muted, in any state: the mic lit
     /// (`VoiceCallCard.show(state:muted:)`).
     var muted = false
-    /// Muted, asleep, or neither (not `quiet`, which is the label coming
+    /// Paused: the voice held, play on the card's second button.
+    var paused: Bool { state == .paused }
+    /// Paused with a session update waiting, told on the resume: the
+    /// card's dot (`VoiceCall.newsWaiting`).
+    var newsWaiting = false
+    /// Paused, muted, or neither (not `quiet`, which is the label coming
     /// forward after a while of nothing said).
-    var quietLook: VoiceText.Quiet? {
-        state == .sleeping ? (muted ? .muted : .asleep) : nil
-    }
-    /// Muted with words in hand, their reply under way: the mic lit while
-    /// the voice answers (`VoiceText.muteTurn`).
-    var mutedForReply = false
-    /// What the mic and moon show: the quiet look, or muted for a reply.
-    var buttonsQuiet: VoiceText.Quiet? { quietLook ?? (mutedForReply ? .muted : nil) }
+    var quietLook: VoiceText.Quiet? { VoiceText.quietLook(muted: muted, paused: paused) }
     /// Shown in the label in place of the state while it lasts.
     var activity: Activity?
     /// The call is being recorded (`VoiceCallCard.recording`).
@@ -1591,7 +1584,7 @@ final class VoiceCallModel {
     }
 
     /// Each of the voice's tools that takes a moment, while it runs. Hanging
-    /// up, sleep and a callback have their own status.
+    /// up, a pause and a callback have their own status.
     enum Activity: Equatable {
         case sending, drafting, checking, reading, searching
         var label: String {
@@ -1696,7 +1689,7 @@ final class VoiceCallModel {
     /// Whether there is anything above what the card shows: a turn before
     /// this one, or the start of a turn too long for its three rows. Only
     /// in a call going on: ringing, missed, failed or ended there is none.
-    /// Asleep, there is.
+    /// Paused, there is.
     var hasHistory: Bool {
         guard phase == .call, failure == nil, state != .ended, state != .ringing, !docked else { return false }
         let live = shownLines.first
@@ -1817,7 +1810,7 @@ final class VoiceCallModel {
     /// When the turn was found to be over, to count from.
     @ObservationIgnored private var overSince: (id: Int, at: Date)?
     var onClose: (() -> Void)?
-    var onSleep: (() -> Void)?
+    var onPause: (() -> Void)?
     var onMute: (() -> Void)?
     @ObservationIgnored var callMenu: (() -> NSMenu?)?
     var onSwitch: (() -> Void)?
@@ -1914,7 +1907,7 @@ final class VoiceCallModel {
     /// Called 30 times a second (`VoiceCallCard.tick`): the state that comes
     /// of time passing.
     func settle(now: Date = Date()) {
-        let quiet = state == .sleeping
+        let quiet = state == .paused
             || (state == .listening && now.timeIntervalSince(lastActivity) > Self.quietAfter)
         if quiet != self.quiet { self.quiet = quiet }
         settleHistory(now: now)
@@ -1926,14 +1919,14 @@ final class VoiceCallModel {
     /// until the next turn. It used to stay and dim to 32% (2026-12-11).
     ///
     /// Over means: the voice has finished it (or the user's has been heard
-    /// to its end), and the call is back to listening or asleep, so not
+    /// to its end), and the call is back to listening or paused, so not
     /// while it thinks or speaks. Counted from its last word landing. Only
     /// a turn in the call goes: a failure's text and what a ringing or missed
     /// call says are not turns, and a call waiting is in the label. Not
     /// while the history is open, where the turn is the newest; once it
     /// closes, the turn's time starts again.
     func settleTurn(now: Date) {
-        guard phase == .call, failure == nil, !historyOpen, state == .listening || state == .sleeping,
+        guard phase == .call, failure == nil, !historyOpen, state == .listening || state == .paused,
               let last = lines.last, last.final else {
             overSince = nil
             return
@@ -2079,7 +2072,7 @@ struct VoiceCallCardView: View {
     var body: some View {
         // Read here: the keyframe closure below isn't on the main actor.
         let shown = model.shown
-        let asleep = model.state == .sleeping
+        let paused = model.state == .paused
         let still = reduceMotion
         return styled
             // A new turn, and the words wrapping a row up, are movement: with
@@ -2099,11 +2092,11 @@ struct VoiceCallCardView: View {
             .animation(moving(Self.settle), value: model.caller)
             // The label coming forward is slow and calm; going back is quick.
             .animation(model.quiet ? .smooth(duration: 1.0) : Self.flow, value: model.quiet)
-            // Asleep: the whole card steps back, and comes forward for a
-            // moment when it is talked to (`hintAsleep`).
+            // Paused: the whole card steps back, and comes forward for a
+            // moment when it is talked to (`hintPaused`).
             .keyframeAnimator(initialValue: 0.0, trigger: model.pulse) { view, lift in
                 view
-                    .opacity(shown ? (asleep ? 0.72 + 0.28 * lift : 1) : 0)
+                    .opacity(shown ? (paused ? 0.72 + 0.28 * lift : 1) : 0)
                     .scaleEffect(still ? 1 : 1 + 0.012 * lift)
             } keyframes: { _ in
                 CubicKeyframe(1, duration: 0.35)
@@ -2459,10 +2452,10 @@ struct VoiceCallCardView: View {
                 ("phone.arrow.down.left", Color(nsColor: .systemGreen))
             } else if let activity = model.activity {
                 (activity.symbol, Color.secondary)
-            } else if model.quietLook == .muted {
+            } else if model.paused {
+                ("pause.fill", Color.secondary)
+            } else if model.muted {
                 ("microphone.slash.fill", Color.secondary)
-            } else if model.state == .sleeping {
-                ("moon.fill", Color.secondary)
             } else {
                 nil
             }
@@ -2516,8 +2509,8 @@ struct VoiceCallCardView: View {
                 }
                 .transition(.opacity)
             } else if model.failure == nil, model.state != .ended {
-                // Nothing to mute or put to sleep once the call has failed
-                // or ended. The mic first, so the red pill is the moon's
+                // Nothing to mute or pause once the call has failed or
+                // ended. The mic first, so the red pill is the pause's
                 // neighbour, not the mute's: a call was ended by a click
                 // meant for the button beside it (2026-12-12). Before the
                 // mic, the call's language, a pull-down with the call's
@@ -2529,9 +2522,9 @@ struct VoiceCallCardView: View {
                     LanguagePullDown(language: language, menu: { model.callMenu?() })
                         .transition(.opacity)
                 }
-                QuietButtonView(button: .mic, quiet: model.buttonsQuiet, action: { model.onMute?() })
+                QuietButtonView(button: .mic, muted: model.muted, paused: model.paused, action: { model.onMute?() })
                     .transition(.opacity)
-                QuietButtonView(button: .moon, quiet: model.buttonsQuiet, action: { model.onSleep?() })
+                QuietButtonView(button: .pause, muted: model.muted, paused: model.paused, action: { model.onPause?() })
                     .transition(.opacity)
             }
             if model.failure != nil {
@@ -3184,7 +3177,7 @@ private struct VoiceMeter: View {
         case .speaking: return shape[index] * max(voice, 0.08) * wobble
         case .thinking, .starting:
             return 0.15 + 0.25 * CGFloat((sin(time * 4 - Double(index) * 0.8) + 1) / 2)
-        case .sleeping:
+        case .paused:
             // Barely breathing.
             return 0.08 + 0.1 * CGFloat((sin(time * 1.2 - Double(index) * 0.6) + 1) / 2)
         case .ended, .ringing: return 0
@@ -3320,7 +3313,7 @@ private struct RowLabelFit: Layout {
     }
 }
 
-/// One of the row's circles: the language, the mic and the moon, drawn
+/// One of the row's circles: the language, the mic and pause, drawn
 /// here and only here, so the three can't drift apart. 28 by 26, as the
 /// row is 26 high; on the quiet fill, a little stronger under the
 /// pointer, and lit (the primary colour, on a stronger fill) while it is
@@ -3341,29 +3334,30 @@ private struct RowCircle<Content: View>: View {
     }
 }
 
-/// Beside the red pill: the mic that mutes the call, and the moon that
-/// puts it to sleep. Each is lit, on a stronger fill, while it is the one
-/// in effect (`VoiceText.isLit`); a click undoes it, and either wakes a
-/// call asleep (`VoiceText.quietStep`). The mic is struck through while
-/// muted, swapping as the system swaps a symbol.
+/// Beside the red pill: the mic that mutes the microphone, and pause,
+/// which pauses the call and turns to play. Each is lit, on a stronger
+/// fill, while it is in effect (`VoiceText.isLit`); a click undoes it
+/// (`VoiceText.quietStep`). The mic is struck through while muted, pause
+/// is play while paused, swapping as the system swaps a symbol.
 @available(macOS 26.0, *)
 private struct QuietButtonView: View {
     let button: VoiceText.QuietButton
-    let quiet: VoiceText.Quiet?
+    let muted: Bool
+    let paused: Bool
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        let label = VoiceText.quietButtonLabel(button, quiet: quiet)
+        let label = VoiceText.quietButtonLabel(button, muted: muted, paused: paused)
         // A plain button again: a click is a mute and nothing else. The
         // mic held its menu from ea666563 to 2026-12-12, a right-click or a
         // press held half a second, timed beside the button; the menu is
         // the language circle's now (`LanguagePullDown`), and nothing
         // here waits on a press.
         Button(action: action) {
-            RowCircle(lit: VoiceText.isLit(button, quiet: quiet), hovering: hovering) {
+            RowCircle(lit: VoiceText.isLit(button, muted: muted, paused: paused), hovering: hovering) {
                 // Filled either way (2026-12-11: the outline read as thin).
-                Image(systemName: VoiceText.quietButtonSymbol(button, quiet: quiet))
+                Image(systemName: VoiceText.quietButtonSymbol(button, muted: muted, paused: paused))
                     .font(.system(size: 11, weight: .medium))
                     .contentTransition(.symbolEffect(.replace))
             }

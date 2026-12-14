@@ -936,9 +936,10 @@ enum VoiceText {
         return .guess
     }
 
-    // MARK: - Sleep
+    // MARK: - The wake phrase
 
-    /// What wakes a sleeping call (the `sleep` tool), as the user would say
+    /// What resumes a paused call (the card's pause, the `pause_call` tool),
+    /// as the user would say
     /// it, besides the name after a greeting (`wakeGreetings`,
     /// `soundsLikeTheName`) or alone (`bareNames`). "Wortel" is easily
     /// misheard, so it isn't the only one.
@@ -951,8 +952,8 @@ enum VoiceText {
     /// "Hey" and the like, before the name, accents taken off ("hé" is
     /// "he"), and the two-word ones (`wakeGreetingPairs`). With what
     /// recognition may make of "hey" ("hay", "hei", "he", "eh", "a", "ay"):
-    /// in the owner's call of 2026-12-12 a "hey Claude" heard asleep,
-    /// misheard, left it asleep.
+    /// in the owner's call of 2026-12-12 a "hey Claude" heard asleep (as a
+    /// pause was called then), misheard, left it asleep.
     static let wakeGreetings: Set<String> = [
         "hey", "hi", "hello", "okay", "ok", "oke", "he", "hee", "hoi", "hallo", "hay", "hei", "hej", "yo", "eh", "a", "ay",
     ]
@@ -989,7 +990,7 @@ enum VoiceText {
         "hallo", "he", "nou", "hmm", "hm", "mm", "mmm", "yeah", "yes", "alright", "right", "ja",
     ]
 
-    /// Whether a turn heard while sleeping wakes the call, and if so what
+    /// Whether a turn heard while paused has the wake phrase, and if so what
     /// was said after the wake phrase (empty when nothing was): nil when it
     /// doesn't wake it. After at most two sounds like "uh":
     /// - a greeting and the name ("hey Claude", "hé Claude", "excuse me
@@ -1005,7 +1006,7 @@ enum VoiceText {
     ///   ("Claude, what's the status"), or a pause (its stretch is the name
     ///   alone).
     /// "Claude Code" is never the name. A wake phrase right after the name
-    /// is part of the wake ("Claude, wake up" says "I'm here.").
+    /// is part of the wake ("Claude, wake up" resumes the call, nothing more).
     ///
     /// Found anywhere, "I told Claude to wake up the server" woke the call
     /// (2026-12-12); only at the turn's start, "Claude, wake up" and "yeah,
@@ -1016,7 +1017,7 @@ enum VoiceText {
     /// listens to the room and may act (review of 2026-12-12). A false
     /// wake costs more than a phrase said again, so this is the cautious
     /// side: "Claude what's the status" said in one breath, with no comma
-    /// from recognition, stays asleep.
+    /// from recognition, stays paused.
     static func afterWake(_ turn: String, stretches: [String] = []) -> String? {
         // The name alone with a pause after it: its stretch has nothing
         // else but sounds before it.
@@ -1140,43 +1141,43 @@ enum VoiceText {
         return nil
     }
 
-    /// How long after the call went to sleep words that are its sleep
-    /// line's echo don't wake it (`wakeIsTheSleepLine`), when where their
+    /// How long after the call paused words that are its pause line's
+    /// echo don't resume it (`wakeIsThePauseLine`), when where their
     /// sound began isn't known: the 3 s the echo test keeps what was said
     /// (`VoiceSpeaker.recentlySaid`), and room.
-    static let sleepEchoWindow: TimeInterval = 5
+    static let pauseEchoWindow: TimeInterval = 5
 
     /// How long after the voice went quiet a sound can still be its own:
     /// the tail the echo rule already allows it (`voiceTailGrace`: the
     /// microphone a buffer behind the speaker, and the room's ring), and
     /// the slack recognition's start times are given against the gate
     /// (`openingMargin`). Words whose sound began later are the user's.
-    static let sleepEchoTail: TimeInterval = voiceTailGrace + openingMargin
+    static let pauseEchoTail: TimeInterval = voiceTailGrace + openingMargin
 
-    /// Whether words that would wake the call are its own sleep line come
+    /// Whether words that would resume the call are its own pause line come
     /// back: mostly words of that line (`isEcho`), whose sound began
     /// (`wordsStart`, the latest result's own start, in the fed audio)
-    /// while the voice could be heard or within `sleepEchoTail` of its going
-    /// quiet (`voiceQuietAt`, nil while it is audible). A sleep reply
+    /// while the voice could be heard or within `pauseEchoTail` of its going
+    /// quiet (`voiceQuietAt`, nil while it is audible). A pause reply
     /// whose last sentence opened with the name, guessed in part, failed
     /// the tail test and woke the call (review of 2026-12-12).
     ///
-    /// By the clock, for `sleepEchoWindow` after the sleep, the owner's
-    /// "hey Claude" 3 s after the sleep line, its sound begun 1.2 s after
+    /// By the clock, for `pauseEchoWindow` after the pause, the owner's
+    /// "hey Claude" 3 s after the pause line (a sleep line then), its sound begun 1.2 s after
     /// the voice went quiet, was taken for the line (call of 2026-12-12).
     /// The clock stays only for words with no start, which the listener
     /// always has.
-    static func wakeIsTheSleepLine(_ words: String, line: String, wordsStart: Double?, voiceQuietAt: Double?,
+    static func wakeIsThePauseLine(_ words: String, line: String, wordsStart: Double?, voiceQuietAt: Double?,
                                    after: TimeInterval) -> Bool {
         if let wordsStart {
-            if let voiceQuietAt, wordsStart >= voiceQuietAt + sleepEchoTail { return false }
-        } else if after >= sleepEchoWindow {
+            if let voiceQuietAt, wordsStart >= voiceQuietAt + pauseEchoTail { return false }
+        } else if after >= pauseEchoWindow {
             return false
         }
         return isEcho(words, of: line)
     }
 
-    /// The shape of a turn heard asleep that didn't wake the call, for the
+    /// The shape of a turn heard paused that didn't resume the call, for the
     /// log: how many words, whether it opens with a greeting
     /// (`wakeGreetings`, after at most two lead-ins), and whether the word
     /// after it sounds like the name (`soundsLikeTheName`). No words of it.
@@ -1341,38 +1342,39 @@ enum VoiceText {
         return token(head) == first || before.count == 1 ? .unsure : .new
     }
 
-    // MARK: - Muted and asleep
+    // MARK: - Muted and paused
 
-    /// A call gone quiet (`VoiceCall.State.sleeping`): the voice stopped,
-    /// nothing sent to the mind, the room ignored but for a wake phrase.
-    /// Two looks of that one state (2026-12-12): muted, the card's mic lit
-    /// and the card staying where it is, for talking to someone in the room;
-    /// and asleep, the moon, the card shrinking into the titlebar's call
-    /// button when that can be seen. The raw value is the state's word on
-    /// the card and in the menu bar.
-    enum Quiet: String, Equatable { case muted = "Muted", asleep = "Sleeping" }
+    /// The call's two quiets (the owner, 2026-12-13), either, both or
+    /// neither. Muted: the microphone alone, the voice talking on (a reply
+    /// plays to its end, a new one can start, session news is told), and
+    /// nothing said after the press reaching the mind; only a press
+    /// unmutes. Paused: the voice stopped mid-sentence, the reply it was
+    /// saying kept, and the microphone listening for "Hey Claude" alone.
+    /// The raw value is the state's word on the card and in the menu bar,
+    /// a pause's before a mute's (`quietLook`).
+    enum Quiet: String, Equatable { case muted = "Muted", paused = "Paused" }
 
-    /// The card's two buttons for going quiet, beside the red pill.
-    enum QuietButton: Equatable { case mic, moon }
-
-    /// What going quiet or coming back does.
-    enum QuietStep: Equatable { case mute, sleep, unmute, wake }
-
-    /// Whether a press of mute or the moon ends the call at once: only
-    /// while a call-back's goodbye is owed (`call_back_when_done`), when
-    /// the call was about to end and ring back anyway. The goodbye stops
-    /// and the call-back stays armed; muting a call that is hanging up
-    /// would leave nothing to unmute (the owner, 2026-12-13).
-    static func pressHangsUpForCallBack(_ step: QuietStep, callBackOwed: Bool) -> Bool {
-        callBackOwed && (step == .mute || step == .sleep)
+    /// The word the card and the menu bar show for the quiet, if any: the
+    /// pause's, which says more, when both.
+    static func quietLook(muted: Bool, paused: Bool) -> Quiet? {
+        paused ? .paused : muted ? .muted : nil
     }
 
-    /// Whether an error from the mind while muted for a reply ends the
-    /// call: only when that reply has asked for a call-back, which then
-    /// rings as promised, as a press during its goodbye does
-    /// (`pressHangsUpForCallBack`). Otherwise the call is muted at once, as
-    /// the reply would have left it (2026-12-13).
-    static func mutedErrorHangsUp(callBackOwed: Bool) -> Bool { callBackOwed }
+    /// The card's two buttons beside the red pill: the mic, and pause or
+    /// play.
+    enum QuietButton: Equatable { case mic, pause }
+
+    /// What a press does.
+    enum QuietStep: Equatable { case mute, unmute, pause, resume }
+
+    /// Whether a press ends the call at once: only pause, and only while a
+    /// call-back's goodbye is owed (`call_back_when_done`), when the call
+    /// was about to end and ring back anyway. The goodbye stops and the
+    /// call-back stays armed (the owner, 2026-12-13). A mute lets the
+    /// goodbye play out: the voice is not the mute's.
+    static func pressHangsUpForCallBack(_ step: QuietStep, callBackOwed: Bool) -> Bool {
+        callBackOwed && step == .pause
+    }
 
     /// Whether the end of the turn kept at a mute starts hearing again
     /// (`VoiceListener.forgetHeard`): only when the call was unmuted while
@@ -1383,15 +1385,12 @@ enum VoiceText {
         unmutedWhileEnding && !mutingNow
     }
 
-    /// What a press of the card's mic or moon does: the mic mutes, and
-    /// unmutes; the moon puts the call to sleep, a muted one too (the same
-    /// state, given the sleeping look); either wakes a call asleep.
-    static func quietStep(_ button: QuietButton, quiet: Quiet?) -> QuietStep {
-        switch (button, quiet) {
-        case (.mic, nil): .mute
-        case (.mic, .muted?): .unmute
-        case (.moon, nil), (.moon, .muted?): .sleep
-        case (_, .asleep?): .wake
+    /// What a press of the card's mic or pause does: the mic mutes and
+    /// unmutes, pause pauses and resumes. Each is its own switch.
+    static func quietStep(_ button: QuietButton, muted: Bool, paused: Bool) -> QuietStep {
+        switch button {
+        case .mic: muted ? .unmute : .mute
+        case .pause: paused ? .resume : .pause
         }
     }
 
@@ -1400,15 +1399,19 @@ enum VoiceText {
     /// answered (the owner, 2026-12-13: a mute dropped 42 words said while
     /// a pause was waited out). The turn ends at the mute, with no wait for
     /// a pause, a hold or Smart Turn, and goes to the mind as any turn
-    /// would, with `mutedTurnNote`; its reply is spoken with the microphone
-    /// muted, and the call is muted as before once it is over. A mute with
-    /// no words in hand is as it always was, the voice speaking or not;
-    /// so is a sleep, words or not: the moon means "not now".
+    /// would, with `mutedTurnNote`; its reply is spoken as any is, the
+    /// microphone muted. A mute with no words in hand is as it always was;
+    /// a pause drops words whatever their count: it means "not now".
     enum MuteTurn: String { case dropped, answered }
 
     static func muteTurn(_ step: QuietStep, wordsInHand: Int) -> MuteTurn {
         step == .mute && wordsInHand > 0 ? .answered : .dropped
     }
+
+    /// Told with a turn said with the wake phrase while paused: the reply
+    /// that was held is dropped (the mind is told where it was cut, as when
+    /// talked over), and this turn is the user's.
+    static let resumedNote = "(The user paused the call and just resumed it with this.) "
 
     /// Told with a turn the user muted the call after: the reply is heard,
     /// but nothing they say until they unmute is, so a question would wait
@@ -1423,7 +1426,7 @@ enum VoiceText {
     /// included, and the final the wait asks for (`finalize(through:)`
     /// at the press) ends at it. `heardSlack` either way, for
     /// recognition's own placing. From the press until the call is
-    /// unmuted, put to sleep or muted as ever (`VoiceListener.forgetHeard`),
+    /// unmuted, paused or muted again (`VoiceListener.forgetHeard`),
     /// whatever arrives when: so nothing said after the press reaches the
     /// mind, in the turn kept or as its late words. A result with no real
     /// time is taken for one past it: it can't be placed before.
@@ -1440,67 +1443,62 @@ enum VoiceText {
 
     /// Whether the turn in hand at a mute is one to answer: words, not only
     /// fillers, and over a reply not a backchannel (`takesTurn`). One that
-    /// isn't begins no reply and tells the mind nothing; the call is muted
-    /// as any mute (`VoiceCall.keptTurnEnded`).
+    /// isn't begins no reply and tells the mind nothing; the call stays
+    /// muted (`VoiceCall.keptTurnEnded`).
     static func keptTurnAnswered(_ turn: String, overReply: Bool) -> Bool {
         guard !words(turn).isEmpty, !onlyFillers(turn) else { return false }
         return !overReply || takesTurn(turn)
     }
 
-    /// The titlebar's call button and the menu bar's item, one toggle each:
-    /// awake, to sleep; muted, unmuted; asleep, awake.
-    static func toggleStep(quiet: Quiet?) -> QuietStep {
-        switch quiet {
-        case nil: .sleep
-        case .muted?: .unmute
-        case .asleep?: .wake
-        }
-    }
+    /// The titlebar's call button and the menu bar's item: pause, or
+    /// resume. A mute is the card's mic alone.
+    static func toggleStep(paused: Bool) -> QuietStep { paused ? .resume : .pause }
 
-    /// Lit, on a stronger fill: the mic while muted, the moon while asleep,
-    /// never the other.
-    static func isLit(_ button: QuietButton, quiet: Quiet?) -> Bool {
+    /// Lit, on a stronger fill: the mic while muted, pause while paused.
+    static func isLit(_ button: QuietButton, muted: Bool, paused: Bool) -> Bool {
         switch button {
-        case .mic: quiet == .muted
-        case .moon: quiet == .asleep
+        case .mic: muted
+        case .pause: paused
         }
     }
 
     /// The button's tooltip and VoiceOver label: what a press does.
-    static func quietButtonLabel(_ button: QuietButton, quiet: Quiet?) -> String {
-        switch quietStep(button, quiet: quiet) {
+    static func quietButtonLabel(_ button: QuietButton, muted: Bool, paused: Bool) -> String {
+        switch quietStep(button, muted: muted, paused: paused) {
         case .mute: "Mute"
         case .unmute: "Unmute"
-        case .sleep: "Sleep"
-        case .wake: "Wake"
+        case .pause: "Pause"
+        case .resume: "Resume"
         }
     }
 
-    /// The button's symbol. The mic is struck through only while muted:
-    /// asleep it is the moon that is lit, and the mic wakes it as the moon
-    /// does. `microphone` is the newer name of `mic` (SF Symbols, 2024).
-    static func quietButtonSymbol(_ button: QuietButton, quiet: Quiet?) -> String {
+    /// The button's symbol: the mic struck through while muted, play while
+    /// paused (a press resumes). `microphone` is the newer name of `mic`
+    /// (SF Symbols, 2024).
+    static func quietButtonSymbol(_ button: QuietButton, muted: Bool, paused: Bool) -> String {
         switch button {
-        case .mic: quiet == .muted ? "microphone.slash.fill" : "microphone.fill"
-        case .moon: "moon.fill"
+        case .mic: muted ? "microphone.slash.fill" : "microphone.fill"
+        case .pause: paused ? "play.fill" : "pause.fill"
         }
     }
 
-    /// The row's label while quiet: which, and how to come back.
-    static func quietStatus(_ quiet: Quiet) -> String {
+    /// The row's label while quiet: which, and how to come back. Paused and
+    /// muted, "Hey Claude" isn't heard: only the button resumes.
+    static func quietStatus(_ quiet: Quiet, muted: Bool = false) -> String {
         switch quiet {
-        case .muted: "Muted. Say \u{201C}Hey Claude\u{201D} to unmute"
-        case .asleep: "Sleeping. Say \u{201C}Hey Claude\u{201D} to wake"
+        case .muted: "Muted"
+        case .paused: muted ? "Paused" : "Paused. Say \u{201C}Hey Claude\u{201D} to resume"
         }
     }
 
-    /// The label's tooltip while quiet: what else brings it back.
+    /// The label's tooltip while quiet: what else brings it back, and
+    /// whether news waits.
     static func quietDetail(_ quiet: Quiet, recording: Bool, updateHeld: Bool) -> String {
         let rest = switch quiet {
-        case .muted: updateHeld
-            ? "The session has news, told when you unmute."
-            : "Ignores the room until you unmute. What the session reports meanwhile is told when you do."
-        case .asleep: "Wakes by itself when the session is done or needs you."
+        case .muted: "Claude can't hear you until you unmute. It still talks, and tells you what the session reports."
+        case .paused: updateHeld
+            ? "The session has news, told when you resume."
+            : "What the session reports meanwhile is told when you resume."
         }
         return recording ? "Recording this call. " + rest : rest
     }
@@ -1509,49 +1507,22 @@ enum VoiceText {
     static func backStatus(from quiet: Quiet) -> String {
         switch quiet {
         case .muted: "Unmuted"
-        case .asleep: "Awake"
+        case .paused: "Resumed"
         }
     }
 
     /// What VoiceOver announces as the call goes quiet, and as it comes back.
-    static func quietAnnouncement(_ quiet: Quiet) -> String {
-        switch quiet {
-        case .muted: "Muted"
-        case .asleep: "Asleep"
-        }
-    }
+    static func quietAnnouncement(_ quiet: Quiet) -> String { quiet.rawValue }
     static func backAnnouncement(from quiet: Quiet) -> String { backStatus(from: quiet) }
 
-    /// Whether the voice says "I'm here." when a call comes back by a click
-    /// (the card, the titlebar's button, the menu bar). Asleep it does, as
-    /// the card may have been tucked away; unmuted it doesn't, as the card
-    /// and its mic, in view all along, say it, and the person may still be
-    /// finishing with whoever is in the room.
-    static func saysImHere(comingBackFrom quiet: Quiet) -> Bool { quiet == .asleep }
-
-    /// Whether a session update wakes the call to say it (`VoiceCall.queueUpdate`).
-    /// Asleep, it does (asked for 2026-12-11). Muted, it is held and told on
-    /// unmuting: a mute is to talk to someone in the room, and the voice
-    /// waking would start listening to them.
-    static func updateWakes(_ quiet: Quiet) -> Bool { quiet == .asleep }
-
-    /// Whether the card reminds the person how to wake it, with a soft
-    /// pulse, when a whole turn is heard without the wake phrase. Not while
-    /// muted: talking to the room is what a mute is for, and the label
-    /// already says how to come back.
-    static func hintsWhenTalkedTo(_ quiet: Quiet) -> Bool { quiet == .asleep }
+    /// Whether the card reminds the person how to resume, with a soft
+    /// pulse, when a whole turn is heard paused without the wake phrase.
+    static func hintsWhenTalkedTo(paused: Bool, muted: Bool) -> Bool { paused && !muted }
 
     /// Where a call's card is: out, as it is, or shrunk into the titlebar's
     /// call button.
     enum CardPlace: Equatable { case out, inButton }
 
-    /// Shrunk into the call button only while the call is asleep and that
-    /// button can be seen. Otherwise the whole card, at its size and where
-    /// it was: a window closed or hidden, or Wortel behind another app,
-    /// never makes it smaller. A small pill stood in for it for an hour
-    /// (2026-12-11) and was taken out: the owner wants the card as it is.
-    /// Muted, it stays out wherever Wortel is: the mute is read at a glance
-    /// from the card (2026-12-12).
     /// Where the card goes so that all of it is in view: `card` moved the
     /// least that puts it inside `visible`, the screen clear of the menu
     /// bar and the Dock. An edge that was out of view comes `inset` in
@@ -1575,9 +1546,12 @@ enum VoiceText {
                        y: fit(card.minY, card.height, visible.minY, visible.maxY))
     }
 
-    static func cardPlace(quiet: Quiet?, buttonInView: Bool) -> CardPlace {
-        quiet == .asleep && buttonInView ? .inButton : .out
-    }
+    /// The card stays out, at its size and where it was, through a mute
+    /// and a pause alike (2026-12-13): it says "Paused", with a play
+    /// button. Hiding it is the titlebar's call button's, for the card's
+    /// own reasons. A small pill stood in for it for an hour (2026-12-11)
+    /// and was taken out: the owner wants the card as it is.
+    static func cardPlace(quiet: Quiet?, buttonInView: Bool) -> CardPlace { .out }
 
     /// Whether `heard` is the voice's echo once the voice is quiet
     /// (finished, or paused by someone talking over it): what recognition
@@ -1753,7 +1727,7 @@ enum VoiceText {
 
     /// Whether a recognition result whose audio begins at `start` is from
     /// before `cutoff`, where the call stopped hearing or started again: a
-    /// mute, a sleep, an unmute or a wake from the card
+    /// mute, a pause, an unmute or a resume from the card
     /// (`VoiceListener.forgetHeard`). Such words are dropped, whole: in the
     /// owner's call of 2026-12-12 a sentence said while muted was sent to
     /// the mind once the card unmuted, as the turn it was in was still open.
@@ -2944,7 +2918,7 @@ enum VoiceText {
     // MARK: - Tools and withdrawn turns
 
     /// A tool of the mind's either only reads (harmless whenever it runs) or
-    /// acts on the world: types into Claude Code, hangs up, goes to sleep,
+    /// acts on the world: types into Claude Code, hangs up, pauses,
     /// arms a callback.
     enum ToolKind: Equatable { case reading, acting }
 
@@ -3064,14 +3038,14 @@ enum VoiceText {
     }
 
     /// Acting tools that don't wait for the words before them to be heard.
-    /// Sleep and a callback already wait for the voice to finish
+    /// A pause and a callback already wait for the voice to finish
     /// (`VoiceCall.afterSpeaking`): they act once their line has been
     /// spoken, and talking over it calls them off, so the announcement's
     /// wait would be the same wait twice. Hanging up has nothing to wait
     /// for: it ends the call at once, in silence (2026-12-12). And staying
     /// quiet has no words before it to hear and does nothing but end the
     /// reply in silence (2026-12-12).
-    static let actsOnceSpoken: Set<String> = ["end_call", "sleep", "call_back_when_done", "stay_quiet"]
+    static let actsOnceSpoken: Set<String> = ["end_call", "pause_call", "call_back_when_done", "stay_quiet"]
 
     /// Whether the reply's words after its tool calls `tools` (in order)
     /// are spoken: not once it has stayed quiet. The tool says the reply
@@ -3208,7 +3182,8 @@ enum VoiceText {
         case timeout
         /// The mind answered with an error, or its process stopped.
         case error
-        case sleep
+        /// A press of mute or pause.
+        case pressed
         /// Hung up, or switched to a call waiting.
         case ended
         case failed
@@ -3218,7 +3193,7 @@ enum VoiceText {
         var turnGoesOn: Bool {
             switch self {
             case .revised, .wentOn, .timeout, .error: return true
-            case .echo, .sleep, .ended, .failed: return false
+            case .echo, .pressed, .ended, .failed: return false
             }
         }
     }
@@ -3265,7 +3240,7 @@ enum VoiceText {
     /// 2026-12-11 (`claude` 2.1.346, Sonnet 5.5): after "What is two plus"
     /// answered in full and "...two times" cut off, "...two times three?"
     /// with this note was answered "Eight" with no word of the replies
-    /// before. Otherwise (echo, sleep, the call ending) the message it
+    /// before. Otherwise (echo, a press, the call ending) the message it
     /// answered was never the user's to answer. That note says outright
     /// that what follows it is new: on 2026-12-12 it read "...was
     /// withdrawn: don't act on it or mention it." in front of the next
@@ -4413,7 +4388,7 @@ extension VoiceText {
     /// begins: `leadIn` before `now`, but never before where the last
     /// sound went quiet (plus `leadInAfterSound`), so the end of the turn
     /// already heard isn't heard again, nor before `heardFrom`, where the
-    /// call last forgot what it heard (a mute, a sleep).
+    /// call last forgot what it heard (a mute, a pause).
     static func leadInStart(now: Double, lastQuiet: Double?, heardFrom: Double? = nil) -> Double {
         max(now - leadIn, (lastQuiet ?? -.infinity) + leadInAfterSound, heardFrom ?? 0, 0)
     }

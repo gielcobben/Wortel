@@ -15,18 +15,18 @@ extension VoiceCallCore {
     /// fixed words. `VoiceCall` gives its own (`VoiceCall.shadowView`); the
     /// core's is `view(callBackArmed:)`.
     struct Snapshot: Equatable {
-        enum Phase: String { case ringing, starting, listening, thinking, speaking, muted, asleep, ended }
-        enum Muting: String { case none, awaitingTurn = "awaiting-turn", replying }
-        enum Owed: String { case none, callBack = "call-back", sleep }
+        enum Phase: String { case ringing, starting, listening, thinking, speaking, paused, ended }
+        enum Muted: String { case no, yes, turnEnding = "turn-ending", answering }
+        enum Owed: String { case none, callBack = "call-back", pause }
 
         var phase: Phase
-        /// Muted for a reply: the turn at the mute still ending, or its
-        /// reply playing.
-        var muting: Muting = .none
-        /// The hang-up or mute a reply asked for, for once it is spoken.
+        /// The microphone muted, and the turn kept at the press: still
+        /// ending, or its reply playing.
+        var muted: Muted = .no
+        /// The hang-up or pause a reply asked for, for once it is spoken.
         var owed: Owed = .none
-        /// A reply open: thought of, spoken or given way, a speculation not
-        /// counted.
+        /// A reply open: thought of, spoken, given way or held for a pause,
+        /// a speculation not counted.
         var reply = false
         var speculating = false
         /// Session updates held, not yet told.
@@ -35,7 +35,7 @@ extension VoiceCallCore {
     }
 
     enum Field: String, CaseIterable {
-        case phase, muting = "muted-for-reply", owed = "after-speaking", reply, speculation, updates
+        case phase, muted, owed = "after-speaking", reply, speculation, updates
         case callBack = "call-back"
     }
 
@@ -59,27 +59,20 @@ extension VoiceCallCore {
         case .listening: .listening
         case .thinking: .thinking
         case .speaking: .speaking
-        case .quiet(.muted): .muted
-        case .quiet(.asleep): .asleep
+        case .paused: .paused
         case .ended: .ended
         }
-        let muting: Snapshot.Muting = switch mutedForReply {
-        case nil: .none
-        case .awaitingTurn?: .awaitingTurn
-        case .replying?: .replying
+        let muted: Snapshot.Muted = switch mutedTurn {
+        case nil: self.muted ? .yes : .no
+        case .ending?: .turnEnding
+        case .answering?: .answering
         }
-        // The mute after a kept turn's reply: the call owes it as a sleep
-        // (`VoiceCall.turnEnded`, `setAfterSpeaking(.sleep)`), the core as
-        // that reply being muted-for (`mutedForReply`, `.replying`), and
-        // both are muted once the reply is over. A hang-up or sleep the
-        // reply asks for takes its place on both sides. (2026-12-13 calls:
-        // `differs after-speaking core=none call=sleep after=kept-turn-ended`.)
         let owed: Snapshot.Owed = switch afterSpeaking?.action {
         case .callBack?: .callBack
-        case .sleep?: .sleep
-        case nil: if case .replying? = mutedForReply { .sleep } else { .none }
+        case .pause?: .pause
+        case nil: .none
         }
-        return Snapshot(phase: phase, muting: muting, owed: owed,
+        return Snapshot(phase: phase, muted: muted, owed: owed,
                         reply: reply.map { !$0.speculative } ?? false, speculating: reply?.speculative == true,
                         updates: pendingUpdates, callBackArmed: callBackArmed || callBackFromBefore)
     }
@@ -93,7 +86,7 @@ extension VoiceCallCore {
         for field in Field.allCases {
             let (a, b): (String, String) = switch field {
             case .phase: (core.phase.rawValue, call.phase.rawValue)
-            case .muting: (core.muting.rawValue, call.muting.rawValue)
+            case .muted: (core.muted.rawValue, call.muted.rawValue)
             case .owed: (core.owed.rawValue, call.owed.rawValue)
             case .reply: (yes(core.reply), yes(call.reply))
             case .speculation: (yes(core.speculating), yes(call.speculating))
@@ -165,7 +158,7 @@ extension VoiceCallCore {
         case breakPoint = "wire (speaker.onBreakPoint)"
         case update = "queueUpdate"
         case press = "press"
-        case toggleSleep = "toggleSleep"
+        case togglePause = "togglePause"
 
         /// The kinds this site may feed: one each, but for the mind's
         /// error, which is the process gone when its message says it
@@ -196,7 +189,7 @@ extension VoiceCallCore {
             case .breakPoint: [.breakPoint]
             case .update: [.update]
             case .press: [.press]
-            case .toggleSleep: [.toggle]
+            case .togglePause: [.toggle]
             }
         }
     }
@@ -217,7 +210,6 @@ extension VoiceCallCore {
         case answerFailed = "an answer that failed"
         case tool = "a tool"
         case pressForCallBack = "a press during the call-back's goodbye"
-        case mutedError = "an error while muted for a reply"
         case ringingError = "an error while ringing"
         case deviceFailed = "a device change that failed"
         case goodbyeOverGoodbye = "a goodbye said over the call-back's goodbye"
@@ -240,7 +232,7 @@ extension VoiceCallCore {
             case .ringRanOut: (.ringRanOut, .ringMissed)
             case .startFailed: (.startFailed, .startFailed)
             case .answerFailed: (.startFailed, .answerFailed)
-            case .tool, .pressForCallBack, .mutedError, .ringingError, .deviceFailed, .goodbyeOverGoodbye: nil
+            case .tool, .pressForCallBack, .ringingError, .deviceFailed, .goodbyeOverGoodbye: nil
             }
         }
     }
@@ -283,7 +275,7 @@ extension VoiceCallCore.Event {
     /// that isn't an id or a count. Never a word of the call.
     var code: String {
         switch self {
-        case .press(let button, _): "press-\(button == .mic ? "mic" : "moon")"
+        case .press(let button, _): "press-\(button == .mic ? "mic" : "pause")"
         case .gate(let open): "gate-\(open ? "open" : "shut")"
         case .words(let words): words.echo ? "words-echo" : "words"
         case .turn(let turn): turn.echo ? "turn-echo" : turn.late ? "turn-late" : "turn"
@@ -291,7 +283,7 @@ extension VoiceCallCore.Event {
             switch tool {
             case .endCall: "mind-tool-end-call"
             case .callBack: "mind-tool-call-back"
-            case .sleep: "mind-tool-sleep"
+            case .pause: "mind-tool-pause"
             case .stayQuiet: "mind-tool-stay-quiet"
             case .other: "mind-tool-other"
             }

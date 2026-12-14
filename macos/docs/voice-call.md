@@ -19,13 +19,73 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, forget what came before a point, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below). The third, NVIDIA's Nemotron, is in `Wortel/Voice/VoiceNemotron.swift` ("Nemotron, a third recogniser", below), the fourth, NVIDIA's Parakeet, in `VoiceParakeet.swift` ("Parakeet, a fourth recogniser"), their models' download in `VoiceModelDownload.swift`, and the pinned revisions of the three downloaded models, Nemotron's, Parakeet's and Supertonic 3's, with their ready marks and what Settings needs of a recogniser's model (`VoiceDownloadedModel`), in `VoiceModels.swift`. The feed both downloaded recognisers are given the microphone's samples through (`VoiceSampleFeed`) and their keep-up check (`VoiceKeepUp`) are in `VoiceRecogniser.swift` |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
-| Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `sleep` |
+| Mind | `Wortel/Voice/VoiceBrain.swift` | Claude Sonnet 5.5 (Settings, Voice, Model picks Haiku or Opus instead) through `claude -p` on the user's subscription: one process for the call, stream-json in and out with partial messages, `--effort low`, our system prompt, no built-in tools, no settings or plugins (`--setting-sources ""`, `--strict-mcp-config`), no saved session, an empty folder of its own, and no `ANTHROPIC_*` or `CLAUDE_CODE_*` from the environment. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `pause_call` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
 | Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | The Voice tab of the Settings window, Debug builds on macOS 26 only, in three boxes. Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen (its size and licence, then Download, a bar with Cancel, Preparing, Remove; Stopped with the reason and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the model. All are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The call's core | `Wortel/Voice/VoiceCallCore.swift` | Pure, tested (`VoiceCallCoreTests`): the call's phase, quiet, reply and what waits on them, as a value with its invariants. Not yet driving the call ("The call's core", below) |
-| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a moon while asleep, a struck-through mic while muted), and the call's language as a pull-down with the call's menu, then the mute, sleep and hang-up buttons |
+| The card | `Wortel/Voice/VoiceCallCard.swift` | A small card on the popover material in a floating panel of its own, above every app, on every Space and over full-screen apps, never key and never activating Wortel. Words first: the turn being spoken, three lines high, whose words come in as they are spoken or heard; under them one row with the label (the state, or a status in its place), the session, a small meter (a pause glyph while paused, a struck-through mic while muted), and the call's language as a pull-down with the call's menu, then the mic, pause and hang-up buttons |
+
+## Muted and paused (2026-12-13)
+
+The call's quiet is two controls, each its own switch, and asleep is gone
+(the owner's plan of 2026-12-13; the root `docs/decisions.md`). Where a later
+section says asleep, the moon, sleep, muted for a reply or "I'm here", it
+describes the call before this.
+
+**Muted is the microphone's alone.** The card's mic button mutes and
+unmutes, and nothing else unmutes: not "Hey Claude", not the end of a
+reply. The voice talks on: a reply under way plays to its end, a new one
+may start, and what the session reports is told aloud as it comes (the
+room is not waited on: it isn't heard). The room is ignored: no sound
+ducks or holds the voice, no words stop it, no turn reaches the mind, no
+speculation starts. Words in hand at the press are still answered: the
+turn ends at the press (`listener.endTurnNow`), goes to the mind with
+`VoiceText.mutedTurnNote`, and nothing said after the press joins it
+(`VoiceText.pastMute`, the core's `mutedTurn` and `keptTurn(late:)`).
+What is left of "muted for a reply" is that kept turn only: once its
+reply is over (or it is not one to answer, or never handed on), the call
+simply stays muted; nothing is owed and nothing goes quiet. A mind error
+or the watchdog during it is said aloud, as unmuted. The card shows
+"Muted"; the mic lit and struck through.
+
+**Paused stops the voice at once, and holds the reply.** The card's pause
+button, the titlebar's call button and the menu bar pause and resume
+(`VoiceText.toggleStep`); the mind's `pause_call` tool pauses once its reply
+has been spoken. The speaker suspends (`VoiceSpeaker.suspend`): its engines
+cancelled, the sentence it was in and everything after kept, what was
+heard so far kept for a later stop. The mind is not interrupted and writes
+on; its text and its end are held too, and an acting tool of the held
+reply waits for the resume (the speaker is undecided while suspended). No
+watchdog runs while paused. A line of the call's own (an error, a tone) is
+dropped, as is a speculation and the turn in hand. The microphone hears
+only the wake phrase (`VoiceText.afterWake`, its echo rule against the
+pause line, `wakeIsThePauseLine`): a turn without it is nobody's, and the
+card hints how to resume. News while paused waits (`newsWaiting` on the
+card's model) and is told on the resume, after the held reply.
+
+Resumed by a press, or by "Hey Claude" alone, the held reply plays on from
+the start of the sentence it was cut in (`VoiceSpeaker.unsuspend`), then
+the rest, what the mind wrote while paused included. With nothing held,
+the resume plays the ready tone ("Two tones"), not "I'm here". "Hey
+Claude" with more words is a turn of its own, which wins: the held reply
+is dropped, the mind told where it was cut as when talked over, and the
+words go with `VoiceText.resumedNote`.
+
+Both at once: the card says "Paused" (`VoiceText.quietLook`), "Hey Claude"
+isn't heard (muted), and only the pause button resumes, the call still
+muted after.
+
+**During a call-back's goodbye.** A pause hangs up at once, the call-back
+kept armed (`VoiceText.pressHangsUpForCallBack`); a mute lets the goodbye
+play out, and the call hangs up at its end, the call-back kept, words in
+hand dropped. Talked over first, then paused: hung up, the call-back kept.
+
+The rules are the core's (`VoiceCallCore`: the phase `paused`, the fields
+`muted` and `mutedTurn`, its invariants and random run), done by
+`VoiceCall.mute`, `unmute`, `pause` and `resume` ("The core decides the
+quiet", below).
 
 Claude Code's results come in through `SessionManager.raiseReported`, the one
 funnel for what an agent reports, and are told as their gist when nobody is
@@ -1231,6 +1291,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   small meter is the only sign of listening: a ribbon of the last ten
   seconds of sound, and before it a wave that came forward when the call
   was quiet, were tried and taken out. The end button is a small red pill.
+- (Until the controls rework of 2026-12-13, "Muted and paused" above; this
+  bullet and the next describe the call before it.)
 - Asleep, the card dims, a moon stands in for the meter, and a moon button
   beside the red pill puts the voice to sleep at once (stopping what it was
   saying or about to say) or wakes it (`VoiceCall.press`). A call
@@ -4521,7 +4583,8 @@ The first part handed over: mute and sleep (the card's mic and moon, the
 titlebar's button, the mind's `sleep` tool, the wake phrase, a click back,
 an update waking a sleep), muted-for-reply with its kept turn, and the
 hang-up or mute a reply asked for (`sleep`, `call_back_when_done`) with
-the call-back it arms. `VoiceCall` keeps no flag of its own for any of it:
+the call-back it arms. Since the controls rework the same holds for mute
+and pause ("Muted and paused", above), with the calls below. `VoiceCall` keeps no flag of its own for any of it:
 `muted`, `muting`, `quiet`, `afterSpeaking` and `wokeThisTurn` read the
 core, and `keptTurnPending`, `keptTurnLast`, `unmutedWhileEnding` and
 `keptTurnID` are gone (the core's `mutedForReply`, its `lateMayJoin`, and
@@ -4534,13 +4597,12 @@ each, that nothing else calls:
 
 | Call | Made when | Done by |
 | --- | --- | --- |
-| `goQuiet` | the phase becomes muted or asleep | `quietNow`, `goToSleep`: the reply stopped and the mind told, the turn dropped, the card quiet |
-| `muteBecomesSleep` | the moon while muted | `muteBecomesSleep` |
-| `comeBack` | the phase leaves a quiet, by a click, the phrase or an update | `comeBack`, `wake`: "I'm here." by a click from a sleep |
-| `muteForReply` | `.ears(.endTurnNow)` | `muteForReply`: the card's mic, `listener.endTurnNow` |
-| `unmuteDuringReply` | a press ends muted-for-reply | `unmuteDuringReply` |
-| `hearAgain` | the kept turn ends after that unmute | `listener.forgetHeard` |
-| `owe`, `callOff` | the hang-up or mute owed changes | `owe`, `callOff`: the record's line, the card's status |
+| `mute(keepingTurn:)` | `muted` becomes true | `mute`: the card's mic; with words in hand, `listener.endTurnNow`; else the turn in hand forgotten. The voice is left alone |
+| `unmute(forget:)` | `muted` becomes false | `unmute`: hearing again at once, or (the kept turn still ending) once it has |
+| `pause(noted:holds:)` | the phase becomes paused | `pause`: the speaker suspended (a reply held) or stopped (an own line), the turn dropped, the record's "(the user paused the call)" unless the mind asked for it |
+| `resume(how:held:)` | the phase leaves paused, by a click or the phrase | `resume`: the held reply plays on, the ready tone (nothing held), or the held reply dropped and the mind told (the phrase with more) |
+| `hearAgain` | the kept turn ends after an unmute | `listener.forgetHeard` |
+| `owe`, `callOff` | the hang-up or pause owed changes | `owe`, `callOff`: the record's line, the card's status |
 | `armCallBack`, `disarmCallBack` | `.callback(armed:)` | `VoiceCallback.arm`, `disarm` |
 | `putBackCallBack` | `.callback(armed: true)` with `.count(.callBackPutBack)` (the safety net) | `VoiceCallback.putBack`: the call-back called off, as it was armed |
 | `hangUpForCallBack` | `.end(.callBack)` | `hangUpKeepingCallBack`, by how (`EndedBy`) |
@@ -4779,7 +4841,9 @@ the answers the owner gave; not yet tried by the owner in a call.
 
 ### Asleep: the voice wakes itself
 
-A call asleep (the moon, or the titlebar's call button) wakes by itself on
+Since the controls rework (2026-12-13) a paused call holds what its session
+reports and tells it on the resume, and a muted one tells it at once; what
+follows is how it was. A call asleep (the moon, or the titlebar's call button) wakes by itself on
 any update from its session (a finished turn, a question, an approval, an
 error) and says it (`VoiceCall.queueUpdate`). A finished turn only when
 Settings, Voice, "Say when the agent finishes" is on, as when awake. The

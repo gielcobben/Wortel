@@ -44,6 +44,7 @@ struct VoiceScorecard {
     var recogniserStarts = 0
     var deviceChanges = 0
     var mutes = 0
+    var pauses = 0
     var keptTurns = 0
     var mindErrors = 0
     var shadowEvents = 0
@@ -136,13 +137,18 @@ struct VoiceScorecard {
             if value("why") == "fell-behind" { recogniserFellBehind += 1 }
         } else if starts("device change") {
             deviceChanges += 1
-        } else if starts("mute") || starts("sleep") {
-            // A reply's clock stops at a mute or a sleep: one the mind's
-            // silent `sleep` tool answered never sounds, and the next voice
-            // (an update told after an unmute, 21 s later) is no reply's
-            // wait (2026-12-13 calls: 22.7 s and 16.9 s that weren't).
+        } else if starts("mute") {
+            // A mute is the microphone's (2026-12-13): the voice talks on,
+            // and a reply's clock with it.
+            mutes += 1
+        } else if starts("paused") || starts("sleep") {
+            // A reply's clock stops at a pause (a sleep, in calls before
+            // 2026-12-13): the voice is held, and the next sound (a reply
+            // carried on, an update told after the resume, 21 s later) is
+            // no reply's wait (2026-12-13 calls: 22.7 s and 16.9 s that
+            // weren't).
             replyFrom = nil
-            if starts("mute") { mutes += 1 }
+            pauses += 1
         } else if starts("heard kept") {
             keptTurns += 1
         } else if starts("mind error") {
@@ -177,6 +183,7 @@ struct VoiceScorecard {
         case "a start that failed": "startFailed"
         case "an answer that failed": "answerFailed"
         case "a device change that failed": "deviceFailed"
+        // Calls before 2026-12-13, when a mute held the voice too.
         case "an error while muted for a reply": "errorBeforeCallBack"
         case "an error while ringing": "ringFailed"
         default: "unknown"
@@ -238,6 +245,7 @@ struct VoiceScorecard {
             "recogniserStarts": recogniserStarts,
             "deviceChanges": deviceChanges,
             "mutes": mutes,
+            "pauses": pauses,
             "keptTurns": keptTurns,
             "mindErrors": mindErrors,
             "shadowEvents": shadowEvents,

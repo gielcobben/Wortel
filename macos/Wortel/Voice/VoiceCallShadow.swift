@@ -4,7 +4,7 @@ import Foundation
 /// `VoiceCallCore` run beside the call (`docs/voice-call.md`, "The call's
 /// core"). `VoiceCall` feeds it the same events it handles, at the place it
 /// handles them (`VoiceCallCore.Site`). For the part the core decides, the
-/// quiet and the hang-up or mute a reply asks for, each event's step
+/// mute, the pause and the hang-up or pause a reply asks for, each event's step
 /// (`VoiceCallCore.step`) is handed to `perform`, which does its calls; the
 /// rest of the core's effects are read for the ids and the call-back they
 /// carry and otherwise dropped, the call doing that part itself (shadow

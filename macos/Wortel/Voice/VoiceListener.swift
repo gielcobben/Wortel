@@ -176,11 +176,11 @@ final class VoiceListener {
     nonisolated let gateFloor = OSAllocatedUnfairLock<Float>(initialState: -160)
     /// Whether words heard with the gate shut, far under the user's level,
     /// are still to be kept: the words that ask the voice to stop, and
-    /// anything while the call is asleep, which only the wake rule judges
+    /// anything while the call is paused, which only the wake rule judges
     /// (`VoiceCall`). Nil keeps none.
     var keepsWordsFromAfar: ((String) -> Bool)?
     /// Whether faint words (`VoiceText.FaintWords`) are still to be kept:
-    /// while the call is asleep, where only the wake rule judges. Nil
+    /// while the call is paused, where only the wake rule judges. Nil
     /// keeps none.
     var keepsFaintWords: (() -> Bool)?
     /// Whether a turn of fillers alone may wait for more words
@@ -377,8 +377,9 @@ final class VoiceListener {
     private var endingNow: ((Bool) -> Void)?
     /// Where in the fed audio mute was pressed with words in hand
     /// (`endTurnNow`): every result past it is dropped
-    /// (`VoiceText.pastMute`) until the call is unmuted, asleep or muted
-    /// as ever (`forgetHeard`).
+    /// (`VoiceText.pastMute`) until the call is unmuted, paused or muted
+    /// again (`forgetHeard`): the kept turn answered, the call still muted,
+    /// nothing said after the press is the call's.
     private var mutedAt: Double?
     /// The latest the turn ending for a mute is handed on, whatever its
     /// wait for recognition does (`VoiceText.mutedTurnDeadline`).
@@ -505,13 +506,13 @@ final class VoiceListener {
     }
 
     /// Whether the latest result with words was a final: a guess doesn't
-    /// wake a sleeping call (`VoiceCall.wordsArrived`).
+    /// resume a paused call (`VoiceCall.wordsArrived`).
     var latestWordsFinal: Bool { latestWords?.isFinal ?? false }
 
     /// Where the latest result with words began in the fed audio, and where
     /// the voice last went quiet (nil while it plays, or if it never did):
-    /// whether words heard asleep are the sleep line's echo
-    /// (`VoiceText.wakeIsTheSleepLine`).
+    /// whether words heard paused are the pause line's echo
+    /// (`VoiceText.wakeIsThePauseLine`).
     var latestWordsStart: Double? { latestWords?.start }
     var voiceWentQuietAt: Double? { voiceAudible ? nil : voiceQuietAudio }
 
@@ -920,7 +921,7 @@ final class VoiceListener {
 
     /// The turn handed on last was the user's, sent to the mind
     /// (`VoiceCall`): its loudness counts towards the user's level
-    /// (`VoiceText.UserLevel`). A turn dropped as echo, asleep or with no
+    /// (`VoiceText.UserLevel`). A turn dropped as echo, muted, paused or with no
     /// words never comes here.
     func turnWasTheUsers() {
         guard let loudness = lastTurnLoudness else { return }
@@ -953,7 +954,7 @@ final class VoiceListener {
     /// places a final's words late) to `UserLevel.wordsSlackAfter` after
     /// it, at or under the opening level that knows the user less 8 dB.
     /// They are nobody's at the Mac and are dropped, whatever
-    /// `gateKnowsTheUser` says; only while asleep, where the wake rule
+    /// `gateKnowsTheUser` says; only while paused, where the wake rule
     /// alone judges, are they kept (`keepsFaintWords`). No exception for
     /// words that ask the voice to stop: the voice's own echo saying one
     /// would stop it. A guess's range is its whole stretch, so a stretch
@@ -971,7 +972,7 @@ final class VoiceListener {
     /// kept its sound out, and made a turn. Not while the voice plays: its
     /// echo is in the windows then, and would set the level the words are
     /// judged by. Words that ask the voice to stop, and words while
-    /// asleep, are kept (`keepsWordsFromAfar`), and they are only dropped
+    /// paused, are kept (`keepsWordsFromAfar`), and they are only dropped
     /// while `gateKnowsTheUser`; otherwise marked as what it would do.
     ///
     /// Only when the kept windows reach back to the range's start.
@@ -1145,11 +1146,11 @@ final class VoiceListener {
     /// (`forgetHeard`): results that begin before it are dropped.
     private var heardFrom: Double?
 
-    /// Muted, asleep, or back from either by the card: nothing heard up to
+    /// Muted, paused, or back from either by the card: nothing heard up to
     /// now is the call's. The turn under way is dropped, and every result
     /// whose audio begins before this point, late finals and guesses of a
     /// stretch still open, is dropped as it comes (`VoiceText.heardBefore`).
-    /// `why` is a fixed word: mute, sleep, unmute or wake.
+    /// `why` is a fixed word: mute, pause, unmute or resume.
     func forgetHeard(_ why: String) {
         // A turn ending for a mute ends here, with nothing handed on: its
         // caller hears back, once whatever forgot it has finished.
@@ -1359,8 +1360,8 @@ final class VoiceListener {
         let full = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let start = result.start, end = result.end
         let fed = fedSeconds
-        // Said before a mute, while muted or asleep, or before an unmute
-        // from the card: never the call's (`forgetHeard`).
+        // Said before a mute, while muted or paused, or before an unmute
+        // or a resume from the card: never the call's (`forgetHeard`).
         if let from = heardFrom, VoiceText.heardBefore(cutoff: from, start: start) {
             timing.lateDropped += 1
             return

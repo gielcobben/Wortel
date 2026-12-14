@@ -13,11 +13,11 @@ import AppKit
 /// the rest of the day: Wortel behind a full-screen browser, the Dock
 /// hidden, a second display. In a Debug build, a voice call's dot too, as
 /// the titlebar's call button has it: green in a call or ringing, orange
-/// asleep, red for a missed call.
+/// paused or muted, red for a missed call.
 ///
 /// **Its menu**, built as it opens so it's never stale: the waiting
 /// sessions, each opening its session; the voice call (Debug builds, macOS
-/// 26), started with any session from here, shown, put to sleep or ended;
+/// 26), started with any session from here, shown, paused or ended;
 /// and Show Wortel.
 ///
 /// Until 2026-12-11 the item was there only while something waited, and
@@ -158,24 +158,23 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
                 return
             }
             let name = call.session?.leafName ?? "a session"
-            // "Muted" for a mute, "Sleeping" for a sleep (`VoiceText.Quiet`).
+            // "Muted" for a mute, "Paused" for a pause (`VoiceText.Quiet`).
             menu.addItem(Self.header("\(call.stateWord) \u{00b7} \(name)"))
             menu.addItem(ClosureMenuItem(title: "Show Voice Call") { [weak self] in self?.actions.showCall() })
-            let sleepTitle = switch VoiceText.toggleStep(quiet: call.quiet) {
-            case .unmute: "Unmute Voice Call"
-            case .wake: "Wake Voice Call"
-            case .mute, .sleep: "Put Voice Call to Sleep"
+            let pauseTitle = switch VoiceText.toggleStep(paused: call.paused) {
+            case .resume, .unmute: "Resume Voice Call"
+            case .pause, .mute: "Pause Voice Call"
             }
             // Starting, an item with no action, which the menu greys: it
             // enables items itself, so `isEnabled` was set back and the item
             // could be clicked to no effect (2026-12-12 review).
-            let sleep = call.state != .starting
-                ? ClosureMenuItem(title: sleepTitle) { [weak call] in call?.toggleSleep() }
-                : NSMenuItem(title: sleepTitle, action: nil, keyEquivalent: "")
-            menu.addItem(sleep)
+            let pause = call.state != .starting
+                ? ClosureMenuItem(title: pauseTitle) { [weak call] in call?.togglePause() }
+                : NSMenuItem(title: pauseTitle, action: nil, keyEquivalent: "")
+            menu.addItem(pause)
             // Debug's recording of this call, for replaying its turns
             // (`VoiceRecorder`): off at every call's start, never stored.
-            // Starting or asleep it can't start: an item with no action,
+            // Starting or paused it can't start: an item with no action,
             // which the menu greys (it enables items itself, so `isEnabled`
             // alone would be set back).
             let record = call.isRecording || call.mayRecord
@@ -211,9 +210,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         guard #available(macOS 26.0, *) else { return nil }
         if let call = VoiceCall.current, call.state != .ended {
             return switch call.state {
-            case .sleeping: (.systemOrange, call.quiet == .muted ? "A voice call is muted" : "A voice call is asleep")
+            case .paused: (.systemOrange, "A voice call is paused")
             case .ringing: (.systemGreen, "Incoming voice call")
-            default: (.systemGreen, "In a voice call")
+            default: call.muted ? (.systemOrange, "A voice call is muted") : (.systemGreen, "In a voice call")
             }
         }
         if let missed = VoiceCallback.shared.missedCall {

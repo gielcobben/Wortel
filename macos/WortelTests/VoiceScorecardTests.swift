@@ -32,25 +32,43 @@ final class VoiceScorecardTests: XCTestCase {
         XCTAssertEqual(card.replyLatencies.map { ($0 * 10).rounded() / 10 }, [1.2, 0.8])
     }
 
-    /// A turn the mind answered with its silent sleep tool: the call goes
-    /// quiet, and the voice next heard is an update after the unmute, no
+    /// A turn the mind answered with its silent pause tool: the call
+    /// pauses, and the voice next heard is an update after the resume, no
     /// reply's wait (2026-12-13: 22.7 s and 16.9 s counted). The clock
-    /// stops at the mute or the sleep.
-    func testAMuteOrASleepStopsTheReplysClock() {
-        for quiet in ["mute", "sleep"] {
+    /// stops at the pause, and at a sleep in calls recorded before it.
+    func testAPauseOrASleepStopsTheReplysClock() {
+        for quiet in ["paused", "sleep"] {
             let card = card([
                 (1.0, "gate open run=0.200 voice=no"),
                 (2.0, "turn end kind=normal words=4 by=rule wait=done"),
                 (2.0, "reply kind=turn"),
                 (3.0, quiet),
-                (20.0, "unmute by=click"),
+                (20.0, "resumed by=click held=none"),
                 (21.0, "reply kind=update"),
                 (21.8, "voice audible"),
             ])
             XCTAssertEqual(card.turnsAnswered, 1, quiet)
             XCTAssertEqual(card.replyLatencies, [], quiet)
-            XCTAssertEqual(card.mutes, quiet == "mute" ? 1 : 0, quiet)
+            XCTAssertEqual(card.pauses, 1, quiet)
+            XCTAssertEqual(card.mutes, 0, quiet)
         }
+    }
+
+    /// Deliberately different since 2026-12-13: a mute is the microphone's,
+    /// the voice talks on, so a reply's clock runs through it. The
+    /// barge-in's own "pause" mark is no call pause.
+    func testAMuteLeavesTheReplysClockRunning() {
+        let card = card([
+            (1.0, "gate open run=0.200 voice=no"),
+            (2.0, "turn end kind=normal words=4 by=rule wait=done"),
+            (2.0, "reply kind=turn"),
+            (2.5, "mute"),
+            (2.6, "pause"),
+            (3.2, "voice audible"),
+        ])
+        XCTAssertEqual(card.mutes, 1)
+        XCTAssertEqual(card.pauses, 0)
+        XCTAssertEqual(card.replyLatencies.map { ($0 * 10).rounded() / 10 }, [1.2])
     }
 
     func testEmptyAndFillerTurnsAreNotAnswered() {
@@ -190,7 +208,8 @@ final class VoiceScorecardTests: XCTestCase {
             "faintDrops", "afarDrops", "takenBack", "speculationsThrown", "stopsGateOpen", "stopsGateShut",
             "cutOffs", "smartWaits", "updatesTold", "updatesHeld", "updateLongestWait", "callBacksArmed",
             "replyLatencyMedian", "replyLatencyP90", "replyLatencyMost", "catchUpLimits",
-            "recogniserFellBehind", "recogniserStarts", "deviceChanges", "mutes", "keptTurns", "mindErrors",
+            "recogniserFellBehind", "recogniserStarts", "deviceChanges", "mutes", "pauses", "keptTurns",
+            "mindErrors",
             "shadowEvents", "shadowDiffers", "shadowBreaks", "shadowOdd",
         ])
     }

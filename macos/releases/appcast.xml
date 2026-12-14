@@ -3,6 +3,45 @@
     <channel>
         <title>Wortel</title>
         <item>
+            <title>2026.51.1 beta 1</title>
+            <pubDate>Mon, 14 Dec 2026 12:13:39 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2026.51.1b1</sparkle:version>
+            <sparkle:shortVersionString>2026.51.1 beta 1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    margin: 0; padding: 12px 14px;
+    color: #16171b; background: transparent;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0 0 10px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  strong { font-weight: 600; }
+  code {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  a { color: #0070f5; }
+</style>
+<h1>Give your agents a voice</h1>
+<p class="date">Wortel 2026.51.1 beta 1 &middot; 2026-12-14</p>
+<p><strong>Voice calls.</strong> On macOS 26 and later, press ⌃⌘T or click the phone in the title bar to call the agent in your session. Ask what it is doing, ask it something, or tell it what to do next, and the call types it in for you. It works with Claude Code, Codex and Pi. Say “call me back when it’s done” and hang up: Wortel rings when the agent finishes, and the phone shows a blue dot while it waits. Mute (⌃⌘M) turns off only your microphone, and the voice keeps talking. Pause (⌃⌘P) stops the voice mid-sentence and picks up from that sentence when you say “Hey Claude”, or “Hey Pi” and “Hey Codex” in their sessions. The call never answers a permission prompt for you: that stays yours.</p>
+<p><strong>What a call sends.</strong> Your speech is recognised on your Mac. What you say, and what the call reads from your agent, goes to Anthropic through your own Claude Code, on your account, or through your own provider if you use one. Wortel sends none of it itself. The privacy page at wortel.sh/privacy has the details.</p>
+<p><strong>A new Settings window.</strong> Settings (⌘,) now has a sidebar with six pages: General, Appearance, Voice, Speech Models, Privacy and Updates. Speech Models lists every optional speech model, which one is in use, and what each takes on your Mac.</p>
+<p><strong>Agents come back where they started.</strong> If you moved into a subfolder before starting an agent, a restart used to bring it back in the session’s folder, where it couldn’t find its conversation. It now comes back in the folder it was started in.</p>
+<p><strong>Closing the last window keeps Wortel running.</strong> It used to quit. It now hides, as Mac apps do: your sessions keep running, the Dock icon brings the window back, and ⌘Q quits.</p>
+<p><strong>Smaller things.</strong> With Wortel in front and two or more windows open, a Dock click shows them all side by side. Merge All Windows in the Window menu can be chosen again. Right-click a file’s tab for Show in Finder, Edit With and Copy Path. An agent too old to tell Wortel what it is doing is flagged within seconds, not after twenty.</p>
+<p>This beta also rewrites how Wortel saves your sessions and brings their agents back. Nothing should look different. If an agent doesn’t come back after a restart, or comes back in the wrong place, report it with Help ▸ Send Feedback….</p>]]></description>
+            <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b1.zip" length="67140772" type="application/octet-stream" sparkle:edSignature="8yW1y6Ts/NzY2/OqRxcD4GGOHoLBLRFJKWlHaCZb4FjEIjx+acFmzY1iDX7KFACWWBnPYraivSsm5tfB2jnlCA=="/>
+        </item>
+        <item>
             <title>2026.50.1</title>
             <pubDate>Mon, 07 Dec 2026 17:54:46 -0500</pubDate>
             <sparkle:version>2026.50.1</sparkle:version>

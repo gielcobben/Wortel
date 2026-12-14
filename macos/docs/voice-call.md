@@ -60,8 +60,12 @@ it. The public account is the voice call section of `web/src/content/legal/priva
 - **No typing into a prompt.** `ask_agent` and `draft_for_agent` type
   nothing while the agent waits on the user, judged by the program's own
   state (its OSC 7501 block, how its last turn ended), not the sidebar's
-  dot, which showing the session clears; and nothing into an agent that
-  can report and doesn't (`VoiceText.mayType`, `SessionManager.waitsOnUser`).
+  dot, which showing the session clears. Asked before the wait for the
+  terminal, before the text and again before Return, 0.2 s later. An agent
+  whose state can't be read (it doesn't report: none at all, an old
+  version, a reporter's first seconds, one started before Wortel) gets the
+  text and never Return; the voice tells the user it waits for their
+  Return (`VoiceText.typing`, `SessionManager.typing`).
 - **No Hugging Face token** goes with a model download: Wortel's process
   forgets `HF_TOKEN` and its two other names at launch (`main.swift`),
   which FluidAudio's `HFClient` would send as a Bearer header.

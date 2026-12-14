@@ -2846,15 +2846,18 @@ final class VoiceCall {
     /// is asked again once the paste can reach the program (up to 5 s): the
     /// point of no return is just before the text goes in. Withdrawn by
     /// then, nothing is typed. Once the text is in, Return follows 0.2 s
-    /// later (the program's own pace) without asking again: a text left
-    /// typed and unsent would sit in the input, and the next message pasted
-    /// after it would go in as one.
+    /// later (the program's own pace) without asking the turn again: a text
+    /// left typed and unsent would sit in the input, and the next message
+    /// pasted after it would go in as one. Whether the agent waits on the
+    /// user is asked three times, before the wait, before the text and
+    /// before Return, and an agent whose state can't be read gets its text
+    /// and no Return (`VoiceText.typing`).
     private func type(_ message: String, pressReturn: Bool, turn: Int) async -> String {
         guard let session else { return "The session has closed." }
         guard session.sleep.agent == nil, session.runningAgent != nil else {
             return "No agent is running in this session, so nothing was sent: typed into the shell it would run as a command. Ask the user to start one there, such as Claude Code, Codex or Pi."
         }
-        if let refusal = waitingRefusal(session) { return refusal }
+        if manager.typing(session) == .refuse { return VoiceText.waitsOnTheUser(agent: agentName) }
         guard let view = manager.warmSurface(of: session) else { return "The session has no terminal right now." }
         let name = pressReturn ? VoiceBrain.askTool : VoiceBrain.draftTool
         let entry = VoiceText.CallEntry(at: Date(), who: .sent, text: pressReturn ? message : "(typed, not sent) " + message)
@@ -2878,31 +2881,35 @@ final class VoiceCall {
         }
         // Again at the point of no return: a prompt may have come up while
         // the paste waited for the program.
-        if let refusal = waitingRefusal(session) {
+        let typing = manager.typing(session)
+        if typing == .refuse {
             rewrite(entry, as: "(not sent: the agent may be waiting on the user) " + message)
-            return refusal
+            return VoiceText.waitsOnTheUser(agent: agentName)
         }
         let sentAt = Date()
         view.sendText(message, scripted: true)
         guard pressReturn else {
             return "Typed into \(agentName)'s input box and not sent. The user can change it and send it with Return. If you told the user what you were doing before this, there is nothing more to say about it now."
         }
+        // An agent whose state can't be read: the text is in, Return is the
+        // user's (`VoiceText.typing`).
+        guard typing == .send else {
+            rewrite(entry, as: "(typed, not sent: Return is the user's) " + message)
+            return VoiceText.typedForTheUser(agent: agentName)
+        }
         try? await Task.sleep(nanoseconds: 200_000_000)
+        // And once more before Return: a prompt that came up in those 0.2 s
+        // would take Return as its first choice.
+        guard manager.typing(session) == .send else {
+            rewrite(entry, as: "(typed, not sent: the agent may be waiting on the user) " + message)
+            return VoiceText.typedPromptCameUp(agent: agentName)
+        }
         guard view.pressReturn(scripted: true) else {
             rewrite(entry, as: "(typed, not sent) " + message)
             return "Typed into \(agentName)'s input box, but the terminal closed before Return, so it wasn't sent."
         }
         requestSent = (turn, sentAt)
         return "Sent. \(VoiceText.capitalised(agentName)) has started on it. Its live state is in each <session_state> note, and Wortel tells you when it finishes or needs something. If you told the user what you were doing before this, there is nothing more to say about it now."
-    }
-
-    /// The tool's answer when the session's agent is, or may be, waiting
-    /// on the user (`SessionManager.waitsOnUser`); nil when it may be typed to.
-    private func waitingRefusal(_ session: Session) -> String? {
-        guard manager.waitsOnUser(session) else { return nil }
-        return session.silentAgent != nil
-            ? VoiceText.cantTellIfWaiting(agent: agentName)
-            : VoiceText.waitsOnTheUser(agent: agentName)
     }
 
     /// The record's entry for what was sent, said again as what happened.

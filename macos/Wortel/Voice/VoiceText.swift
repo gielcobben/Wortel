@@ -3831,12 +3831,18 @@ enum VoiceText {
 
     // MARK: Typing into the session
 
-    /// Whether the call may type into the session's agent. Never while it
-    /// waits on the user (a permission prompt, a question with choices):
-    /// text and a Return typed there answer it, and only the person may.
-    /// The system prompt asked the mind not to; this holds whatever it does
-    /// (2026-12-14). Asked before the wait for the terminal and again just
-    /// before the text goes in (`SessionManager.waitsOnUser`).
+    /// What the call may do with the session's agent's input box: type
+    /// and press Return, type and leave Return to the user, or nothing.
+    enum Typing: Equatable {
+        case send, typeOnly, refuse
+    }
+
+    /// Never anything while the agent waits on the user (a permission
+    /// prompt, a question with choices): text and a Return typed there
+    /// answer it, and only the person may. The system prompt asked the mind
+    /// not to; this holds whatever it does (2026-12-14). Asked before the
+    /// wait for the terminal, again just before the text goes in, and again
+    /// just before Return (`SessionManager.typing`).
     ///
     /// Judged by the program's own state, which looking doesn't clear: the
     /// block it reports (OSC 7501, `asksForAction`) and how its last
@@ -3845,24 +3851,35 @@ enum VoiceText {
     /// cleared the moment the session is shown, and in a call it usually
     /// is (the first version of this rule, the same day, let a prompt in
     /// the session in front be answered). The dot still counts when it is
-    /// up. And closed when the state can't be known where it matters: an
-    /// agent that can report and doesn't (`silentAgent`, an old version)
-    /// could be showing a prompt nothing told Wortel of. An agent with no
-    /// reporting at all types as before: there is nothing to read.
-    static func mayType(attention: AttentionKind?, outcome: AttentionKind?,
-                        asksForAction: Bool, silentAgent: Bool) -> Bool {
-        !(asksForAction || outcome == .needsInput || attention == .needsInput || silentAgent)
+    /// up.
+    ///
+    /// And Return only for a program that `reports`: one that doesn't (an
+    /// agent with no reporting, an old version, a reporter's first seconds,
+    /// one started before Wortel launched) could be showing a prompt nothing
+    /// told Wortel of. Its text is typed and Return is the user's (the
+    /// review of 2026-12-14; the version before let such an agent be sent
+    /// to).
+    static func typing(reports: Bool, attention: AttentionKind?, outcome: AttentionKind?,
+                       asksForAction: Bool) -> Typing {
+        if asksForAction || outcome == .needsInput || attention == .needsInput { return .refuse }
+        return reports ? .send : .typeOnly
     }
 
-    /// The tool's answer when `mayType` refuses.
+    /// The tool's answer when `typing` refuses.
     static func waitsOnTheUser(agent: String) -> String {
         "Nothing was typed: \(agent) is waiting on the user, such as a permission prompt or a question, and only the user answers it, on the keyboard. Tell the user it is waiting for them."
     }
 
-    /// The tool's answer when `mayType` refuses an agent that doesn't say
-    /// what it is doing.
-    static func cantTellIfWaiting(agent: String) -> String {
-        "Nothing was typed: this version of \(agent) doesn't say when it is waiting on the user, so a permission prompt there can't be ruled out. Ask the user to type it, or to update \(agent)."
+    /// The tool's answer when the text went in and Return is the user's,
+    /// as `typeOnly` has it.
+    static func typedForTheUser(agent: String) -> String {
+        "Typed into \(agent)'s input box and not sent: Wortel can't tell whether \(agent) is waiting on a prompt, so Return is the user's. Tell the user it is typed and waits for them to press Return."
+    }
+
+    /// The tool's answer when a prompt came up between the text going in
+    /// and Return.
+    static func typedPromptCameUp(agent: String) -> String {
+        "Typed into \(agent)'s input box and not sent: \(agent) may be waiting on the user now, such as a permission prompt, so Return is the user's. Tell the user it is typed, and that \(agent) may be asking them something first."
     }
 
     // MARK: Calling back

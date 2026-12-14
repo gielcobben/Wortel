@@ -3932,29 +3932,35 @@ final class VoiceTextTests: XCTestCase {
     // MARK: - Typing into the session
 
     /// The call never types into an agent that waits on the user: text and a
-    /// Return there would answer a permission prompt for them.
+    /// Return there would answer a permission prompt for them. And it never
+    /// presses Return for an agent whose state it can't read.
     func testNothingIsTypedWhileTheAgentWaitsOnTheUser() {
-        func mayType(attention: AttentionKind? = nil, outcome: AttentionKind? = nil,
-                     asks: Bool = false, silent: Bool = false) -> Bool {
-            VoiceText.mayType(attention: attention, outcome: outcome, asksForAction: asks, silentAgent: silent)
+        func typing(reports: Bool = true, attention: AttentionKind? = nil, outcome: AttentionKind? = nil,
+                    asks: Bool = false) -> VoiceText.Typing {
+            VoiceText.typing(reports: reports, attention: attention, outcome: outcome, asksForAction: asks)
         }
         // A prompt in the session in front: showing it cleared the dot, and
         // the turn's outcome still says it waits.
-        XCTAssertFalse(mayType(attention: nil, outcome: .needsInput))
+        XCTAssertEqual(typing(attention: nil, outcome: .needsInput), .refuse)
         // The block it reports, whatever the dot and the outcome say.
-        XCTAssertFalse(mayType(asks: true))
-        // The dot, when it is up.
-        XCTAssertFalse(mayType(attention: .needsInput))
-        // An agent that can report and doesn't: closed.
-        XCTAssertFalse(mayType(silent: true))
+        XCTAssertEqual(typing(asks: true), .refuse)
+        // The dot, when it is up, reporting or not.
+        XCTAssertEqual(typing(attention: .needsInput), .refuse)
+        XCTAssertEqual(typing(reports: false, attention: .needsInput), .refuse)
         // It resumed work: the outcome was cleared at the busy edge, no block.
-        XCTAssertTrue(mayType())
+        XCTAssertEqual(typing(), .send)
         for kind: AttentionKind in [.failed, .turnDone, .finished] {
-            XCTAssertTrue(mayType(attention: kind, outcome: kind), "\(kind)")
+            XCTAssertEqual(typing(attention: kind, outcome: kind), .send, "\(kind)")
         }
-        for answer in [VoiceText.waitsOnTheUser(agent: "Claude Code"), VoiceText.cantTellIfWaiting(agent: "Codex")] {
-            XCTAssertTrue(answer.hasPrefix("Nothing was typed"))
+        // An agent that doesn't report (none at all, an old version, its
+        // first seconds, started before Wortel): typed, Return the user's.
+        XCTAssertEqual(typing(reports: false), .typeOnly)
+        XCTAssertEqual(typing(reports: false, attention: .turnDone), .typeOnly)
+        for answer in [VoiceText.waitsOnTheUser(agent: "Claude Code"), VoiceText.typedForTheUser(agent: "Codex"),
+                       VoiceText.typedPromptCameUp(agent: "Pi")] {
             XCTAssertFalse(answer.contains("\u{2014}") || answer.contains("\u{2013}"), "no dashes in what the voice is told")
         }
+        XCTAssertTrue(VoiceText.waitsOnTheUser(agent: "Claude Code").hasPrefix("Nothing was typed"))
+        XCTAssertTrue(VoiceText.typedForTheUser(agent: "Codex").contains("Return is the user's"))
     }
 }

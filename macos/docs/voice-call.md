@@ -5113,7 +5113,10 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   it. The transcript looks and watch go on beside it, so a record lost
   (cut, refused, never written) costs a moment and not the answer; each
   answer is taken once, from whichever comes first. The last answer is
-  kept, so a callback armed a moment after it still rings.
+  kept, so a callback armed a moment after it still rings. The hook
+  writes only while a call or a call-back is on (`agent-hooks/listening`,
+  `AgentHooks.listen`, 2026-12-14): an answer written before either
+  comes from the transcript instead.
   Logged as `hooks: an answer written, N background pieces running` and
   `callback: an answer the hook told of`. It rings as for a finished turn when the
   turn ended after the arming (the transcript's `turn_duration` line;

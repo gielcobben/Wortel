@@ -151,7 +151,12 @@ app writes a plugin, `wortel`, into its data folder (`agent-plugin/wortel`:
 into `~/.claude`, and a Claude Code started
 outside Wortel never loads it. The data folder is never moved under a running
 session, which a plugin needs: with its folder gone every turn says "hook
-failed". The script, `sh` with `head` and `mv` only, exits at once without
+failed". The script, `sh` with `head` and `mv` only, exits at once unless
+`agent-hooks/listening` exists, which the app makes while a voice call or a
+call-back is on and removes when neither is, and at launch and at quit
+(`AgentHooks.listeningFlag`, `listen`; a review of 2026-12-14: until then
+every Claude Code in a Wortel shell on macOS 26 wrote its last answer to
+disk at every Stop, call or not). It exits at once too without
 `WORTEL_SESSION_ID` or for a nested `claude -p` (`CLAUDE_CODE_ENTRYPOINT`
 `sdk-cli`, which the voice call's own mind is, its environment also stripped
 of `WORTEL_SESSION_ID`); otherwise it copies at most 1 MB of its input into

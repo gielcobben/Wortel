@@ -196,10 +196,17 @@ final class AgentHooksTests: XCTestCase {
             return (process.terminationStatus, stdout.fileHandleForReading.readDataToEndOfFile())
         }
         let mine = ["WORTEL_SESSION_ID": session.uuidString, "CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_PID": "4242"]
+        // No call and no call-back on: nothing written.
         var result = try run(mine)
         XCTAssertEqual(result.status, 0)
         XCTAssertTrue(result.output.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: records.path), [])
+        AgentHooks.listen(true, records: records)
+        result = try run(mine)
+        XCTAssertEqual(result.status, 0)
+        XCTAssertTrue(result.output.isEmpty)
         var names = try FileManager.default.contentsOfDirectory(atPath: records.path)
+            .filter { $0 != AgentHooks.listeningFlag }
         XCTAssertEqual(names.count, 1)
         XCTAssertEqual(AgentHooks.parseName(names[0])?.pid, 4242)
         XCTAssertEqual(try Data(contentsOf: records.appendingPathComponent(names[0])), input)
@@ -211,6 +218,7 @@ final class AgentHooksTests: XCTestCase {
         result = try run(mine, feeding: later)
         XCTAssertEqual(result.status, 0)
         names = try FileManager.default.contentsOfDirectory(atPath: records.path)
+            .filter { $0 != AgentHooks.listeningFlag }
         XCTAssertEqual(names.count, 1)
         XCTAssertEqual(try Data(contentsOf: records.appendingPathComponent(names[0])), later)
         result = try run(mine)
@@ -223,7 +231,23 @@ final class AgentHooksTests: XCTestCase {
         result = try run(["CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_PID": "4242"])
         XCTAssertEqual(result.status, 0)
         names = try FileManager.default.contentsOfDirectory(atPath: records.path)
+            .filter { $0 != AgentHooks.listeningFlag }
         XCTAssertEqual(names.count, 1)
+
+        // The call over: the next Stop writes nothing, and the record of
+        // before stays for the inbox to clear.
+        AgentHooks.listen(false, records: records)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: records.appendingPathComponent(AgentHooks.listeningFlag).path))
+        result = try run(mine, feeding: stopInput(message: "Unheard."))
+        XCTAssertEqual(result.status, 0)
+        names = try FileManager.default.contentsOfDirectory(atPath: records.path)
+        XCTAssertEqual(names.count, 1)
+        XCTAssertEqual(try Data(contentsOf: records.appendingPathComponent(names[0])), input)
+
+        // A flag left behind is gone after the next launch's install.
+        AgentHooks.listen(true, records: records)
+        XCTAssertTrue(AgentHooks.install(plugin: dir.appendingPathComponent("plugin"), records: records))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: records.appendingPathComponent(AgentHooks.listeningFlag).path))
 
         // The folder gone: still nothing said, still 0.
         try FileManager.default.removeItem(at: records)

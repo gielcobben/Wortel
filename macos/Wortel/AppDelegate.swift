@@ -134,7 +134,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         let manager = SessionManager(runtime: runtime)
         self.manager = manager
-        if #available(macOS 26.0, *), AgentHooks.installed { AgentHookInbox.shared.start(manager: manager) }
+        if #available(macOS 26.0, *), AgentHooks.installed {
+            AgentHookInbox.shared.start(manager: manager)
+            // The hook writes only while a call or a call-back is on
+            // (`AgentHooks.listeningFlag`).
+            NotificationCenter.default.addObserver(forName: VoiceCallNotice.changed, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    AgentHooks.listen(VoiceCall.current != nil || !VoiceCallback.shared.waiting.isEmpty)
+                }
+            }
+        }
         // The call's mind takes the user's routing from the session's
         // running agent (`VoiceCall.agentRouting`), found by the process scan.
         if #available(macOS 26.0, *) {
@@ -1491,6 +1500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationWillTerminate(_ notification: Notification) {
         manager?.saveNow()
+        if #available(macOS 26.0, *), AgentHooks.installed { AgentHooks.listen(false) }
         TerminalModeRecorder.shared.save()
         // The socket's name is a file, and it outlives the process that made
         // it. The server recovers from a stale one on the next launch, but only

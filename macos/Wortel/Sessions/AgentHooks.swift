@@ -98,18 +98,39 @@ enum AgentHooks {
         # Wortel's Stop hook, written by Wortel: hands Claude Code's input to
         # the app as a file. Prints nothing, always exits 0.
         exec >/dev/null 2>&1
+        d=\(shellQuoted(records))
+        [ -e "$d/\(listeningFlag)" ] || exit 0
         [ -n "$WORTEL_SESSION_ID" ] || exit 0
         [ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0
         case $WORTEL_SESSION_ID in *[!0-9A-Fa-f-]*) exit 0 ;; esac
         case $CLAUDE_PID in '' | *[!0-9]*) exit 0 ;; esac
-        d=\(shellQuoted(records))
-        [ -d "$d" ] || exit 0
         t="$d/.part-$$"
         head -c \(recordLimit) > "$t" || { rm -f "$t"; exit 0; }
         mv -f "$t" "$d/\(recordPrefix)$WORTEL_SESSION_ID-$CLAUDE_PID.json" || rm -f "$t"
         exit 0
 
         """
+    }
+
+    /// The file in the records folder that says a call or a call-back is
+    /// on. Without it the script exits before reading anything, so no
+    /// answer is written while nothing would read it (the review of
+    /// 2026-12-14: until then every Claude Code in a Wortel shell left its
+    /// last answer in `agent-hooks/` at every Stop). Set by `listen`,
+    /// removed at launch.
+    static let listeningFlag = "listening"
+
+    /// Whether the hook writes its records: on while a call or a call-back
+    /// is on (`AppDelegate`, on every `VoiceCallNotice.changed`). Only a
+    /// change touches the disk.
+    static func listen(_ on: Bool, records: URL = recordsFolder) {
+        let flag = records.appendingPathComponent(listeningFlag)
+        let fm = FileManager.default
+        if on {
+            if !fm.fileExists(atPath: flag.path) { fm.createFile(atPath: flag.path, contents: nil) }
+        } else if fm.fileExists(atPath: flag.path) {
+            try? fm.removeItem(at: flag)
+        }
     }
 
     static func shellQuoted(_ text: String) -> String {
@@ -123,6 +144,9 @@ enum AgentHooks {
     @discardableResult
     static func install(plugin: URL = pluginFolder, records: URL = recordsFolder) -> Bool {
         let fm = FileManager.default
+        // No call is on at launch: a flag left by a crash would keep every
+        // hook writing.
+        listen(false, records: records)
         do {
             try fm.createDirectory(at: records, withIntermediateDirectories: true)
             for (path, text) in pluginFiles(records: records.path) {

@@ -1577,7 +1577,7 @@ enum VoiceText {
     static let ownStart: TimeInterval = 0.5
     /// How many of those a switch takes before it fails at once, rather
     /// than build again into the same answer (`switchGivesUp`): the change
-    /// itself, the restart in place, and one new engine.
+    /// itself and two new engines.
     static let ownStopsLimit = 3
 
     /// Whether a change is the engine stopping at its own start: nothing
@@ -1590,10 +1590,14 @@ enum VoiceText {
 
     /// Whether a switch's next try starts the same engine again rather
     /// than build a new one (`VoiceAudio.restart`): only when nothing
-    /// changed, and once a switch, so a restart that doesn't hold is
-    /// followed by a new engine.
-    static func restartsInPlace(same: Bool, restarted: Bool) -> Bool {
-        same && !restarted
+    /// changed, once a switch, so a restart that doesn't hold is followed
+    /// by a new engine, and never when the engine stopped at its own start
+    /// (`ownStops`): a start that didn't hold may have set voice processing
+    /// up on a device still changing under it (a call-back answered on
+    /// Bluetooth headphones, 2026-12-13: restarted in place, its microphone
+    /// was dead for the rest of the call).
+    static func restartsInPlace(same: Bool, restarted: Bool, ownStops: Int) -> Bool {
+        same && !restarted && ownStops == 0
     }
 
     /// Whether a switch fails now: the engine has stopped at its own
@@ -3654,22 +3658,28 @@ enum VoiceText {
         case hangUp
     }
 
-    /// The tones' loudest sample, about -18 dBFS: well under the voice,
-    /// which comes near full scale, and under the ring's `ringPeak`.
-    static let callTonePeak: Float = 0.125
+    /// The tones' loudest sample, about -14 dBFS: under the voice, which
+    /// comes near full scale, and under the ring's `ringPeak`. Until
+    /// 2026-12-13 it was 0.125 and the whole 0.29 s, and on Bluetooth
+    /// headphones the owner never heard the ready tone (below, `readyTone`).
+    static let callTonePeak: Float = 0.2
     /// Each note's length, and where the second one starts: the whole is
-    /// `callToneLength`, 0.29 s.
-    static let callToneNote: TimeInterval = 0.16
-    static let callToneSecond: TimeInterval = 0.13
-    static let callToneAttack: TimeInterval = 0.012
-    static let callToneRelease: TimeInterval = 0.06
+    /// `callToneLength`, 0.52 s. The first note's release is the overlap,
+    /// so the second takes over from it.
+    static let callToneNote: TimeInterval = 0.32
+    static let callToneSecond: TimeInterval = 0.2
+    static let callToneAttack: TimeInterval = 0.015
+    static let callToneRelease: TimeInterval = 0.12
+    /// How much of a note holds after its strike fades: a little sustain.
+    static let callToneSustain = 0.55
     static var callToneLength: TimeInterval { callToneSecond + callToneNote }
 
     /// A tone's mono samples at `rate`: G5 then C6 rising, C6 then G5
-    /// falling, each a sine with a little of its octave, a soft attack
-    /// (`callToneAttack`), a decay, and a raised-cosine release to exactly
-    /// 0 (`callToneRelease`), so neither end clicks. Never above
-    /// `callTonePeak`.
+    /// falling (the hang-up tone shares this, so it is lengthened the same
+    /// way), each a sine with a little of its octave, a soft attack
+    /// (`callToneAttack`), a decay to a sustain (`callToneSustain`), and a
+    /// raised-cosine release to exactly 0 (`callToneRelease`), so neither
+    /// end clicks. Never above `callTonePeak`.
     static func callToneSamples(_ tone: CallTone, rate: Double = 48_000) -> [Float] {
         let low = 783.99, high = 1046.50
         let notes: [(at: Double, hz: Double)] = tone == .ready
@@ -3686,13 +3696,59 @@ enum VoiceText {
                 let attack = min(1, t / callToneAttack)
                 let left = Double(length - i)
                 let tail = left < release ? 0.5 - 0.5 * cos(.pi * left / release) : 1
-                let envelope = attack * exp(-t / 0.12) * tail
+                let envelope = attack * (callToneSustain + (1 - callToneSustain) * exp(-t / 0.08)) * tail
                 let tone = sin(2 * .pi * note.hz * t) + 0.2 * sin(4 * .pi * note.hz * t)
                 samples[start + i] += Float(envelope * tone)
             }
         }
         let scale = callTonePeak / max(samples.map(abs).max() ?? 1, .ulpOfOne)
         return samples.map { $0 * scale }
+    }
+
+    /// What the ready tone does now (`VoiceCall.readyTone`, asked every
+    /// 20 ms from the call's start): play, wait, or give up its one chance.
+    enum ReadyToneStep: Equatable {
+        case play, wait
+        case skip(ReadyToneSkip)
+    }
+    enum ReadyToneSkip: String, Equatable {
+        /// A call Wortel rang or that opens with what happened: it opens
+        /// speaking, which says the same.
+        case opensSpeaking = "the call opens speaking"
+        /// Not listening any more (a turn, an update, the end).
+        case notListening = "the call was no longer listening"
+        /// Nothing ready within `readyToneWaitsFor` of the engine's last
+        /// start.
+        case tooLate = "nothing ready in time"
+    }
+    /// How long the ready tone may wait, from the engine's latest start:
+    /// a switch's new engine starts it again.
+    static let readyToneWaitsFor: TimeInterval = 2
+    /// On Bluetooth, how much sound must have gone out before the tone:
+    /// headphones moved to their call profile as the microphone opens drop
+    /// the first moments of what they are sent (the owner heard no ready
+    /// tone on them all day, 2026-12-13). Not measured: the time the
+    /// output has rendered is the nearest signal there is, the half second
+    /// a reading of how long the move takes.
+    static let readyToneBluetoothAfter: TimeInterval = 0.5
+
+    /// Whether the ready tone plays now. Only once the call can hear the
+    /// user: listening, the microphone heard on the engine that runs now,
+    /// no switch under way (`switching` covers a failed start's retry too:
+    /// it is one: the tone waits it out, then times its limit from the
+    /// switch's engine); on Bluetooth only once `readyToneBluetoothAfter` of
+    /// output has rendered. `sinceStart`: since the engine's latest start;
+    /// nil before one.
+    static func readyTone(opensSpeaking: Bool, listening: Bool, switching: Bool, microphoneHeard: Bool,
+                          bluetooth: Bool, outputRendered: TimeInterval, sinceStart: TimeInterval?) -> ReadyToneStep {
+        if opensSpeaking { return .skip(.opensSpeaking) }
+        if !listening { return .skip(.notListening) }
+        // A switch has limits of its own, and ends the call at them.
+        if switching { return .wait }
+        if let sinceStart, sinceStart >= readyToneWaitsFor { return .skip(.tooLate) }
+        guard sinceStart != nil, microphoneHeard else { return .wait }
+        if bluetooth, outputRendered < readyToneBluetoothAfter { return .wait }
+        return .play
     }
 
     /// 16-bit mono PCM samples as a WAV file, for `AVAudioPlayer(data:)`.

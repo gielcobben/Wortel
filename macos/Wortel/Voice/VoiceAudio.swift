@@ -112,8 +112,17 @@ final class VoiceAudio {
     /// When the engine last started, and the devices and formats it was
     /// built on: a change notification that comes soon after a start with
     /// nothing changed is the engine answering its own start (`changed`).
-    private var startedAt: Date?
+    private(set) var startedAt: Date?
     private var shape: Shape?
+    /// The microphone's buffer count and the output's render time when the
+    /// engine last started: what has come and gone out since, on this
+    /// engine (`microphoneHeardSinceStart`, `outputRendered`).
+    private var heardAtStart = 0
+    private var renderedFrom: AVAudioFramePosition?
+    /// New engines asked for this call because the engine's output rate
+    /// wasn't the device's (`checkFormats`): at most `stalesRebuiltLimit`.
+    private var stalesRebuilt = 0
+    static let stalesRebuiltLimit = 1
 
     /// The default devices and the engine's formats, as a change is judged
     /// by: the same on both sides means nothing a rebuild is for changed
@@ -126,9 +135,125 @@ final class VoiceAudio {
         let formats: String
     }
 
-    func start() throws {
+    /// The call's audio on: once the sound before it has let go
+    /// (`waitForLetGo`), without holding main meanwhile, then built. A call
+    /// ended during the wait builds nothing (`stop` cleared `isStarted`).
+    @MainActor
+    func start() async throws {
         isStarted = true
+        stalesRebuilt = 0
+        await Self.waitForLetGo()
+        guard isStarted else { return }
         try build()
+    }
+
+    // MARK: Whether sound goes out (the ready tone)
+
+    /// The engine that runs now has handed over a microphone buffer.
+    var microphoneHeardSinceStart: Bool { micBuffers.withLock { $0 } > heardAtStart }
+
+    /// How much the engine's output has rendered, in seconds, since it was
+    /// first asked after the engine's latest start: sound going out to the
+    /// device, silence or not, which a device whose output stalls doesn't
+    /// count. Nil when the engine doesn't say (no render time yet, or not
+    /// running). Main thread, asked every 20 ms by the ready tone.
+    var outputRendered: TimeInterval? {
+        guard engine.isRunning, let time = engine.outputNode.lastRenderTime, time.isSampleTimeValid,
+              time.sampleRate > 0 else { return nil }
+        let from = renderedFrom ?? time.sampleTime
+        renderedFrom = from
+        return Double(time.sampleTime - from) / time.sampleRate
+    }
+
+    /// Whether the default output device is Bluetooth headphones or a
+    /// speaker on Bluetooth.
+    static var outputIsBluetooth: Bool {
+        transport(of: defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)) == "Bluetooth"
+    }
+
+    // MARK: The sound before the call
+
+    /// The last of this process's own sound before a call: the ring
+    /// stopped, a call's engine let go, a hang-up tone played. What and
+    /// when, for the next call's start (`waitForLetGo`). Main thread.
+    nonisolated(unsafe) private static var soundBefore: (what: String, at: Date)?
+    /// How long after that sound a call's audio may wait for it to let go.
+    /// Not measured: the log says how long each wait took.
+    static let letGoLimit: TimeInterval = 2
+    /// How long the output's rate must hold before a call starts after
+    /// another sound: headphones moving between their music and call
+    /// profiles change it. Not measured either.
+    static let rateHolds: TimeInterval = 0.25
+
+    /// A sound of this process's own stopped or played (`what`, fixed
+    /// words): the next call's audio waits for it to let go.
+    static func soundPlayed(_ what: String) {
+        soundBefore = (what, Date())
+    }
+
+    /// A call's voice processing starts only once the sound before it has
+    /// let go of the devices: this process running neither the default
+    /// output nor the default input (`kAudioDevicePropertyDeviceIsRunning`),
+    /// and the output's nominal rate unchanged for `rateHolds`, or
+    /// `letGoLimit` after that sound, whichever is first. On 2026-12-13,
+    /// on Bluetooth headphones, a call-back answered from the ring and
+    /// another started by End & Answer a second after the last call's
+    /// engine was let go both started while the headphones were still
+    /// moving between profiles: the system's start errors, a timeout
+    /// waiting for streams, a voice-processing unit built at 48 kHz on a
+    /// device at 24 kHz, a robot voice, and a microphone that heard
+    /// nothing for the rest of the call. Polled every 10 ms without
+    /// holding main.
+    @MainActor
+    private static func waitForLetGo() async {
+        guard let before = soundBefore else { return }
+        soundBefore = nil
+        guard Date().timeIntervalSince(before.at) < letGoLimit else { return }
+        let began = Date()
+        var rate = nominalRate(defaultDevice(kAudioHardwarePropertyDefaultOutputDevice))
+        var rateSince = Date()
+        var rateMoves = 0
+        var running = true
+        while Date().timeIntervalSince(before.at) < letGoLimit {
+            let output = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
+            let input = defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
+            running = deviceRunsHere(output) == true || deviceRunsHere(input) == true
+            let now = nominalRate(output)
+            if now != rate {
+                rate = now
+                rateSince = Date()
+                rateMoves += 1
+            }
+            if !running, Date().timeIntervalSince(rateSince) >= rateHolds { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        let waited = Int(Date().timeIntervalSince(began) * 1000)
+        let since = Int(Date().timeIntervalSince(before.at) * 1000)
+        let how = running ? "the devices still ran" : Date().timeIntervalSince(rateSince) < rateHolds ? "the rate still moving" : "let go"
+        log.notice("audio: the sound before the call (\(before.what, privacy: .public)) \(how, privacy: .public), waited \(waited, privacy: .public) ms, \(since, privacy: .public) ms after it, the output's rate moved \(rateMoves, privacy: .public) times, now \(Int(rate), privacy: .public) Hz")
+    }
+
+    /// Whether this process runs `device`'s audio now; nil when it can't be
+    /// read.
+    private static func deviceRunsHere(_ device: AudioObjectID) -> Bool? {
+        guard device != kAudioObjectUnknown else { return nil }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceIsRunning,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var running: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr else { return nil }
+        return running != 0
+    }
+
+    /// Whether the default input device runs in this process, as a word
+    /// for the log: what a voice-processing engine whose microphone works
+    /// runs, as far as is known (not yet measured on a dead one).
+    private static func inputRunsWord() -> String {
+        switch deviceRunsHere(defaultDevice(kAudioHardwarePropertyDefaultInputDevice)) {
+        case true?: "yes"
+        case false?: "no"
+        case nil: "unknown"
+        }
     }
 
     /// The engine as the call needs it: voice processing on, the speakers
@@ -204,11 +329,49 @@ final class VoiceAudio {
             self.onMicBuffer?(mono, UnsafeBufferPointer(rebasing: self.windowLevels[0..<count]))
         }
         engine.prepare()
+        let starting = Date()
+        heardAtStart = micBuffers.withLock { $0 }
+        renderedFrom = nil
         try engine.start()
         startedAt = Date()
         formats = Formats(input: format, output: engine.outputNode.outputFormat(forBus: 0))
         shape = currentShape()
-        logInput(input)
+        logInput(input, startTook: startedAt!.timeIntervalSince(starting))
+        checkFormats()
+    }
+
+    /// The engine's output rate against the output device's nominal rate,
+    /// after each start: the output node's format is the hardware's, so
+    /// they differ only when the engine was set up on the device as it was
+    /// before it moved (2026-12-13: the system's "stream formats are
+    /// invalid", the engine at 48 kHz on headphones at 24 kHz, a robot
+    /// voice and a dead microphone). On Bluetooth that is answered with a
+    /// new engine, read fresh, once a call (`stalesRebuiltLimit`), as a
+    /// change of device is; elsewhere, and past the limit, only logged.
+    /// Never ends a call by itself. Its line: `audio: the engine's output
+    /// at R Hz, the device at R Hz, ...`.
+    private func checkFormats() {
+        let output = Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
+        let device = Self.nominalRate(output)
+        let engineRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
+        guard device > 0, engineRate > 0, engineRate != device else { return }
+        let acts = Self.transport(of: output) == "Bluetooth" && stalesRebuilt < Self.stalesRebuiltLimit
+        Self.log.notice("audio: the engine's output at \(Int(engineRate), privacy: .public) Hz, the device at \(Int(device), privacy: .public) Hz, \(acts ? "building a new engine" : "carrying on", privacy: .public)")
+        guard acts else { return }
+        stalesRebuilt += 1
+        let build = builds
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.builds == build else { return }
+            self.changed("the engine's formats not the device's", fromCheck: true)
+        }
+    }
+
+    /// Whether the engine's output rate is the output device's: a restart
+    /// in place keeps the engine's formats, so only then is one tried.
+    private func outputMatchesDevice() -> Bool {
+        let device = Self.nominalRate(Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice))
+        let engineRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
+        return device <= 0 || engineRate <= 0 || device == engineRate
     }
 
     /// The default devices, their rates, and the engine's formats now.
@@ -247,11 +410,14 @@ final class VoiceAudio {
     /// isolation, wide spectrum) and the one asked for, and what kind of
     /// device the input is, as a fixed word, never its name. Measured to
     /// choose the gate's levels from calls (2026-12-12); nothing is set.
-    private func logInput(_ input: AVAudioInputNode) {
+    /// Since 2026-12-13 also how long the engine's start took, its formats,
+    /// and whether the input device runs: a start that struggled is what a
+    /// dead microphone followed.
+    private func logInput(_ input: AVAudioInputNode, startTook: TimeInterval) {
         let gain = input.isVoiceProcessingAGCEnabled ? "on" : "off"
         let active = Self.word(AVCaptureDevice.activeMicrophoneMode)
         let preferred = Self.word(AVCaptureDevice.preferredMicrophoneMode)
-        Self.log.notice("audio: input gain control \(gain, privacy: .public), microphone mode \(active, privacy: .public) (preferred \(preferred, privacy: .public)), device \(Self.inputTransport(), privacy: .public)")
+        Self.log.notice("audio: input gain control \(gain, privacy: .public), microphone mode \(active, privacy: .public) (preferred \(preferred, privacy: .public)), device \(Self.inputTransport(), privacy: .public), started in \(Int(startTook * 1000), privacy: .public) ms, \(self.formats.description, privacy: .public), input running \(Self.inputRunsWord(), privacy: .public)")
     }
 
     private static func word(_ mode: AVCaptureDevice.MicrophoneMode) -> String {
@@ -265,16 +431,17 @@ final class VoiceAudio {
 
     /// The default input device's transport, as one fixed word.
     private static func inputTransport() -> String {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+        transport(of: defaultDevice(kAudioHardwarePropertyDefaultInputDevice))
+    }
+
+    /// A device's transport, as one fixed word.
+    private static func transport(of device: AudioObjectID) -> String {
+        guard device != kAudioObjectUnknown else { return "unknown" }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
-        var device = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
-              device != kAudioObjectUnknown else { return "unknown" }
-        address.mSelector = kAudioDevicePropertyTransportType
         var transport: UInt32 = 0
-        size = UInt32(MemoryLayout<UInt32>.size)
+        var size = UInt32(MemoryLayout<UInt32>.size)
         guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &transport) == noErr else { return "unknown" }
         switch transport {
         case kAudioDeviceTransportTypeBuiltIn: return "built-in"
@@ -339,6 +506,7 @@ final class VoiceAudio {
         startedAt = nil
         shape = nil
         if Self.voiceProcessing === self { Self.voiceProcessing = nil }
+        Self.soundPlayed("the last call")
     }
 
     // MARK: A change of device. Main thread.
@@ -502,14 +670,17 @@ final class VoiceAudio {
     /// is cut at once (`cut`), and it is built again once the changes have
     /// settled (`settle`). Later changes in the same switch start the wait
     /// again and forget earlier failures: the device has moved on since.
-    private func changed(_ why: String) {
+    /// `fromCheck`: asked by `checkFormats`, not the engine: never counted
+    /// as the engine stopping at its start, so it can't bring a switch
+    /// nearer to giving up.
+    private func changed(_ why: String, fromCheck: Bool = false) {
         guard isStarted else { return }
         switchWork?.cancel()
         // Read before anything is cut: the devices and formats now against
         // those the engine was built on, and how long it had run.
         let same = shape.map { currentShape() == $0 } ?? false
         let ran = startedAt.map { Date().timeIntervalSince($0) }
-        let own = VoiceText.ownStop(same: same, ranFor: ran)
+        let own = !fromCheck && VoiceText.ownStop(same: same, ranFor: ran)
         let how = (same ? ", the same devices and formats" : "")
             + (own ? ", \(Int((ran ?? 0) * 1000)) ms after the engine started" : "")
         let settle: TimeInterval
@@ -586,7 +757,8 @@ final class VoiceAudio {
         // Nothing a new engine is for changed: the same one started again,
         // once a switch, without the second of setting up voice processing
         // (`restart`). Anything else, or that failing, builds a new one.
-        let inPlace = VoiceText.restartsInPlace(same: current.same, restarted: current.restarted)
+        let inPlace = VoiceText.restartsInPlace(same: current.same && outputMatchesDevice(), restarted: current.restarted,
+                                                ownStops: current.ownStops)
         current.restarted = current.restarted || inPlace
         current.restarting = inPlace
         switching = current
@@ -666,20 +838,32 @@ final class VoiceAudio {
     /// on, and the voice once the device has been quiet long enough
     /// (`waitForQuiet`). A try that started but whose microphone stays
     /// silent has failed.
+    ///
+    /// A buffer can come from a voice-processing unit whose microphone is
+    /// dead (2026-12-13: silence at -82 dBFS for the rest of the call). An
+    /// engine restarted in place is taken back only once the input device
+    /// runs here too; until then, or when it never does, a new engine is
+    /// built, which costs a second and a half and never ends the call. A
+    /// new engine's buffers are taken as they are, the input's running
+    /// logged beside them: a quiet room is never a failure.
     private func waitForMicrophone(after heard: Int, since started: Date) {
         guard var current = switching else { return }
-        if micBuffers.withLock({ $0 }) > heard {
+        let inputRuns = Self.inputRunsWord()
+        if micBuffers.withLock({ $0 }) > heard, !current.restarting || inputRuns != "no" {
             current.microphoneBack = true
             switching = current
             let took = Int(Date().timeIntervalSince(current.began) * 1000)
-            VoiceAudio.log.notice("audio: the microphone is back \(took, privacy: .public) ms after the change (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)\(current.restarting ? ", in place" : "", privacy: .public)), listening")
+            VoiceAudio.log.notice("audio: the microphone is back \(took, privacy: .public) ms after the change (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)\(current.restarting ? ", in place" : "", privacy: .public), input running \(inputRuns, privacy: .public)), listening")
             onSwitch?(.microphoneBack)
             return waitForQuiet()
         }
         let limit = current.restarting ? Self.microphoneWithinRestart
             : engine.isRunning ? Self.microphoneWithinRunning : Self.microphoneWithin
         guard Date().timeIntervalSince(started) < limit else {
-            if current.restarting { return restartFailed("no microphone audio \(Int(limit * 1000)) ms after the start") }
+            if current.restarting {
+                let why = micBuffers.withLock({ $0 }) > heard ? "the input device not running" : "no microphone audio"
+                return restartFailed("\(why) \(Int(limit * 1000)) ms after the start")
+            }
             cut()
             return failed("no microphone audio \(Int(limit * 1000)) ms after the start")
         }

@@ -5577,3 +5577,34 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   acting on it stopped muted replies and disarmed call-backs in review.
   The owner chooses its behaviour from real numbers. `macos/docs/voice-call.md`,
   "The core decides the quiet".
+- **2026-12-13. A call's audio starts only once this process's sound
+  before it has let go, and an engine that stopped at its own start, or
+  whose output rate isn't the device's, gets a new engine.** Two calls on
+  Bluetooth headphones (a call-back answered from the ring, and End &
+  Answer a second after the last call) started voice processing while the
+  headphones were moving between profiles: a struggled start, an engine
+  at 48 kHz on a device at 24 kHz, a robot voice, a microphone handing
+  over silence that counted as "the microphone is back". Now the ring, a
+  call's engine and the hang-up tone mark their end, and the next start
+  waits (at most 2 s, without holding main) until this process runs
+  neither device and the output's rate has held 0.25 s; End & Answer
+  plays no hang-up tone; a restart in place needs a start that held,
+  matching formats and its input running; on Bluetooth a mismatch of the
+  engine's and the device's rate gets one new engine a call; a closing
+  card goes at once when another opens. No level check: the recordings
+  show none tells a quiet room from a dead microphone. The engine's start
+  itself still holds main (1.6 s a call, 6.2 s that one): its own change.
+  Not proven without a real call on the headphones.
+  `macos/docs/voice-call.md`, "A call opened on Bluetooth headphones
+  right after other sound".
+- **2026-12-13. The ready tone waits until the call can hear, and on
+  Bluetooth until sound has gone out, and is about half a second.** It
+  played on every call that day and was never heard on Bluetooth
+  headphones, read as their move to the call profile swallowing a 0.29 s
+  tone. Now it plays only while the call listens with no switch under
+  way and the running engine's microphone heard, on Bluetooth after 0.5
+  s of rendered output (the nearest signal there is; the half second is
+  not measured), within 2 s of the engine's latest start, once a call;
+  and it is 0.52 s at peak 0.2 with a little sustain, the hang-up tone
+  lengthened with it as it shares the code. `macos/docs/voice-call.md`,
+  "Two tones".

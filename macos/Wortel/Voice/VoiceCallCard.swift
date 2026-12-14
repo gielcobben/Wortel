@@ -50,6 +50,11 @@ final class VoiceCallCard {
     static var onScreen: VoiceCallCard? { slot.shown }
     /// `card` if it is still the one on screen (`VoiceCardSlot.stillShown`).
     static func stillShown(_ card: VoiceCallCard?) -> VoiceCallCard? { slot.stillShown(card) }
+    /// Cards closed and still on screen for their closing animation: gone
+    /// at once when another opens (`open`), so End & Answer never shows two
+    /// (2026-12-13: the old card stayed up under the new one while the new
+    /// call's engine started, which holds main).
+    private static var closing: [NSPanel] = []
     private var host: CardHostingView?
     private var panel: NSPanel?
     private var dragFrom: (mouse: NSPoint, origin: NSPoint)?
@@ -176,6 +181,11 @@ final class VoiceCallCard {
         panel.setFrameTopLeftPoint(taken.map { Self.topLeft(taking: $0, size: size) }
                                    ?? Self.startingTopLeft(size: size, screen: screen))
         placed = Self.place(of: restingCard(panel), on: panel.screen)
+        for old in Self.closing {
+            old.orderOut(nil)
+            old.contentView = nil
+        }
+        Self.closing = []
         panel.orderFrontRegardless()
         model.shown = true
         let ticker = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
@@ -1258,9 +1268,11 @@ final class VoiceCallCard {
         let panel = self.panel
         self.panel = nil
         self.host = nil
+        if let panel { Self.closing.append(panel) }
         DispatchQueue.main.asyncAfter(deadline: .now() + Motion.closing + 0.05) {
             panel?.orderOut(nil)
             panel?.contentView = nil
+            Self.closing.removeAll { $0 === panel }
         }
     }
 }

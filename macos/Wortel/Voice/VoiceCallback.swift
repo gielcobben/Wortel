@@ -572,8 +572,14 @@ final class VoiceCallback {
         attention = nil
         ringTimer?.invalidate()
         ringTimer = nil
-        player?.stop()
-        player = nil
+        // Stopped and let go here, before the answered call's audio starts,
+        // which waits for its sound to let go of the speakers
+        // (`VoiceAudio.waitForLetGo`).
+        if let player {
+            player.stop()
+            self.player = nil
+            VoiceAudio.soundPlayed("the ring")
+        }
     }
 
     private func playRing() {

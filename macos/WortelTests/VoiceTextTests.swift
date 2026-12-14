@@ -697,9 +697,10 @@ final class VoiceTextTests: XCTestCase {
 
     /// The loop of 2026-12-12 (23:55): each engine stopped 50 to 110 ms into
     /// its start with nothing changed. The first of those is answered by
-    /// starting the same engine again, the second by a new engine, the
-    /// third ends the switch, where it used to rebuild until 10 s ran out.
-    func testAnEngineStoppingAtItsOwnStartIsRestartedOnceRebuiltOnceThenGivenUp() {
+    /// a new engine, the second by another, the third ends the switch,
+    /// where it used to rebuild until 10 s ran out. Never the same engine
+    /// started again (2026-12-13).
+    func testAnEngineStoppingAtItsOwnStartIsRebuiltTwiceThenGivenUp() {
         XCTAssertTrue(VoiceText.ownStop(same: true, ranFor: 0.110))
         XCTAssertTrue(VoiceText.ownStop(same: true, ranFor: 0.150))
         // A real change, or one long after the start, is not its own.
@@ -707,10 +708,16 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.ownStop(same: true, ranFor: 15.3))
         XCTAssertFalse(VoiceText.ownStop(same: true, ranFor: nil))
 
-        XCTAssertTrue(VoiceText.restartsInPlace(same: true, restarted: false))
-        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: true))
+        // Nothing changed, the engine had run: the same one again, once.
+        XCTAssertTrue(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 0))
+        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: true, ownStops: 0))
         // Headphones plugged in: a new engine, as before.
-        XCTAssertFalse(VoiceText.restartsInPlace(same: false, restarted: false))
+        XCTAssertFalse(VoiceText.restartsInPlace(same: false, restarted: false, ownStops: 0))
+        // The call-back answered on Bluetooth headphones (2026-12-13): the
+        // engine stopped 141 ms after a start that had struggled, nothing
+        // changed by ids and formats. A new engine, never the same again.
+        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 1))
+        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 2))
 
         XCTAssertFalse(VoiceText.switchGivesUp(ownStops: 1))
         XCTAssertFalse(VoiceText.switchGivesUp(ownStops: 2))
@@ -3036,18 +3043,20 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.ringsFor.truncatingRemainder(dividingBy: VoiceText.ringCycle), 0)
     }
 
-    /// The call's two tones (2026-12-13): short, soft, never clipped, from
-    /// silence to silence, the first rising and the second falling.
-    func testTheCallTonesAreShortSoftAndEndInSilence() {
+    /// The call's two tones (2026-12-13): about half a second (0.29 s and
+    /// -18 dBFS went unheard on Bluetooth headphones), under the ring,
+    /// never clipped, from silence to silence, the first rising and the
+    /// second falling.
+    func testTheCallTonesAreHalfASecondUnderTheRingAndEndInSilence() {
         for rate in [16_000.0, 44_100.0, 48_000.0] {
             for tone in [VoiceText.CallTone.ready, .hangUp] {
                 let samples = VoiceText.callToneSamples(tone, rate: rate)
                 XCTAssertEqual(Double(samples.count) / rate, VoiceText.callToneLength, accuracy: 1 / rate)
-                XCTAssertLessThan(VoiceText.callToneLength, 0.5)
+                XCTAssertEqual(VoiceText.callToneLength, 0.52, accuracy: 0.001)
                 let peak = samples.map(abs).max() ?? 0
                 XCTAssertEqual(peak, VoiceText.callTonePeak, accuracy: 0.0001)
-                // Quieter than the voice and the ring: about -18 dBFS.
-                XCTAssertLessThan(20 * log10(peak), -17)
+                // Quieter than the voice and the ring: about -14 dBFS.
+                XCTAssertEqual(20 * log10(peak), -14, accuracy: 0.1)
                 XCTAssertLessThan(VoiceText.callTonePeak, VoiceText.ringPeak)
                 XCTAssertFalse(samples.contains { !$0.isFinite || abs($0) >= 1 })
                 // From silence and back to it: no click at either end.
@@ -3067,10 +3076,43 @@ final class VoiceTextTests: XCTestCase {
             return Double(crossings) / 0.1
         }
         XCTAssertEqual(firstNoteHz(.ready), 784, accuracy: 30)
+        // A little sustain: the first note, just before the second comes,
+        // still at a good part of its strike.
+        let ready = VoiceText.callToneSamples(.ready, rate: 48_000)
+        let strike = ready.prefix(Int(0.03 * 48_000)).map(abs).max() ?? 0
+        let held = ready[Int(0.15 * 48_000)..<Int(0.17 * 48_000)].map(abs).max() ?? 0
+        XCTAssertGreaterThan(held, strike * 0.4)
         XCTAssertEqual(firstNoteHz(.hangUp), 1046.5, accuracy: 30)
         // As a wave for the hang-up's player, 16-bit and unclipped.
         let wave = VoiceText.wav(VoiceText.callToneSamples(.hangUp, rate: 44_100))
         XCTAssertEqual(wave.count, 44 + 2 * VoiceText.callToneSamples(.hangUp, rate: 44_100).count)
+    }
+
+    /// The ready tone plays only once the call can hear the user, later on
+    /// Bluetooth, once (2026-12-13).
+    func testTheReadyTonePlaysOnlyWhenTheCallCanHear() {
+        func step(opensSpeaking: Bool = false, listening: Bool = true, switching: Bool = false, heard: Bool = true,
+                  bluetooth: Bool = false, rendered: TimeInterval = 0.2, since: TimeInterval? = 0.2) -> VoiceText.ReadyToneStep {
+            VoiceText.readyTone(opensSpeaking: opensSpeaking, listening: listening, switching: switching, microphoneHeard: heard,
+                                bluetooth: bluetooth, outputRendered: rendered, sinceStart: since)
+        }
+        // Built-in or wired: as soon as the microphone is heard.
+        XCTAssertEqual(step(), .play)
+        XCTAssertEqual(step(heard: false), .wait)
+        XCTAssertEqual(step(since: nil), .wait)
+        // Bluetooth: once half a second has gone out.
+        XCTAssertEqual(step(bluetooth: true, rendered: 0.3), .wait)
+        XCTAssertEqual(step(bluetooth: true, rendered: 0.5, since: 0.6), .play)
+        // Never during a switch (a failed start's retry is one); after it,
+        // timed from its engine.
+        XCTAssertEqual(step(switching: true), .wait)
+        XCTAssertEqual(step(switching: true, since: 5), .wait)
+        // A limit from the engine's latest start.
+        XCTAssertEqual(step(heard: false, since: 2), .skip(.tooLate))
+        XCTAssertEqual(step(bluetooth: true, rendered: 0.1, since: 2.1), .skip(.tooLate))
+        // A call that opens speaking, or no longer listens: never.
+        XCTAssertEqual(step(opensSpeaking: true), .skip(.opensSpeaking))
+        XCTAssertEqual(step(listening: false), .skip(.notListening))
     }
 
     func testTheRingIsAPlayableWave() {

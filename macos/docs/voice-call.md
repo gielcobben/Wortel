@@ -1664,6 +1664,47 @@ says the same at once, and the tone would only put the voice later. A
 call carried on within the half hour of the last (the kept mind) is a
 new call with a new microphone, and plays it.
 
+**Never heard on Bluetooth headphones, so later and longer
+(2026-12-13).** The log said the ready tone played on every call that
+day, 107 to 113 ms after the microphone started, and the owner, on
+Bluetooth headphones, heard none of them. Read, not measured: headphones
+move to their call profile as the microphone opens and drop the first
+moments of what they are sent, and 0.29 s at -18 dBFS fitted inside
+that. Now (owner's decision):
+
+- **When.** `VoiceCall.readyTone` asks `VoiceText.readyTone` every 20 ms
+  (tested): it plays only while the call is listening, with no switch
+  under way (a start that failed and is tried again is a switch), and
+  once the engine that runs now has handed over a microphone buffer. On
+  built-in or wired output that is all, as before. On Bluetooth
+  (`VoiceAudio.outputIsBluetooth`, the default output's transport) it
+  also waits until 0.5 s of output has rendered
+  (`readyToneBluetoothAfter`): the output node's render time, counted
+  from its first reading after the engine's latest start
+  (`VoiceAudio.outputRendered`). That is the nearest signal there is to
+  sound actually going out: macOS has no route-change notification, and
+  none says when headphones have settled on a profile, so the half second
+  is a reading of how long the move takes, not a measurement; where the
+  render time can't be read, the time since the engine started stands in.
+  The limit is 2 s from the engine's latest start (`readyToneWaitsFor`,
+  a switch's engine starts it again); past it, or once the call stops
+  listening, the tone gives up its one chance: `call: the ready tone
+  didn't play, nothing ready in time` or `..., the call was no longer
+  listening`. It played: `call: the ready tone played, N ms after the
+  engine started, Bluetooth`. Still once a call, still never for a call
+  that opens speaking.
+- **What.** About half a second, a bit louder: each note 0.32 s, the
+  second at 0.2 s over the first's 0.12 s release, 0.52 s in all, a 15 ms
+  attack, a strike decaying to a sustain of 0.55, peak 0.2 (about -14
+  dBFS: under the ring's 0.35, and the voice, which comes near full
+  scale; the voice's level in a call isn't measured here). The hang-up
+  tone is the same code falling, so it is lengthened and raised the same
+  way.
+- **Its echo.** The call counts the voice as playing from the tone's
+  first sample to the player's report that its last was played back
+  (`dataPlayedBack`), so the raised gate and the echo rules cover the
+  whole longer tone wherever the device's latency puts it.
+
 The seam for a spoken "Hi", if one is ever wanted, is the tone's
 completion in `VoiceCall.readyTone`: a line of the app's own there
 (`VoiceText.ownLine`, said with `speaker.announce` as the wake's "I'm
@@ -1677,7 +1718,8 @@ static until it has played. Every end of a call whose microphone came on
 "hang up" in words (the mind's `end_call`), the card's button, the menu
 bar, a failure (a change of device given up). Not for a ring declined or
 missed, or a call that failed before its microphone came on: those never
-opened. Wortel quitting ends no call, so it plays nothing.
+opened. Not for End & Answer either (2026-12-13): the next call opens at
+once and would only wait for the tone to let go of the headphones. Wortel quitting ends no call, so it plays nothing.
 
 **The ring.** `VoiceCallback.playRing` already sounds (2026-12-11): two
 soft two-note chimes every 3 s (`VoiceText.ringSamples`, peak 0.35), unless
@@ -1702,7 +1744,10 @@ the start of the audio, not only with a sound they take for a word.
 Whether that happens in a call, where the tone always comes before the
 first word, only calls can say.
 Not checked: the tone in a call, its loudness against a real voice, and
-the echo it leaves on each device.
+the echo it leaves on each device. The longer tone (2026-12-13) is
+checked by the tests only (0.52 s, peak 0.2, silent ends, the sustain,
+when it may play); whether it is heard on Bluetooth headphones, and
+whether its echo stays out of the gate, only a call shows.
 
 ## The speech engine (2026-12-12)
 
@@ -2582,8 +2627,9 @@ is a reading, and Core Audio's side of it isn't logged.
   device or rate) takes the rebuild as before.
 - **The loop can't run on.** A change within 0.5 s of the engine's start
   with nothing changed is the engine answering its own start
-  (`VoiceText.ownStop`). The first is answered with the restart, the
-  second with a new engine, and the third ends the switch at once
+  (`VoiceText.ownStop`). The first and the second are answered with a
+  new engine (never the restart in place, since 2026-12-13, below), and
+  the third ends the switch at once
   (`switchGivesUp`, tested), where it used to build again until 10 s ran
   out. Its line: `audio: the switch failed (the engine stopped at its
   start 3 times, nothing changed, ...)`.
@@ -2599,6 +2645,105 @@ microphone here): that an engine stopped by a change that changed
 nothing starts again in place and hears, how long that takes, and that
 no change comes now when the menu is opened mid-call. The owner's check
 is in the plan.
+
+### A call opened on Bluetooth headphones right after other sound (2026-12-13)
+
+Two calls on AirPods the same evening had a strange, robot-like voice and
+a microphone that heard nothing: a call-back answered from the ring, and
+a call opened by End & Answer a second after the last call's engine was
+let go. Both started voice processing while this process's previous sound
+was still letting go of the headphones (the ring's `AVAudioPlayer`, or the
+last call's engine and its hang-up tone), and both starts struggled
+through the system's own errors (`StartIO` error 35, `-10877`, a timeout
+waiting for streams in the voice-processing aggregate). The first came up
+after 2.5 s, stopped 141 ms later, and was started again in place on the
+same device ids, rates and formats. The second took 6.1 s, through
+"stream formats are invalid": the aggregate built at 48 kHz while the
+headphones had moved to their 24 kHz call profile; the change after it got
+a full new engine, which came up at 48 kHz again. In both, the microphone
+handed over buffers, which was all "the microphone is back" asked, and
+they were silence (about -83 dBFS, the owner's speech 40 dB under its
+usual level). Calls started on the same headphones with nothing playing
+just before started cleanly.
+
+Read, not shown: opening the microphone moves such headphones to their
+call profile, letting go of it moves them back, and a start during either
+move sets voice processing up on a device changing under it. What changed:
+
+- **The sound before a call lets go first** (`VoiceAudio.waitForLetGo`).
+  The ring stopping (`VoiceCallback.stopRing`), a call's engine let go
+  (`letGo`) and the hang-up tone each mark the time
+  (`VoiceAudio.soundPlayed`). A call's audio started within 2 s of that
+  (`letGoLimit`) waits until this process runs neither the default output
+  nor the default input (`kAudioDevicePropertyDeviceIsRunning`) and the
+  output's nominal rate has held for 0.25 s (`rateHolds`), polled every
+  10 ms in an async wait that doesn't hold main. Neither number is
+  measured, and macOS has no signal for headphones having settled on a
+  profile: the rate is the nearest. Its line: `audio: the sound before
+  the call (the ring|the last call|the hang-up tone) let go|the devices
+  still ran|the rate still moving, waited N ms, M ms after it, the
+  output's rate moved K times, now R Hz`.
+- **No hang-up tone on End & Answer**: the next call opens at once, and the
+  tone would be one more sound for it to wait out.
+- **No restart in place after a start that didn't hold.** A change that is
+  the engine stopping at its own start (`ownStop`, within 0.5 s, nothing
+  changed) is answered with a new engine, never the same one started
+  again (`VoiceText.restartsInPlace(ownStops:)`, tested), and so is one
+  whose output rate isn't the device's. The engine is never running when
+  a change notification is handled (every change in the log since
+  2026-12-12 says `engine running: no`), so "not running at the change"
+  can't tell this case apart; the start that didn't hold can.
+- **The engine's formats against the device's, after every start**
+  (`checkFormats`). The output node's format is the hardware's, so its
+  rate differs from the output device's nominal rate only when the engine
+  was set up on the device as it was before it moved. On Bluetooth that
+  gets one new engine a call, read fresh, through the switch a change of
+  device takes (`stalesRebuiltLimit`; not counted as the engine stopping
+  at its start, so it never brings a switch nearer to giving up);
+  elsewhere, and past the one, it is only logged: `audio: the engine's
+  output at R Hz, the device at R Hz, building a new engine|carrying on`.
+  If a healthy Bluetooth call reads a difference too, every call there
+  pays one new engine (about 2 s), and that line says so.
+- **A restart in place is taken back only with its input running.** Its
+  buffers count only once the default input device runs in this process
+  too; one whose buffers come with the input not running is followed by
+  a new engine, as one with no buffers is. Both lines say `input running
+  yes|no|unknown`.
+- **Not by level.** Measured on the 24 recordings kept here (levels only):
+  calls that heard well have stretches of digital silence (-120 dBFS)
+  under voice processing, medians from -48 to -82 dBFS, and one's first
+  1.5 s peaked at -72 dBFS where a dead call's peaked at -70. No level
+  tells a quiet room from a dead microphone, so none is used.
+- **One card on screen.** End & Answer closed the old card with its
+  closing animation, and the new call's engine start, which holds main,
+  froze it on screen under the new card. A card still closing is now
+  ordered out at once when another opens (`VoiceCallCard.closing`).
+- **The start's line says more**: `audio: input gain control ..., device
+  Bluetooth, started in N ms, input R Hz C ch, output R Hz C ch, input
+  running yes|no`.
+
+**Main during the start.** Every call's engine start (voice processing
+set up, the engine started) runs on main: on every call that evening the
+models' "loaded in" lines came 1.6 s after the call began, to the
+millisecond with the engine's line, as they report on main; in the End &
+Answer call it was 6.2 s, and the system's errors in between were logged
+on the main thread. The wait for the sound before no longer holds main;
+the engine's own start still does. Moving it off main would make
+`AVAudioEngine`, touched from main everywhere in `VoiceAudio`, another
+thread's: its own change, not this one.
+
+**Checked**: the build, the suite (the rule's tests), and the levels
+above. **Not checked**, as only a real call on Bluetooth headphones can:
+that the wait prevents the struggled start, how long it takes, whether
+`DeviceIsRunning` reads this process's use through a voice-processing
+aggregate at all, whether a healthy Bluetooth call's engine and device
+rates match, and that a new engine after a start that didn't hold hears.
+The owner's check, with AirPods on: (1) in a call, have another session
+call back, take End & Answer, and say a sentence at once; (2) end it,
+have a session call back, answer the ring on the headphones, and say a
+sentence at once; each time the card should hear it and the voice sound
+as usual, and one card should be on screen; (3) send the `audio:` lines
+of both calls.
 
 ## Any agent in the session, not only Claude Code (2026-12-12)
 

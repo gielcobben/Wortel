@@ -138,35 +138,38 @@ final class VoiceCall {
     /// over. Never again: not at a wake, a recogniser taking over, or a
     /// change of device, which start nothing here.
     private var readyToneDone = false
-    /// How long the ready tone waits for the microphone's first buffer:
-    /// past it the call is listening without one, and says so in the log.
-    static let readyToneWaitsFor: TimeInterval = 1
     /// The hang-up tone's player, kept until it has played: the engine is
     /// gone by then, so it is a plain player on the default output.
     private static var hangUpPlayer: AVAudioPlayer?
 
-    /// The ready tone, once the microphone's first buffer has come: the
-    /// call is really listening. Through the call's own engine and player
+    /// The ready tone, once the call can hear the user (`VoiceText.readyTone`):
+    /// listening, the microphone heard on the engine that runs now, no
+    /// switch under way, and on Bluetooth once half a second of sound has
+    /// gone out. Through the call's own engine and player
     /// (`VoiceAudio.playTone`), and counted as the voice playing while it
     /// does (`voice audible` and `voice quiet` in the events), so the gate
-    /// and the echo rules treat it as they treat the voice. Not for a call
-    /// Wortel rang or that opens with what happened (`incoming`): that
-    /// call opens speaking, which says the same at once, and the tone
-    /// would only start the voice later.
-    private func readyTone(since: Date = Date()) {
+    /// and the echo rules treat it as they treat the voice, to its last
+    /// sample played. Not for a call Wortel rang or that opens with what
+    /// happened (`incoming`): that call opens speaking, which says the
+    /// same at once, and the tone would only start the voice later.
+    private func readyTone() {
         guard !readyToneDone, state != .ended else { return }
-        guard incoming == nil else {
+        let sinceStart = audio.startedAt.map { Date().timeIntervalSince($0) }
+        let bluetooth = VoiceAudio.outputIsBluetooth
+        let step = VoiceText.readyTone(opensSpeaking: incoming != nil, listening: state == .listening,
+                                       switching: audio.isSwitching, microphoneHeard: audio.microphoneHeardSinceStart,
+                                       bluetooth: bluetooth, outputRendered: audio.outputRendered ?? sinceStart ?? 0,
+                                       sinceStart: sinceStart)
+        switch step {
+        case .wait:
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.readyTone() }
+            return
+        case .skip(let why):
             readyToneDone = true
+            if why != .opensSpeaking { VoiceAudio.log.notice("call: the ready tone didn't play, \(why.rawValue, privacy: .public)") }
             return
-        }
-        guard audio.micBuffers.withLock({ $0 }) > 0 else {
-            guard Date().timeIntervalSince(since) < Self.readyToneWaitsFor else {
-                readyToneDone = true
-                VoiceAudio.log.notice("call: no sound from the microphone in a second, the ready tone didn't play")
-                return
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { [weak self] in self?.readyTone(since: since) }
-            return
+        case .play:
+            break
         }
         readyToneDone = true
         let played = audio.playTone(VoiceText.callToneSamples(.ready)) { [weak self] in
@@ -180,8 +183,8 @@ final class VoiceCall {
             return
         }
         listener.setVoiceAudible(true)
-        let after = Int(Date().timeIntervalSince(since) * 1000)
-        VoiceAudio.log.notice("call: the ready tone played, \(after, privacy: .public) ms after the microphone started")
+        let after = Int((sinceStart ?? 0) * 1000)
+        VoiceAudio.log.notice("call: the ready tone played, \(after, privacy: .public) ms after the engine started\(bluetooth ? ", Bluetooth" : "", privacy: .public)")
     }
 
     /// The hang-up tone, once the microphone has closed and the engine is
@@ -198,6 +201,7 @@ final class VoiceCall {
         let player = try? AVAudioPlayer(data: VoiceText.wav(VoiceText.callToneSamples(.hangUp, rate: 44_100)))
         Self.hangUpPlayer = player
         player?.play()
+        VoiceAudio.soundPlayed("the hang-up tone")
     }
 
     /// Text of the reply not yet cut into a piece to speak.
@@ -501,7 +505,7 @@ final class VoiceCall {
         prepared = true
         // Ringing: the rest waits for Answer (`answer`).
         guard state != .ended, state != .ringing else { return }
-        try connect()
+        try await connect()
     }
 
     /// A new mind for this call, started and warming up (`warm`); ended
@@ -521,13 +525,13 @@ final class VoiceCall {
 
     /// The microphone on, and the call begun, without a word: the card says
     /// it listens. Calling back, what happened is said first.
-    private func connect() throws {
+    private func connect() async throws {
         let listener = self.listener
         audio.onMicBuffer = { buffer, levels in listener.hear(buffer, levels: levels) }
         audio.onSwitch = { [weak self] event in self?.audioSwitched(event) }
         // A call's start is when recordings past their time go (`VoiceRecorder`).
         VoiceRecorder.queue.async { VoiceRecorder.sweep() }
-        try audio.start()
+        try await audio.start()
         guard state != .ended else { return audio.stop() }
         if let notReady = modelNotReady {
             panel.status("\(notReady.name) isn\u{2019}t ready yet", detail: "Hearing with \(recogniserKind.inSentence) until it is downloaded, in Settings, Voice.", for: 4)
@@ -562,10 +566,12 @@ final class VoiceCall {
         VoiceCallback.shared.answered(self)
         // Not ready yet: `begin` connects when it is.
         guard prepared else { return }
-        do {
-            try connect()
-        } catch {
-            fail(error.localizedDescription, by: .answerFailed)
+        Task {
+            do {
+                try await connect()
+            } catch {
+                fail(error.localizedDescription, by: .answerFailed)
+            }
         }
     }
 
@@ -603,7 +609,9 @@ final class VoiceCall {
         finishShadow()
         listener.stop(keepingRecording: true)
         audio.stop()
-        hangUpTone()
+        // Not when another call opens at once: the tone would be one more
+        // sound for its start to wait out (`VoiceAudio.waitForLetGo`).
+        if by != .endAndAnswer { hangUpTone() }
         if !keepCard { panel.close() }
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: keepingWaiting ? waiting : nil)

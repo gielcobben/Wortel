@@ -250,7 +250,7 @@ export const HOME = {
   glance: {
     title: 'Everything around the terminal',
     tone: 'Native, made for a day of agents',
-    body: 'Worktrees, a command palette, previews and a browser, sessions that outlive the app, and eight settings. Free, and nothing about your work leaves your Mac.',
+    body: 'Worktrees, a command palette, previews and a browser, sessions that outlive the app, and eight settings. Free, and Wortel sends nothing about your work.',
   },
   questions: {
     title: 'The short answers',
@@ -317,7 +317,7 @@ export const SECTIONS: Section[] = [
     { p: 'The font, the colours, the keys and the scrollback were chosen once. The terminal’s whole configuration is a read-only file inside the app, and there are no themes, no plugins and no dotfile. Font size, and light or dark, are all you can change about the look. A terminal you can spend an afternoon tuning is a terminal you will.' },
     { p: 'Settings `⌘,` has eight rows on two tabs, for what differs per person: what a new session starts with and in which folder, light or dark and which rows top the sidebar, whether the commit box shows, whether a local server opens in your browser, automatic updates, beta updates, and anonymous usage data.' },
     { h: 'What leaves your Mac' },
-    { p: 'Nothing about your work: no session names, paths, commands, file names or repository names. The app reports which of its features are used, anonymously, and Share anonymous usage data in Settings turns that off. It also checks for updates. wortel.sh/privacy lists every event.' },
+    { p: 'Wortel sends nothing about your work: no session names, paths, commands, file names or repository names. A voice call you start goes through your own Claude Code. The app reports which of its features are used, anonymously, and Share anonymous usage data in Settings turns that off. It also checks for updates. wortel.sh/privacy lists every event.' },
   ]),
 ];
 
@@ -1213,7 +1213,7 @@ const FAQ_AUTHORED: (Beta & { q: string; a: string })[] = [
   },
   {
     q: 'Does Wortel collect telemetry?',
-    a: 'It reports which of its features are used, anonymously, and one switch turns that off: Share anonymous usage data in Settings. Nothing about your work is ever sent: no session names, paths, commands, file names or repository names leave your Mac. Wortel also checks for updates. There is no account, and wortel.sh/privacy lists every event.',
+    a: 'It reports which of its features are used, anonymously, and one switch turns that off: Share anonymous usage data in Settings. Wortel never sends anything about your work: no session names, paths, commands, file names or repository names. A voice call you start goes through your own Claude Code, under your account. Wortel also checks for updates. There is no account, and wortel.sh/privacy lists every event.',
   },
 ];
 

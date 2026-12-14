@@ -1,7 +1,7 @@
 ---
 title: Privacy
 description: What Wortel and wortel.sh record, what they never record, and how to turn the app's reporting off.
-updated: 2026-12-05
+updated: 2026-12-14
 nav: Privacy
 order: 10
 ---
@@ -35,7 +35,8 @@ Settings (the Wortel menu, or ⌘,). Both are the same switch.
 
 ### What is never sent
 
-None of this leaves your Mac, ever, whether reporting is on or off:
+Wortel itself never sends any of this anywhere, whether reporting is on or
+off:
 
 - what you type, and anything drawn on your screen
 - the commands you run, and their output
@@ -48,6 +49,10 @@ can report is a single file with no free-form text in it: every value is chosen
 from a fixed set, so there is no field a directory or a session name could be
 put into even by mistake. A terminal sees everything you do, which is exactly
 why the reporting was built this way.
+
+The one time some of it leaves your Mac is a voice call you start, and then it
+is your own Claude Code that sends it, not Wortel: see
+[The voice call](#the-voice-call).
 
 ### What is sent
 
@@ -163,8 +168,19 @@ there. While Wortel is open it also keeps an empty file named `running` in that
 folder, which is how the next launch knows whether it quit normally. Your shell configuration is yours and is never read by Wortel for any
 purpose beyond running your shell.
 
-The other thing the app talks to is the update server, described next, and that
-one the switch above does not cover.
+### The voice call
+
+The voice call is optional, and on macOS 26 and later. Speech is recognised on
+your Mac. What you say, and what the call reads from your agent (its messages,
+the session's name and folder), is sent to Anthropic by your own Claude Code,
+under your account and its terms. If your Claude Code's settings send it
+through another provider or a proxy, the call goes that way too. Wortel sends
+none of it itself and reports nothing about calls. Optional speech models
+download from Hugging Face only when you click Download, with no account of
+yours attached.
+
+The other things the app talks to are the update server, described next, which
+the switch above does not cover, and Hugging Face, only for that Download.
 
 ## The update server
 

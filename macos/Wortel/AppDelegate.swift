@@ -40,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// What every session is still running. Sampled slowly in the background,
     /// and read synchronously by the close sheet.
     private let processes = ProcessMonitor()
+    /// Turns the Stop hook's writing on and off with the call
+    /// (`AgentHooks.listen`), for the app's life.
+    private var hookListening: NSObjectProtocol?
     /// Wortel's item in the menu bar, always there: the waiting sessions,
     /// and Show Wortel for a window that was closed, so hidden.
     private var menuBarItem: MenuBarItem?
@@ -138,7 +141,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             AgentHookInbox.shared.start(manager: manager)
             // The hook writes only while a call or a call-back is on
             // (`AgentHooks.listeningFlag`).
-            NotificationCenter.default.addObserver(forName: VoiceCallNotice.changed, object: nil, queue: .main) { _ in
+            hookListening = NotificationCenter.default.addObserver(forName: VoiceCallNotice.changed, object: nil,
+                                                                   queue: .main) { _ in
                 MainActor.assumeIsolated {
                     AgentHooks.listen(VoiceCall.current != nil || !VoiceCallback.shared.waiting.isEmpty)
                 }

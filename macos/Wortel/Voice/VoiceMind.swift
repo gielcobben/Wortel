@@ -606,12 +606,34 @@ enum VoiceMinds {
     /// Only absolute folders, never a `node_modules` one, and nothing in
     /// the session's folders or repositories (`excluded`,
     /// `VoiceMindEngine.searchPlaces`).
+    /// Where the Codex app keeps a `codex` it doesn't put on PATH, so
+    /// someone with only the app still has a mind: the copy it updates
+    /// itself (`~/.codex/packages/app-server-daemon/releases/<version>-<arch>/bin`,
+    /// newest first), then the one in its bundle, which lags (0.171 in the
+    /// bundle beside 0.177.4 there, checked 2026-12-14). Searched last,
+    /// after any `codex` of the person's own.
+    static func codexAppPlaces(home: String) -> [String] {
+        let releases = "\(home)/.codex/packages/app-server-daemon/releases"
+        let versions = ((try? FileManager.default.contentsOfDirectory(atPath: releases)) ?? [])
+            .filter { !$0.hasPrefix(".") }
+            .sorted { lhs, rhs in
+                let parts = { (name: String) in
+                    (name.split(separator: "-").first ?? "").split(separator: ".").map { Int($0) ?? 0 }
+                }
+                return parts(lhs).lexicographicallyPrecedes(parts(rhs)) == false && parts(lhs) != parts(rhs)
+            }
+        return versions.map { "\(releases)/\($0)/bin" } + [
+            "/Applications/Codex.app/Contents/Resources/codex-cli/bin",
+            "\(home)/Applications/Codex.app/Contents/Resources/codex-cli/bin",
+        ]
+    }
+
     static func locate(_ command: String, excluding excluded: [String]) async -> URL? {
         let home = NSHomeDirectory()
         let fixed = GitService.installDirectories + [
             "\(home)/.claude/local", "\(home)/.bun/bin", "\(home)/.npm-global/bin", "\(home)/.volta/bin",
             "\(home)/.local/share/fnm/aliases/default/bin",
-        ]
+        ] + codexAppPlaces(home: home)
         for place in VoiceMindEngine.searchPlaces(path: ProcessInfo.processInfo.environment["PATH"], fixed: fixed,
                                                   excluding: excluded) {
             let candidate = URL(fileURLWithPath: place).appendingPathComponent(command)

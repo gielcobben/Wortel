@@ -114,6 +114,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         MarkupStore.queue.asyncAfter(deadline: .now() + 5, qos: .utility) {
             MarkupStore.shared.sweep()
         }
+        // A voice call's recordings past their 30 days, on their own queue,
+        // as a call's start sweeps them: a Mac that stops calling still
+        // loses them on time (`VoiceRecorder`).
+        if #available(macOS 26.0, *) {
+            VoiceRecorder.queue.asyncAfter(deadline: .now() + 5, qos: .utility) {
+                VoiceRecorder.sweep()
+            }
+        }
 
         // Claude Code's Stop hook, for the voice call: the plugin is written
         // before any shell is made, so each gets the variable that loads it.

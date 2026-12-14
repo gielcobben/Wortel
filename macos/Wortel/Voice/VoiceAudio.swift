@@ -119,10 +119,6 @@ final class VoiceAudio {
     /// engine (`microphoneHeardSinceStart`, `outputRendered`).
     private var heardAtStart = 0
     private var renderedFrom: AVAudioFramePosition?
-    /// New engines asked for this call because the engine's output rate
-    /// wasn't the device's (`checkFormats`): at most `stalesRebuiltLimit`.
-    private var stalesRebuilt = 0
-    static let stalesRebuiltLimit = 1
 
     /// The default devices and the engine's formats, as a change is judged
     /// by: the same on both sides means nothing a rebuild is for changed
@@ -141,7 +137,6 @@ final class VoiceAudio {
     @MainActor
     func start() async throws {
         isStarted = true
-        stalesRebuilt = 0
         await Self.waitForLetGo()
         guard isStarted else { return }
         try build()
@@ -177,13 +172,10 @@ final class VoiceAudio {
     /// stopped, a call's engine let go, a hang-up tone played. What and
     /// when, for the next call's start (`waitForLetGo`). Main thread.
     nonisolated(unsafe) private static var soundBefore: (what: String, at: Date)?
-    /// How long after that sound a call's audio may wait for it to let go.
-    /// Not measured: the log says how long each wait took.
+    /// How long a call's start waits for that sound to let go, from the
+    /// start of the wait, and how long a mark counts after the sound. Not
+    /// measured: the log says how long each wait took.
     static let letGoLimit: TimeInterval = 2
-    /// How long the output's rate must hold before a call starts after
-    /// another sound: headphones moving between their music and call
-    /// profiles change it. Not measured either.
-    static let rateHolds: TimeInterval = 0.25
 
     /// A sound of this process's own stopped or played (`what`, fixed
     /// words): the next call's audio waits for it to let go.
@@ -194,43 +186,46 @@ final class VoiceAudio {
     /// A call's voice processing starts only once the sound before it has
     /// let go of the devices: this process running neither the default
     /// output nor the default input (`kAudioDevicePropertyDeviceIsRunning`),
-    /// and the output's nominal rate unchanged for `rateHolds`, or
-    /// `letGoLimit` after that sound, whichever is first. On 2026-12-13,
-    /// on Bluetooth headphones, a call-back answered from the ring and
-    /// another started by End & Answer a second after the last call's
-    /// engine was let go both started while the headphones were still
-    /// moving between profiles: the system's start errors, a timeout
+    /// or `letGoLimit` from the start of the wait, whichever is first. On
+    /// 2026-12-13, on Bluetooth headphones, a call-back answered from the
+    /// ring and another started by End & Answer a second after the last
+    /// call's engine was let go both started while the headphones were
+    /// still moving between profiles: the system's start errors, a timeout
     /// waiting for streams, a voice-processing unit built at 48 kHz on a
-    /// device at 24 kHz, a robot voice, and a microphone that heard
-    /// nothing for the rest of the call. Polled every 10 ms without
-    /// holding main.
+    /// device at 24 kHz, a robot voice, and a microphone that heard nothing
+    /// for the rest of the call. Polled every 10 ms without holding main.
+    ///
+    /// The mark isn't cleared here: it ages out after `letGoLimit`, so a
+    /// call ended during its wait (End & Answer again) leaves the next one
+    /// waiting too. Only the default devices are read, never the voice-
+    /// processing aggregate, which is gone with its engine; the output's
+    /// nominal rate is logged, at the start and the end, not waited on,
+    /// until a call shows whether and when it moves.
     @MainActor
     private static func waitForLetGo() async {
-        guard let before = soundBefore else { return }
-        soundBefore = nil
-        guard Date().timeIntervalSince(before.at) < letGoLimit else { return }
+        guard let before = soundBefore, Date().timeIntervalSince(before.at) < letGoLimit else { return }
         let began = Date()
-        var rate = nominalRate(defaultDevice(kAudioHardwarePropertyDefaultOutputDevice))
-        var rateSince = Date()
-        var rateMoves = 0
+        func runs(_ selector: AudioObjectPropertySelector) -> Bool? { deviceRunsHere(defaultDevice(selector)) }
+        func word(_ value: Bool?) -> String { value.map { $0 ? "yes" : "no" } ?? "unknown" }
+        func rate() -> Int { Int(nominalRate(defaultDevice(kAudioHardwarePropertyDefaultOutputDevice))) }
+        let firstRate = rate()
+        let since = Int(began.timeIntervalSince(before.at) * 1000)
+        log.notice("audio: waiting for the sound before the call (\(before.what, privacy: .public), \(since, privacy: .public) ms ago): output running \(word(runs(kAudioHardwarePropertyDefaultOutputDevice)), privacy: .public), input running \(word(runs(kAudioHardwarePropertyDefaultInputDevice)), privacy: .public), output \(firstRate, privacy: .public) Hz")
         var running = true
-        while Date().timeIntervalSince(before.at) < letGoLimit {
-            let output = defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-            let input = defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
-            running = deviceRunsHere(output) == true || deviceRunsHere(input) == true
-            let now = nominalRate(output)
-            if now != rate {
-                rate = now
-                rateSince = Date()
+        var rateMoves = 0
+        var lastRate = firstRate
+        while Date().timeIntervalSince(began) < letGoLimit {
+            running = runs(kAudioHardwarePropertyDefaultOutputDevice) == true || runs(kAudioHardwarePropertyDefaultInputDevice) == true
+            let now = rate()
+            if now != lastRate {
+                lastRate = now
                 rateMoves += 1
             }
-            if !running, Date().timeIntervalSince(rateSince) >= rateHolds { break }
+            if !running { break }
             try? await Task.sleep(for: .milliseconds(10))
         }
         let waited = Int(Date().timeIntervalSince(began) * 1000)
-        let since = Int(Date().timeIntervalSince(before.at) * 1000)
-        let how = running ? "the devices still ran" : Date().timeIntervalSince(rateSince) < rateHolds ? "the rate still moving" : "let go"
-        log.notice("audio: the sound before the call (\(before.what, privacy: .public)) \(how, privacy: .public), waited \(waited, privacy: .public) ms, \(since, privacy: .public) ms after it, the output's rate moved \(rateMoves, privacy: .public) times, now \(Int(rate), privacy: .public) Hz")
+        log.notice("audio: the sound before the call \(running ? "still ran" : "let go", privacy: .public), waited \(waited, privacy: .public) ms, the output's rate moved \(rateMoves, privacy: .public) times, now \(lastRate, privacy: .public) Hz")
     }
 
     /// Whether this process runs `device`'s audio now; nil when it can't be
@@ -337,41 +332,28 @@ final class VoiceAudio {
         formats = Formats(input: format, output: engine.outputNode.outputFormat(forBus: 0))
         shape = currentShape()
         logInput(input, startTook: startedAt!.timeIntervalSince(starting))
-        checkFormats()
     }
 
-    /// The engine's output rate against the output device's nominal rate,
-    /// after each start: the output node's format is the hardware's, so
-    /// they differ only when the engine was set up on the device as it was
-    /// before it moved (2026-12-13: the system's "stream formats are
-    /// invalid", the engine at 48 kHz on headphones at 24 kHz, a robot
-    /// voice and a dead microphone). On Bluetooth that is answered with a
-    /// new engine, read fresh, once a call (`stalesRebuiltLimit`), as a
-    /// change of device is; elsewhere, and past the limit, only logged.
-    /// Never ends a call by itself. Its line: `audio: the engine's output
-    /// at R Hz, the device at R Hz, ...`.
-    private func checkFormats() {
+    /// The devices' nominal rates, and the voice-processing unit's own
+    /// device's when it can be read, as fixed words for the start's and the
+    /// switch's lines: `devices input R Hz, output R Hz, unit R Hz|the
+    /// input|unknown`. Logged only (review of 2026-12-13): a healthy and a
+    /// dead start on Bluetooth headphones read the same engine formats, and
+    /// what the devices read in either is not known yet. Not before a build:
+    /// asking for the input node makes one.
+    private func deviceRates() -> String {
+        let input = Self.defaultDevice(kAudioHardwarePropertyDefaultInputDevice)
         let output = Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice)
-        let device = Self.nominalRate(output)
-        let engineRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
-        guard device > 0, engineRate > 0, engineRate != device else { return }
-        let acts = Self.transport(of: output) == "Bluetooth" && stalesRebuilt < Self.stalesRebuiltLimit
-        Self.log.notice("audio: the engine's output at \(Int(engineRate), privacy: .public) Hz, the device at \(Int(device), privacy: .public) Hz, \(acts ? "building a new engine" : "carrying on", privacy: .public)")
-        guard acts else { return }
-        stalesRebuilt += 1
-        let build = builds
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.builds == build else { return }
-            self.changed("the engine's formats not the device's", fromCheck: true)
+        var unit = "unknown"
+        if built, let audioUnit = engine.inputNode.audioUnit {
+            var device = AudioObjectID(kAudioObjectUnknown)
+            var size = UInt32(MemoryLayout<AudioObjectID>.size)
+            if AudioUnitGetProperty(audioUnit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                    &device, &size) == noErr, device != kAudioObjectUnknown {
+                unit = device == input ? "the input" : "\(Int(Self.nominalRate(device))) Hz"
+            }
         }
-    }
-
-    /// Whether the engine's output rate is the output device's: a restart
-    /// in place keeps the engine's formats, so only then is one tried.
-    private func outputMatchesDevice() -> Bool {
-        let device = Self.nominalRate(Self.defaultDevice(kAudioHardwarePropertyDefaultOutputDevice))
-        let engineRate = engine.outputNode.outputFormat(forBus: 0).sampleRate
-        return device <= 0 || engineRate <= 0 || device == engineRate
+        return "devices input \(Int(Self.nominalRate(input))) Hz, output \(Int(Self.nominalRate(output))) Hz, unit \(unit)"
     }
 
     /// The default devices, their rates, and the engine's formats now.
@@ -417,7 +399,7 @@ final class VoiceAudio {
         let gain = input.isVoiceProcessingAGCEnabled ? "on" : "off"
         let active = Self.word(AVCaptureDevice.activeMicrophoneMode)
         let preferred = Self.word(AVCaptureDevice.preferredMicrophoneMode)
-        Self.log.notice("audio: input gain control \(gain, privacy: .public), microphone mode \(active, privacy: .public) (preferred \(preferred, privacy: .public)), device \(Self.inputTransport(), privacy: .public), started in \(Int(startTook * 1000), privacy: .public) ms, \(self.formats.description, privacy: .public), input running \(Self.inputRunsWord(), privacy: .public)")
+        Self.log.notice("audio: input gain control \(gain, privacy: .public), microphone mode \(active, privacy: .public) (preferred \(preferred, privacy: .public)), device \(Self.inputTransport(), privacy: .public), started in \(Int(startTook * 1000), privacy: .public) ms, \(self.formats.description, privacy: .public), input running \(Self.inputRunsWord(), privacy: .public), \(self.deviceRates(), privacy: .public)")
     }
 
     private static func word(_ mode: AVCaptureDevice.MicrophoneMode) -> String {
@@ -670,17 +652,14 @@ final class VoiceAudio {
     /// is cut at once (`cut`), and it is built again once the changes have
     /// settled (`settle`). Later changes in the same switch start the wait
     /// again and forget earlier failures: the device has moved on since.
-    /// `fromCheck`: asked by `checkFormats`, not the engine: never counted
-    /// as the engine stopping at its start, so it can't bring a switch
-    /// nearer to giving up.
-    private func changed(_ why: String, fromCheck: Bool = false) {
+    private func changed(_ why: String) {
         guard isStarted else { return }
         switchWork?.cancel()
         // Read before anything is cut: the devices and formats now against
         // those the engine was built on, and how long it had run.
         let same = shape.map { currentShape() == $0 } ?? false
         let ran = startedAt.map { Date().timeIntervalSince($0) }
-        let own = !fromCheck && VoiceText.ownStop(same: same, ranFor: ran)
+        let own = VoiceText.ownStop(same: same, ranFor: ran)
         let how = (same ? ", the same devices and formats" : "")
             + (own ? ", \(Int((ran ?? 0) * 1000)) ms after the engine started" : "")
         let settle: TimeInterval
@@ -714,7 +693,7 @@ final class VoiceAudio {
         } else {
             let recent = lastSwitchDone.map { Date().timeIntervalSince($0) < Self.recentSwitch } ?? false
             settle = same ? Self.settleSame : recent ? Self.settleAgain : Self.settle
-            VoiceAudio.log.notice("audio: the device changed (\(why, privacy: .public), engine running: \(self.engine.isRunning ? "yes" : "no", privacy: .public)\(recent ? ", soon after the last switch" : "", privacy: .public)\(how, privacy: .public)), switching from \(self.formats.description, privacy: .public)")
+            VoiceAudio.log.notice("audio: the device changed (\(why, privacy: .public), engine running: \(self.engine.isRunning ? "yes" : "no", privacy: .public)\(recent ? ", soon after the last switch" : "", privacy: .public)\(how, privacy: .public)), switching from \(self.formats.description, privacy: .public), \(self.deviceRates(), privacy: .public)")
             var current = Switching(began: Date(), before: formats, lastChange: Date(), microphoneLastHeard: Date())
             current.same = same
             current.ownStops = own ? 1 : 0
@@ -757,8 +736,7 @@ final class VoiceAudio {
         // Nothing a new engine is for changed: the same one started again,
         // once a switch, without the second of setting up voice processing
         // (`restart`). Anything else, or that failing, builds a new one.
-        let inPlace = VoiceText.restartsInPlace(same: current.same && outputMatchesDevice(), restarted: current.restarted,
-                                                ownStops: current.ownStops)
+        let inPlace = VoiceText.restartsInPlace(same: current.same, restarted: current.restarted, ownStops: current.ownStops)
         current.restarted = current.restarted || inPlace
         current.restarting = inPlace
         switching = current
@@ -887,7 +865,7 @@ final class VoiceAudio {
         switching = nil
         lastSwitchDone = Date()
         let took = Int(Date().timeIntervalSince(current.began) * 1000)
-        VoiceAudio.log.notice("audio: switched in \(took, privacy: .public) ms (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)): \(current.before.description, privacy: .public) to \(self.formats.description, privacy: .public)")
+        VoiceAudio.log.notice("audio: switched in \(took, privacy: .public) ms (\(current.changes, privacy: .public) changes, try \(current.tries, privacy: .public)): \(current.before.description, privacy: .public) to \(self.formats.description, privacy: .public), \(self.deviceRates(), privacy: .public)")
         onSwitch?(.done)
     }
 

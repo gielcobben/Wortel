@@ -526,6 +526,8 @@ final class VoiceCall {
     /// The microphone on, and the call begun, without a word: the card says
     /// it listens. Calling back, what happened is said first.
     private func connect() async throws {
+        // Ended before answer's task ran: no engine to build, nothing to fail.
+        guard state != .ended else { return }
         let listener = self.listener
         audio.onMicBuffer = { buffer, levels in listener.hear(buffer, levels: levels) }
         audio.onSwitch = { [weak self] event in self?.audioSwitched(event) }

@@ -1719,7 +1719,9 @@ static until it has played. Every end of a call whose microphone came on
 bar, a failure (a change of device given up). Not for a ring declined or
 missed, or a call that failed before its microphone came on: those never
 opened. Not for End & Answer either (2026-12-13): the next call opens at
-once and would only wait for the tone to let go of the headphones. Wortel quitting ends no call, so it plays nothing.
+once and would only wait for the tone to let go of the headphones. It is
+the ready tone's code falling, so since the ready tone was lengthened the
+same evening it is 0.52 s at peak 0.2 too. Wortel quitting ends no call, so it plays nothing.
 
 **The ring.** `VoiceCallback.playRing` already sounds (2026-12-11): two
 soft two-note chimes every 3 s (`VoiceText.ringSamples`, peak 0.35), unless
@@ -2674,36 +2676,41 @@ move sets voice processing up on a device changing under it. What changed:
   The ring stopping (`VoiceCallback.stopRing`), a call's engine let go
   (`letGo`) and the hang-up tone each mark the time
   (`VoiceAudio.soundPlayed`). A call's audio started within 2 s of that
-  (`letGoLimit`) waits until this process runs neither the default output
-  nor the default input (`kAudioDevicePropertyDeviceIsRunning`) and the
-  output's nominal rate has held for 0.25 s (`rateHolds`), polled every
-  10 ms in an async wait that doesn't hold main. Neither number is
-  measured, and macOS has no signal for headphones having settled on a
-  profile: the rate is the nearest. Its line: `audio: the sound before
-  the call (the ring|the last call|the hang-up tone) let go|the devices
-  still ran|the rate still moving, waited N ms, M ms after it, the
-  output's rate moved K times, now R Hz`.
+  mark (`letGoLimit`) waits until this process runs neither the default
+  output nor the default input (`kAudioDevicePropertyDeviceIsRunning`),
+  at most 2 s from the start of the wait, polled every 10 ms in an async
+  wait that doesn't hold main. The mark is not cleared by a wait: it ages
+  out, so a call ended while it waits (End & Answer twice) leaves the next
+  one waiting too. Only the default devices are read, never the
+  voice-processing aggregate, which goes with its engine. The output's
+  nominal rate is logged, not waited on: whether it moves, and when,
+  after End & Answer is for a call to show (it may hold at 24 kHz before
+  the move begins). Neither number is measured. Its lines: `audio:
+  waiting for the sound before the call (the ring|the last call|the
+  hang-up tone, N ms ago): output running yes|no|unknown, input running
+  ..., output R Hz`, then `audio: the sound before the call let go|still
+  ran, waited N ms, the output's rate moved K times, now R Hz`.
 - **No hang-up tone on End & Answer**: the next call opens at once, and the
   tone would be one more sound for it to wait out.
 - **No restart in place after a start that didn't hold.** A change that is
   the engine stopping at its own start (`ownStop`, within 0.5 s, nothing
   changed) is answered with a new engine, never the same one started
-  again (`VoiceText.restartsInPlace(ownStops:)`, tested), and so is one
-  whose output rate isn't the device's. The engine is never running when
+  again (`VoiceText.restartsInPlace(ownStops:)`, tested). The engine is never running when
   a change notification is handled (every change in the log since
   2026-12-12 says `engine running: no`), so "not running at the change"
   can't tell this case apart; the start that didn't hold can.
-- **The engine's formats against the device's, after every start**
-  (`checkFormats`). The output node's format is the hardware's, so its
-  rate differs from the output device's nominal rate only when the engine
-  was set up on the device as it was before it moved. On Bluetooth that
-  gets one new engine a call, read fresh, through the switch a change of
-  device takes (`stalesRebuiltLimit`; not counted as the engine stopping
-  at its start, so it never brings a switch nearer to giving up);
-  elsewhere, and past the one, it is only logged: `audio: the engine's
-  output at R Hz, the device at R Hz, building a new engine|carrying on`.
-  If a healthy Bluetooth call reads a difference too, every call there
-  pays one new engine (about 2 s), and that line says so.
+- **The devices' rates in every start and switch line, logged only.** A
+  healthy AirPods engine (21:18) and the dead End & Answer one (21:27)
+  read the same engine formats (input 48000 Hz 3 ch, output 48000 Hz 2
+  ch), the dead ring-answer one output 24000 Hz, and no log held the
+  devices' own rates. A new engine whenever the engine's rate differs
+  from the device's was built and taken out again in review: if the call
+  profile reads 24 kHz, every Bluetooth start and switch would pay a
+  needless new engine; if 48 kHz, it misses End & Answer. Now the start's
+  line, `the device changed` and `switched in` end with `devices input R
+  Hz, output R Hz, unit R Hz|the input|unknown` (the voice-processing
+  unit's own device, from `kAudioOutputUnitProperty_CurrentDevice`), so
+  the next healthy and dead calls say what tells them apart.
 - **A restart in place is taken back only with its input running.** Its
   buffers count only once the default input device runs in this process
   too; one whose buffers come with the input not running is followed by
@@ -2720,7 +2727,7 @@ move sets voice processing up on a device changing under it. What changed:
   ordered out at once when another opens (`VoiceCallCard.closing`).
 - **The start's line says more**: `audio: input gain control ..., device
   Bluetooth, started in N ms, input R Hz C ch, output R Hz C ch, input
-  running yes|no`.
+  running yes|no, devices input R Hz, output R Hz, unit ...`.
 
 **Main during the start.** Every call's engine start (voice processing
 set up, the engine started) runs on main: on every call that evening the
@@ -2737,7 +2744,8 @@ above. **Not checked**, as only a real call on Bluetooth headphones can:
 that the wait prevents the struggled start, how long it takes, whether
 `DeviceIsRunning` reads this process's use through a voice-processing
 aggregate at all, whether a healthy Bluetooth call's engine and device
-rates match, and that a new engine after a start that didn't hold hears.
+rates match (the new rate fields will say), and that a new engine after
+a start that didn't hold hears.
 The owner's check, with AirPods on: (1) in a call, have another session
 call back, take End & Answer, and say a sentence at once; (2) end it,
 have a session call back, answer the ring on the headphones, and say a

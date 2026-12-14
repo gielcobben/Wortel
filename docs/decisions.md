@@ -5619,10 +5619,16 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   request calls it off and keeps the call open. If the mind ends the call
   in its reply to that turn, or to a goodbye straight after, the
   call-back is put back. `macos/docs/voice-call.md`, "call_back_when_done".
+  The same day: a turn that says not to call back ("don't call me back",
+  "bel me niet terug") calls it off with no net, so the mind's hang-up
+  after it rings nobody later; a turn that takes the turn only as the
+  goodbye ends is decided the same way as one with words in hand.
 - **2026-12-13. A call-back's answer is newer than its request.** An
   answer is taken for a call-back only if it was written after the
   request it waits on reached the session (`ask_agent`'s send in the
   arming turn, or the arming less 5 s when none went), and never one a
   call told before the arming. Armed 0.2 s after a request, a call-back took the
   answer before for its own and would have rung at once with old news.
+  Told means sent to the mind, not queued: an answer still waiting at the
+  arming stays the call-back's.
   `macos/docs/voice-call.md`, "Call back".

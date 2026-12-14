@@ -3670,6 +3670,70 @@ final class VoiceTextTests: XCTestCase {
         }
         // Dutch closings are not English ones.
         XCTAssertFalse(VoiceText.isGoodbye("doei", language: "en-US"))
+        // "Dag" closes at the turn's edge, or beside another closing word;
+        // "een dag" is a day and "ja dag" is "yeah right".
+        for text in ["dag dan", "oké dag", "dag, tot zo", "doei, een dag"] {
+            XCTAssertTrue(VoiceText.isGoodbye(text, language: "nl-NL"), text)
+        }
+        for text in ["een dag", "ja dag", "ja, dag", "nog een dag"] {
+            XCTAssertFalse(VoiceText.isGoodbye(text, language: "nl-NL"), text)
+        }
+    }
+
+    /// Review of 9641b004: "don't call me back, bye" over a call-back's
+    /// goodbye is no goodbye, and it says not to call back: the call-back
+    /// stays off, with no safety net to put it back.
+    func testATurnThatSaysNotToCallBack() {
+        for text in ["Don't call me back, bye.", "don't call me back", "No need to call me back.", "Do not call back",
+                     "you don't need to ring me", "please don't call back", "no callback, thanks", "Don\u{2019}t call."] {
+            XCTAssertTrue(VoiceText.refusesCallBack(text, language: "en-US"), text)
+        }
+        for text in ["bel me niet terug, doei", "Je hoeft me niet terug te bellen.", "niet terugbellen", "bel me maar niet",
+                     "geen terugbelletje nodig", "nee, bellen is niet nodig", "don't call me back"] {
+            XCTAssertTrue(VoiceText.refusesCallBack(text, language: "nl-NL"), text)
+        }
+        for text in ["call me back", "No, call me back.", "don't forget to call me back", "call me back if it's not done",
+                     "not now, call me later", "I don't know, call me back", "never mind, bye", "bye", "don't go back",
+                     "don't hesitate to call", ""] {
+            XCTAssertFalse(VoiceText.refusesCallBack(text, language: "en-US"), text)
+        }
+        for text in ["bel me terug", "bel me terug als het niet lukt", "niet vergeten terug te bellen", "doei",
+                     "je hoeft me alleen te bellen als het af is", "nee, bel me terug"] {
+            XCTAssertFalse(VoiceText.refusesCallBack(text, language: "nl-NL"), text)
+        }
+        // Dutch words are not English ones.
+        XCTAssertFalse(VoiceText.refusesCallBack("bel me niet", language: "en-US"))
+    }
+
+    /// Review of 9641b004: an answer queued for the mind is not told until
+    /// it is sent. It came while the mind replied, the owner asked for a
+    /// call-back in that turn, and the goodbye ended the call with it still
+    /// queued: counted told at the queueing, the call-back took it for an
+    /// answer told before it was armed and never rang.
+    func testAQueuedAnswerIsToldOnlyWhenSent() {
+        let answer = Date(timeIntervalSince1970: 1_000)
+        let armed = answer.addingTimeInterval(1)
+        var queue = VoiceText.UpdateQueue()
+        queue.add("The session finished.", news: true, answerEndedAt: answer, at: answer)
+        XCTAssertEqual(queue.count, 1)
+        // The arming while it waits sees nothing told before it, so the
+        // answer is the call-back's own once it rings or is looked at.
+        let toldBefore: Date? = nil
+        XCTAssertTrue(VoiceText.callbackAnswered(armedSince: armed, toldEndedAt: toldBefore, turnEndedAt: answer,
+                                                 held: false, heldSince: nil))
+        // Sent: everything queued goes as one message, with what it tells.
+        queue.add("A question.", news: true, answerEndedAt: answer.addingTimeInterval(-3), at: armed)
+        queue.add("Other news.", news: false, at: armed)
+        let taken = queue.take()
+        XCTAssertEqual(taken?.text, "The session finished.\n\nA question.\n\nOther news.")
+        XCTAssertEqual(taken?.newsQueuedAt, answer)
+        XCTAssertEqual(taken?.answerEndedAt, answer, "the latest answer among them")
+        XCTAssertTrue(queue.isEmpty)
+        XCTAssertNil(queue.take(), "nothing told twice")
+        // Never sent (the call ended with it held): nothing to tell.
+        var held = VoiceText.UpdateQueue()
+        held.add("Other news.", news: false, at: armed)
+        XCTAssertNil(held.take()?.answerEndedAt)
     }
 
     /// The owner's call, 2026-12-13, 21:16: the session's answer was told

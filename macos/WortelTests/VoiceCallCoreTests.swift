@@ -247,16 +247,38 @@ final class VoiceCallCoreTests: XCTestCase {
         if effects.contains(.callback(armed: false)), before.callBackTalkedOver == nil {
             switch event {
             case .voiceStopped, .mindTool: break
+            // A turn that takes the turn from the goodbye as it ends, or
+            // says not to call back.
+            case .turn(let turn) where !turn.echo && (turn.refusesCallBack || takesOverGoodbye(before, turn)): break
             default: return "the call-back disarmed by \(Sim.describe(event))"
             }
         }
         // Talked over, it is called off only by a turn that is not a
         // goodbye, or its words dropped with no turn.
-        if before.callBackTalkedOver != nil, case .turn(let turn) = event, turn.goodbye, !turn.echo,
+        if case .turn(let turn) = event, turn.goodbye, !turn.refusesCallBack, !turn.echo,
+           before.callBackTalkedOver != nil || takesOverGoodbye(before, turn),
            after.phase != .ended(.callBack) {
             return "a goodbye over the call-back's goodbye did not hang up keeping it"
         }
+        // "Don't call me back" (a turn of the call's): nothing owed,
+        // nothing to put back.
+        let endedAfter: Bool = if case .ended = after.phase { true } else { false }
+        if case .turn(let turn) = event, turn.refusesCallBack, !turn.echo, !endedAfter,
+           before.keptTurn(late: turn.late) != false, after.callBackOwed || after.callBackNet != nil {
+            return "a turn that refuses the call-back left it owed or netted"
+        }
         return nil
+    }
+
+    /// Whether `turn` ends over a call-back's goodbye still playing, no
+    /// words of it taken before, and takes the turn from it (nil: any
+    /// such turn could). Said here apart from the core's own rule.
+    static func takesOverGoodbye(_ before: Core, _ turn: Turn?) -> Bool {
+        guard before.callBackTalkedOver == nil, before.afterSpeaking?.action == .callBack,
+              before.mutedForReply == nil, let reply = before.reply, reply.kind == .mind, !reply.speculative
+        else { return false }
+        guard let turn else { return true }
+        return before.keptTurn(late: turn.late) == nil && !turn.echo && turn.words > 0 && turn.takesTurn && turn.overReply != false
     }
 
     /// One step for each thing the core now decides, with what the call
@@ -909,15 +931,115 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.step.calls, [.hangUpForCallBack(by: .goodbyeOverGoodbye)])
         XCTAssertEqual(call.problems, [])
         XCTAssertEqual(call.forbidden, [])
-        // With a speculation on it under way: thrown away, the same end.
+        // No speculation while the turn decides (review of 9641b004):
+        // sent early, the turn would go before the note that the call-back
+        // is off, and the mind would hear of it a turn late.
         var spec = Self.goodbyeTalkedOver()
         spec.on(.speculate)
-        XCTAssertEqual(spec.core.reply?.speculative, true)
-        spec.on(.turn(Turn(words: 3, matchesSpeculation: true, goodbye: true)))
+        XCTAssertNil(spec.core.reply, "no speculation on the deciding turn")
+        spec.on(.turn(Turn(words: 3, goodbye: true)))
         XCTAssertEqual(spec.phase, .ended(.callBack))
         XCTAssertTrue(spec.armed)
-        XCTAssertTrue(spec.did(.mind(.withdraw)))
         XCTAssertEqual(spec.problems, [])
+        var request = Self.goodbyeTalkedOver()
+        request.on(.speculate)
+        request.on(.turn(Turn(words: 4)))
+        XCTAssertEqual(request.step.calls.first, .callOff(.callBack, talkedOver: true))
+        XCTAssertEqual(request.sent, .turn(mutedNote: false, trailedOff: false), "sent after the call-off, with its note")
+        XCTAssertEqual(request.problems, [])
+    }
+
+    /// Review of 9641b004, the 21:04 shape: a quiet "okay bye" that takes
+    /// the turn from the call-back's goodbye only as it ends (the gate
+    /// shut, no words in hand before). It is decided as a turn talked over
+    /// with words in hand: a goodbye keeps the call-back and hangs up.
+    /// The call's `interrupt` after it changes nothing.
+    func testAQuietGoodbyeAtTheGoodbyesEndKeepsTheCallBack() {
+        func goodbye() -> Call {
+            var call = Self.speaking()
+            call.on(.mindTool(.callBack, reply: call.id))
+            call.on(.mindDone(reply: call.id))
+            return call
+        }
+        var call = goodbye()
+        XCTAssertNil(call.core.callBackTalkedOver)
+        call.on(.turn(Turn(words: 2, overReply: true, goodbye: true)))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
+        XCTAssertNil(call.sent, "not sent to the mind")
+        XCTAssertEqual(call.step.calls, [.hangUpForCallBack(by: .goodbyeOverGoodbye)])
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+
+        // Not a goodbye: called off at the turn, the turn sent after, the
+        // net on its reply. The voice stopped after it leaves that be.
+        var other = goodbye()
+        other.on(.turn(Turn(words: 4, overReply: true)))
+        XCTAssertFalse(other.armed)
+        XCTAssertEqual(other.step.calls, [.callOff(.callBack, talkedOver: true), .disarmCallBack])
+        XCTAssertNotNil(other.sent)
+        let reply = other.id
+        XCTAssertEqual(other.core.callBackNet, .reply(reply))
+        other.on(.voiceStopped(talkedOver: true))
+        XCTAssertEqual(other.core.callBackNet, .reply(reply), "not moved to the next turn")
+        XCTAssertEqual(other.step.calls, [])
+        other.on(.mindTool(.endCall, reply: reply))
+        XCTAssertEqual(other.phase, .ended(.callBack))
+        XCTAssertTrue(other.armed)
+        XCTAssertEqual(other.problems, [])
+        XCTAssertEqual(other.forbidden, [])
+
+        // A nod ("okay") does not take the turn: the goodbye plays on and
+        // ends the call as it was going to.
+        var nod = goodbye()
+        nod.on(.turn(Turn(words: 1, takesTurn: false, overReply: true)))
+        XCTAssertEqual(nod.core.afterSpeaking?.action, .callBack)
+        XCTAssertTrue(nod.armed)
+        XCTAssertEqual(nod.problems, [])
+    }
+
+    /// Review of 9641b004: "don't call me back, bye" over the goodbye is
+    /// not a goodbye, so the call-back is called off; and it says not to
+    /// call back, so no net is set, and the mind's `end_call` after it is a
+    /// plain hang-up. Wortel never rings later.
+    func testATurnRefusingTheCallBackKeepsItOff() {
+        var call = Self.goodbyeTalkedOver()
+        call.on(.turn(Turn(words: 6, refusesCallBack: true)))
+        XCTAssertFalse(call.armed)
+        XCTAssertNil(call.core.callBackTalkedOver)
+        XCTAssertNil(call.core.callBackNet, "no net after a refusal")
+        call.on(.mindTool(.endCall, reply: call.id))
+        XCTAssertEqual(call.phase, .ended(.tool))
+        XCTAssertFalse(call.armed)
+        XCTAssertFalse(call.did(.count(.callBackPutBack)))
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+
+        // Said as the goodbye ends, no words in hand before: the same.
+        var late = Self.speaking()
+        late.on(.mindTool(.callBack, reply: late.id))
+        late.on(.mindDone(reply: late.id))
+        late.on(.turn(Turn(words: 5, overReply: true, refusesCallBack: true)))
+        late.on(.voiceStopped(talkedOver: true))
+        XCTAssertNil(late.core.callBackNet)
+        late.on(.mindTool(.endCall, reply: late.id))
+        XCTAssertEqual(late.phase, .ended(.tool))
+        XCTAssertFalse(late.armed)
+        XCTAssertEqual(late.problems, [])
+
+        // Called off with no words in hand (the net on the next turn): a
+        // refusal as that turn clears it.
+        var next = Self.speaking()
+        next.on(.mindTool(.callBack, reply: next.id))
+        next.on(.mindDone(reply: next.id))
+        next.on(.voiceStopped(talkedOver: true))
+        XCTAssertEqual(next.core.callBackNet, .nextTurn)
+        next.hear(4)
+        next.on(.turn(Turn(words: 4, refusesCallBack: true)))
+        XCTAssertNil(next.core.callBackNet)
+        next.on(.mindTool(.endCall, reply: next.id))
+        XCTAssertEqual(next.phase, .ended(.tool))
+        XCTAssertEqual(next.problems, [])
     }
 
     /// The words that talked over it are dropped with no turn (echo):
@@ -944,7 +1066,7 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.phase, .ended(.callBack))
         XCTAssertTrue(call.armed)
         XCTAssertTrue(call.did(.count(.callBackPutBack)))
-        XCTAssertEqual(call.step.calls, [.armCallBack, .hangUpForCallBack(by: .tool)])
+        XCTAssertEqual(call.step.calls, [.putBackCallBack, .hangUpForCallBack(by: .tool)])
         XCTAssertEqual(call.problems, [])
 
         // The reply answered, then the user's own goodbye: still caught.
@@ -2039,7 +2161,11 @@ final class VoiceCallCoreTests: XCTestCase {
                     turn.overReply = overReply()
                     // Now and then a goodbye; often, over a goodbye talked over.
                     var rng = rng(15, run.events)
-                    turn.goodbye = turn.words > 0 && rng.chance(core.callBackTalkedOver != nil ? 0.4 : 0.03)
+                    let atGoodbye = core.callBackTalkedOver != nil || core.afterSpeaking?.action == .callBack
+                    turn.goodbye = turn.words > 0 && rng.chance(atGoodbye ? 0.4 : 0.03)
+                    // Now and then "don't call me back", never with a goodbye.
+                    let netted = atGoodbye || core.callBackNet != nil
+                    turn.refusesCallBack = !turn.goodbye && turn.words > 0 && rng.chance(netted ? 0.15 : 0.01)
                     event = .turn(turn)
                 }
                 if case .mindTool(let tool, let id) = event, id != wanted { event = .mindTool(tool, reply: 0) }
@@ -2115,10 +2241,35 @@ final class VoiceCallCoreTests: XCTestCase {
                     scheduleAudible()
                 }
                 if before.phase == .ringing, core.phase == .starting { connect() }
+                // "Don't call me back": off, and no net to put it back.
+                if case .turn(let turn) = event, run.failure == nil, turn.refusesCallBack, !turn.echo,
+                   before.keptTurn(late: turn.late) != false, before.callBackOwed || before.callBackNet != nil {
+                    if core.phase != .ended(.callBack), ended || (!core.callBackOwed && core.callBackNet == nil) {
+                        run.reached["call-back refused, kept off", default: 0] += 1
+                    } else {
+                        run.failure = .forbidden("refused, still owed", after: Sim.describe(event))
+                    }
+                }
+                // A turn that takes the turn from the goodbye only as it
+                // ends: decided as one with words in hand is.
+                if case .turn(let turn) = event, run.failure == nil, before.callBackTalkedOver == nil,
+                   VoiceCallCoreTests.takesOverGoodbye(before, turn) {
+                    if turn.goodbye, !turn.refusesCallBack {
+                        if core.phase == .ended(.callBack), armed {
+                            run.reached["goodbye at the goodbye's end, call-back kept", default: 0] += 1
+                        } else {
+                            run.failure = .forbidden("goodbye at the goodbye's end not kept", after: Sim.describe(event))
+                        }
+                    } else if !core.callBackOwed, !ended {
+                        run.reached["call-back called off at the goodbye's end", default: 0] += 1
+                    } else if !ended {
+                        run.failure = .forbidden("taken over at the goodbye's end, still owed", after: Sim.describe(event))
+                    }
+                }
                 // The goodbye the call let play through a barge-in the core
                 // would honour: its end hangs up, the call-back intact.
                 if before.callBackTalkedOver != nil, case .turn(let turn) = event, run.failure == nil {
-                    if turn.goodbye, !turn.echo {
+                    if turn.goodbye, !turn.refusesCallBack, !turn.echo {
                         if core.phase == .ended(.callBack), armed {
                             run.reached["goodbye over the goodbye, call-back kept", default: 0] += 1
                         } else {

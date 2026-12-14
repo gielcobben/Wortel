@@ -369,10 +369,6 @@ enum VoiceText {
     /// The most words a backchannel has: more is someone saying something.
     static let backchannelWords = 3
 
-    /// Whether `text`, heard while the voice was talking, is someone taking a
-    /// turn rather than a backchannel or nothing at all: a backchannel is up
-    /// to `backchannelWords` words, every one of them in `backchannels`,
-    /// alone or in one of its phrases.
     /// Whether a turn is itself a goodbye, said over a call-back's goodbye
     /// (the owner, 2026-12-13): then the call-back is kept and the call
     /// hangs up, as if the goodbye had played out. Short closing words
@@ -389,7 +385,17 @@ enum VoiceText {
         let closing = dutch ? englishClosing.union(dutchClosing) : englishClosing
         let soft = dutch ? englishSoft.union(dutchSoft) : englishSoft
         guard heard.allSatisfy({ closing.contains($0) || soft.contains($0) }) else { return false }
-        if heard.contains(where: closing.contains) { return true }
+        // "Dag" closes only opening the turn or ending it ("dag dan",
+        // "dank je wel, dag"), and not after a word that makes it something
+        // else: "een dag" is a day, and "ja dag" means "yeah right". Beside
+        // another closing word it doesn't need to.
+        let closers = heard.enumerated().filter { index, word in
+            guard closing.contains(word) else { return false }
+            guard dutchDayWords.contains(word) else { return true }
+            let edge = index == 0 || index == heard.count - 1
+            return edge && (index == 0 || !dutchDayTurners.contains(heard[index - 1]))
+        }
+        if !closers.isEmpty { return true }
         let said = " " + heard.joined(separator: " ") + " "
         let phrases = dutch ? englishClosingPhrases + dutchClosingPhrases : englishClosingPhrases
         return phrases.contains { said.contains(" " + $0 + " ") }
@@ -398,7 +404,68 @@ enum VoiceText {
     /// Told the mind with the turn that talked over its goodbye and was not
     /// a goodbye itself: the call-back it set is off, so it can set it
     /// again if the user still wants one.
-    static let callBackCalledOffNote = "(The user talked over your goodbye, so the call-back you set is off and the call stays open. If they still want to be called back, set it again.)"
+    static let callBackCalledOffNote = "(The user talked over your goodbye, so the call-back you set is off and the call stays open. Set it again only if they ask.)"
+
+    /// Whether a turn says not to call back ("don't call me back", "no
+    /// need to ring", "bel me niet terug", "je hoeft niet te bellen"): a
+    /// negation and a word for calling in the same clause, a few words
+    /// apart, nothing between them that turns it round ("don't forget to
+    /// call"), and no condition in the clause ("call me back if it's not
+    /// done", "bel terug als het niet lukt"). Then the call-back is off for
+    /// good: talked over, it is called off, and the safety net that puts
+    /// one back when the mind hangs up straight after is not set
+    /// (`VoiceCallCore.callBackNet`). In Dutch, English counts too.
+    static func refusesCallBack(_ text: String, language: String) -> Bool {
+        let dutch = languageCode(language) == "nl"
+        let negations = dutch ? englishNegations.union(dutchNegations) : englishNegations
+        let calling = dutch ? englishCalling.union(dutchCalling) : englishCalling
+        let turners = dutch ? englishTurners.union(dutchTurners) : englishTurners
+        let conditions = dutch ? englishConditions.union(dutchConditions) : englishConditions
+        let clauses = text.replacingOccurrences(of: "\u{2019}", with: "'")
+            .split(whereSeparator: { ",.;:!?\n".contains($0) })
+        for clause in clauses {
+            let heard = words(String(clause))
+            // A condition is not a refusal: "call me back if it's not done".
+            guard !heard.contains(where: conditions.contains) else { continue }
+            for (at, word) in heard.enumerated() where calling.contains(word) {
+                // English says it before the verb ("don't call"); Dutch
+                // after it too ("bel me niet").
+                let reach = refusalReach
+                let before = heard[max(0, at - reach)..<at]
+                let after = dutch ? heard[(at + 1)..<min(heard.count, at + 1 + reach)] : []
+                if let found = before.lastIndex(where: negations.contains),
+                   !heard[(found + 1)..<at].contains(where: turners.contains) { return true }
+                if let found = after.firstIndex(where: negations.contains),
+                   !heard[(at + 1)..<found].contains(where: turners.contains) { return true }
+            }
+        }
+        return false
+    }
+
+    /// The most words between a negation and the calling it refuses: "don't
+    /// need you to call" is three.
+    static let refusalReach = 4
+    /// "No" refuses only as "no need" or "no call": alone it is an answer
+    /// ("no, call me back"), and a clause break comes after it.
+    private static let englishNegations: Set<String> = [
+        "don't", "dont", "not", "never", "won't", "wont", "needn't", "no",
+    ]
+    private static let englishCalling: Set<String> = [
+        "call", "calls", "calling", "callback", "callbacks", "call-back", "ring", "ringing", "phone",
+    ]
+    private static let englishTurners: Set<String> = ["forget", "hesitate", "fail", "know", "mind", "worry", "but"]
+    private static let englishConditions: Set<String> = ["if", "when", "unless", "until", "once"]
+    private static let dutchNegations: Set<String> = ["niet", "geen", "nooit"]
+    private static let dutchCalling: Set<String> = [
+        "bel", "bellen", "belt", "belletje", "terugbellen", "terugbelt", "terugbel", "terugbelletje",
+        "opbellen", "opbelt",
+    ]
+    private static let dutchTurners: Set<String> = ["vergeten", "vergeet", "weet"]
+    private static let dutchConditions: Set<String> = ["als", "wanneer", "zodra", "tenzij", "totdat", "indien"]
+    /// "Dag" and its long form: a closing word only at the turn's edge,
+    /// and not after one of `dutchDayTurners` (`isGoodbye`).
+    private static let dutchDayWords: Set<String> = ["dag", "daag"]
+    private static let dutchDayTurners: Set<String> = ["een", "ja"]
 
     /// The longest goodbye: "okay thanks, talk to you later then, bye" is
     /// eight.
@@ -425,6 +492,10 @@ enum VoiceText {
         "tot ziens", "tot zo", "tot straks", "tot later", "tot morgen", "fijne dag", "fijne avond", "goede nacht",
     ]
 
+    /// Whether `text`, heard while the voice was talking, is someone taking a
+    /// turn rather than a backchannel or nothing at all: a backchannel is up
+    /// to `backchannelWords` words, every one of them in `backchannels`,
+    /// alone or in one of its phrases.
     static func takesTurn(_ text: String) -> Bool {
         let words = text.lowercased()
             .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "-")).inverted)
@@ -3650,6 +3721,36 @@ enum VoiceText {
 
     static func callbackArmed(since: Date, now: Date) -> Bool {
         now.timeIntervalSince(since) < callbackLasts
+    }
+
+    /// The session updates waiting to be told the mind (`VoiceCall.queueUpdate`),
+    /// with what telling them uses up. Queued is not told: a call can end
+    /// with them held (muted, or the goodbye said first), and then nothing
+    /// of them counts as told. Taken, they are.
+    struct UpdateQueue: Equatable {
+        private(set) var texts: [String] = []
+        /// When the first of the session's own news among them was queued.
+        private(set) var newsQueuedAt: Date?
+        /// The end of the latest of the session's answers among them: once
+        /// sent, an answer a call-back armed after it never takes for its
+        /// own (`VoiceCallback.answerTold`).
+        private(set) var answerEndedAt: Date?
+
+        var isEmpty: Bool { texts.isEmpty }
+        var count: Int { texts.count }
+
+        mutating func add(_ text: String, news: Bool, answerEndedAt: Date? = nil, at now: Date) {
+            texts.append(text)
+            if news { newsQueuedAt = newsQueuedAt ?? now }
+            if let answerEndedAt { self.answerEndedAt = max(self.answerEndedAt ?? answerEndedAt, answerEndedAt) }
+        }
+
+        /// All of them, as one message to send, and what sending it tells.
+        mutating func take() -> (text: String, newsQueuedAt: Date?, answerEndedAt: Date?)? {
+            guard !texts.isEmpty else { return nil }
+            defer { self = UpdateQueue() }
+            return (texts.joined(separator: "\n\n"), newsQueuedAt, answerEndedAt)
+        }
     }
 
     /// A report can come a few milliseconds before the transcript line it

@@ -323,6 +323,10 @@ struct VoiceCallCore: Equatable {
         /// The call's fact: the turn is itself a goodbye
         /// (`VoiceText.isGoodbye`), judged on its words as it ends.
         var goodbye = false
+        /// The call's fact: the turn says not to call back
+        /// (`VoiceText.refusesCallBack`). The call-back is called off and
+        /// stays off: no safety net puts it back.
+        var refusesCallBack = false
     }
 
     /// Words as they come (`VoiceCall.wordsArrived`).
@@ -754,10 +758,17 @@ struct VoiceCallCore: Equatable {
         // turn calls it off (the owner, 2026-12-13).
         let net = callBackNet
         callBackNet = nil
-        var netsThisTurn = net == .nextTurn || (net != nil && turn.goodbye && !turn.echo)
+        var netsThisTurn = net == .nextTurn || (net != nil && turn.goodbye && !turn.refusesCallBack && !turn.echo)
+        // A turn that takes the turn from the goodbye only as it ends (the
+        // gate shut, or the stricter test still waiting): talked over all
+        // the same, decided by this turn, as one with words in hand is.
+        if !answersMute, takesOverCallBacksGoodbye(turn), let after = afterSpeaking {
+            afterSpeaking = nil
+            callBackTalkedOver = after
+        }
         if let over = callBackTalkedOver, !turn.echo {
             callBackTalkedOver = nil
-            if turn.goodbye {
+            if turn.goodbye, !turn.refusesCallBack {
                 if let reply {
                     if reply.speculative { throwSpeculation(&out) } else { stop(reply, &out) }
                 }
@@ -767,6 +778,12 @@ struct VoiceCallCore: Equatable {
             afterSpeaking = over
             dropAfterSpeaking(&out)
             netsThisTurn = true
+        }
+        // "Don't call me back": the call-back is off and stays off, and the
+        // mind's `end_call` that follows hangs up plainly (no net).
+        if turn.refusesCallBack, !turn.echo {
+            netsThisTurn = false
+            if afterSpeaking?.action == .callBack { dropAfterSpeaking(&out) }
         }
         let message = judge(turn, answersMute: answersMute, now, &out)
         cutInThisTurn = false
@@ -791,6 +808,25 @@ struct VoiceCallCore: Equatable {
         case .awaitingTurn?: true
         case .replying(let lateMayJoin)?: late && lateMayJoin
         }
+    }
+
+    /// Whether `turn`, ending over a call-back's goodbye still playing with
+    /// no words of it in hand before (`callBackTalkedOver` unset), takes
+    /// the turn from it: the call interrupts the goodbye for it
+    /// (`VoiceCall.turnEnded`), so it is talked over, as at a barge-in.
+    private func takesOverCallBacksGoodbye(_ turn: Turn) -> Bool {
+        guard callBackTalkedOver == nil, afterSpeaking?.action == .callBack, let reply, reply.kind == .mind,
+              !reply.speculative, !turn.echo, keptTurn(late: turn.late) == nil, turn.words > 0,
+              turn.takesTurn else { return false }
+        return turn.overReply ?? true
+    }
+
+    /// Whether `turn`, as it ends, keeps the call-back and hangs up: a
+    /// goodbye of the user's over the call-back's goodbye. The call asks
+    /// before telling the turn, to keep the user's words in the record.
+    func goodbyeKeepsCallBack(_ turn: Turn) -> Bool {
+        guard isLive, turn.goodbye, !turn.refusesCallBack, !turn.echo else { return false }
+        return callBackTalkedOver != nil || takesOverCallBacksGoodbye(turn)
     }
 
     /// Muted or asleep by the phase, not counting a mute for a reply.
@@ -870,8 +906,11 @@ struct VoiceCallCore: Equatable {
     }
 
     private mutating func speculate(_ now: Double, _ out: inout [Effect]) {
-        guard phase == .listening, reply == nil, afterSpeaking == nil, mutedForReply == nil, !wokeThisTurn,
-              mindAlive, (heard ?? 0) > 0 else { return }
+        // Not while a talked-over call-back waits for this turn: the turn
+        // is sent once its fate is known, so the note that it was called
+        // off goes with it.
+        guard phase == .listening, reply == nil, afterSpeaking == nil, callBackTalkedOver == nil,
+              mutedForReply == nil, !wokeThisTurn, mindAlive, (heard ?? 0) > 0 else { return }
         let id = newReply()
         reply = Reply(id: id, kind: .mind, speculative: true)
         deadlines.reply = now + Self.replyLimit
@@ -1508,6 +1547,9 @@ extension VoiceCallCore {
         /// its line. `talkedOver`: by the user, which the card says.
         case callOff(AfterSpeaking.Action, talkedOver: Bool)
         case armCallBack, disarmCallBack
+        /// The call-back called off a moment ago, put back by the safety
+        /// net (`callBackNet`) as it was armed.
+        case putBackCallBack
         /// The call ends with the call-back armed, `by` how.
         case hangUpForCallBack(by: EndedBy)
     }
@@ -1570,7 +1612,8 @@ extension VoiceCallCore {
         for (index, effect) in effects.enumerated() {
             switch effect {
             case .callback(let on):
-                step.calls.append(on ? .armCallBack : .disarmCallBack)
+                let putBack = effects.contains(.count(.callBackPutBack))
+                step.calls.append(on ? (putBack ? .putBackCallBack : .armCallBack) : .disarmCallBack)
             case .end(.callBack):
                 step.calls.append(.hangUpForCallBack(by: endedBy))
             case .ears(.endTurnNow):

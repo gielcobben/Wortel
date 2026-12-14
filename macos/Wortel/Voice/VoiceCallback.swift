@@ -75,6 +75,10 @@ final class VoiceCallback {
     /// (`disarm`), unless the call told the news since (`told`);
     /// forgotten when the call ends (2026-12-13).
     private var setAside: [Session.ID: Armed] = [:]
+    /// The call-back the call last called off, as it was: the safety net
+    /// puts it back (`putBack`) with its own arming and request, not as a
+    /// new one. Forgotten when the call ends, or a new one is armed.
+    private var calledOff: [Session.ID: Armed] = [:]
     /// The call ringing now, and when it stops being answerable.
     private weak var ringing: VoiceCall?
     private var ringTimer: Timer?
@@ -135,16 +139,33 @@ final class VoiceCallback {
     /// look now too: the turn may have ended a moment before.
     func arm(_ session: Session, manager: SessionManager? = nil, requestAt: Date? = nil) {
         if let manager { self.manager = manager }
+        calledOff[session.id] = nil
+        VoiceAudio.log.notice("callback: armed\(requestAt == nil ? "" : ", for the request sent this turn", privacy: .public)")
+        install(Armed(session: session, since: Date(), requestAt: requestAt, toldBefore: toldEnd[session.id]), for: session)
+    }
+
+    /// The call-back the call called off a moment ago, put back by the
+    /// safety net (`VoiceCallCore.callBackNet`): as it was armed, with its
+    /// request and what was told before it. None kept (or run out): armed
+    /// anew.
+    func putBack(_ session: Session, manager: SessionManager? = nil) {
+        guard let entry = calledOff.removeValue(forKey: session.id),
+              VoiceText.callbackArmed(since: entry.since, now: Date()) else { return arm(session, manager: manager) }
+        if let manager { self.manager = manager }
+        VoiceAudio.log.notice("callback: put back as it was armed")
+        install(entry, for: session)
+    }
+
+    private func install(_ entry: Armed, for session: Session) {
         // Armed by the mind over one from before the call: kept aside, to
         // come back if this one is called off.
         if let earlier = armed[session.id] { setAside[session.id] = earlier }
-        armed[session.id] = Armed(session: session, since: Date(), requestAt: requestAt, toldBefore: toldEnd[session.id])
-        VoiceAudio.log.notice("callback: armed\(requestAt == nil ? "" : ", for the request sent this turn", privacy: .public)")
+        armed[session.id] = entry
         // An answer the hook told of a moment before counts; the look below
         // then finds the callback used up.
         if let stop = lastStop[session.id], let manager,
-           VoiceText.callbackAnswered(armedSince: armed[session.id]!.since, requestAt: requestAt,
-                                      toldEndedAt: toldEnd[session.id], turnEndedAt: stop.at, held: false,
+           VoiceText.callbackAnswered(armedSince: entry.since, requestAt: entry.requestAt,
+                                      toldEndedAt: entry.toldBefore, turnEndedAt: stop.at, held: false,
                                       heldSince: nil) {
             VoiceAudio.log.notice("callback: an answer the hook told of a moment before")
             reported(session, kind: .turnDone, body: stop.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "",
@@ -166,7 +187,9 @@ final class VoiceCallback {
         // A report queued while the goodbye was said is heard in the call
         // that goes on instead (`VoiceCall.reported`).
         queue.removeAll { $0.session === session }
-        let removed = armed.removeValue(forKey: session.id) != nil
+        let removedEntry = armed.removeValue(forKey: session.id)
+        let removed = removedEntry != nil
+        if let removedEntry { calledOff[session.id] = removedEntry }
         let earlier = setAside.removeValue(forKey: session.id)
         if let earlier, VoiceText.callBackPutBack(setAsideSince: earlier.since, now: Date()) {
             armed[session.id] = earlier
@@ -534,7 +557,10 @@ final class VoiceCallback {
         // News that came into the call and wasn't told: the call-back
         // still armed for it rings with it, once this end is over (End &
         // Answer starts the next call first: it is a call waiting then).
-        if let session = call.session { setAside[session.id] = nil }
+        if let session = call.session {
+            setAside[session.id] = nil
+            calledOff[session.id] = nil
+        }
         if call !== ringing, let session = call.session, let news = newsInCall.removeValue(forKey: session.id),
            VoiceText.callBackAtEnd(armedSince: armed[session.id]?.since, untoldNewsAt: news.at) == .ringsWithNews,
            let manager {

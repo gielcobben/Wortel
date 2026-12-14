@@ -972,11 +972,24 @@ talking. For Claude Code, the whole last message is read from its transcript
   hangs up, as if the goodbye had played out; any other turn calls it
   off and keeps the call open, "Still here" on the card, and the mind is
   told so with that turn (`VoiceText.callBackCalledOffNote`), so it can
-  set it again if asked. A goodbye judged a backchannel never stopped
-  the voice and still hangs up at the goodbye's end. The turn's words
-  are judged as it ends, not on the first guess; the call feeds the
-  verdict with the turn (`Turn.goodbye`), and the core decides
-  (`callBackTalkedOver`). The words dropped with no turn (echo), or a
+  set it again if asked (the note says only then). A goodbye judged a
+  backchannel never stopped the voice and still hangs up at the
+  goodbye's end. A turn that takes the turn from the goodbye only as it
+  ends (the gate shut, or the stricter test still waiting, so no words
+  were in hand before) is decided the same way: a quiet "okay bye" at
+  the goodbye's end keeps the call-back (review of 9641b004: it was
+  called off and the net pointed at the turn after). The note carried
+  with the turn survives the interrupt's own note (`VoiceBrain.interrupt`
+  keeps what was carried). The turn's words are judged as it ends, not
+  on the first guess; the call feeds the verdict with the turn
+  (`Turn.goodbye`), and the core decides (`callBackTalkedOver`). No
+  speculation runs while that turn decides, so the turn is sent after
+  the call-off and its note goes with it. A turn that says not to call
+  back (`VoiceText.refusesCallBack`: a negation and a word for calling
+  in one clause, "don't call me back, bye", "no need to ring", "bel me
+  niet terug", never "call me back if it's not done" or "don't forget to
+  call") calls the call-back off and sets no net, so the mind's
+  `end_call` after it hangs up plainly. The words dropped with no turn (echo), or a
   kept turn lost, call it off as before. A mute pressed meanwhile with
   words in hand keeps them as any mute does, and the kept turn decides
   the same way; the moon, or a mute with none, hangs up with the
@@ -984,10 +997,9 @@ talking. For Claude Code, the whole last message is read from its transcript
   (`callBackNet`): if the mind ends the call in its reply to the turn
   that called the call-back off (the turn after, when it was called off
   with no words in hand), or to a goodbye of the user's straight after
-  that, the call-back is put back and the call ends with it kept; any
-  other turn, an update told, a quiet or a new call-back clears it. With
-  a speculation kept for that turn, the note reaches the mind with the
-  next message, and the net covers the end. The mic or the moon pressed during that
+  that, the call-back is put back as it was armed (its arming time and
+  request, `VoiceCallback.putBack`) and the call ends with it kept; any
+  other turn, an update told, a quiet or a new call-back clears it. The mic or the moon pressed during that
   goodbye hangs up at once, the call-back kept armed
   (`VoiceText.pressHangsUpForCallBack`, the owner, 2026-12-13: it used to
   disarm it without a word); a mute with words in hand too, since words
@@ -4523,6 +4535,7 @@ each, that nothing else calls:
 | `hearAgain` | the kept turn ends after that unmute | `listener.forgetHeard` |
 | `owe`, `callOff` | the hang-up or mute owed changes | `owe`, `callOff`: the record's line, the card's status |
 | `armCallBack`, `disarmCallBack` | `.callback(armed:)` | `VoiceCallback.arm`, `disarm` |
+| `putBackCallBack` | `.callback(armed: true)` with `.count(.callBackPutBack)` (the safety net) | `VoiceCallback.putBack`: the call-back called off, as it was armed |
 | `hangUpForCallBack` | `.end(.callBack)` | `hangUpKeepingCallBack`, by how (`EndedBy`) |
 
 Every other effect is still `VoiceCall`'s own to decide and do, and the
@@ -4827,7 +4840,11 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   2026-12-13): with `ask_agent` sent in the turn that armed it, only an
   answer written after that send counts, and never one a call told
   before the arming (`VoiceCallback.answerTold`; one told into the call
-  after it still comes into the call, or rings, as before). In a real call a call-back armed
+  after it still comes into the call, or rings, as before). Told means
+  sent to the mind (`VoiceCall.deliverUpdates`, the answer's end kept
+  with the queued update, `VoiceText.UpdateQueue`), not queued: an answer
+  still waiting when the call-back is armed, and never told because the
+  goodbye ended the call first, stays the call-back's. In a real call a call-back armed
   0.2 s after its request took the answer before, told a moment earlier,
   for its own: it was queued as news and the call-back dropped, so the
   goodbye would have been followed by a ring at once with old news and

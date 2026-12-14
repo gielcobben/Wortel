@@ -210,9 +210,8 @@ final class VoiceCall {
     /// What the reply in progress answers, to put back if it is taken back.
     private enum Asked { case turn(String), update(String) }
     private var asked: Asked?
-    private var pendingUpdates: [String] = []
-    /// When the first of the session's own news among them was queued.
-    private var newsQueuedAt: Date?
+    /// The session updates not yet told, with the news and answers among them.
+    private var pendingUpdates = VoiceText.UpdateQueue()
     /// Claude Code's message as told when it answered while its background
     /// agents ran (`answeredWhileHeld`), until its turn's end is reported:
     /// that same message is not told again.
@@ -1298,6 +1297,9 @@ final class VoiceCall {
         // The call's fact: the turn is itself a goodbye, which over a
         // call-back's goodbye keeps the call-back and hangs up.
         judged.goodbye = VoiceText.isGoodbye(clean, language: language)
+        // And whether it says not to call back: the call-back is then off
+        // for good, and the mind's `end_call` hangs up plainly.
+        judged.refusesCallBack = VoiceText.refusesCallBack(clean, language: language)
         if case .commit? = step {
             judged.matchesSpeculation = true
             judged.words = VoiceText.words(turn).count
@@ -1307,7 +1309,7 @@ final class VoiceCall {
         // came after the phrase is the turn (`wokeThisTurn`).
         let wakeTurn = !echo && (wokeThisTurn || wakes)
         let begunBefore = shadow.mindRepliesBegun
-        let byeOverBye = judged.goodbye && !echo && shadow.core.callBackTalkedOver != nil
+        let byeOverBye = state != .ended && shadow.core.goodbyeKeepsCallBack(judged)
         if byeOverBye { record.append(.init(at: Date(), who: .user, text: clean)) }
         tell(judged)
         // A goodbye over the call-back's goodbye: the core hung up, the
@@ -1664,6 +1666,9 @@ final class VoiceCall {
     private func speculate(_ finished: VoiceListener.ProbablyFinished) {
         guard Self.speculates, speculation == nil, tally.tried < VoiceText.speculationsPerTurn,
               state == .listening, !wokeThisTurn, afterSpeaking == nil, !muting,
+              // A talked-over call-back's turn waits to be sent until it
+              // ends, so the note that the call-back is off goes with it.
+              shadow.core.callBackTalkedOver == nil,
               let speaker, !speaker.isInReply, !speaker.isUndecided,
               let brain, brain.isAlive, !brain.isResponding, brain.runningTurn == 0 else { return }
         // Not on a turn of no words ("."): nothing of it is an answer. Nor
@@ -1918,8 +1923,8 @@ final class VoiceCall {
                 if told == message {
                     VoiceAudio.log.notice("update: the held turn ended with nothing new since the answer told")
                 }
-                if let session { VoiceCallback.shared.answerTold(session, endedAt: Date()) }
-                queueUpdate(VoiceText.turnDoneUpdate(message: message, toldWhileHeld: told, agent: agentName), news: true)
+                queueUpdate(VoiceText.turnDoneUpdate(message: message, toldWhileHeld: told, agent: agentName), news: true,
+                            answerEndedAt: Date())
             }
             return
         }
@@ -1954,9 +1959,9 @@ final class VoiceCall {
                 return
             }
             heldAnswerTold = message
-            VoiceCallback.shared.answerTold(reportingSession, endedAt: held.since ?? Date())
             VoiceAudio.log.notice("update: answered while \(held.pieces, privacy: .public) background agents run, told (message \(message == nil ? "unread" : "read", privacy: .public))")
-            queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: held.pieces), news: true)
+            queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: held.pieces), news: true,
+                        answerEndedAt: held.since ?? Date())
         }
     }
 
@@ -1970,9 +1975,8 @@ final class VoiceCall {
               VoiceText.tellsAnswerFound(endedAt: endedAt, agents: agents, callSince: began,
                                          message: message, told: heldAnswerTold) else { return }
         heldAnswerTold = message
-        if let endedAt { VoiceCallback.shared.answerTold(reportingSession, endedAt: endedAt) }
         VoiceAudio.log.notice("update: answered while \(agents, privacy: .public) background agents run, found in the transcript, told")
-        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents), news: true)
+        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents), news: true, answerEndedAt: endedAt)
     }
 
     /// Claude Code's Stop hook: the answer is written (`VoiceCallback.stopped`).
@@ -1984,9 +1988,8 @@ final class VoiceCall {
         guard reportingSession === session, state != .ended, state != .ringing, VoiceSettings.announcesTurns,
               VoiceText.tellsHookAnswer(running: running, message: message, told: heldAnswerTold) else { return }
         heldAnswerTold = message
-        VoiceCallback.shared.answerTold(reportingSession, endedAt: Date())
         VoiceAudio.log.notice("update: answered while \(running, privacy: .public) background pieces run, from the hook, told")
-        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: running), news: true)
+        queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: running), news: true, answerEndedAt: Date())
     }
 
     /// What the mind is told of a report.
@@ -2039,9 +2042,11 @@ final class VoiceCall {
     /// `news`: the call's own session's (its answer, a question, an
     /// error), which uses up a call-back armed before the call once told
     /// (`VoiceCallback.told`); not another session's call waiting.
-    private func queueUpdate(_ text: String, news: Bool) {
-        pendingUpdates.append(text)
-        if news { newsQueuedAt = newsQueuedAt ?? Date() }
+    /// `answerEndedAt`: the update tells the session's answer that ended
+    /// then, which counts as told once it is sent (`deliverUpdates`), not
+    /// while it waits.
+    private func queueUpdate(_ text: String, news: Bool, answerEndedAt: Date? = nil) {
+        pendingUpdates.add(text, news: news, answerEndedAt: answerEndedAt, at: Date())
         listener.mark("update queued")
         let wasQuiet = quiet != nil
         // Asleep, the core wakes the call, which tells it (`perform`);
@@ -2086,16 +2091,18 @@ final class VoiceCall {
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, at.timeIntervalSinceNow), execute: work)
             return
         }
-        let text = pendingUpdates.joined(separator: "\n\n")
-        pendingUpdates = []
+        guard let taken = pendingUpdates.take() else { return }
+        let text = taken.text
         // Sent to the mind is told, and uses up a call-back from before
         // the call. Queued is not: a call can end with it held (muted), and
         // the call-back then rings with it. `heldAnswerTold`, set when
-        // queued, only keeps one message from being queued twice.
+        // queued, only keeps one message from being queued twice. An
+        // answer among them is told now too, so a call-back armed after
+        // never takes it for its own; one armed while it waited still may.
         // A mind that is gone hears nothing: the call says it stopped.
-        if let at = newsQueuedAt, let session {
-            newsQueuedAt = nil
-            if brain.isAlive { VoiceCallback.shared.told(session, queuedAt: at) }
+        if let session, brain.isAlive {
+            if let at = taken.newsQueuedAt { VoiceCallback.shared.told(session, queuedAt: at) }
+            if let end = taken.answerEndedAt { VoiceCallback.shared.answerTold(session, endedAt: end) }
         }
         record.append(.init(at: Date(), who: .wortel, text: text))
         asked = .update(text)
@@ -2238,7 +2245,8 @@ final class VoiceCall {
             return """
                 Done. The call ends once your goodbye has been spoken, and Wortel rings the user when \(agentName) in \
                 this session finishes its turn, asks a question, needs an approval or stops with an error. \
-                If the user talks over the goodbye, the call stays open.
+                If the user talks over the goodbye, what they say decides: a goodbye of theirs ends the call \
+                with the call-back kept; anything else calls it off and the call stays open.
                 """
         case VoiceBrain.sleepTool:
             // The core owes the mute (`perform`, `owe`).
@@ -2462,6 +2470,7 @@ final class VoiceCall {
             guard let session else { break }
             let request = requestSent.flatMap { $0.turn == brain?.wantedTurn ? $0.at : nil }
             VoiceCallback.shared.arm(session, manager: manager, requestAt: request)
+        case .putBackCallBack: if let session { VoiceCallback.shared.putBack(session, manager: manager) }
         case .disarmCallBack: if let session { VoiceCallback.shared.disarm(session) }
         case .hangUpForCallBack(let by):
             switch by {

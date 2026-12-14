@@ -468,7 +468,11 @@ final class VoiceBrain {
         stopRunningTurn()
         wanted = 0
         replyText = ""
-        pendingNote = Notes(carried: VoiceText.interruptionNote(heard: heard, unsaid: unsaid))
+        // A note carried a moment before (the call-back called off as its
+        // goodbye was talked over) goes with the turn, ahead of what was
+        // heard; a thrown-away speculation's note does not.
+        let interruption = VoiceText.interruptionNote(heard: heard, unsaid: unsaid)
+        pendingNote = Notes(carried: [pendingNote.carried, interruption].compactMap { $0 }.joined(separator: "\n"))
     }
 
     /// The voice stopped its own reply, finished in the mind, at a

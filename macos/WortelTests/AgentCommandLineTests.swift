@@ -148,4 +148,42 @@ final class AgentCommandLineTests: XCTestCase {
             AgentCommandLine.command(agent: "codex", argv: "codex -m o3", resume: ["resume", id]),
             "codex resume -m o3 \(id)")
     }
+
+    // MARK: - Gemini CLI's session id
+
+    private let pinned = "f8f7aed0-7362-4264-a53a-a5f09d61abcc"
+
+    private func pin(_ line: String) -> String {
+        AgentCommandLine.pinningGeminiSession(line, id: pinned)
+    }
+
+    /// A new Gemini CLI started by Wortel is given its conversation's id, so
+    /// two in one folder resume apart.
+    func testANewGeminiIsGivenItsSessionID() {
+        XCTAssertEqual(pin("gemini\n"), "gemini --session-id \(pinned)\n")
+        XCTAssertEqual(pin("gemini -y --model gemini-3-flash-preview\n"),
+                       "gemini --session-id \(pinned) -y --model gemini-3-flash-preview\n")
+        XCTAssertEqual(pin("exec gemini\n"), "exec gemini --session-id \(pinned)\n")
+        XCTAssertEqual(pin("/opt/bin/gemini\n"), "/opt/bin/gemini --session-id \(pinned)\n")
+        XCTAssertEqual(pin("CLI_TITLE='work' gemini"), "CLI_TITLE='work' gemini --session-id \(pinned)")
+    }
+
+    /// Anything that names a conversation, runs once, or is not a plain line
+    /// is left as typed.
+    func testAGeminiLineThatIsNotANewConversationIsLeftAlone() {
+        for line in ["gemini --resume\n", "gemini -r latest\n", "gemini --resume=3\n", "gemini --session-id \(pinned)\n",
+                     "gemini --session-file x.json\n", "gemini -p hello\n", "gemini --prompt=hello\n",
+                     "gemini --version\n", "gemini mcp list\n", "gemini extensions list\n", "gemini --list-sessions\n",
+                     "gemini -yd\n", "gemini --acp\n", "gemini; ls\n", "gemini | tee log\n", "devx gemini\n",
+                     "claude\n", "\n"] {
+            XCTAssertEqual(pin(line), line, line)
+        }
+    }
+
+    /// What was typed with the id on it resumes as it was started, without it.
+    func testThePinnedLineIsNotCarriedToTheResume() {
+        XCTAssertEqual(
+            resume("gemini", "gemini --session-id \(pinned) -y", id: id),
+            "gemini --resume \(id)")
+    }
 }

@@ -79,9 +79,37 @@ enum AgentTitle {
 
     private static func isState(_ name: String) -> Bool {
         let lowered = name.lowercased()
-        if stateWords.contains(lowered) { return true }
+        if stateWords.contains(lowered) || stateWords.contains(withoutContext(lowered)) { return true }
         // Codex prefixes "[ ! ] Action Required"; a name that *contains* the
         // phrase is a status line whatever surrounds it.
         return lowered.contains("action required")
+    }
+
+    /// A state word with what Gemini CLI puts after it: 0.73 ends its titles
+    /// with the folder or `CLI_TITLE` in brackets, and a working title
+    /// with no thought to show says "Working…" (`◇  Ready (wortel)`,
+    /// `⏲  Working… (wortel)`, measured in its source 2026-12-14). Taken
+    /// off, so the state word is what is compared: with `(wortel)` on, an
+    /// unnamed Gemini session was named "Ready (wortel)". Only a bracket at
+    /// the very end, and an ellipsis on the word before it.
+    private static func withoutContext(_ name: String) -> String {
+        var name = Substring(name)
+        if name.hasSuffix(")") {
+            // The bracket that closes the last one, folder names holding brackets too.
+            var depth = 0
+            var open: Substring.Index?
+            for index in name.indices.reversed() {
+                if name[index] == ")" { depth += 1 }
+                if name[index] == "(" { depth -= 1 }
+                if depth == 0 { open = index; break }
+            }
+            if let open, open != name.startIndex, name[name.index(before: open)] == " " {
+                name = name[..<open].dropLast()
+            }
+        }
+        for ellipsis in ["\u{2026}", "..."] where name.hasSuffix(ellipsis) {
+            name = name.dropLast(ellipsis.count)
+        }
+        return String(name)
     }
 }

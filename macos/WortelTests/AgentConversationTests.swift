@@ -429,6 +429,148 @@ final class AgentConversationTests: XCTestCase {
         XCTAssertEqual(reading(nil, cwd: "/nowhere", since: since), "noTurn")
     }
 
+    // MARK: - Gemini CLI (0.73.0, 2026-12-14)
+
+    private let g1 = "f8f7aed0-7362-4264-a53a-a5f09d61abcc"
+    private let g2 = "80bd135b-9bac-4671-a895-986bd1d190d7"
+
+    /// A Gemini home with a project's chats folder and `projects.json`, the
+    /// way a run of Gemini CLI 0.73.0 laid them out.
+    private func geminiHome(cwd: String, project: String = "app") throws -> URL {
+        let home = root.appendingPathComponent("gemini-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: home.appendingPathComponent("tmp/\(project)/chats"), withIntermediateDirectories: true)
+        let projects = try JSONSerialization.data(withJSONObject: ["projects": [cwd: project]])
+        try projects.write(to: home.appendingPathComponent("projects.json"))
+        return home
+    }
+
+    /// A chat as Gemini CLI writes it: the header, the context message it
+    /// sets up, and, when something was typed, that message and the answer.
+    @discardableResult
+    private func writeGemini(_ home: URL, id: String, started: String, typed: Bool = true,
+                             project: String = "app", kind: String = "main") throws -> URL {
+        var lines = [
+            #"{"sessionId":"\#(id)","projectHash":"577e","startTime":"\#(started)","lastUpdated":"\#(started)","kind":"\#(kind)"}"#,
+            #"{"id":"d04923","timestamp":"\#(started)","type":"user","content":[{"text":"<session_context>\nThis is the Gemini CLI."}]}"#,
+            #"{"$set":{"lastUpdated":"\#(started)"}}"#,
+        ]
+        if typed {
+            lines.append(#"{"id":"a1","timestamp":"\#(started)","type":"user","content":[{"text":"say pong"}]}"#)
+            lines.append(#"{"id":"a2","timestamp":"\#(started)","type":"gemini","content":"pong"}"#)
+        }
+        let url = home.appendingPathComponent("tmp/\(project)/chats/session-2026-12-14T22-41-\(id.prefix(8)).jsonl")
+        try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    /// Wortel's `--session-id`, or a resume the person typed, names it.
+    func testGeminiCommandLineNamesTheConversation() {
+        typealias G = AgentConversation.Gemini
+        XCTAssertEqual(G.target(argv: "gemini --session-id \(g1)"), g1)
+        XCTAssertEqual(G.target(argv: "gemini --resume \(g1) -y"), g1)
+        XCTAssertEqual(G.target(argv: "gemini -r \(g1.uppercased())"), g1)
+        XCTAssertEqual(G.target(argv: "gemini --session-id=\(g1)"), g1)
+        // An index or `latest` names none, and `latest` is the folder's latest.
+        XCTAssertNil(G.target(argv: "gemini --resume 3"))
+        XCTAssertNil(G.target(argv: "gemini --resume latest"))
+        XCTAssertNil(G.target(argv: "gemini"))
+        XCTAssertTrue(G.resumesLatest(argv: "gemini --resume latest"))
+        XCTAssertTrue(G.resumesLatest(argv: "gemini --resume"))
+        XCTAssertTrue(G.resumesLatest(argv: "gemini -r -y"))
+        XCTAssertFalse(G.resumesLatest(argv: "gemini --resume 3"))
+        XCTAssertFalse(G.resumesLatest(argv: "gemini"))
+    }
+
+    /// Two Gemini CLIs in one folder, found by the start in each file's
+    /// first line, nearest first, and not a file started a minute away.
+    func testGeminiConversationIsFoundByStartTime() throws {
+        let home = try geminiHome(cwd: cwd)
+        try writeGemini(home, id: g1, started: "2026-12-14T22:41:02.359Z")
+        try writeGemini(home, id: g2, started: "2026-12-14T22:45:30.000Z")
+        typealias G = AgentConversation.Gemini
+        XCTAssertEqual(G.started(near: iso("2026-12-14T22:41:00.600Z"), cwd: cwd, home: home), g1)
+        XCTAssertEqual(G.started(near: iso("2026-12-14T22:45:28.700Z"), cwd: cwd, home: home), g2)
+        XCTAssertNil(G.started(near: iso("2026-12-14T22:43:00.000Z"), cwd: cwd, home: home))
+        XCTAssertNil(G.started(near: iso("2026-12-14T22:41:00.600Z"), cwd: "/elsewhere", home: home))
+        XCTAssertEqual(G.conversations(cwd: cwd, home: home).count, 2)
+    }
+
+    /// A conversation that is resumable has something typed in it: a chat
+    /// that only holds the context (a Gemini CLI killed before a prompt) is
+    /// refused by `--resume`, and a fresh start is right for it.
+    func testGeminiChatWithNothingTypedCannotBeResumed() throws {
+        let home = try geminiHome(cwd: cwd)
+        try writeGemini(home, id: g1, started: "2026-12-14T22:41:02.359Z", typed: true)
+        try writeGemini(home, id: g2, started: "2026-12-14T22:45:30.000Z", typed: false)
+        typealias G = AgentConversation.Gemini
+        XCTAssertTrue(G.exists(id: g1, cwd: cwd, home: home))
+        XCTAssertFalse(G.exists(id: g2, cwd: cwd, home: home))
+        XCTAssertFalse(G.exists(id: "00000000-0000-4000-8000-000000000001", cwd: cwd, home: home))
+        XCTAssertFalse(G.exists(id: g1, cwd: "/elsewhere", home: home))
+        // A prompt cut off by the end of what is read still counts.
+        XCTAssertTrue(G.hasPrompt(Data(#"{"type":"user","content":[{"text":"say po"#.utf8)))
+        XCTAssertFalse(G.hasPrompt(Data()))
+        // A slash command or a question mark is no prompt to Gemini CLI either.
+        XCTAssertFalse(G.hasPrompt(Data(#"{"type":"user","content":[{"text":"/help"}]}"#.utf8)))
+        XCTAssertFalse(G.hasPrompt(Data(#"{"type":"user","content":[{"text":"?"}]}"#.utf8)))
+        XCTAssertTrue(G.hasPrompt(Data(#"{"type":"user","content":[{"text":" say pong"}]}"#.utf8)))
+    }
+
+    /// A subagent's chat (a folder of its own) and a file that isn't a
+    /// session are not the folder's conversations.
+    func testGeminiSubagentChatsAreNotTheFoldersConversations() throws {
+        let home = try geminiHome(cwd: cwd)
+        try writeGemini(home, id: g1, started: "2026-12-14T22:41:02.359Z")
+        try writeGemini(home, id: g2, started: "2026-12-14T22:41:03.000Z", kind: "subagent")
+        try Data("x".utf8).write(to: home.appendingPathComponent("tmp/app/chats/notes.jsonl"))
+        XCTAssertEqual(AgentConversation.Gemini.conversations(cwd: cwd, home: home).map(\.id), [g1])
+    }
+
+    /// The project's folder is named by `projects.json`, with the path as the
+    /// shell has it or as the agent resolved it.
+    func testGeminiProjectFolderIsLookedUpByResolvedPath() throws {
+        // A real folder, whose path under /var is /private/var as Gemini CLI records it.
+        let folder = root.appendingPathComponent("geminiproj", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let home = try geminiHome(cwd: AgentConversation.resolved(folder.path), project: "geminiproj")
+        try writeGemini(home, id: g1, started: "2026-12-14T22:41:02.359Z", project: "geminiproj")
+        XCTAssertNotEqual(folder.path, AgentConversation.resolved(folder.path))
+        XCTAssertEqual(AgentConversation.Gemini.conversations(cwd: folder.path, home: home).map(\.id), [g1])
+        XCTAssertEqual(AgentConversation.Gemini.latest(cwd: folder.path, home: home), g1)
+        XCTAssertNil(AgentConversation.Gemini.chats(cwd: cwd, home: home))
+    }
+
+    func testGeminiResumeWords() {
+        XCTAssertEqual(AgentConversation.resumeWords(agent: "gemini", id: g1), ["--resume", g1])
+        // An index would be Gemini CLI's list position, not a conversation.
+        XCTAssertNil(AgentConversation.resumeWords(agent: "gemini", id: "3"))
+        XCTAssertTrue(AgentConversation.exact.contains("gemini"))
+        XCTAssertEqual(
+            AgentResumeStore.resumeCommand(
+                for: AgentMarker(agent: "gemini", model: nil, cwd: nil, argv: "gemini --session-id \(g2) -y",
+                                 shellPID: nil, startedAt: nil), knownConversationID: g1),
+            "gemini --resume \(g1)")
+        XCTAssertEqual(
+            AgentResumeStore.resumeCommand(
+                for: AgentMarker(agent: "gemini", model: nil, cwd: nil, argv: "gemini", shellPID: nil, startedAt: nil),
+                knownConversationID: nil),
+            "gemini --resume")
+    }
+
+    /// A pinned session that was never typed into starts afresh, as its
+    /// line without the id, rather than resuming the folder's latest.
+    func testAPinnedGeminiNothingWasTypedInStartsAfresh() throws {
+        let home = try geminiHome(cwd: cwd)
+        try writeGemini(home, id: g2, started: "2026-12-14T22:45:30.000Z", typed: false)
+        let argv = "gemini --session-id \(g2)"
+        let point = AgentConversation.resumePoint(
+            said: g2, named: nil, guessed: nil, last: nil,
+            exists: { AgentConversation.Gemini.exists(id: $0, cwd: cwd, home: home) })
+        XCTAssertEqual(point, .fresh)
+        XCTAssertEqual(AgentResumeStore.resumeInput(for: marker("gemini", argv: argv), at: point), "gemini\n")
+    }
+
     // MARK: - Resume commands
 
     func testExactResumeCommands() {

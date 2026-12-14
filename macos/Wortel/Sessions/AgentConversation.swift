@@ -1,12 +1,12 @@
 import Foundation
 
 /// Which conversation an agent is in, for the agents that can resume an exact
-/// one: Claude, Pi, Codex and OpenCode.
+/// one: Claude, Pi, Codex, OpenCode and Gemini CLI.
 ///
 /// Every other agent resumes "the latest conversation in this folder"
 /// (`AgentResumeStore.resumeCommands`), which is right until two sessions run
 /// the same agent in one folder, and then both come back in the same
-/// conversation. These three can be pointed at a specific one, so Wortel
+/// conversation. These can be pointed at a specific one, so Wortel
 /// learns which, while the agent is running, and asks for that one by id.
 ///
 /// All of it is observation: reading the files each agent already writes,
@@ -28,6 +28,16 @@ import Foundation
 ///   and nothing is read for it. Its database (`OpenCodeStore`) is asked
 ///   only which folder a conversation belongs to. Resume:
 ///   `opencode --session <id>` (2.4.3, 2026-12-02).
+/// - **Gemini CLI** (0.73.0, checked 2026-12-14): `~/.gemini/tmp/<project>/
+///   chats/session-<start>-<first 8 of id>.jsonl`, whose first line holds the
+///   id and the start, written two seconds after it starts, before anything
+///   is typed, and deleted when it ends with nothing typed. `<project>` is
+///   the folder's name in `~/.gemini/projects.json`. Resume:
+///   `gemini --resume <id>`, which an id with no conversation behind it
+///   (a session nothing was typed into) refuses and exits on. Wortel starts
+///   the Gemini CLI it types for a new session with `--session-id <id>`
+///   (`AgentCommandLine.pinningGeminiSession`), so its id is known from the
+///   command line; one started any other way is found by its start time.
 ///
 /// Pi and Codex write nothing until the first message and keep no file open,
 /// so a running one is identified by its command line, else by matching the
@@ -36,7 +46,7 @@ import Foundation
 /// file.
 enum AgentConversation {
     /// The agents this knows how to resume exactly.
-    static let exact: Set<String> = ["claude", "pi", "codex", "opencode"]
+    static let exact: Set<String> = ["claude", "pi", "codex", "opencode", "gemini"]
 
     /// The agents that say which conversation they are in, in their status
     /// reports, so nothing is looked up while they run: what they last said
@@ -82,6 +92,12 @@ enum AgentConversation {
             // While it runs, its reports say; this is for a relaunch, from
             // the line that started it.
             return OpenCodeStore.target(argv: argv)
+        case "gemini":
+            if let id = Gemini.target(argv: argv) { return id }
+            guard guessing else { return nil }
+            if let startedAt, let id = Gemini.started(near: startedAt, cwd: cwd) { return id }
+            guard Gemini.resumesLatest(argv: argv) else { return nil }
+            return Gemini.latest(cwd: cwd)
         default:
             return nil
         }
@@ -96,6 +112,7 @@ enum AgentConversation {
         case "claude": return AgentResumeStore.claudeTranscriptExists(id: id, cwd: cwd)
         case "pi": return Pi.conversations(cwd: cwd).contains { $0.id == id }
         case "codex": return Codex.exists(id: id, cwd: cwd)
+        case "gemini": return Gemini.exists(id: id, cwd: cwd)
         case "opencode":
             // A database it can't read says nothing against the id OpenCode
             // itself reported, and `--session` with an id it no longer has
@@ -156,6 +173,7 @@ enum AgentConversation {
         case "pi": return ["--session", id]
         case "codex": return ["resume", id]
         case "opencode": return OpenCodeStore.isConversation(id) ? ["--session", id] : nil
+        case "gemini": return Gemini.isID(id) ? ["--resume", id] : nil
         default: return nil
         }
     }
@@ -298,6 +316,167 @@ enum AgentConversation {
     /// The words of a one-line command, as the marker records it.
     static func words(_ argv: String?) -> [String] {
         AgentCommandLine.words(argv)
+    }
+
+    // MARK: - Gemini CLI
+
+    enum Gemini {
+        /// Gemini CLI's own folder: `GEMINI_CLI_HOME`, as the app has it, else
+        /// the home folder, then `.gemini`. A Gemini CLI started with a home
+        /// of its own in its shell's environment is not seen: the app doesn't
+        /// have that environment.
+        static var home: URL {
+            let set = ProcessInfo.processInfo.environment["GEMINI_CLI_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            return (set.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser)
+                .appendingPathComponent(".gemini", isDirectory: true)
+        }
+
+        /// How long after Gemini CLI starts its chat file can be looked for:
+        /// 1.7 s (measured 2026-12-14, three runs on a quiet Mac), with room
+        /// for a busy one.
+        static let fileWithin: TimeInterval = 5
+
+        /// An id as Gemini CLI makes and takes them: a UUID. Only that goes
+        /// on a command line (`--resume <index>` is another thing).
+        static func isID(_ id: String) -> Bool { UUID(uuidString: id) != nil }
+
+        /// The folder `cwd`'s conversations are in: `tmp/<project>/chats`,
+        /// the project's name from `projects.json` (resolved path, then
+        /// as typed). nil when Gemini CLI has never run there.
+        static func chats(cwd: String, home: URL = home) -> URL? {
+            guard let data = try? Data(contentsOf: home.appendingPathComponent("projects.json")),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let projects = object["projects"] as? [String: String] else { return nil }
+            guard let name = projects[AgentConversation.resolved(cwd)] ?? projects[cwd],
+                  !name.isEmpty, !name.contains("/") else { return nil }
+            return home.appendingPathComponent("tmp/\(name)/chats", isDirectory: true)
+        }
+
+        struct Chat: Equatable {
+            let id: String
+            let started: Date
+            let modified: Date
+            let url: URL
+        }
+
+        /// A folder's conversations (its main ones: a subagent's are in a
+        /// folder of their own), by the id and start in each file's first line.
+        static func conversations(cwd: String, home: URL = home) -> [Chat] {
+            guard let folder = chats(cwd: cwd, home: home) else { return [] }
+            let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
+            return files.compactMap { url in
+                guard url.pathExtension == "jsonl", url.lastPathComponent.hasPrefix("session-"),
+                      let header = header(of: url) else { return nil }
+                let modified = (try? url.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? header.started
+                return Chat(id: header.id, started: header.started, modified: modified, url: url)
+            }
+        }
+
+        /// The id and start in a chat's first line, which is read alone.
+        static func header(of url: URL) -> (id: String, started: Date)? {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? handle.close() }
+            guard let data = try? handle.read(upToCount: 4096) else { return nil }
+            let line = data.split(separator: 0x0A, maxSplits: 1).first ?? data[...]
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  let id = object["sessionId"] as? String, isID(id),
+                  (object["kind"] as? String ?? "main") == "main",
+                  let started = AgentFiles.date(object["startTime"]) else { return nil }
+            return (id.lowercased(), started)
+        }
+
+        /// Whether something was typed in the chat. Gemini CLI writes the
+        /// file as it starts, with the context it sets up as the first message,
+        /// and deletes it when it ends with nothing typed; one left by a
+        /// kill is refused by `--resume` ("No previous sessions found") and
+        /// removed by the next Gemini CLI to start in the folder, so it is no
+        /// conversation to go back to. Looks for a user's message that
+        /// isn't that context (`isIgnored`), in the first 256 KB (a first
+        /// prompt is early).
+        static func hasPrompt(_ url: URL) -> Bool {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+            defer { try? handle.close() }
+            guard let data = try? handle.read(upToCount: 256 * 1024) else { return false }
+            return hasPrompt(data)
+        }
+
+        static func hasPrompt(_ data: Data) -> Bool {
+            let lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
+            for (index, line) in lines.enumerated() {
+                if let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] {
+                    guard object["type"] as? String == "user" else { continue }
+                    let first = ((object["content"] as? [[String: Any]])?.first?["text"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if !isIgnored(first) { return true }
+                } else if index == lines.count - 1 {
+                    // A first prompt cut off by the read's end.
+                    let text = String(decoding: line, as: UTF8.self)
+                    return text.contains("\"type\":\"user\"") && !text.contains("<session_context>")
+                        && !text.contains("\"text\":\"/") && !text.contains("\"text\":\"?")
+                }
+            }
+            return false
+        }
+
+        /// A user's message Gemini CLI doesn't count as something said: its
+        /// own context, a hook's, a slash command or a `?` (`isIgnoredUserContent`
+        /// in 0.73.0). A chat with only those is deleted by the next Gemini CLI
+        /// to start in the folder (measured 2026-12-14: three lines of context
+        /// gone, five lines with a prompt kept).
+        static func isIgnored(_ text: String) -> Bool {
+            text.isEmpty || text.hasPrefix("/") || text.hasPrefix("?")
+                || text.hasPrefix("<session_context>") || text.hasPrefix("<hook_context>")
+        }
+
+        /// Whether `id` is a conversation of `cwd`'s that can be resumed.
+        static func exists(id: String, cwd: String, home: URL = home) -> Bool {
+            file(id: id, cwd: cwd, home: home).map(hasPrompt) == true
+        }
+
+        static func file(id: String, cwd: String, home: URL = home) -> URL? {
+            conversations(cwd: cwd, home: home).first { $0.id == id.lowercased() }?.url
+        }
+
+        /// `--session-id <uuid>`, `--resume <uuid>` or `-r <uuid>`, and the
+        /// `=` forms: the conversation a command line names. An index
+        /// (`--resume 3`) or `latest` names none.
+        static func target(argv: String?) -> String? {
+            let words = AgentConversation.words(argv)
+            for (index, word) in words.enumerated() {
+                var value: String?
+                for flag in ["--session-id=", "--resume=", "-r="] where word.hasPrefix(flag) {
+                    value = String(word.dropFirst(flag.count))
+                }
+                if ["--session-id", "--resume", "-r"].contains(word), index + 1 < words.count { value = words[index + 1] }
+                if let value, isID(value) { return value.lowercased() }
+            }
+            return nil
+        }
+
+        /// `--resume` or `-r` with no id, or `latest`: the folder's latest.
+        static func resumesLatest(argv: String?) -> Bool {
+            let words = AgentConversation.words(argv)
+            for (index, word) in words.enumerated() where word == "--resume" || word == "-r" {
+                guard index + 1 < words.count, !words[index + 1].hasPrefix("-") else { return true }
+                return words[index + 1] == "latest"
+            }
+            return words.contains("--resume=latest") || words.contains("-r=latest")
+        }
+
+        /// The conversation Gemini CLI started at `date`, give or take the
+        /// tolerance: it writes the file 1.7 s after it is run (measured
+        /// 2026-12-14, three runs), the shell records `date` a moment before.
+        static func started(near date: Date, cwd: String, home: URL = home) -> String? {
+            conversations(cwd: cwd, home: home)
+                .filter { abs($0.started.timeIntervalSince(date)) <= AgentConversation.startTolerance }
+                .min { abs($0.started.timeIntervalSince(date)) < abs($1.started.timeIntervalSince(date)) }?
+                .id
+        }
+
+        static func latest(cwd: String, home: URL = home) -> String? {
+            conversations(cwd: cwd, home: home).max { $0.modified < $1.modified }?.id
+        }
     }
 
     // MARK: - Pi

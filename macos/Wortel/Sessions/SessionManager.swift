@@ -1454,7 +1454,17 @@ final class SessionManager {
             if let marker, isNewRun, agentMarkersBaselined, !isOwedResume {
                 Telemetry.capture(.agentStarted(kind: AgentName(command: marker.agent)))
             }
-            if marker != nil, isNewRun { noteConversation(session) }
+            if marker != nil, isNewRun {
+                noteConversation(session)
+                // Gemini CLI has written no chat file yet, and reports no
+                // state to look again at: one more look when it has.
+                if marker?.agent == "gemini" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + AgentConversation.Gemini.fileWithin) { [weak self, weak session] in
+                        guard let self, let session, session.runningAgent == "gemini" else { return }
+                        self.noteConversation(session)
+                    }
+                }
+            }
             if isNewRun { agentRunChanged(session, marker: marker, wasResume: isOwedResume) }
             // An agent launching is the moment to start listening for its first
             // prompt; the same agent exiting, or being replaced, ends the wait.
@@ -2005,7 +2015,11 @@ final class SessionManager {
         // waiting on its worktree must not get one. A shell started there with
         // no directory yet came up in the keeper's, `/`, and the worktree it
         // was waiting for arrived too late to move it.
-        session.startupInput = start.input(preferred: preferred)
+        // A Gemini CLI started here is given its conversation's id, so a
+        // resume can name it (`AgentCommandLine.pinningGeminiSession`).
+        session.startupInput = start.input(preferred: preferred).map {
+            AgentCommands.agent(in: $0) == "gemini" ? AgentCommandLine.pinningGeminiSession($0) : $0
+        }
         session.startedWithSettingsCommand = usesCommand
         session.createdAt = Date()
         prepare?(session)

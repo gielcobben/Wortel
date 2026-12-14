@@ -60,6 +60,25 @@ final class AgentTitleTests: XCTestCase {
         XCTAssertNil(AgentTitle.sessionName(fromTitle: "✳ claude"))
     }
 
+    /// Gemini CLI 0.73 ends every title with the folder in brackets
+    /// (`CLI_TITLE` when set), so "Ready" arrived as "Ready (wortel)" and an
+    /// unnamed session was named that. A state with its context is a state.
+    func testGeminiStateTitlesWithTheirFolderAreIgnored() {
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (wortel)"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{23F2}  Working\u{2026} (wortel)"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{2726}  Working... (my project)"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{270B}  Action Required (wortel)"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (a (b))"))
+    }
+
+    /// A name with brackets after it, or that only begins with a state word,
+    /// is still a name: only a state word is taken for one.
+    func testNamesWithBracketsAreKept() {
+        XCTAssertEqual(AgentTitle.sessionName(fromTitle: "\u{2733} Fix the parser (again)"), "Fix the parser (again)")
+        XCTAssertEqual(AgentTitle.sessionName(fromTitle: "\u{2733} Ready to merge (wortel)"), "Ready to merge (wortel)")
+        XCTAssertEqual(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready(wortel)"), "Ready(wortel)")
+    }
+
     /// Whole-word only: a name that merely starts with a state word is a name.
     func testStateWordsMatchWholeTitlesOnly() {
         XCTAssertEqual(AgentTitle.sessionName(fromTitle: "✳ Ready the release notes"),

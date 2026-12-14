@@ -133,6 +133,26 @@ after this step can land on another session's conversation. Then the
 conversation its command line names, then a match by start time, then the last
 one the session was seen in, then the agent's own "continue the latest".
 
+**Gemini CLI** (2026-12-14) is resumed by id like the others
+(`gemini --resume <uuid>`). It tells Wortel nothing of its conversation, so
+Wortel pins one: a new `gemini` line is typed as `gemini --session-id <uuid>`
+(`AgentCommandLine.pinningGeminiSession`, applied where a launch is typed,
+in `SessionManager`), never when the line names a conversation or is not a
+plain launch. The id then comes from the command line
+(`AgentConversation.Gemini.target`), and for a Gemini started by hand from the
+newest chat file of the folder made within 10 s of the process's start
+(`started(near:)`; the file appears about 1.7 s after launch, measured, and
+`noteConversation` looks once more 5 s after a Gemini starts). Chats are
+`<home>/.gemini/tmp/<project>/chats/session-<date>-<id8>.jsonl`, the project
+found through `projects.json`. A chat with no prompt in it (only Gemini's own
+context message, a slash command or a `?`) is not a conversation: Gemini
+deletes it when it quits cleanly, `--resume` refuses it, and the next Gemini
+started in the folder removes it, so a session in that state comes back as a
+fresh `gemini`, which is what Gemini itself would do. Two Gemini sessions in
+one folder keep to their own ids. The pin is not carried to the resume
+(`AgentCommandLine.flagTable` has no gemini). Not followed: a `/clear` or
+`/chat resume` inside the process.
+
 **Deep sleep** (`AgentSleep`, and the "Deep sleep" section of `SessionManager`)
 ends an idle agent and resumes it when its session is selected. The rule and
 what was seen with a real agent are in `docs/decisions.md` (2026-11-18); how

@@ -159,6 +159,43 @@ enum AgentCommandLine {
         return (launcher + tail).joined(separator: " ")
     }
 
+    /// A line that starts Gemini CLI, with `--session-id <id>` after the
+    /// command, so the conversation it makes has an id Wortel knows from the
+    /// start and a resume can name it (two Gemini CLIs in one folder both
+    /// came back in the folder's latest conversation, as `--resume` alone
+    /// resumes it). Only a plain line, and only for an interactive new
+    /// conversation: unchanged when it already names one (`--resume`,
+    /// `--session-id`, `--session-file`), runs once and exits (a prompt,
+    /// `--version`, a list), is a subcommand (`gemini mcp`), or has a flag
+    /// bunched with others (`-yd`), where what is meant can't be told.
+    /// Gemini CLI 0.73's `--help` is where the flags are from (2026-12-14).
+    static func pinningGeminiSession(_ line: String, id: String = UUID().uuidString.lowercased()) -> String {
+        let body = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSimple(body) else { return line }
+        let words = body.split(separator: " ").map(String.init)
+        guard let at = words.firstIndex(where: { names("gemini", $0) }),
+              words[..<at].allSatisfy({ isLiteralAssignment($0) || $0 == "exec" || isPlain($0) && $0.contains("=") })
+        else { return line }
+        let rest = words[(at + 1)...]
+        for word in rest {
+            let flag = word.split(separator: "=", maxSplits: 1).first.map(String.init) ?? word
+            if geminiNotNew.contains(flag) || geminiSubcommands.contains(word) { return line }
+            if flag.hasPrefix("-"), !flag.hasPrefix("--"), flag.count > 2 { return line }
+        }
+        var pinned = words
+        pinned.insert(contentsOf: ["--session-id", id], at: at + 1)
+        return pinned.joined(separator: " ") + (line.hasSuffix("\n") ? "\n" : "")
+    }
+
+    private static let geminiNotNew: Set<String> = [
+        "-r", "--resume", "--session-id", "--session-file", "--list-sessions", "--delete-session",
+        "-p", "--prompt", "-o", "--output-format", "-h", "--help", "-v", "--version",
+        "-l", "--list-extensions", "--list-models", "--acp", "--experimental-acp",
+    ]
+    private static let geminiSubcommands: Set<String> = [
+        "mcp", "extensions", "extension", "skills", "skill", "hooks", "hook", "gemma", "models",
+    ]
+
     /// Whether `id` can be typed into a shell as it is: every exact resume
     /// puts a conversation id on a command line, and the ids come from files
     /// other programs wrote.

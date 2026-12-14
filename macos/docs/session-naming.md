@@ -161,3 +161,10 @@ agent, and it is only worth writing for an agent that is actually in the
 terminal. Pi's `/name` reaches the terminal title as `pi - <name> - <dir>`,
 with no leading glyph, and is likewise not parsed yet. Neither is needed for
 the row to have a good name; both would make it the agent's own.
+
+**Gemini CLI's state titles (2026-12-14).** Gemini CLI sets its terminal title
+to `Ready (<folder>)` and `Working… (<folder>)` while it has nothing better,
+and an unnamed session was renamed after them. `AgentTitle.isState` now
+reads a state word with a trailing bracketed folder (and a trailing `…`) as the
+state it is, and ignores it (`testGeminiStateTitlesWithTheirFolderAreIgnored`).
+A title that is really a name with brackets is kept.

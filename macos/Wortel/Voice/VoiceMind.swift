@@ -955,9 +955,14 @@ enum VoiceMinds {
 
     /// `engine`'s command found where a call may take one from (`locate`),
     /// when it is new enough (`isNewEnough`).
+    /// Every place is tried in order until one is new enough, so an old
+    /// `codex` on PATH or a half-written release folder doesn't hide the
+    /// Codex app's good copy (review of 1d8df1b2..6b23b5fc).
     static func runnable(_ engine: VoiceMindEngine, excluding excluded: [String]) async -> URL? {
-        guard let url = await locate(engine.command, excluding: excluded) else { return nil }
-        return await isNewEnough(engine, url) ? url : nil
+        for url in await locate(engine.command, excluding: excluded) where await isNewEnough(engine, url) {
+            return url
+        }
+        return nil
     }
 
     /// `url`, the command the session's agent runs, when it can still be
@@ -1020,24 +1025,29 @@ enum VoiceMinds {
         ]
     }
 
-    static func locate(_ command: String, excluding excluded: [String]) async -> URL? {
+    static func locate(_ command: String, excluding excluded: [String]) async -> [URL] {
         let home = NSHomeDirectory()
         let fixed = GitService.installDirectories + [
             "\(home)/.claude/local", "\(home)/.bun/bin", "\(home)/.npm-global/bin", "\(home)/.volta/bin",
             "\(home)/.local/share/fnm/aliases/default/bin",
         ] + codexAppPlaces(home: home)
+        var found: [URL] = []
         for place in VoiceMindEngine.searchPlaces(path: ProcessInfo.processInfo.environment["PATH"], fixed: fixed,
                                                   excluding: excluded) {
             let candidate = URL(fileURLWithPath: place).appendingPathComponent(command)
-            if FileManager.default.isExecutableFile(atPath: candidate.path) { return candidate }
+            if FileManager.default.isExecutableFile(atPath: candidate.path) { found.append(candidate) }
         }
         // Asked again when what it said has gone (fnm's folders are a
         // shell's own, and are cleaned up).
         if shellPaths == nil || shellPaths?[command].map({ !FileManager.default.isExecutableFile(atPath: $0) }) == true {
             shellPaths = await askShell()
         }
-        guard let found = shellPaths?[command], VoiceMindEngine.isTrusted(found, excluding: excluded) else { return nil }
-        return URL(fileURLWithPath: found)
+        if let shell = shellPaths?[command], VoiceMindEngine.isTrusted(shell, excluding: excluded) {
+            found.append(URL(fileURLWithPath: shell))
+        }
+        // One file reached by two places (a link and its target) is asked once.
+        var seen = Set<String>()
+        return found.filter { seen.insert($0.resolvingSymlinksInPath().path).inserted }
     }
 
     /// What the login shell says each engine's command is, by name: only

@@ -176,8 +176,8 @@ the agent running in that session, so the call goes the same way (see
 
 The voice call is optional, and on macOS 26 and later. Speech is recognised on
 your Mac. The call thinks with your own Claude Code, Pi, Codex or OpenCode: the one
-you chose in Settings, or, if you chose none, the session's agent when it is
-one of them, otherwise the first of them on your Mac. What you say, and what the call reads from your agent (its
+you chose in Settings when it can run here, otherwise the session's agent
+when it is one of them, otherwise the first of them on your Mac. What you say, and what the call reads from your agent (its
 conversation, the session's name and folder), is sent by that agent to the
 provider of its model, under its login and that provider's terms. If your Claude Code goes through another
 provider or gateway (Amazon Bedrock, Google Vertex AI, Microsoft Foundry or

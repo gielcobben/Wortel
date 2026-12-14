@@ -642,6 +642,18 @@ final class VoiceMindEngineTests: XCTestCase {
 
     /// Every engine is the voice of the call, thinking with its own engine
     /// and model: a mind on Codex is never told it is Claude.
+    /// A session at home, or above it, rules out no install under home
+    /// (review of 1d8df1b2..6b23b5fc); a project folder still does.
+    func testHomeIsNeverRuledOut() {
+        let home = "/Users/someone"
+        XCTAssertTrue(VoiceMindEngine.holdsHome(home, home: home))
+        XCTAssertTrue(VoiceMindEngine.holdsHome(home + "/", home: home))
+        XCTAssertTrue(VoiceMindEngine.holdsHome("/Users", home: home))
+        XCTAssertTrue(VoiceMindEngine.holdsHome("/", home: home))
+        XCTAssertFalse(VoiceMindEngine.holdsHome(home + "/Developer/site", home: home))
+        XCTAssertFalse(VoiceMindEngine.holdsHome("/Users/someoneelse", home: home))
+    }
+
     func testIdentity() {
         let codex = VoiceMindModels.identity(engine: .codex, model: "gpt-6-luna", wake: "hey Codex or hey Claude")
         XCTAssertFalse(codex.contains("You are Claude"))

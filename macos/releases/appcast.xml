@@ -3,6 +3,42 @@
     <channel>
         <title>Wortel</title>
         <item>
+            <title>2026.51.1 beta 2</title>
+            <pubDate>Mon, 14 Dec 2026 15:17:25 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2026.51.1b2</sparkle:version>
+            <sparkle:shortVersionString>2026.51.1 beta 2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    margin: 0; padding: 12px 14px;
+    color: #16171b; background: transparent;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0 0 10px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  strong { font-weight: 600; }
+  code {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  a { color: #0070f5; }
+</style>
+<h1>Your voice call thinks with your own agent</h1>
+<p class="date">Wortel 2026.51.1 beta 2 &middot; 2026-12-14</p>
+<p><strong>A call thinks with your own agent.</strong> Until now a call always thought with Claude Code, so without it no call could start. It now thinks with the agent running in the session when that is Claude Code, Pi or Codex, and otherwise with the first of them on your Mac. Pi needs version 1.10 or later. Codex works from its own <code>codex</code> command or from the Codex app.</p>
+<p><strong>Agent and Model in Settings.</strong> Settings ▸ Voice has two rows. Agent is “Same as the session”, or one agent for every call. Model lists that agent’s models, its own default first. Every agent, Claude Code included, now starts on its own default model rather than Sonnet. Pi lists its models itself, so a model or provider you add to Pi shows up there.</p>
+<p><strong>What a call sends.</strong> What you say goes to the provider of the agent that thinks, under that agent’s own login. The call runs that agent in a folder of its own: it loads none of your MCP servers, plugins or project settings, and it can use only the call’s tools. An agent you pick that isn’t the session’s takes nothing from the session’s shell. The privacy page at wortel.sh/privacy has the details.</p>
+<p><strong>Fixes.</strong> Ask the voice what it thinks with and it says, instead of always calling itself Claude. A problem in a call now says “The call ran into a problem”. A Codex that keeps its login in the keychain isn’t offered, because the call could log you out of it; the card says why.</p>]]></description>
+            <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b2.zip" length="67434972" type="application/octet-stream" sparkle:edSignature="tVFw1RyFX74LWIgBLyRT5s6IM/h4A/8pffL04/E6FUdk3sdCdSLmwYZK6ndIAdNm4ILvofTicOdM3jNnxsxLBQ=="/>
+        </item>
+        <item>
             <title>2026.51.1 beta 1</title>
             <pubDate>Mon, 14 Dec 2026 12:13:39 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>

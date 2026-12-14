@@ -3928,4 +3928,18 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.callbackAnswered(armedSince: armed, turnEndedAt: armed.addingTimeInterval(-2),
                                                  held: false, heldSince: nil))
     }
+
+    // MARK: - Typing into the session
+
+    /// The call never types into an agent that waits on the user: text and a
+    /// Return there would answer a permission prompt for them.
+    func testNothingIsTypedWhileTheAgentWaitsOnTheUser() {
+        XCTAssertFalse(VoiceText.mayType(attention: .needsInput))
+        for kind: AttentionKind? in [nil, .failed, .turnDone, .finished] {
+            XCTAssertTrue(VoiceText.mayType(attention: kind), "\(String(describing: kind))")
+        }
+        let answer = VoiceText.waitsOnTheUser(agent: "Claude Code")
+        XCTAssertTrue(answer.hasPrefix("Nothing was typed"))
+        XCTAssertFalse(answer.contains("\u{2014}") || answer.contains("\u{2013}"), "no dashes in what the voice is told")
+    }
 }

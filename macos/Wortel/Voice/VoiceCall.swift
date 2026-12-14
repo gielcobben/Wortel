@@ -2852,6 +2852,7 @@ final class VoiceCall {
         guard session.sleep.agent == nil, session.runningAgent != nil else {
             return "No agent is running in this session, so nothing was sent: typed into the shell it would run as a command. Ask the user to start one there, such as Claude Code, Codex or Pi."
         }
+        guard VoiceText.mayType(attention: session.attention) else { return VoiceText.waitsOnTheUser(agent: agentName) }
         guard let view = manager.warmSurface(of: session) else { return "The session has no terminal right now." }
         let name = pressReturn ? VoiceBrain.askTool : VoiceBrain.draftTool
         let entry = VoiceText.CallEntry(at: Date(), who: .sent, text: pressReturn ? message : "(typed, not sent) " + message)
@@ -2872,6 +2873,12 @@ final class VoiceCall {
         guard view.surface != nil, !view.shellHasExited else {
             rewrite(entry, as: "(not sent) " + message)
             return "The terminal wasn't ready for input, so nothing was sent."
+        }
+        // Again at the point of no return: a prompt may have come up while
+        // the paste waited for the program.
+        guard VoiceText.mayType(attention: session.attention) else {
+            rewrite(entry, as: "(not sent: the agent was waiting on the user) " + message)
+            return VoiceText.waitsOnTheUser(agent: agentName)
         }
         let sentAt = Date()
         view.sendText(message, scripted: true)

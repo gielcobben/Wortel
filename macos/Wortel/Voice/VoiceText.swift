@@ -3833,6 +3833,24 @@ enum VoiceText {
         name.prefix(1).uppercased() + name.dropFirst()
     }
 
+    // MARK: Typing into the session
+
+    /// Whether the call may type into the session's agent, given what the
+    /// session is asking for. Never while it waits on the user
+    /// (`needsInput`: a permission prompt, a question with choices): text
+    /// and a Return typed there answer it, and only the person may. The
+    /// system prompt asked the mind not to; this holds whatever it does
+    /// (2026-12-14). Asked before the wait for the terminal and again just
+    /// before the text goes in.
+    static func mayType(attention: AttentionKind?) -> Bool {
+        attention != .needsInput
+    }
+
+    /// The tool's answer when `mayType` refuses.
+    static func waitsOnTheUser(agent: String) -> String {
+        "Nothing was typed: \(agent) is waiting on the user, such as a permission prompt or a question, and only the user answers it, on the keyboard. Tell the user it is waiting for them."
+    }
+
     // MARK: Calling back
 
     /// What a report does for a callback the user asked for

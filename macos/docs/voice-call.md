@@ -4899,16 +4899,16 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
 - **Decline** stops the ring, as on a Mac's FaceTime call: no missed call.
   What any report leaves stays: the session's dot, its Dock badge, its
   banner.
-- **Missed** (30 seconds and no answer): the card stays, as "Missed call"
+- **Missed** (30 seconds and no answer, longer for a ring begun with
+  the display asleep or the screen locked, below): the card stays, as "Missed call"
   with Close and Call Back, and the titlebar's phone keeps a red dot,
   "Missed call about ...". Call Back, or a click on the phone, turns the
   card into a call with that session, answered at once, opening with what
   happened. Close clears both; a call the user starts closes the card, and
-  clears the dot when it is with that session. Nothing rang (a locked
-  screen, another app's call): the missed card opens where the call card
-  goes.
+  clears the dot when it is with that session. Nothing rang (another
+  app's call): the missed card opens where the call card goes.
 - **Sound.** A two-note chime, twice, every 3 seconds, as a phone's ring
-  and pause (`VoiceText.ringSamples`), for the 30 seconds. Aloud, Focus or
+  and pause (`VoiceText.ringSamples`), for as long as it rings. Aloud, Focus or
   not, for now: Wortel can't tell whether a Focus is on without the
   Communication Notifications entitlement (without it the Focus always
   reads as off, developer.apple.com/forums/thread/856012), and the Focus's
@@ -4974,8 +4974,21 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
 - **On another app's call or meeting** (another app recording from a
   microphone, read from Core Audio's process list; a system daemon doesn't
   count): no ring at all, a missed call. A Mac doesn't ring over a call.
-- **The screen locked or asleep:** no ring, a missed call, there when the
-  user is back.
+- **The display asleep or the screen locked:** it rings all the same
+  (the owner, 2026-12-13, `VoiceText.mayRing`): the sound aloud, the Dock
+  bouncing, the card waiting behind the lock, there to answer once the
+  owner is in. It used to be a missed call at once, and two call-backs
+  were missed that way in one evening: the Mac kept awake by an app, the
+  display asleep, and macOS raising its lock screen as the display slept,
+  then letting the owner back in on the first touch with no password (a
+  grace period), so neither the dark display nor the lock meant away. A
+  ring begun that way rings until the display wakes or the screen
+  unlocks, up to 60 seconds, and 20 seconds more from then, at least the
+  usual 30 and at most 80 (`VoiceText.ringEnds`): time to wake the Mac
+  and type a password. Unanswered, a missed call as ever. The sound's
+  path to the output with the display off was not measured (no audio is
+  played in tests): Core Audio's output does not follow the display.
+  A Mac that is asleep runs nothing, and rings nothing.
 
 ### Apple's calling APIs, and what waits for a signed build
 

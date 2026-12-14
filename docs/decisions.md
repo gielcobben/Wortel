@@ -5631,4 +5631,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   answer before for its own and would have rung at once with old news.
   Told means sent to the mind, not queued: an answer still waiting at the
   arming stays the call-back's.
+- **2026-12-13. A call-back rings with the display asleep or the screen
+  locked.** It used to be a missed call at once, on the reasoning that
+  nobody would see or hear it. Two call-backs were missed so in one
+  evening: the Mac kept awake by an app, the display asleep, macOS raising
+  its lock screen as it slept and letting the owner back in on the first
+  touch without a password. Dark or locked is not away. Now only another
+  app on the microphone (a meeting) stops a ring. One begun dark or
+  locked rings until the screen is seen, up to 60 s, and 20 s more from
+  then (at most 80 s), to wake the Mac and unlock it.
+  `macos/docs/voice-call.md`, "Call back".
   `macos/docs/voice-call.md`, "Call back".

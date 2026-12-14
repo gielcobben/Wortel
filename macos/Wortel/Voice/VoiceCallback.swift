@@ -32,7 +32,8 @@ struct VoiceIncoming {
 /// `call_back_when_done` tool arms a callback for the call's session and hangs
 /// up; the session's next report (a finished turn, a question, an approval,
 /// an error) rings: the voice card in an incoming state, Answer and Decline,
-/// for 30 seconds, then a missed call on the titlebar's phone until it is
+/// for 30 seconds (longer when it began with the display asleep or the
+/// screen locked, `VoiceText.ringEnds`), then a missed call on the titlebar's phone until it is
 /// returned. Apple's calling frameworks (CallKit, LiveCommunicationKit) are
 /// not available to a Mac app (`API_UNAVAILABLE(macos)` in the macOS 27
 /// SDK, checked 2026-12-11), so the ring is Wortel's own.
@@ -82,6 +83,11 @@ final class VoiceCallback {
     /// The call ringing now, and when it stops being answerable.
     private weak var ringing: VoiceCall?
     private var ringTimer: Timer?
+    /// The ring on now: when it began, whether the display was asleep or
+    /// the screen locked then, and when it was first seen since (the
+    /// display woke or the screen unlocked): how long it rings
+    /// (`VoiceText.ringEnds`).
+    private var ringSpan: (began: Date, unseen: Bool, seenAt: Date?)?
     private var player: AVAudioPlayer?
     /// The missed call's card, staying where the call card is until it is
     /// called back (when it turns into the call) or closed.
@@ -122,7 +128,14 @@ final class VoiceCallback {
                 MainActor.assumeIsolated { self?.screensAsleep = true }
             },
             center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.screensAsleep = false }
+                MainActor.assumeIsolated {
+                    self?.screensAsleep = false
+                    self?.ringSeen("the display woke")
+                }
+            },
+            DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.ringSeen("the screen unlocked") }
             },
             // A call starting, ending or changing state: which transcripts
             // are heard follows it.
@@ -483,11 +496,11 @@ final class VoiceCallback {
         }
     }
 
-    /// The screen locked or asleep: nobody would see or hear it. The
-    /// microphone taken by another app: a call or a meeting going on, which
-    /// a ring would talk over.
+    /// The microphone taken by another app: a call or a meeting going on,
+    /// which a ring would talk over. The display asleep or the screen
+    /// locked ring all the same (`VoiceText.mayRing`).
     private func mayNotRing() -> Bool {
-        screensAsleep || Self.screenLocked() || Self.microphoneInUse()
+        !VoiceText.mayRing(displayAsleep: screensAsleep, locked: Self.screenLocked(), micInUse: Self.microphoneInUse())
     }
 
     // MARK: The ring
@@ -499,15 +512,40 @@ final class VoiceCallback {
         guard let call = VoiceCall.ring(incoming, manager: manager) else { return }
         ringing = call
         attention = NSApp.requestUserAttention(.criticalRequest)
+        // Aloud with the display asleep or the lock screen up too: the
+        // sound goes to the output as ever, and the card waits behind the
+        // lock, there to answer once the owner is in.
         if Self.mayRingAloud() { playRing() }
-        let timer = Timer(timeInterval: VoiceText.ringsFor, repeats: false) { [weak self] _ in
+        let unseen = screensAsleep || Self.screenLocked()
+        ringSpan = (Date(), unseen, nil)
+        if unseen { VoiceAudio.log.notice("callback: rings with the display asleep or the screen locked") }
+        scheduleRingEnd()
+    }
+
+    /// The ring's timer, set for when it runs out (`VoiceText.ringEnds`).
+    private func scheduleRingEnd() {
+        guard let span = ringSpan else { return }
+        let end = VoiceText.ringEnds(began: span.began, unseen: span.unseen, seenAt: span.seenAt)
+        ringTimer?.invalidate()
+        let timer = Timer(timeInterval: max(0, end.timeIntervalSinceNow), repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.ringRanOut() }
         }
         RunLoop.main.add(timer, forMode: .common)
         ringTimer = timer
     }
 
-    /// Thirty seconds and no answer: a missed call.
+    /// A ring begun unseen is seen: the display woke, or the screen
+    /// unlocked. It rings on a little longer, for the owner to get in and
+    /// answer.
+    private func ringSeen(_ how: String) {
+        guard ringing != nil, var span = ringSpan, span.unseen, span.seenAt == nil else { return }
+        span.seenAt = Date()
+        ringSpan = span
+        VoiceAudio.log.notice("callback: \(how, privacy: .public) while it rang")
+        scheduleRingEnd()
+    }
+
+    /// No answer in its time (`VoiceText.ringEnds`): a missed call.
     private func ringRanOut() {
         guard let call = ringing, call.state == .ringing else { return }
         ringMissed(call)
@@ -593,8 +631,8 @@ final class VoiceCallback {
 
     /// A missed call: the card says so and stays, with Call Back and Close,
     /// and the titlebar's phone keeps a red dot. `card` is the ring's own,
-    /// handed on; with none (nothing rang: the screen locked, the
-    /// microphone taken), a card opens where the call card goes.
+    /// handed on; with none (nothing rang: the microphone taken), a card
+    /// opens where the call card goes.
     private func showMissed(_ incoming: VoiceIncoming, card: VoiceCallCard? = nil) {
         missed = incoming
         // A handed-on card that is no longer the one on screen isn't kept
@@ -624,6 +662,7 @@ final class VoiceCallback {
         attention = nil
         ringTimer?.invalidate()
         ringTimer = nil
+        ringSpan = nil
         // Stopped and let go here, before the answered call's audio starts,
         // which waits for its sound to let go of the speakers
         // (`VoiceAudio.waitForLetGo`).
@@ -637,7 +676,9 @@ final class VoiceCallback {
     private func playRing() {
         let data = VoiceText.wav(VoiceText.ringSamples())
         guard let player = try? AVAudioPlayer(data: data) else { return }
-        player.numberOfLoops = Int(VoiceText.ringsFor / VoiceText.ringCycle) - 1
+        // Until the ring stops (`stopRing`): a ring begun unseen can last
+        // longer than `ringsFor`.
+        player.numberOfLoops = -1
         player.play()
         self.player = player
     }

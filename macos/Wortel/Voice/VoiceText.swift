@@ -3652,8 +3652,8 @@ enum VoiceText {
         /// On a call with another session: the voice says so, and the card
         /// offers End & Answer.
         case waiting
-        /// Ringing would go unheard or be in the way (the screen locked or
-        /// asleep, the microphone in use by another app): a missed call.
+        /// Ringing would be in the way (the microphone in use by another
+        /// app, a meeting): a missed call (`mayRing`).
         case missed
         case ring
     }
@@ -3718,6 +3718,37 @@ enum VoiceText {
     /// unanswered before it is a missed call.
     static let callbackLasts: TimeInterval = 2 * 3600
     static let ringsFor: TimeInterval = 30
+
+    /// Whether a call-back may ring now (the owner, 2026-12-13). Only
+    /// another app on the microphone (a call or a meeting, which a ring
+    /// would talk over) stops it. The display asleep or the lock screen up
+    /// do not: with the Mac kept awake, macOS raises the lock screen as
+    /// the display sleeps and lets the owner back in without a password
+    /// for a while, so neither means away, and two call-backs were missed
+    /// that way. A Mac that is asleep runs nothing to ring.
+    static func mayRing(displayAsleep: Bool, locked: Bool, micInUse: Bool) -> Bool {
+        !micInUse
+    }
+
+    /// A ring begun with the display asleep or the screen locked rings
+    /// until the screen is seen and a little after, so there is time to
+    /// wake it and unlock: while unseen, up to `ringsUnseenFor`; once the
+    /// display wakes or the screen unlocks, `ringsAfterSeen` more, never
+    /// less than the usual `ringsFor` and never past `ringsUnseenFor` and
+    /// `ringsAfterSeen` together.
+    static let ringsUnseenFor: TimeInterval = 60
+    static let ringsAfterSeen: TimeInterval = 20
+
+    /// When a ring begun at `began` runs out: `ringsFor` later, unless it
+    /// began unseen (`ringsUnseenFor`, `ringsAfterSeen`); `seenAt` is when
+    /// the display woke or the screen unlocked since, if it has.
+    static func ringEnds(began: Date, unseen: Bool, seenAt: Date?) -> Date {
+        let usual = began.addingTimeInterval(ringsFor)
+        guard unseen else { return usual }
+        guard let seenAt else { return began.addingTimeInterval(ringsUnseenFor) }
+        let latest = began.addingTimeInterval(ringsUnseenFor + ringsAfterSeen)
+        return min(max(usual, seenAt.addingTimeInterval(ringsAfterSeen)), latest)
+    }
 
     static func callbackArmed(since: Date, now: Date) -> Bool {
         now.timeIntervalSince(since) < callbackLasts

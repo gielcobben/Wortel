@@ -2866,6 +2866,36 @@ final class VoiceTextTests: XCTestCase {
                                                mayNotRing: false, goodbyeToCallBack: true), .queue)
     }
 
+    /// The owner, 2026-12-13: two call-backs were missed at once with the
+    /// display asleep and the lock screen up, on a Mac kept awake that let
+    /// the owner straight back in. Only another app on the microphone stops
+    /// a ring.
+    func testACallBackRingsWithTheDisplayAsleepOrTheScreenLocked() {
+        for asleep in [false, true] {
+            for locked in [false, true] {
+                XCTAssertTrue(VoiceText.mayRing(displayAsleep: asleep, locked: locked, micInUse: false), "\(asleep) \(locked)")
+                XCTAssertFalse(VoiceText.mayRing(displayAsleep: asleep, locked: locked, micInUse: true), "\(asleep) \(locked)")
+            }
+        }
+        // Begun seen: the usual 30 s.
+        let began = Date(timeIntervalSince1970: 1_000)
+        func end(_ unseen: Bool, seen: TimeInterval?) -> TimeInterval {
+            VoiceText.ringEnds(began: began, unseen: unseen, seenAt: seen.map { began.addingTimeInterval($0) })
+                .timeIntervalSince(began)
+        }
+        XCTAssertEqual(end(false, seen: nil), 30)
+        XCTAssertEqual(end(false, seen: 25), 30, "a ring begun seen is never lengthened")
+        // Begun dark or locked: rings while unseen, up to 60 s.
+        XCTAssertEqual(end(true, seen: nil), 60)
+        // Seen early: never shorter than the usual 30 s.
+        XCTAssertEqual(end(true, seen: 2), 30)
+        // Seen late in it: 20 s more to unlock and answer.
+        XCTAssertEqual(end(true, seen: 25), 45)
+        XCTAssertEqual(end(true, seen: 55), 75)
+        // Bounded: 80 s at most.
+        XCTAssertEqual(end(true, seen: 70), 80)
+    }
+
     // A call-back and the call with its session (owner, 2026-12-13):
     // `VoiceCallback.told`, `ended` and `disarm` decide by these.
 

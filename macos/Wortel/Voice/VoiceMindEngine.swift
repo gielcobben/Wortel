@@ -285,7 +285,10 @@ enum VoiceMindModels {
     /// 1d8df1b2 every engine was told "You are Claude", and a mind on GPT
     /// asked what model it was said Claude.
     static func identity(engine: VoiceMindEngine, model: String?, wake: String) -> String {
-        let thinking = model.map { "\(engine.name), on the model \(name(of: $0, engine: engine))" }
+        // The model's id can come from the session's shell (`ANTHROPIC_MODEL`),
+        // which a project can set, so only an id-shaped value goes into the
+        // prompt; anything else is told as "its default model".
+        let thinking = model.flatMap { isModelID($0) ? $0 : nil }.map { "\(engine.name), on the model \(name(of: $0, engine: engine))" }
             ?? "\(engine.name), on its default model, whose name you aren\u{2019}t told"
         return """
             You are the voice of a live voice call with the user inside Wortel, their terminal app. \
@@ -293,6 +296,15 @@ enum VoiceMindModels {
             You think with \(thinking). When asked what you are or which model you run on, say that, \
             and never claim to be a model you aren\u{2019}t.
             """
+    }
+
+    /// A model id as agents spell them ("claude-sonnet-5-5",
+    /// "anthropic/claude-opus-4-8", "gpt-6-luna:high", "sonnet"): letters,
+    /// digits and `._:/@-`, at most 100 characters.
+    static func isModelID(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 100 && id.unicodeScalars.allSatisfy {
+            CharacterSet.alphanumerics.contains($0) && $0.isASCII || "._:/@-".unicodeScalars.contains($0)
+        }
     }
 
     /// Pi's default model from its `settings.json`: "provider/model", or

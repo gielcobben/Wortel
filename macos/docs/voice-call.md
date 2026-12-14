@@ -4920,6 +4920,26 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
 
 ### Hung up: Wortel rings
 
+- **The titlebar's phone shows a call-back waiting** (the owner,
+  2026-12-13). With no call on and a call-back armed, the plain phone
+  carries a steady blue dot (`VoiceCallBackLook`, `VoiceCallButton`); a
+  call on, ringing or a missed call (red) win over it. Its tooltip names
+  the latest armed: "Calls you back about “docs” when it's done. Click to
+  call now", with two or more "and 1 more session when they're done. Click
+  to call “docs” now". A click calls the latest armed session now; its
+  call-back stays armed until that call tells the news, as for any call
+  with it (`callback: called now from the titlebar`). Session ▸ Cancel
+  Call-Back About “…” cancels the call-back of the session in front, or
+  the latest (`VoiceCallback.cancel`, `callback: cancelled from the
+  Session menu`), and is greyed with none waiting or a call on (the call's
+  core keeps a call-back during a call, and "don't call me back" is said
+  to it). The set-aside call-back exists only during a call, so it never
+  shows. `VoiceCallback` posts `VoiceCallNotice.changed` once after every
+  change of what is armed (armed, put back, disarmed, cancelled, used up,
+  rung, run out when looked at), so the phone and the menu bar follow. A
+  call-back that runs out of its two hours unseen keeps its dot until
+  `VoiceCallback` next looks at it. Blue is the sidebar's "finished" too;
+  on the phone it reads as the call's own, and the owner asked for it.
 - **Asked for each time.** The voice's `call_back_when_done` tool, for
   "call me back" or "ring me when it's done": it says it will call, and
   hangs up once that is spoken. The microphone is off while it waits. One

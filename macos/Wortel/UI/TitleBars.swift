@@ -653,6 +653,9 @@ final class VoiceCallButton: BadgedGlyphButton {
         case idle, ringing(String), missed(String)
         /// In a call, muted, paused: and whether the card is hidden.
         case inCall(hidden: Bool), muted(hidden: Bool), paused(muted: Bool, hidden: Bool, wake: String)
+        /// No call on, and a call-back waiting: its tooltip
+        /// (`VoiceCallBackLook`).
+        case callBack(String)
     }
     private var look: Look?
     private var observer: NSObjectProtocol?
@@ -686,8 +689,16 @@ final class VoiceCallButton: BadgedGlyphButton {
                 case .ringing: .ringing(call.incoming?.sessionName ?? "a session")
                 default: call.muted ? .muted(hidden: hidden) : .inCall(hidden: hidden)
                 }
-            } else if let missed = VoiceCallback.shared.missedCall {
-                now = .missed(missed.sessionName)
+            } else {
+                // A missed call (red) before a call-back waiting (blue,
+                // the owner, 2026-12-13), before the plain phone.
+                let missed = VoiceCallback.shared.missedCall
+                let waiting = VoiceCallback.shared.waiting
+                switch VoiceCallBackLook.idle(missed: missed != nil, callBacks: waiting.count) {
+                case .missed: now = .missed(missed?.sessionName ?? "a session")
+                case .callBack: now = .callBack(VoiceCallBackLook.tooltip(sessions: waiting.map(\.name)))
+                case .plain: break
+                }
             }
         }
         guard now != look else { return }
@@ -695,6 +706,9 @@ final class VoiceCallButton: BadgedGlyphButton {
         func click(_ hidden: Bool) -> String { hidden ? "Click to show the call" : "Click to hide the call" }
         let (symbol, dot, tip): (String, NSColor?, String) = switch now {
         case .idle: ("phone", nil, "Start Voice Call (\u{2303}\u{2318}T)")
+        // A call-back waiting: the plain phone, a steady blue dot, and a
+        // click calls the latest now.
+        case .callBack(let tip): ("phone", .systemBlue, tip)
         case .inCall(let hidden): ("phone.fill", .systemGreen, "In a voice call. \(click(hidden))")
         // Muted: Claude talks on and can't hear you; the card's mic unmutes.
         case .muted(let hidden): ("microphone.slash.fill", .systemOrange, "Muted, Claude can't hear you. \(click(hidden))")

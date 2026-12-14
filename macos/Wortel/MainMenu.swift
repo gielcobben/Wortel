@@ -414,6 +414,9 @@ enum MainMenu {
             let pause = sessionMenu.addItem(withTitle: "Pause", action: #selector(AppDelegate.toggleVoicePause(_:)), keyEquivalent: "p")
             pause.keyEquivalentModifierMask = [.command, .control]
             sessionMenu.addItem(withTitle: "Hide Call", action: #selector(AppDelegate.toggleVoiceCard(_:)), keyEquivalent: "")
+            // A call-back waiting with no call on (the titlebar phone's
+            // blue dot): the session in front's, or the latest, called off.
+            sessionMenu.addItem(withTitle: "Cancel Call-Back", action: #selector(AppDelegate.cancelVoiceCallBack(_:)), keyEquivalent: "")
         }
         #endif
 

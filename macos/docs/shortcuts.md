@@ -409,6 +409,7 @@ in front.
 | Mute or unmute your microphone (Claude still talks) | ⌃⌘M | |
 | Pause or resume the call | ⌃⌘P | |
 | Hide the call's card into the titlebar's phone, or show it | Session ▸ Hide Call, or a click on the phone | |
+| Cancel a call-back waiting (the phone's blue dot), with no call on | Session ▸ Cancel Call-Back | |
 
 ⌃⌘M and ⌃⌘P were free in the menu, in libghostty's defaults (checked at
 the pinned commit, 2026-12-13) and among the Mac's own shortcuts, and sit

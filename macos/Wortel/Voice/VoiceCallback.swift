@@ -65,7 +65,28 @@ final class VoiceCallback {
     func answerTold(_ session: Session, endedAt: Date) {
         toldEnd[session.id] = max(toldEnd[session.id] ?? .distantPast, endedAt)
     }
-    private var armed: [Session.ID: Armed] = [:]
+    private var armed: [Session.ID: Armed] = [:] {
+        didSet { armedChanged() }
+    }
+    /// The call-backs waiting, the latest armed first, their sessions still
+    /// open and not run out: the titlebar phone's blue dot and Session ▸
+    /// Cancel Call-Back's (`VoiceCallBackLook`).
+    var waiting: [Session] {
+        armed.values.filter { VoiceText.callbackArmed(since: $0.since, now: Date()) }
+            .sorted { $0.since > $1.since }.compactMap(\.session)
+    }
+    private var armedNoticeDue = false
+    /// Every change of `armed` (armed, put back, disarmed, cancelled, used
+    /// up, rung, run out) is told once, after the change is whole, so the
+    /// phone and the menus follow.
+    private func armedChanged() {
+        guard !armedNoticeDue else { return }
+        armedNoticeDue = true
+        DispatchQueue.main.async { [weak self] in
+            self?.armedNoticeDue = false
+            NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+        }
+    }
     /// A session's news that came into a call with it while its call-back
     /// was armed: the call-back stays armed until the call tells it
     /// (`told`), and rings with it if the call ends first (owner,

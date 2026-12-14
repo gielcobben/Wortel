@@ -5684,3 +5684,13 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   Nemotron and Parakeet wrote for generated speech, with near-misses run
   to decide what is left out ("bye", "pay", "code"). The card names the
   agent's phrase. `macos/docs/voice-call.md`, "Muted and paused".
+
+- **2026-12-13. The titlebar's phone shows a call-back waiting.** Asked
+  for a call-back, the owner had nothing on screen saying one was armed
+  until it rang. With no call on and one armed, the phone carries a
+  steady blue dot (the owner's colour; a call on, ringing or a missed
+  call win over it), its tooltip names the session, and a click calls it
+  now, the call-back kept until that call tells the news. Two or more:
+  the latest armed is named and called, the rest counted. Session ▸
+  Cancel Call-Back cancels the one of the session in front, or the
+  latest. `macos/docs/voice-call.md`, "Hung up: Wortel rings".

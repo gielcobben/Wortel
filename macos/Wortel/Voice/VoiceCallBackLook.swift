@@ -1,0 +1,44 @@
+#if DEBUG
+import Foundation
+
+/// The titlebar's phone while a call-back waits (`VoiceCallButton`, the
+/// owner, 2026-12-13): no call on, and a session has been asked to call
+/// back when it is done (`VoiceCallback`). A steady blue dot on the plain
+/// phone, the owner's colour for it, and a click calls the latest of them
+/// now. Foundation only, and tested (`VoiceCallBackLookTests`).
+enum VoiceCallBackLook {
+    /// What the phone shows with no call on, loudest first: a missed call
+    /// (red), then a call-back waiting (blue), then nothing. A call going
+    /// on or ringing wins over both, and is the button's own.
+    enum Idle: Equatable { case missed, callBack, plain }
+
+    static func idle(missed: Bool, callBacks: Int) -> Idle {
+        missed ? .missed : callBacks > 0 ? .callBack : .plain
+    }
+
+    /// The tooltip, latest armed first in `sessions`: the one a click
+    /// calls, named, and how many more wait.
+    static func tooltip(sessions: [String]) -> String {
+        guard let latest = sessions.first else { return "" }
+        let others = sessions.count - 1
+        if others == 0 {
+            return "Calls you back about \u{201C}\(latest)\u{201D} when it's done. Click to call now"
+        }
+        let more = others == 1 ? "1 more session" : "\(others) more sessions"
+        return "Calls you back about \u{201C}\(latest)\u{201D} and \(more) when they're done. "
+            + "Click to call \u{201C}\(latest)\u{201D} now"
+    }
+
+    /// Session ▸ Cancel Call-Back: the session in front if it has one
+    /// waiting, otherwise the latest armed. Nil, greyed, with none.
+    static func cancelTarget<ID: Equatable>(front: ID?, waiting: [ID]) -> ID? {
+        if let front, waiting.contains(front) { return front }
+        return waiting.first
+    }
+
+    /// The item's title: whose call-back it cancels, once there is one.
+    static func cancelTitle(_ session: String?) -> String {
+        session.map { "Cancel Call-Back About \u{201C}\($0)\u{201D}" } ?? "Cancel Call-Back"
+    }
+}
+#endif

@@ -2968,7 +2968,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
         if VoiceCallback.shared.returnMissed() { return }
+        // A call-back waiting (the blue dot): that session called now, the
+        // latest armed. Its call-back stays armed until the call tells
+        // the news, as for any call with it.
+        if let session = VoiceCallback.shared.waiting.first {
+            VoiceAudio.log.notice("callback: called now from the titlebar")
+            return startVoiceCall(with: session)
+        }
         toggleVoiceCall(sender)
+    }
+
+    /// Session ▸ Cancel Call-Back: the call-back of the session in front,
+    /// or the latest armed, called off with no call on (`VoiceCallback.cancel`).
+    @objc func cancelVoiceCallBack(_ sender: Any?) {
+        guard #available(macOS 26.0, *), VoiceCall.current == nil, let session = voiceCallBackToCancel() else { return }
+        VoiceAudio.log.notice("callback: cancelled from the Session menu")
+        VoiceCallback.shared.cancel(session)
+    }
+
+    /// The call-back Cancel Call-Back is for (`VoiceCallBackLook.cancelTarget`).
+    @available(macOS 26.0, *)
+    private func voiceCallBackToCancel() -> Session? {
+        let waiting = VoiceCallback.shared.waiting
+        guard let id = VoiceCallBackLook.cancelTarget(front: manager.selected?.id, waiting: waiting.map(\.id)) else { return nil }
+        return waiting.first { $0.id == id }
     }
 
     /// Session ▸ Mute (⌃⌘M): the call's microphone muted, or unmuted, as
@@ -3067,6 +3090,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             let button: VoiceText.QuietButton = menuItem.action == #selector(toggleVoiceMute(_:)) ? .mic : .pause
             menuItem.title = VoiceText.quietButtonLabel(button, muted: call?.muted ?? false, paused: call?.paused ?? false)
             return call.map(Self.callTakesControls) ?? false
+        }
+        // Only with no call on: during one, the call's own core keeps the
+        // call-back, and "don't call me back" is said to it.
+        if #available(macOS 26.0, *), menuItem.action == #selector(cancelVoiceCallBack(_:)) {
+            let session = VoiceCall.current == nil ? voiceCallBackToCancel() : nil
+            menuItem.title = VoiceCallBackLook.cancelTitle(session?.name)
+            return session != nil
         }
         if #available(macOS 26.0, *), menuItem.action == #selector(toggleVoiceCard(_:)) {
             let card = VoiceCallCard.onScreen

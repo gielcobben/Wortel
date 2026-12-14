@@ -193,41 +193,67 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertEqual(VoiceMindEnvironment.make(own: own, settings: [:]), kept)
     }
 
-    /// Pi's: the base, Pi's routing from the Pi running in the session and
-    /// nothing else of its environment, the tool server for the extension,
-    /// and Pi's folder first on the PATH (it is a Node script).
+    /// Pi's (the owner, 2026-12-14): the user's shell environment whole, as
+    /// their Pi has it in a terminal (a work gateway's keys exported in
+    /// `.zshrc` among it), without what ties it to a session or to Wortel,
+    /// with the call's agent folder, the tool server for Wortel's
+    /// extension, and Pi's folder first on the PATH (it is a Node script).
     func testPiEnvironment() {
-        let agent = [
+        let shell = [
+            "PATH": "/usr/bin:/bin", "HOME": "/h",
             "ANTHROPIC_API_KEY": "pi-key", "OPENROUTER_API_KEY": "or", "AWS_PROFILE": "work",
-            "PI_CODING_AGENT_DIR": "/h/.pi-work", "HTTPS_PROXY": "http://proxy:1",
-            "GITHUB_TOKEN": "gh", "DATABASE_URL": "postgres://x", "PI_SESSION_FILE": "/h/x.jsonl",
+            "LLM_GATEWAY_TOKEN": "gw", "LLM_GATEWAY_TEAM_TOKEN": "team", "TOOL_GATEWAY_TOKEN": "tools",
+            "PI_CODING_AGENT_DIR": "/h/.pi-work", "PI_EXPERIMENTAL": "1", "HTTPS_PROXY": "http://proxy:1",
+            "GITHUB_TOKEN": "gh",
+            // Markers of a session, of Wortel and of the agents.
+            "PI_SESSION_FILE": "/h/x.jsonl", "PI_SESSION_ID": "x", "PI_CODING_AGENT": "true",
+            "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_CODE_PLUGIN_DIRS": "/w/plugin",
+            "CODEX_THREAD_ID": "t", "AI_AGENT": "pi", "OSC7577_TOKEN": "o",
+            "WORTEL_SESSION_ID": "s", "WORTEL_PORT": "20000", "CONDUCTOR_PORT": "20000",
+            "GHOSTTY_RESOURCES_DIR": "/W/ghostty", "WORTEL_VOICE_MCP_TOKEN": "an old call's",
         ]
-        let env = VoiceMindEnvironment.pi(own: ["PATH": "/usr/bin:/bin", "HOME": "/h", "PI_SESSION_ID": "x"], agent: agent,
-                                          agentDir: "/tmp/call/pi-agent",
+        let env = VoiceMindEnvironment.pi(shell: shell, agentDir: "/tmp/call/pi-agent",
                                           folder: "/h/.fnm/bin", url: "http://127.0.0.1:5/mcp", token: "tok")
-        XCTAssertEqual(env["ANTHROPIC_API_KEY"], "pi-key")
-        XCTAssertEqual(env["OPENROUTER_API_KEY"], "or")
-        XCTAssertEqual(env["AWS_PROFILE"], "work")
+        for (name, value) in ["ANTHROPIC_API_KEY": "pi-key", "OPENROUTER_API_KEY": "or", "AWS_PROFILE": "work",
+                              "LLM_GATEWAY_TOKEN": "gw", "LLM_GATEWAY_TEAM_TOKEN": "team", "TOOL_GATEWAY_TOKEN": "tools",
+                              "PI_EXPERIMENTAL": "1", "HTTPS_PROXY": "http://proxy:1", "GITHUB_TOKEN": "gh", "HOME": "/h"] {
+            XCTAssertEqual(env[name], value, name)
+        }
+        for name in ["PI_SESSION_FILE", "PI_SESSION_ID", "PI_CODING_AGENT", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT",
+                     "CLAUDE_CODE_PLUGIN_DIRS", "CODEX_THREAD_ID", "AI_AGENT", "OSC7577_TOKEN", "WORTEL_SESSION_ID",
+                     "WORTEL_PORT", "CONDUCTOR_PORT", "GHOSTTY_RESOURCES_DIR"] {
+            XCTAssertNil(env[name], name)
+        }
         // The call's own agent folder, never the user's (review of 1d8df1b2).
         XCTAssertEqual(env["PI_CODING_AGENT_DIR"], "/tmp/call/pi-agent")
-        XCTAssertEqual(env["HTTPS_PROXY"], "http://proxy:1")
-        XCTAssertNil(env["GITHUB_TOKEN"])
-        XCTAssertNil(env["DATABASE_URL"])
-        XCTAssertNil(env["PI_SESSION_FILE"])
-        XCTAssertNil(env["PI_SESSION_ID"])
         XCTAssertEqual(env["PI_OFFLINE"], "1")
         XCTAssertEqual(env["WORTEL_VOICE_MCP_URL"], "http://127.0.0.1:5/mcp")
         XCTAssertEqual(env["WORTEL_VOICE_MCP_TOKEN"], "tok")
         XCTAssertEqual(env["PATH"], "/h/.fnm/bin:/usr/bin:/bin")
     }
 
-    /// Another agent's environment never reaches Pi: its keys are its own.
-    /// The caller passes it only when the session's agent is Pi.
-    func testPiWithoutItsAgentTakesNoKeys() {
-        let env = VoiceMindEnvironment.pi(own: ["PATH": "/usr/bin"], agent: nil, agentDir: "/a", folder: "/b", url: "u", token: "t")
-        XCTAssertNil(env["ANTHROPIC_API_KEY"])
-        XCTAssertEqual(Set(env.keys), ["PATH", "PI_OFFLINE", "PI_SKIP_VERSION_CHECK", "PI_CODING_AGENT_DIR",
-                                       "WORTEL_VOICE_MCP_URL", "WORTEL_VOICE_MCP_TOKEN"])
+    /// What a login shell prints: whatever its startup files said first,
+    /// then the environment, NUL-separated, a value with a newline whole.
+    func testShellEnvironmentOutput() {
+        let output = "Welcome back\nwortel-env-begin\nHOME=/h\0LLM_GATEWAY_TOKEN=a=b\0MULTI=one\ntwo\0EMPTY=\0\nwortel-env-end\n"
+        XCTAssertEqual(VoiceMindEnvironment.shellEnvironment(fromOutput: output),
+                       ["HOME": "/h", "LLM_GATEWAY_TOKEN": "a=b", "MULTI": "one\ntwo", "EMPTY": ""])
+        XCTAssertNil(VoiceMindEnvironment.shellEnvironment(fromOutput: "wortel-env-begin\nHOME=/h\0"))
+        XCTAssertNil(VoiceMindEnvironment.shellEnvironment(fromOutput: ""))
+        XCTAssertTrue(VoiceMindEnvironment.shellEnvironmentScript.contains("/usr/bin/env -0"))
+    }
+
+    /// A settings file kept in a dotfiles folder and linked is read.
+    func testSettingsThroughALink() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-settings-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let real = folder.appendingPathComponent("real.json")
+        try Data("{\"defaultModel\":\"m\"}".utf8).write(to: real)
+        let link = folder.appendingPathComponent("settings.json")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        XCTAssertEqual(VoiceMindEnvironment.readSettings(link), Data("{\"defaultModel\":\"m\"}".utf8))
+        XCTAssertNil(VoiceMindEnvironment.readSettings(folder))
     }
 
     /// The user's own Pi folder, where the call's links point: the session

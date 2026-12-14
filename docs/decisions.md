@@ -5953,3 +5953,20 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the session's own agent, so a chosen agent that differs takes only its
   own login and config. The privacy page says so. `macos/docs/voice-call.md`,
   "The mind runs on the session's agent".
+- **2026-12-14. A Pi mind is the user's Pi as they set it up (owner,
+  2026-12-14).** On a work laptop a Pi that reaches its model through a
+  company package, its extensions and gateway keys exported in the shell
+  told a call it wasn't logged in: the call ran Pi with `--no-extensions`,
+  a settings file of a dozen keys and only Pi's routing variables. Filtering
+  more cleverly would chase every company's setup; "consistency and
+  simplicity", the owner's words: the call runs the Pi the user runs, with
+  their packages, extensions, settings (a copy, without `codemode` and
+  `sessionDir`) and shell environment (the session's Pi's, else the login
+  shell's, markers dropped). What stays the call's: none of their MCP
+  servers (no `mcp.json`, and servers their extensions register are named
+  off in the call's own, where Pi lets one tell), only Wortel's tools
+  (`--tools` hides every extension's), an empty folder, no context files or
+  skills, no session saved, the call's token by environment only and taken
+  out of it once read, an extension's question cancelled at once. Claude
+  Code and Codex keep their narrow environments. The privacy page says so.
+  `macos/docs/voice-call.md`, "Pi on a work setup".

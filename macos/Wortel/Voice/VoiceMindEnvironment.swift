@@ -4,14 +4,16 @@ import Foundation
 /// starts with. Foundation only, so `VoiceMindEnvironmentTests` can hold it.
 ///
 /// Since 2026-12-14 the mind runs on Claude Code, Pi or Codex
-/// (`VoiceMindEngine`). Every engine starts from `base`: Wortel's own
-/// environment with every agent's session markers dropped. Claude Code's
-/// is `make`, described below. Pi's (`pi`) and Codex's (`codex`) add only
-/// that engine's routing (`isPiRouting`, `isCodexRouting`), and only from
-/// the session's agent when it is that same engine: another agent's keys
-/// are its own, and one engine is never handed another's. Codex gets a
-/// `CODEX_HOME` of the call's own (`VoiceMindLaunch.makeCodexHome`), so none of the
-/// user's MCP servers, plugins, hooks or projects load.
+/// (`VoiceMindEngine`). Claude Code and Codex start from `base`: Wortel's
+/// own environment with every agent's session markers dropped. Claude
+/// Code's is `make`, described below. Codex's (`codex`) adds only its
+/// routing (`isCodexRouting`), and only from the session's agent when it
+/// is Codex: another agent's keys are its own, and one engine is never
+/// handed another's. Codex gets a `CODEX_HOME` of the call's own
+/// (`VoiceMindLaunch.makeCodexHome`), so none of the user's MCP servers,
+/// plugins, hooks or projects load. Pi's (`pi`) is the user's shell's,
+/// as their Pi has it in a terminal, its markers dropped (the owner,
+/// 2026-12-14: a Pi mind is the user's Pi as they set it up).
 ///
 /// What follows is Claude Code's.
 ///
@@ -183,9 +185,12 @@ enum VoiceMindEnvironment {
         return routing
     }
 
-    /// A settings file's bytes: a regular file, at most `settingsLimit`.
-    /// Anything else (a folder, a pipe, a huge file) is no settings.
+    /// A settings file's bytes: a regular file, at most `settingsLimit`,
+    /// through a link (a dotfiles folder's): unresolved, a link read as no
+    /// file at all, measured 2026-12-14. Anything else (a folder, a pipe, a
+    /// huge file) is no settings.
     static func readSettings(_ url: URL) -> Data? {
+        let url = url.resolvingSymlinksInPath()
         guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
               values.isRegularFile == true, (values.fileSize ?? .max) <= settingsLimit else { return nil }
         return try? Data(contentsOf: url)
@@ -232,20 +237,22 @@ enum VoiceMindEnvironment {
         "NODE_EXTRA_CA_CERTS",
     ]
 
-    /// Pi's environment: the base (`base`), with the routing of the Pi
-    /// running in the session (`agent`, nil unless the session's agent is
-    /// Pi: another agent's keys are its own, never billed for the call),
-    /// the call's own agent folder (`agentDir`, `VoiceMindLaunch.
+    /// Pi's environment (the owner, 2026-12-14): the user's shell's, as
+    /// their Pi has it in a terminal (`shell`: the Pi running in the
+    /// session's own, else the login shell's, `VoiceMinds.
+    /// loginShellEnvironment`), so a key a work setup's extension reads
+    /// from a `.zshrc` export is there. Until then it was Wortel's with a
+    /// short list of Pi's routing names, and such a setup said it wasn't
+    /// logged in. Without what ties it to a session (`isSessionMarker`),
+    /// with the call's own agent folder (`agentDir`, `VoiceMindLaunch.
     /// makePiAgentDir`; `--agent-dir` too, as Pi reads the variable before
-    /// the flag in places), the tool server's URL and token for the
-    /// extension (`VoiceMindLaunch.piExtension`), and Pi's folder first on
-    /// `PATH`, as Pi is a Node script that finds `node` there.
-    static func pi(own: [String: String], agent: [String: String]?, agentDir: String, folder: String,
+    /// the flag in places), the tool server's URL and token for Wortel's
+    /// extension, which takes them out again (`VoiceMindLaunch.
+    /// piExtension`), and Pi's folder first on `PATH`, as Pi is a Node
+    /// script that finds `node` there. Claude Code and Codex keep theirs.
+    static func pi(shell: [String: String], agentDir: String, folder: String,
                    url: String, token: String) -> [String: String] {
-        var environment = base(own: own)
-        for (name, value) in agent ?? [:] where isPiRouting(name) {
-            environment[name] = value
-        }
+        var environment = shell.filter { !isSessionMarker($0.key) }
         environment["PI_CODING_AGENT_DIR"] = agentDir
         environment["PI_OFFLINE"] = "1"
         environment["PI_SKIP_VERSION_CHECK"] = "1"
@@ -254,6 +261,48 @@ enum VoiceMindEnvironment {
         environment["PATH"] = withFolder(folder, environment["PATH"])
         return environment
     }
+
+    /// Whether `name` ties a process to a session or to Wortel rather than
+    /// saying how the user's tools work: `sessionNames` (Wortel's session
+    /// and the call's own), a terminal host's (`GHOSTTY_`, `WORTEL_`,
+    /// `CONDUCTOR_`, as `InheritedEnvironment` drops them), what Pi marks
+    /// its own children with, and every `CLAUDE_CODE_` and `CODEX_` name
+    /// but those engines' routing (`CLAUDECODE`, `CODEX_THREAD_ID`, and
+    /// whatever marker comes next).
+    static func isSessionMarker(_ name: String) -> Bool {
+        if sessionNames.contains(name) || piMarkers.contains(name) || name.hasPrefix("PI_SESSION") { return true }
+        if ["GHOSTTY_", "WORTEL_", "CONDUCTOR_"].contains(where: name.hasPrefix) { return true }
+        if name.hasPrefix("CLAUDE_CODE_") { return !isRouting(name) }
+        if name.hasPrefix("CODEX_") { return !isCodexRouting(name) }
+        return false
+    }
+
+    private static let piMarkers: Set<String> = [
+        "PI_CODING_AGENT", "PI_CODING_AGENT_SESSION_DIR", "PI_MODEL", "PI_PROVIDER", "PI_REASONING_LEVEL",
+    ]
+
+    /// The environment a login shell (`zsh -l -i`, bash, fish) prints for
+    /// `shellEnvironmentScript`: the `NAME=value` entries between the
+    /// markers, whatever a startup file printed before them. Nil when the
+    /// markers aren't both there (a shell that stopped early).
+    static func shellEnvironment(fromOutput output: String) -> [String: String]? {
+        guard let begin = output.range(of: shellEnvironmentBegin + "\n"),
+              let end = output.range(of: "\n" + shellEnvironmentEnd, options: .backwards),
+              begin.upperBound <= end.lowerBound else { return nil }
+        var environment: [String: String] = [:]
+        for entry in output[begin.upperBound..<end.lowerBound].split(separator: "\0") {
+            guard let equals = entry.firstIndex(of: "="), equals != entry.startIndex else { continue }
+            environment[String(entry[..<equals])] = String(entry[entry.index(after: equals)...])
+        }
+        return environment.isEmpty ? nil : environment
+    }
+
+    /// What a login shell is asked to run: its environment, NUL-separated
+    /// (a value may hold a newline), between two marker lines. The same
+    /// words in zsh, bash and fish.
+    static let shellEnvironmentScript = "echo \(shellEnvironmentBegin); /usr/bin/env -0; echo; echo \(shellEnvironmentEnd)"
+    private static let shellEnvironmentBegin = "wortel-env-begin"
+    private static let shellEnvironmentEnd = "wortel-env-end"
 
     /// Codex's environment: the base, the routing of the Codex running in
     /// the session (nil unless it is Codex), the variables its providers

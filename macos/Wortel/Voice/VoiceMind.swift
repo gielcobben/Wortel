@@ -231,9 +231,11 @@ final class ClaudeMind: VoiceMind {
 /// tool call; an abort settles the turn (`aborted: true`) before Pi
 /// answers the abort itself.
 ///
-/// It runs on an agent folder of the call's own (`VoiceMindLaunch.
-/// makePiAgentDir`): the user's login and models linked, their default
-/// model, and none of their MCP servers, which Pi would otherwise start.
+/// It is the user's Pi as they set it up (the owner, 2026-12-14): an
+/// agent folder of the call's own mirroring theirs (`VoiceMindLaunch.
+/// makePiAgentDir`: their login, packages, extensions and settings), their
+/// shell's environment (`VoiceMindEnvironment.pi`), and none of their MCP
+/// servers, which Pi would otherwise start.
 @available(macOS 26.0, *)
 @MainActor
 final class PiMind: VoiceMind {
@@ -250,16 +252,26 @@ final class PiMind: VoiceMind {
         process.onExit = { [weak self] status in self?.onExit?(status) }
         let extensionFile = setup.folder.appendingPathComponent("wortel-voice.ts")
         try VoiceMindLaunch.piExtension.write(to: extensionFile, atomically: true, encoding: .utf8)
-        let agent = setup.agentIsThis ? setup.agent : nil
+        let shell = await Self.shellEnvironment(setup.agentIsThis ? setup.agent : nil, own: setup.own)
         let agentDir = setup.folder.appendingPathComponent("pi-agent")
         try VoiceMindLaunch.makePiAgentDir(agentDir, user: VoiceMindEnvironment.userPiAgentDir(
-            own: setup.own, agent: agent, home: FileManager.default.homeDirectoryForCurrentUser))
-        let environment = VoiceMindEnvironment.pi(own: setup.own, agent: agent, agentDir: agentDir.path,
+            own: setup.own, agent: shell, home: FileManager.default.homeDirectoryForCurrentUser))
+        let environment = VoiceMindEnvironment.pi(shell: shell, agentDir: agentDir.path,
                                                   folder: setup.executable.deletingLastPathComponent().path,
                                                   url: setup.url, token: setup.token)
         let arguments = VoiceMindLaunch.pi(system: setup.system, agentDir: agentDir.path,
                                            extensionPath: extensionFile.path, model: setup.model)
         try process.run(setup.executable, arguments: arguments, environment: environment, in: setup.work)
+    }
+
+    /// The environment the user's Pi has in a terminal: that of the Pi
+    /// running in the session (`agent`, given only when it is Pi), else
+    /// their login shell's, else, when the shell didn't answer, Wortel's.
+    static func shellEnvironment(_ agent: [String: String]?, own: [String: String]) async -> [String: String] {
+        if let agent { return agent }
+        if let shell = await VoiceMinds.loginShellEnvironment() { return shell }
+        VoiceAudio.log.notice("mind: the login shell gave no environment, Pi gets Wortel's")
+        return own
     }
 
     func send(_ text: String) {
@@ -290,6 +302,14 @@ final class PiMind: VoiceMind {
     }
 
     private func received(_ object: [String: Any]) {
+        if object["type"] as? String == "extension_ui_request" {
+            if let reply = VoiceMindLaunch.piUIAnswer(object) {
+                // Fixed words only: what an extension asked may be anything.
+                VoiceAudio.log.notice("mind: a Pi extension asked the user something, declined")
+                process.write(reply)
+            }
+            return
+        }
         if object["type"] as? String == "agent_start" {
             runStarted = true
             if queue.stopWanted { abort() }
@@ -689,6 +709,23 @@ enum VoiceMinds {
         return found
     }
 
+    /// The environment the user's login shell makes (login and
+    /// interactive, as a session's shell starts, so `.zprofile` and
+    /// `.zshrc` exports are in it), from Wortel's own, as a terminal's
+    /// shell starts from it. Asked each time, as a key a startup file sets
+    /// may change (one fetched by a command, a new export); it took 0.37 s
+    /// cold and 0.05 s warm on a Mac with a short `.zshrc` (2026-12-14).
+    /// Nil when the shell didn't answer in four seconds, or is one Wortel
+    /// can't ask.
+    static func loginShellEnvironment() async -> [String: String]? {
+        let shell = ShellSpawn.loginShell()
+        guard ShellSpawn.Shell(path: shell) != .other else { return nil }
+        let result = await GitService.runTool([shell, "-l", "-i", "-c", VoiceMindEnvironment.shellEnvironmentScript],
+                                              environment: ProcessInfo.processInfo.environment,
+                                              in: NSHomeDirectory(), timeout: 4)
+        return VoiceMindEnvironment.shellEnvironment(fromOutput: result.stdout)
+    }
+
     /// The model `engine` thinks on when none is chosen, when its own
     /// settings say (the system prompt names it, `VoiceMindModels.
     /// identity`): Claude Code's `ANTHROPIC_MODEL` or settings' `model`,
@@ -748,21 +785,23 @@ enum VoiceMinds {
     }
 
     /// Pi's models as a call's Pi would list them: on an agent folder made
-    /// as a call's is, with the call's flags (`VoiceMindLaunch.
-    /// piListModels`), so a model only an extension of the user's offers,
-    /// which a call can't reach, isn't in the menu (review of 1d8df1b2).
+    /// as a call's is, in the environment a call from no session gets
+    /// (`PiMind.shellEnvironment`), with the call's flags
+    /// (`VoiceMindLaunch.piListModels`), so a provider a package of the
+    /// user's adds is in the menu, as a call reaches it.
     private static func piModels(executable: URL, own: [String: String]) async -> [VoiceMindModel] {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-models-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let agentDir = folder.appendingPathComponent("pi-agent")
+        let shell = await PiMind.shellEnvironment(nil, own: own)
         do {
             try VoiceMindLaunch.makePiAgentDir(agentDir, user: VoiceMindEnvironment.userPiAgentDir(
-                own: own, agent: nil, home: FileManager.default.homeDirectoryForCurrentUser))
+                own: own, agent: shell, home: FileManager.default.homeDirectoryForCurrentUser))
         } catch {
             VoiceAudio.log.notice("mind: Pi's models couldn't be read: \(error.localizedDescription, privacy: .private)")
             return []
         }
-        let env = VoiceMindEnvironment.pi(own: own, agent: nil, agentDir: agentDir.path,
+        let env = VoiceMindEnvironment.pi(shell: shell, agentDir: agentDir.path,
                                           folder: executable.deletingLastPathComponent().path, url: "", token: "")
         let result = await GitService.runTool([executable.path] + VoiceMindLaunch.piListModels(agentDir: agentDir.path),
                                               environment: env, in: folder.path, timeout: 15)

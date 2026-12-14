@@ -479,25 +479,32 @@ enum VoiceMindLaunch {
     static let serverName = "wortel"
 
     /// `pi --mode rpc`: one process for the call, a JSON command a line on
-    /// stdin and its events on stdout. Its agent folder is the call's own
-    /// (`--agent-dir`, `makePiAgentDir`): Pi connects every server of the
-    /// agent folder's `mcp.json` when a session starts, and `--tools` only
-    /// hides their tools, so with the user's folder their servers started
-    /// with the call's environment, the tool server's token in it (the
-    /// review of 1d8df1b2). Only Wortel's tools (`--tools mcp__wortel__*`),
-    /// served through Pi's built-in MCP, which the extension file
-    /// (`piExtension`) points at the tool server. No extension, skill,
-    /// prompt template, theme or context file of the user's or a
-    /// project's, no session saved, no network at startup beyond the
-    /// model's own requests. Never `-p`: print mode waits for ever on an
-    /// inherited stdin pipe (measured 2026-12-14, Pi 1.10.0).
+    /// stdin and its events on stdout. The user's Pi as they set it up
+    /// (the owner, 2026-12-14): their packages, extensions and settings,
+    /// through an agent folder of the call's own that mirrors theirs
+    /// (`--agent-dir`, `makePiAgentDir`), and their shell's environment
+    /// (`VoiceMindEnvironment.pi`). Until then `--no-extensions` and a
+    /// settings file of a few keys left out a work setup that reaches its
+    /// model through a package's extension, and the call said Pi wasn't
+    /// logged in. What still differs from their Pi: none of their MCP
+    /// servers (no `mcp.json` in the call's folder, and the extension file,
+    /// `piExtension`, turns off the servers their extensions register),
+    /// only Wortel's tools (`--tools mcp__wortel__*` hides every
+    /// extension's tool too), served through Pi's built-in MCP, which is on
+    /// by default and kept on by the settings (`piSettings`); an empty
+    /// folder, no skill, prompt template, theme or context file, no session
+    /// saved, nothing installed at startup (`--offline`). Wortel's
+    /// extension comes first (`-e`, before every package's and the
+    /// built-in ones), so it acts before the built-in MCP starts servers.
+    /// Never `-p`: print mode waits for ever on an inherited stdin pipe
+    /// (measured 2026-12-14, Pi 1.10.0).
     static func pi(system: String, agentDir: String, extensionPath: String, model: String?) -> [String] {
         var arguments = [
             "--mode", "rpc",
             "--agent-dir", agentDir,
             "--no-session",
             "--offline",
-            "--no-extensions", "-e", "builtin:mcp", "-e", extensionPath,
+            "-e", extensionPath,
             "--tools", "mcp__\(serverName)__*",
             "--no-skills",
             "--no-context-files",
@@ -511,71 +518,149 @@ enum VoiceMindLaunch {
         return arguments
     }
 
-    /// `pi --list-models` as a call would see them: the same agent folder
-    /// and the same flags, so a model only an extension of the user's
-    /// provides isn't offered, as a call couldn't reach it.
+    /// `pi --list-models` as a call would see them: the same agent folder,
+    /// the user's extensions loaded (a provider a package of theirs adds
+    /// is one a call reaches), nothing else of a call's.
     static func piListModels(agentDir: String) -> [String] {
-        ["--agent-dir", agentDir, "--offline", "--no-extensions", "--no-skills", "--no-context-files",
+        ["--agent-dir", agentDir, "--offline", "--no-skills", "--no-context-files",
          "--no-prompt-templates", "--no-themes", "--list-models"]
     }
 
-    /// The extension Pi loads: Wortel's tool server, its tools declared to
-    /// the model as Pi's own are (`direct`: otherwise they hide behind
-    /// Pi's codemode tool), its URL and token read from the environment.
+    /// The extension Pi loads first: Wortel's tool server, its tools
+    /// declared to the model as Pi's own are (`direct`: otherwise they hide
+    /// behind Pi's codemode tool).
+    ///
+    /// Its URL and token come from the environment and are taken out of it
+    /// at once, so nothing Pi starts later (a server, an extension's
+    /// process) inherits the token; kept on `globalThis`, as Pi may load
+    /// the file twice in one process.
+    ///
+    /// When the session starts, before the built-in MCP connects anything
+    /// (this extension's handler runs first, `pi`), every server another
+    /// extension registered is named in the call folder's own `mcp.json`,
+    /// turned off: Pi lets an `mcp.json` entry stand over a registered
+    /// server of the same name, and connects none that is off (Pi 1.10.0's
+    /// `extensions/mcp`, read 2026-12-14). One registered later in the
+    /// session is not caught: Pi offers no way to refuse it, and its tools
+    /// stay hidden by `--tools`.
     static let piExtension = """
         // Written by Wortel for a voice call's mind, and removed when the call ends.
+        import { writeFileSync } from "node:fs";
+        import { join } from "node:path";
+
+        const call = ((globalThis as any).__wortelVoiceCall ??= {
+          url: process.env.\(urlVariable),
+          token: process.env.\(tokenVariable),
+        });
+        delete process.env.\(urlVariable);
+        delete process.env.\(tokenVariable);
+
         export default function (pi: any) {
           pi.registerMcpServer("\(serverName)", {
-            url: process.env.\(urlVariable),
-            headers: { Authorization: `Bearer ${process.env.\(tokenVariable)}` },
+            url: call.url,
+            headers: { Authorization: `Bearer ${call.token}` },
             exposure: "direct",
+          });
+          pi.on("session_start", () => {
+            const others = pi.getMcpServers().filter((server: any) => server.name !== "\(serverName)");
+            const folder = process.env.PI_CODING_AGENT_DIR;
+            if (others.length === 0 || !folder) return;
+            const mcpServers: Record<string, unknown> = {};
+            for (const server of others) mcpServers[server.name] = { url: "http://127.0.0.1:9/", enabled: false };
+            writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers }), { mode: 0o600 });
           });
         }
 
         """
 
+    /// The answer to an extension's request for the user (Pi's RPC
+    /// extension UI, `docs/rpc-extension-ui.md` in Pi 1.10.0): a dialog
+    /// (`select`, `confirm`, `input`, `editor`) is cancelled at once, so an
+    /// extension of the user's never holds the call waiting on a question
+    /// nobody sees; Pi gives it `undefined`, or `false` for a confirm. Nil
+    /// for the rest (a notice, a status, a widget), which want no answer.
+    static func piUIAnswer(_ request: [String: Any]) -> [String: Any]? {
+        guard request["type"] as? String == "extension_ui_request", let id = request["id"] as? String,
+              ["select", "confirm", "input", "editor"].contains(request["method"] as? String ?? "") else { return nil }
+        return ["type": "extension_ui_response", "id": id, "cancelled": true]
+    }
+
     // MARK: Pi's agent folder
 
-    /// What a call's Pi agent folder links to the user's: their login
-    /// (`auth.json`), their own endpoints and models (`models.json`) and
-    /// the providers' model lists Pi keeps (`models-store.json`), which an
-    /// `--offline` Pi can't fetch again. Read from Pi 1.10.0's code
-    /// (2026-12-14): it writes both JSON files through `writeFileSync` on
-    /// the path, which follows the link, so a refreshed login lands in the
-    /// user's own file; its lock is taken on the resolved file, "so
-    /// symlinked aliases of auth.json share one lock" (Pi's own comment).
-    static let piLinked = ["auth.json", "models.json", "models-store.json"]
+    /// What a call's Pi agent folder doesn't take of the user's: their MCP
+    /// servers and what Pi keeps of them (`mcp.json`, `mcp-auth.json`,
+    /// `mcp-cache.json`, `mcp-onboarding.json`, `mcp.log`, and whatever
+    /// `mcp` file comes next), their saved sessions, and `settings.json`,
+    /// which is a copy (`piSettings`).
+    static func isPiUnlinked(_ name: String) -> Bool {
+        name == "settings.json" || name == "sessions" || name.hasPrefix("mcp.") || name.hasPrefix("mcp-")
+    }
 
-    /// What a call's Pi keeps of the user's `settings.json`: which model,
-    /// how much it thinks, and how it reaches its provider. Not the rest:
-    /// packages, extensions, skills, a shell prefix.
-    static let piSettingsKeys: Set<String> = [
-        "defaultProvider", "defaultModel", "defaultThinkingLevel", "modelThinkingLevels", "thinkingBudgets",
-        "enabledModels", "transport", "httpProxy", "httpIdleTimeoutMs", "websocketConnectTimeoutMs", "retry",
-        "cacheWarming",
-    ]
+    /// What a call's Pi leaves out of the user's `settings.json`: how MCP
+    /// tools are presented (`codemode`: "only" would hide Wortel's direct
+    /// tools) and where sessions are saved.
+    static let piUnsharedSettings: Set<String> = ["codemode", "sessionDir"]
 
-    /// A call's Pi agent folder at `folder`, from the user's (`user`):
-    /// `piLinked` linked when the user has them, never copied, and a
-    /// `settings.json` of `piSettingsKeys` alone. No `mcp.json`, no
-    /// extensions, skills, prompts, themes or instructions.
+    /// The settings that list files, whose relative entries Pi reads
+    /// against the agent folder.
+    private static let piPathSettings = ["packages", "extensions", "skills", "prompts", "themes"]
+
+    /// A call's Pi agent folder at `folder`, mirroring the user's (`user`):
+    /// every entry of theirs linked, never copied (login, models, the
+    /// providers' model lists an `--offline` Pi can't fetch again,
+    /// extensions, installed packages, `bin`, trust), except
+    /// `isPiUnlinked`'s, and a `settings.json` of theirs, 0600, as
+    /// `piSettings` makes it. A refreshed login lands in their own
+    /// `auth.json`: Pi 1.10.0 writes it with `writeFileSync` on the path,
+    /// which follows the link, and takes its lock on the resolved file,
+    /// "so symlinked aliases of auth.json share one lock" (its own comment,
+    /// `core/auth-storage.js`, read 2026-12-14).
     static func makePiAgentDir(_ folder: URL, user: URL) throws {
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for name in piLinked {
-            let theirs = user.appendingPathComponent(name)
-            guard manager.fileExists(atPath: theirs.path) else { continue }
-            try manager.createSymbolicLink(at: folder.appendingPathComponent(name), withDestinationURL: theirs)
+        for name in (try? manager.contentsOfDirectory(atPath: user.path)) ?? [] where !isPiUnlinked(name) {
+            try manager.createSymbolicLink(at: folder.appendingPathComponent(name),
+                                           withDestinationURL: user.appendingPathComponent(name))
         }
-        let settings = piSettings(VoiceMindEnvironment.readSettings(user.appendingPathComponent("settings.json")))
+        let settings = piSettings(VoiceMindEnvironment.readSettings(user.appendingPathComponent("settings.json")), user: user)
         try writePrivate(settings, to: folder.appendingPathComponent("settings.json"))
     }
 
-    /// `piSettingsKeys` of a `settings.json`'s bytes, as JSON.
-    static func piSettings(_ data: Data?) -> Data {
-        let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        let kept = object.filter { piSettingsKeys.contains($0.key) }
-        return (try? JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys])) ?? Data("{}".utf8)
+    /// The user's `settings.json` (its bytes) as a call's Pi takes it:
+    /// whole but `piUnsharedSettings`, an entry that turns off the built-in
+    /// MCP taken out and one that turns it on added (Wortel's tools come
+    /// through it), and a listed path that leaves the agent folder (`../`)
+    /// made absolute from theirs (`user`), as the call's folder is
+    /// elsewhere and the rest of theirs is linked into it.
+    static func piSettings(_ data: Data?, user: URL) -> Data {
+        var object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        for key in piUnsharedSettings { object.removeValue(forKey: key) }
+        for key in piPathSettings {
+            guard let list = object[key] as? [Any] else { continue }
+            object[key] = list.map { entry -> Any in
+                if let path = entry as? String { return piPath(path, user: user) }
+                if var package = entry as? [String: Any], let source = package["source"] as? String {
+                    package["source"] = piPath(source, user: user)
+                    return package
+                }
+                return entry
+            }
+        }
+        let extensions = (object["extensions"] as? [Any] ?? []).filter { entry in
+            guard let path = entry as? String else { return true }
+            return !["-builtin:mcp", "!builtin:mcp"].contains(path)
+        }
+        object["extensions"] = extensions + ["+builtin:mcp"]
+        return (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    /// `path`, an entry of a settings list, absolute from `user` when it
+    /// climbs out of the agent folder, its `+`, `-` or `!` kept.
+    private static func piPath(_ path: String, user: URL) -> String {
+        let mark = path.first.map { "+-!".contains($0) } == true ? String(path.prefix(1)) : ""
+        let rest = String(path.dropFirst(mark.count))
+        guard rest == ".." || rest.hasPrefix("../") else { return path }
+        return mark + user.appendingPathComponent(rest).standardizedFileURL.path
     }
 
     // MARK: Files

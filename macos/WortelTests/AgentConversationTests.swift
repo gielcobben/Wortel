@@ -78,6 +78,158 @@ final class AgentConversationTests: XCTestCase {
         XCTAssertTrue(pi.continuesLatest(argv: "pi -c"))
     }
 
+    // MARK: - Pi: which file a turn wrote
+
+    private let c = "01a083f6-0000-7000-8000-00000000000c"
+    private let n = "01a083f7-0000-7000-8000-00000000000e"
+
+    private func stamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+
+    /// A Pi session file as Pi writes it: its header, then a user message
+    /// and an answer at `turnAt`, named for `started`, in `dir`, last
+    /// written at `turnAt`.
+    @discardableResult
+    private func writePi(_ id: String, started: Date, turnAt: Date, cwd: String? = nil,
+                         in dir: URL? = nil) throws -> URL {
+        let dir = dir ?? root.appendingPathComponent(".pi/agent/sessions/" + AgentConversation.Pi.directoryName(cwd: self.cwd))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let lines = [
+            #"{"type":"session","version":3,"id":"\#(id)","timestamp":"\#(stamp(started))","cwd":"\#(cwd ?? self.cwd)"}"#,
+            #"{"type":"message","id":"u","timestamp":"\#(stamp(turnAt))","message":{"role":"user","content":"Go"}}"#,
+            #"{"type":"message","id":"a","timestamp":"\#(stamp(turnAt))","message":{"role":"assistant","content":[{"type":"text","text":"Answer of \#(id)"}],"stopReason":"stop"}}"#,
+        ]
+        let name = stamp(started).replacingOccurrences(of: ":", with: "-").replacingOccurrences(of: ".", with: "-")
+        let url = dir.appendingPathComponent("\(name)_\(id).jsonl")
+        try Data(lines.joined(separator: "\n").utf8).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: turnAt], ofItemAtPath: url.path)
+        return url
+    }
+
+    /// Pi's places for this test's home folder, with no settings and no
+    /// environment unless given.
+    private func piPlaces(argv: String? = "pi", environment: [String: String] = [:]) -> [AgentConversation.Pi.Place] {
+        AgentConversation.Pi.places(cwd: cwd, argv: argv, environment: environment, home: root)
+    }
+
+    private func piTurn(exact: String?, others: Set<String> = [], since: Date,
+                        places: [AgentConversation.Pi.Place]? = nil) -> String? {
+        AgentConversation.Pi.turn(exact: exact, cwd: cwd, since: since, others: others, places: places ?? piPlaces())
+            .flatMap { AgentConversation.Pi.parse(fileName: $0.file.deletingPathExtension().lastPathComponent)?.id }
+    }
+
+    /// `/new` inside Pi: the session's own conversation, found by when Pi
+    /// started, has nothing from this turn; the new file has, and is it.
+    func testAPiNewMidSessionIsFollowedToTheNewFile() throws {
+        let now = Date()
+        let piStarted = now.addingTimeInterval(-600)
+        try writePi(a, started: piStarted, turnAt: now.addingTimeInterval(-300))
+        try writePi(n, started: now.addingTimeInterval(-30), turnAt: now.addingTimeInterval(-5))
+        let places = piPlaces()
+        XCTAssertTrue(AgentConversation.Pi.isExact(a, argv: "pi", startedAt: piStarted, cwd: cwd, places: places))
+        let since = now.addingTimeInterval(-20)
+        XCTAssertEqual(piTurn(exact: a, since: since), n)
+        let current = AgentConversation.Pi.current(known: a, exact: true, cwd: cwd, since: since, others: [], places: places)
+        XCTAssertEqual(current?.lastPathComponent.hasSuffix("_\(n).jsonl"), true)
+        // Before any turn since the `/new`, what it knows is all there is.
+        XCTAssertEqual(AgentConversation.Pi.current(known: a, exact: true, cwd: cwd, since: nil, others: [], places: places)?
+            .lastPathComponent.hasSuffix("_\(a).jsonl"), true)
+    }
+
+    /// `/resume` of an older conversation inside Pi: Pi appends to it where
+    /// it is, so it is the file written this turn, however old its name.
+    func testAPiResumeOfAnOlderConversationIsFound() throws {
+        let now = Date()
+        try writePi(a, started: now.addingTimeInterval(-600), turnAt: now.addingTimeInterval(-300))
+        try writePi(b, started: now.addingTimeInterval(-40 * 86_400), turnAt: now.addingTimeInterval(-3))
+        XCTAssertEqual(piTurn(exact: a, since: now.addingTimeInterval(-20)), b)
+    }
+
+    /// `pi -r` (Pi's picker) names no conversation: the one written this
+    /// turn is found with no id at all.
+    func testAPiPickedWithResumeIsFound() throws {
+        let now = Date()
+        try writePi(b, started: now.addingTimeInterval(-86_400), turnAt: now.addingTimeInterval(-3))
+        try writePi(a, started: now.addingTimeInterval(-7200), turnAt: now.addingTimeInterval(-3600))
+        XCTAssertFalse(AgentConversation.Pi.isExact(b, argv: "pi -r", startedAt: now.addingTimeInterval(-60),
+                                                    cwd: cwd, places: piPlaces()))
+        XCTAssertEqual(piTurn(exact: nil, since: now.addingTimeInterval(-20)), b)
+        XCTAssertNil(piTurn(exact: nil, since: now), "nothing written since: no turn")
+    }
+
+    /// Two Pi sessions in one folder, one started with `-c`: what `-c`
+    /// guessed (the folder's newest) was the other session's. The guess is
+    /// not exact and the other session is in it, so this session's answer
+    /// comes from the file its own turn wrote; the other, whose conversation
+    /// Pi started when it did, keeps its own.
+    func testPiContinueWithTwoSessionsInOneFolder() throws {
+        let now = Date()
+        let otherStarted = now.addingTimeInterval(-900)
+        try writePi(b, started: otherStarted, turnAt: now.addingTimeInterval(-2))       // the other session's
+        try writePi(a, started: now.addingTimeInterval(-86_400), turnAt: now.addingTimeInterval(-4))  // continued by -c
+        let places = piPlaces(argv: "pi -c")
+        XCTAssertFalse(AgentConversation.Pi.isExact(b, argv: "pi -c", startedAt: now.addingTimeInterval(-120),
+                                                    cwd: cwd, places: places))
+        let since = now.addingTimeInterval(-30)
+        // This session (`-c`), which guessed `b`: `b` is the other's.
+        let mine = AgentConversation.Pi.current(known: b, exact: false, cwd: cwd, since: since, others: [b], places: places)
+        XCTAssertEqual(mine?.lastPathComponent.hasSuffix("_\(a).jsonl"), true)
+        // The other session, started plainly: its conversation is exact.
+        XCTAssertTrue(AgentConversation.Pi.isExact(b, argv: "pi", startedAt: otherStarted, cwd: cwd, places: places))
+        XCTAssertEqual(piTurn(exact: b, others: [b], since: since), b)
+        // Two files written this turn and none this session's by evidence:
+        // nothing, rather than the other session's words.
+        XCTAssertNil(piTurn(exact: nil, since: since))
+    }
+
+    /// A session folder set by the person: `--session-dir`, then
+    /// `PI_CODING_AGENT_SESSION_DIR`, then `sessionDir` in the project's
+    /// settings over the agent dir's; and `PI_CODING_AGENT_DIR` moves the
+    /// agent dir. A set folder holds every project's files: only this
+    /// folder's count.
+    func testACustomPiFolderIsLookedIn() throws {
+        let pi = AgentConversation.Pi.self
+        let flag = piPlaces(argv: "pi --session-dir /tmp/pi-flag", environment: ["PI_CODING_AGENT_SESSION_DIR": "/tmp/pi-env"])
+        XCTAssertEqual(flag.map(\.directory.path), ["/tmp/pi-flag", root.path + "/.pi/agent/sessions/" + pi.directoryName(cwd: cwd)])
+        XCTAssertEqual(flag.map(\.shared), [true, false])
+        XCTAssertEqual(piPlaces(environment: ["PI_CODING_AGENT_SESSION_DIR": "~/pi-env"]).first?.directory.path,
+                       root.path + "/pi-env")
+        XCTAssertEqual(piPlaces(argv: "pi --session-dir .pi/sessions").first?.directory.path, cwd + "/.pi/sessions",
+                       "relative to Pi's own folder")
+        let agentDir = root.appendingPathComponent("agent-dir")
+        let moved = piPlaces(environment: ["PI_CODING_AGENT_DIR": agentDir.path])
+        XCTAssertEqual(moved.map(\.directory.path), [agentDir.path + "/sessions/" + pi.directoryName(cwd: cwd)])
+        XCTAssertEqual(moved.map(\.shared), [false])
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(".pi/agent"), withIntermediateDirectories: true)
+        try Data(#"{"sessionDir": "~/all-sessions"}"#.utf8).write(to: root.appendingPathComponent(".pi/agent/settings.json"))
+        let shared = root.appendingPathComponent("all-sessions")
+        XCTAssertEqual(piPlaces().first?.directory.path, shared.path)
+        XCTAssertEqual(piPlaces().first?.shared, true)
+        XCTAssertEqual(pi.sessionDirFlag("pi --session-dir=x"), "x")
+
+        let now = Date()
+        try writePi(c, started: now.addingTimeInterval(-60), turnAt: now.addingTimeInterval(-2), cwd: "/elsewhere", in: shared)
+        XCTAssertNil(piTurn(exact: nil, since: now.addingTimeInterval(-30)), "another project's file in the shared folder")
+        try writePi(n, started: now.addingTimeInterval(-60), turnAt: now.addingTimeInterval(-3), in: shared)
+        XCTAssertEqual(piTurn(exact: nil, since: now.addingTimeInterval(-30)), n)
+        XCTAssertNotNil(pi.file(id: n, cwd: cwd, in: piPlaces()))
+        XCTAssertNil(pi.file(id: c, cwd: cwd, in: piPlaces()))
+    }
+
+    /// A model or name change is no turn: only messages are.
+    func testPiBookkeepingIsNoTurn() throws {
+        let now = Date()
+        let url = try writePi(a, started: now.addingTimeInterval(-600), turnAt: now.addingTimeInterval(-300))
+        let handle = try FileHandle(forWritingTo: url)
+        handle.seekToEndOfFile()
+        handle.write(Data(("\n" + #"{"type":"model_change","id":"m","timestamp":"\#(stamp(now))","provider":"x","modelId":"y"}"#).utf8))
+        try handle.close()
+        XCTAssertNil(piTurn(exact: a, since: now.addingTimeInterval(-20)))
+    }
+
     // MARK: - Codex
 
     private func makeCodex(day: String, stamp: String, id: String, cwd: String) throws {

@@ -142,6 +142,28 @@ final class VoiceAgentReadingTests: XCTestCase {
                        "Pi stopped with an error: No API key")
     }
 
+    /// A turn's end reads only what was written since the turn began: a
+    /// file whose last answer is older (the conversation Pi left at a `/new`)
+    /// gives nothing, never that answer. The same rule for every agent.
+    func testATurnsAnswerIsNeverOlderThanTheTurn() throws {
+        let turnBegan = try XCTUnwrap(AgentFiles.date("2026-12-12T10:00:10.000Z"))
+        let old = lines([piHeader, pi("user", "Old question", at: 1),
+                         pi("assistant", [["type": "text", "text": "The previous answer."]], stop: "stop", at: 2)])
+        XCTAssertNil(VoiceText.lastPiMessage(VoiceText.tail(old, since: turnBegan)))
+        XCTAssertEqual(VoiceText.lastPiMessage(old), "The previous answer.", "unfiltered, it would have been read")
+
+        let answered = lines([piHeader, pi("user", "Old question", at: 1),
+                              pi("assistant", [["type": "text", "text": "The previous answer."]], stop: "stop", at: 2),
+                              pi("user", "New question", at: 11),
+                              pi("assistant", [["type": "text", "text": "This turn's answer."]], stop: "stop", at: 14)])
+        XCTAssertEqual(VoiceText.lastPiMessage(VoiceText.tail(answered, since: turnBegan)), "This turn's answer.")
+
+        // Codex, the same.
+        let codexOld = lines(codexTurn + [codexUser("Old", at: 1), codexSays("An old answer.", at: 2),
+                                          codex("event_msg", ["type": "task_complete", "last_agent_message": "An old answer."], at: 2)])
+        XCTAssertNil(VoiceText.lastCodexMessage(VoiceText.tail(codexOld, since: turnBegan)))
+    }
+
     func testPisActivityThisTurn() {
         let data = lines([piHeader,
                           pi("user", [["type": "text", "text": "Old"]], at: 1),

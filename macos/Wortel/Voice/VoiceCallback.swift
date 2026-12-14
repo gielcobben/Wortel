@@ -15,6 +15,9 @@ struct VoiceIncoming {
     var agent = "the agent"
     var kind: AttentionKind
     var body: String
+    /// A finished turn's start (`SessionManager.announceFinishedTurn`): the
+    /// call reads no answer older than it.
+    var turnSince: Date?
 
     /// What the ring says happened, in a few words.
     var headline: String {
@@ -554,7 +557,8 @@ final class VoiceCallback {
 
     /// Every report a session makes (`SessionManager.raiseReported`), whether
     /// or not anything was armed for it.
-    func reported(_ session: Session, kind: AttentionKind, body: String, manager: SessionManager) {
+    func reported(_ session: Session, kind: AttentionKind, body: String, turnSince: Date? = nil,
+                  manager: SessionManager) {
         guard kind != .finished else { return }
         self.manager = manager
         let since = armed[session.id]?.since
@@ -573,7 +577,8 @@ final class VoiceCallback {
             goodbyeToCallBack: call?.hangsUpToCallBack == true)
         guard route != .ignore else { return }
         let incoming = VoiceIncoming(session: session, sessionName: session.name,
-                                     agent: VoiceText.agentName(session.runningAgent), kind: kind, body: body)
+                                     agent: VoiceText.agentName(session.runningAgent), kind: kind, body: body,
+                                     turnSince: turnSince)
         VoiceAudio.log.notice("callback: \(String(describing: route), privacy: .public)")
         if route == .intoCall {
             // Still armed: used up once the call tells it, or rung with
@@ -706,7 +711,8 @@ final class VoiceCallback {
             VoiceAudio.log.notice("callback: the call ended with the news untold, it rings")
             DispatchQueue.main.async { [weak self, weak session] in
                 guard let self, let session else { return }
-                self.reported(session, kind: news.incoming.kind, body: news.incoming.body, manager: manager)
+                self.reported(session, kind: news.incoming.kind, body: news.incoming.body,
+                              turnSince: news.incoming.turnSince, manager: manager)
             }
         }
         guard call === ringing else {

@@ -3075,10 +3075,46 @@ Code's transcript it reads of Codex's rollout and Pi's session file too
 as Claude Code's), what it has said so far this turn and its latest step
 while it works (`codexActivity`, `piActivity`), and `read_agent_session`
 in the same shape (`codexMessages`, `piMessages`). The file is found as a
-finished turn's answer is (`AgentConversation.Codex.file`,
-`AgentConversation.Pi.file`; Codex with no known id: the folder's newest
-rollout of the last twelve hours no other session owns), and its tail
-read off main.
+finished turn's answer is (`AgentConversation.Codex.file`; Codex with no
+known id: the folder's newest rollout of the last twelve hours no other
+session owns; Pi: below), and its tail read off main.
+
+**Which Pi file (2026-12-14).** The call kept the file of the
+conversation Pi started in. After a `/new` or a `/resume` inside Pi it
+read the conversation Pi had left, and at a turn's end read that one's
+last answer aloud as this turn's. `pi -r` (Pi's picker) found no file;
+`pi -c` took the folder's newest, which with two Pi sessions in a folder
+can be the other's; a session folder of the person's own was never looked
+in. Now the file is the one the session's latest turn wrote
+(`AgentConversation.Pi.current` and `turn`, the shape of Codex's
+`turnReading`): the conversation it knows, if a turn wrote to it and the
+id is exact (named on the command line, or started when Pi started,
+`Pi.isExact`); else the one file of the folder a turn wrote to since the
+turn began that no other session is in. Two such files (two Pi sessions
+busy in one folder, neither known) give none, rather than the other's
+words. Between turns, the conversation it knows, unless that is only a
+`-c` guess another session holds too. Where Pi writes is read from Pi's
+own code (0.82.1 and 1.10.0, `Pi.places`): `--session-dir`, then
+`PI_CODING_AGENT_SESSION_DIR`, then `sessionDir` in the project's
+`.pi/settings.json` over the agent dir's `settings.json`, else
+`<agent dir>/sessions/--<cwd>--`, the agent dir being
+`PI_CODING_AGENT_DIR` or `~/.pi/agent`; a `/new` writes into the same
+folder, a set one holding every project's files, told apart by the `cwd`
+in their first line. The environment is Pi's own, read from its process,
+else the app's. The finished turn's banner finds its answer the same way
+(`announceFinishedTurn`). Not covered: a `/resume` into another project's
+conversation, which Pi appends to in that project's folder.
+
+**Never an answer older than the turn (2026-12-14).** A finished turn's
+start comes with its report (`raiseReported`, `turnSince`, kept on a
+callback's `VoiceIncoming`), and the call reads the agent's answer only
+from what was written since (`VoiceText.tail(_:since:)`, every line of
+Claude Code's, Codex's and Pi's files being stamped). An older answer is
+nothing, and the banner's words are told instead. This is the one turn-end
+read for every agent, so Claude Code and Codex have the rule too: a Codex
+session moved by `/new` hears the banner's start of the answer, found by
+`turnReading`, rather than the old rollout's last. `check_agent`'s "last
+answer" is not limited: it is the latest, whenever.
 
 - **Codex** writes each step as it happens: its commentary is a message
   (`phase` `commentary`), a command a `custom_tool_call` (`exec`) or an

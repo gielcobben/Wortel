@@ -5736,3 +5736,25 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   call-back is on; and the privacy page gets a voice call section,
   drafted on the branch, published only once the owner approves its
   words. `macos/docs/voice-call.md`, "Privacy, before it shipped".
+
+  in a session. Before it shipped, a privacy audit the same day: the voice
+  types nothing while the agent waits on the user (by the program's own
+  state, not the dot showing clears); the mind keeps the user's routing and
+  opt-outs (Bedrock, Vertex, a proxy, `DISABLE_*`) from Wortel's
+  environment and Claude Code's settings, and still nothing that ties it to
+  a session; model downloads send no Hugging Face token; and the privacy
+  page gets a voice call section, drafted on the branch, published only
+  once the owner approves its words. `macos/docs/voice-call.md`, "Privacy,
+  before it shipped".
+- **2026-12-14. Pi's file is the one its turn wrote, and no answer is older
+  than the turn.** After a `/new` or `/resume` inside Pi, a voice call read
+  the conversation Pi had left and spoke its last answer as the new turn's.
+  The call and the turn's banner now take Pi's file the way Codex's is
+  taken: the one a turn wrote since it began, the known conversation first
+  only when its id is exact, never one another session is in, and none when
+  two could be. Pi's own session folder settings are read. And the call's
+  turn-end read, for every agent, takes nothing written before the turn:
+  the banner's words rather than an old answer. Resume still goes by the
+  conversation Pi started in: following a guess there is what put four
+  sessions into one conversation (2026-11-20). `macos/docs/voice-call.md`,
+  "Which Pi file".

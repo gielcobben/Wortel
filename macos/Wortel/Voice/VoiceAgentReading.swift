@@ -5,7 +5,7 @@ import Foundation
 /// `sessionMessages`): the whole last answer, what the agent is doing in
 /// its turn, and the conversation. Pure, over a file's tail (newest last,
 /// the first line perhaps cut); the call finds the file the way a turn's
-/// answer is found (`AgentConversation.Codex.file`, `AgentConversation.Pi.file`)
+/// answer is found (`AgentConversation.Codex.file`, `AgentConversation.Pi.current`)
 /// and reads it off main.
 ///
 /// The layouts were read on 2026-12-12 from Codex 0.174.0 (`codex-tui`
@@ -270,6 +270,26 @@ extension VoiceText {
     }
 
     // MARK: - Shared
+
+    /// The lines of a tail written at or after `since`: from the end back
+    /// to the first line stamped before it, which ends the read (every
+    /// agent appends in order). A line with no stamp is kept while the read
+    /// goes on. What a turn's answer is read from (`VoiceCall.lastMessage`),
+    /// so an answer older than the turn, the previous conversation's after
+    /// a `/new` the call missed, is never read out: nothing is, and the
+    /// banner's words are used instead. The same for Claude Code, Codex and
+    /// Pi, each of which stamps every line `timestamp`.
+    static func tail(_ data: Data, since: Date) -> Data {
+        var kept: [Data.SubSequence] = []
+        for line in data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true).reversed() {
+            if let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+               let date = AgentFiles.date(object["timestamp"]), date < since {
+                break
+            }
+            kept.append(line)
+        }
+        return Data(kept.reversed().joined(separator: [UInt8(ascii: "\n")]))
+    }
 
     /// An agent's words into the conversation: joined to its message just
     /// before when that was its too, as one turn's pieces.

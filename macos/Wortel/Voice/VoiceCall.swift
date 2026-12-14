@@ -2001,7 +2001,7 @@ final class VoiceCall {
     // MARK: Claude Code
 
     /// Something the session's agent reported (`SessionManager.raiseReported`).
-    func reported(_ reportingSession: Session, kind: AttentionKind, body: String) {
+    func reported(_ reportingSession: Session, kind: AttentionKind, body: String, turnSince: Date? = nil) {
         guard reportingSession === session, state != .ended else { return }
         // Still ringing: the card says the latest, and the call opens with it.
         if state == .ringing {
@@ -2022,7 +2022,10 @@ final class VoiceCall {
             // A turn whose answer was told while its background agents ran:
             // the message again only if it is a new one.
             Task {
-                let message = await lastMessage() ?? body
+                // Never an answer older than the turn: with the file of a
+                // conversation the agent has left, that was the previous
+                // one's last answer, read out as this turn's.
+                let message = await lastMessage(since: turnSince) ?? body
                 guard state != .ended else { return }
                 let told = heldAnswerTold
                 heldAnswerTold = nil
@@ -2035,7 +2038,7 @@ final class VoiceCall {
             return
         }
         Task {
-            guard let text = await updateText(kind: kind, body: body), state != .ended else { return }
+            guard let text = await updateText(kind: kind, body: body, since: turnSince), state != .ended else { return }
             queueUpdate(text, news: true, about: (kind, body))
         }
     }
@@ -2101,10 +2104,10 @@ final class VoiceCall {
     }
 
     /// What the mind is told of a report.
-    private func updateText(kind: AttentionKind, body: String) async -> String? {
+    private func updateText(kind: AttentionKind, body: String, since: Date?) async -> String? {
         switch kind {
         case .turnDone:
-            let message = await lastMessage() ?? body
+            let message = await lastMessage(since: since) ?? body
             return VoiceText.turnDoneUpdate(message: message, toldWhileHeld: nil, agent: agentName)
         case .needsInput:
             return """
@@ -2120,7 +2123,8 @@ final class VoiceCall {
 
     /// The first thing the mind hears in a call that calls back.
     private func callbackOpening(_ incoming: VoiceIncoming) async -> String {
-        let what = await updateText(kind: incoming.kind, body: incoming.body) ?? incoming.headline
+        let what = await updateText(kind: incoming.kind, body: incoming.body, since: incoming.turnSince)
+            ?? incoming.headline
         let name = Self.quotable(incoming.sessionName)
         return """
             You are calling the user back, as they asked, and they have just answered. Open by saying it is about \
@@ -3050,10 +3054,13 @@ final class VoiceCall {
     }
 
     /// The last thing the agent said in this session, whole (to a limit).
-    private func lastMessage() async -> String? {
-        guard let (agent, data) = await conversationTail() else { return nil }
+    /// With `since`, a turn's start, only what it said in that turn: nil
+    /// for an answer from before it (`VoiceText.tail(_:since:)`).
+    private func lastMessage(since: Date? = nil) async -> String? {
+        guard let (agent, whole) = await conversationTail() else { return nil }
         return await Task.detached(priority: .userInitiated) {
-            switch agent {
+            let data = since.map { VoiceText.tail(whole, since: $0) } ?? whole
+            return switch agent {
             case "codex": VoiceText.lastCodexMessage(data)
             case "pi": VoiceText.lastPiMessage(data)
             default: VoiceText.lastClaudeMessage(data)
@@ -3109,18 +3116,40 @@ final class VoiceCall {
               let cwd = session.runningCwd ?? session.cwd else { return nil }
         let id = session.liveConversationID
         let others = Set(manager.sessions.compactMap { $0 === session ? nil : $0.liveConversationID })
+        let pi = PiSession(argv: session.runningArgv, startedAt: session.runningStartedAt,
+                           shellPID: session.runningShellPID, turnSince: manager.lastTurnStart(of: session))
         return await Task.detached(priority: .userInitiated) {
-            VoiceCall.conversationFile(agent: agent, id: id, cwd: cwd, others: others)
+            VoiceCall.conversationFile(agent: agent, id: id, cwd: cwd, others: others, pi: pi)
         }.value
+    }
+
+    /// What finds a Pi session's file besides its id: how Pi was started
+    /// (`AgentConversation.Pi.places`, `isExact`) and when its latest turn
+    /// began, two seconds early as `announceFinishedTurn` reads it.
+    struct PiSession: Sendable {
+        var argv: String?
+        var startedAt: Date?
+        var shellPID: pid_t?
+        var turnSince: Date?
     }
 
     /// Blocking file IO. Codex with no known id (a conversation picked
     /// inside Codex): the newest rollout of the folder written in the last
-    /// twelve hours that no other session owns.
-    nonisolated static func conversationFile(agent: String, id: String?, cwd: String, others: Set<String>) -> URL? {
+    /// twelve hours that no other session owns. Pi: the file its latest turn
+    /// wrote, which follows a `/new` or `/resume` inside Pi and finds one
+    /// picked with `-r` (`AgentConversation.Pi.current`).
+    nonisolated static func conversationFile(agent: String, id: String?, cwd: String, others: Set<String>,
+                                             pi: PiSession = PiSession()) -> URL? {
         switch (agent, id) {
         case ("claude", let id?): return AgentResumeStore.claudeTranscript(id: id, cwd: cwd)
-        case ("pi", let id?): return AgentConversation.Pi.file(id: id, cwd: cwd)
+        case ("pi", _):
+            let places = AgentConversation.Pi.places(cwd: cwd, argv: pi.argv, shellPID: pi.shellPID)
+            let exact = id.map {
+                AgentConversation.Pi.isExact($0, argv: pi.argv, startedAt: pi.startedAt, cwd: cwd, places: places)
+            } ?? false
+            return AgentConversation.Pi.current(known: id, exact: exact, cwd: cwd,
+                                                since: pi.turnSince?.addingTimeInterval(-2),
+                                                others: others, places: places)
         case ("codex", let id?): return AgentConversation.Codex.file(id: id)
         case ("codex", nil):
             let skip = Set(others.map { $0.lowercased() })

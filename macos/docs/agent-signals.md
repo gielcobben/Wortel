@@ -641,8 +641,11 @@ Where it is read from, each found the way resume finds the conversation
 - **Codex**: the rollout (`AgentConversation.Codex.turnReading`, which also
   finds the one a `/new` or `/resume` inside Codex moved to):
   `task_complete`'s `last_agent_message`, else the last assistant `message`.
-- **Pi**: the session file (`AgentConversation.Pi.file`): the last assistant
-  `message`'s text.
+- **Pi**: the session file a turn wrote since it began
+  (`AgentConversation.Pi.turn`, which also finds the one a `/new` or
+  `/resume` inside Pi moved to, one picked with `pi -r`, and one in a
+  session folder set by the person; `docs/voice-call.md`, "Which Pi
+  file"): the last assistant `message`'s text.
 
 The fixed text stays for everything else: another agent, no conversation id,
 an answer that is only code, nothing written since the turn began. The text is

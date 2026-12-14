@@ -528,6 +528,12 @@ final class SessionManager {
     func busyTimes(of session: Session) -> (since: Date?, quietSince: Date?) {
         (busyStartedAt[session.id], lastBusyInterval[session.id]?.cleared)
     }
+    /// When `session`'s current stretch of work began, else its last one:
+    /// where a voice call looks for the file the agent is writing to now
+    /// (`AgentConversation.Pi.current`). nil before any.
+    func lastTurnStart(of session: Session) -> Date? {
+        busyStartedAt[session.id] ?? lastBusyInterval[session.id]?.start
+    }
     /// When each session's program answered while its own work held the
     /// turn open (`ProgramRecords.answeredWhileHeld`), for as long as it
     /// stays so. Absent for one heard only in a replay: when is not known.
@@ -4730,19 +4736,22 @@ final class SessionManager {
     /// The fixed text is what is left for another agent, a conversation not
     /// known, or an answer that is only code.
     private func announceFinishedTurn(_ session: Session, startedAt: Date?) {
-        let raise = { [weak self, weak session] (answer: String?) in
+        // `since`: when the turn began, for a voice call reading the whole
+        // answer, so it never reads one older than the turn.
+        let raise = { [weak self, weak session] (answer: String?, since: Date?) in
             guard let self, let session else { return }
             self.raiseReported(session, kind: .turnDone, body: answer ?? Self.fixedWords(for: .turnDone),
-                               source: answer == nil ? "status" : "status-answer")
+                               source: answer == nil ? "status" : "status-answer", turnSince: since)
             // A finished turn is the best moment to (re)name the session from
             // what's now on screen, even when it's the one you're watching.
             self.considerAutoName(session)
         }
         guard let agent = session.runningAgent, AgentConversation.exact.contains(agent),
               let cwd = session.runningCwd ?? session.cwd, let startedAt,
-              session.liveConversationID != nil || agent == "codex"
-        else { return raise(nil) }
+              session.liveConversationID != nil || agent == "codex" || agent == "pi"
+        else { return raise(nil, startedAt?.addingTimeInterval(-2)) }
         let id = session.liveConversationID
+        let (argv, agentStartedAt, shellPID) = (session.runningArgv, session.runningStartedAt, session.runningShellPID)
         // Other sessions' conversations, which are never this one's to quote.
         let others = Set(sessions.compactMap { $0 === session ? nil : $0.liveConversationID })
         // Two seconds of slack: the prompt that opened the turn is stamped
@@ -4763,10 +4772,18 @@ final class SessionManager {
                     conversation: id, cwd: cwd, since: since, others: others) {
                     answer = AgentAnswer.codex(tail, since: since)
                 }
-            case ("pi", let id?):
-                answer = AgentConversation.Pi.file(id: id, cwd: cwd)
-                    .flatMap(ClaudeTranscriptTail.readTail(of:))
-                    .flatMap { AgentAnswer.pi($0, since: since) }
+            case ("pi", _):
+                // Through `turn` for which file, as Codex: a `/new` or
+                // `/resume` inside Pi leaves the known id behind, and `-r`
+                // or `-c` may have named none, or another session's.
+                let places = AgentConversation.Pi.places(cwd: cwd, argv: argv, shellPID: shellPID)
+                let exact = id.flatMap {
+                    AgentConversation.Pi.isExact($0, argv: argv, startedAt: agentStartedAt, cwd: cwd, places: places)
+                        ? $0 : nil
+                }
+                answer = AgentConversation.Pi.turn(exact: exact, cwd: cwd, since: since, others: others,
+                                                   places: places)
+                    .flatMap { AgentAnswer.pi($0.tail, since: since) }
             case ("opencode", let id?):
                 answer = OpenCodeStore.lastAnswer(conversation: id, since: since)
                     .flatMap { AgentAnswer.summary(ofMarkdown: $0) }
@@ -4777,7 +4794,7 @@ final class SessionManager {
                 guard let self, let session else { return }
                 // Working again while the file was read: it carried on.
                 guard !session.isBusy, self.busyTimers[session.id] == nil else { return }
-                raise(answer)
+                raise(answer, since)
             }
         }
     }
@@ -4995,13 +5012,14 @@ final class SessionManager {
     /// that, and nothing else on the session, is what a later report may take
     /// back (`reportRaised`).
     private func raiseReported(_ session: Session, kind: AttentionKind, body: String, source: String,
-                               quietly: Bool = false) {
+                               quietly: Bool = false, turnSince: Date? = nil) {
         // A voice call with this session hears it whether or not anyone is
         // looking (the prototype, `VoiceCall`), and a callback asked for
-        // rings (`VoiceCallback`).
+        // rings (`VoiceCallback`). `turnSince`, a finished turn's start:
+        // the call reads no answer older than it.
         if #available(macOS 26.0, *) {
-            VoiceCall.current?.reported(session, kind: kind, body: body)
-            VoiceCallback.shared.reported(session, kind: kind, body: body, manager: self)
+            VoiceCall.current?.reported(session, kind: kind, body: body, turnSince: turnSince)
+            VoiceCallback.shared.reported(session, kind: kind, body: body, turnSince: turnSince, manager: self)
         }
         raiseAttention(session, kind: kind, title: session.name, body: body, source: source, quietly: quietly)
         if session.attention == kind { reportRaised[session.id] = kind }

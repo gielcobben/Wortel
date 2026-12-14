@@ -403,6 +403,206 @@ enum AgentConversation {
                     && parse(fileName: url.deletingPathExtension().lastPathComponent)?.id == id.lowercased()
             }
         }
+
+        // MARK: Which file a turn wrote
+
+        /// A folder Pi keeps conversations in. Its own (`<agent dir>/sessions/
+        /// --<cwd>--`) holds only that folder's; a session folder set by the
+        /// person (`shared`) holds every project's in one, told apart by the
+        /// `cwd` in each file's first line, as Pi's `findMostRecentSession`
+        /// does.
+        struct Place: Equatable {
+            let directory: URL
+            let shared: Bool
+        }
+
+        /// Where a Pi started with `argv` in `cwd` writes, read from Pi
+        /// 0.82.1's and 1.10.0's own code (`config.js`, `main.js`,
+        /// `session-manager.js`, 2026-12-14): one session folder, the first of
+        /// `--session-dir`, `PI_CODING_AGENT_SESSION_DIR`, then `sessionDir`
+        /// in the project's `.pi/settings.json` over the agent dir's
+        /// `settings.json`; else its own folder for `cwd` under the agent dir,
+        /// `PI_CODING_AGENT_DIR` or `~/.pi/agent`. A `/new` writes into the
+        /// same folder. The agent dir's own folder for `cwd` is listed after
+        /// a set one, for a conversation from before it was set.
+        ///
+        /// `environment` is Pi's own when its process can be read
+        /// (`ProcessTable.environment(of:)`), else the app's. A relative path
+        /// is Pi's working folder's, `~` the home folder, as Pi reads them.
+        static func places(cwd: String, argv: String?, environment: [String: String],
+                           home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [Place] {
+            func path(_ raw: String) -> URL? {
+                let trimmed = raw.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty else { return nil }
+                if trimmed == "~" { return home }
+                if trimmed.hasPrefix("~/") { return home.appendingPathComponent(String(trimmed.dropFirst(2))) }
+                if trimmed.hasPrefix("/") { return URL(fileURLWithPath: trimmed) }
+                return URL(fileURLWithPath: cwd).appendingPathComponent(trimmed)
+            }
+            let agentDir = environment["PI_CODING_AGENT_DIR"].flatMap(path)
+                ?? home.appendingPathComponent(".pi/agent", isDirectory: true)
+            let own = Place(directory: agentDir.appendingPathComponent("sessions", isDirectory: true)
+                .appendingPathComponent(directoryName(cwd: cwd), isDirectory: true), shared: false)
+            let set = sessionDirFlag(argv).flatMap(path)
+                ?? environment["PI_CODING_AGENT_SESSION_DIR"].flatMap(path)
+                ?? settingsSessionDir(URL(fileURLWithPath: cwd).appendingPathComponent(".pi/settings.json")).flatMap(path)
+                ?? settingsSessionDir(agentDir.appendingPathComponent("settings.json")).flatMap(path)
+            guard let set else { return [own] }
+            let custom = Place(directory: set.standardizedFileURL, shared: true)
+            // A set folder that is Pi's own for this cwd is Pi's own.
+            return custom.directory.path == own.directory.standardizedFileURL.path ? [own] : [custom, own]
+        }
+
+        /// `places` for the Pi running in a shell, with Pi's own environment
+        /// when its process can be found and read. Blocking: off main.
+        static func places(cwd: String, argv: String?, shellPID: pid_t?) -> [Place] {
+            var environment: [String: String]?
+            if case .running(let pid) = AgentLiveness.locate(agent: "pi", shellPID: shellPID) {
+                environment = ProcessTable.environment(of: pid)
+            }
+            return places(cwd: cwd, argv: argv, environment: environment ?? ProcessInfo.processInfo.environment)
+        }
+
+        /// `--session-dir <dir>` or `--session-dir=<dir>`.
+        static func sessionDirFlag(_ argv: String?) -> String? {
+            let words = AgentConversation.words(argv)
+            for (index, word) in words.enumerated() {
+                if word.hasPrefix("--session-dir=") { return String(word.dropFirst("--session-dir=".count)) }
+                if word == "--session-dir", index + 1 < words.count { return words[index + 1] }
+            }
+            return nil
+        }
+
+        /// `sessionDir` in one of Pi's settings files, nil when there's none.
+        static func settingsSessionDir(_ url: URL) -> String? {
+            guard let data = try? Data(contentsOf: url),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else { return nil }
+            return object["sessionDir"] as? String
+        }
+
+        /// A file of `cwd`'s in `place`, by the id in its name; in a shared
+        /// folder only one whose first line names `cwd`.
+        static func file(id: String, cwd: String, in places: [Place]) -> URL? {
+            let id = id.lowercased()
+            for place in places {
+                let files = (try? FileManager.default.contentsOfDirectory(
+                    at: place.directory, includingPropertiesForKeys: nil)) ?? []
+                if let url = files.first(where: {
+                    $0.pathExtension == "jsonl"
+                        && parse(fileName: $0.deletingPathExtension().lastPathComponent)?.id == id
+                }), !place.shared || belongs(url, to: cwd) {
+                    return url
+                }
+            }
+            return nil
+        }
+
+        /// Whether a session file's header (its first line, `type`
+        /// `session`) names `cwd`.
+        static func belongs(_ url: URL, to cwd: String) -> Bool {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+            defer { try? handle.close() }
+            guard let data = try? handle.read(upToCount: 4096) else { return false }
+            let line = data.split(separator: 0x0A, maxSplits: 1).first ?? data[...]
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  object["type"] as? String == "session", let theirs = object["cwd"] as? String
+            else { return false }
+            return AgentConversation.samePath(theirs, cwd)
+        }
+
+        /// Whether `id` is the session's by exact evidence: its command line
+        /// names it, or Pi started it when the session started Pi. A
+        /// conversation known only as the folder's latest (`-c`) is not: it
+        /// can be another session's.
+        static func isExact(_ id: String, argv: String?, startedAt: Date?, cwd: String, places: [Place]) -> Bool {
+            if let named = target(argv: argv, cwd: cwd), named == id.lowercased() { return true }
+            guard let startedAt, let url = file(id: id, cwd: cwd, in: places),
+                  let started = parse(fileName: url.deletingPathExtension().lastPathComponent)?.started
+            else { return false }
+            return abs(started.timeIntervalSince(startedAt)) <= AgentConversation.startTolerance
+        }
+
+        /// A turn Pi wrote: in which file, and its tail (newest last).
+        struct Turn {
+            let file: URL
+            let tail: Data
+        }
+
+        /// The file a turn that began at `since` wrote to, as
+        /// `Codex.turnReading` finds Codex's. A `/new` or `/resume` inside
+        /// Pi moves it to another file without a word to the shell, and
+        /// `-r` (Pi's picker) and `-c` name none, so the id a session knows
+        /// can be one it has left, or none, or another session's.
+        ///
+        /// 1. `exact` (an id `isExact` vouches for), if a turn wrote to it.
+        /// 2. Else the one file of `cwd` a turn wrote to since `since` that
+        ///    no other session is in (`others`). Two such files are two Pi
+        ///    sessions busy in one folder with nothing to tell them apart:
+        ///    nil, rather than the other session's words.
+        ///
+        /// Only files modified since `since` are opened. Blocking file IO:
+        /// call off the main thread.
+        static func turn(exact id: String?, cwd: String, since: Date, others: Set<String>,
+                         places: [Place]) -> Turn? {
+            if let id, let url = file(id: id, cwd: cwd, in: places),
+               let tail = ClaudeTranscriptTail.readTail(of: url),
+               lastTurnWrite(tail, since: since) != nil {
+                return Turn(file: url, tail: tail)
+            }
+            let skip = Set((Array(others) + [id].compactMap { $0 }).map { $0.lowercased() })
+            let key = URLResourceKey.contentModificationDateKey
+            var found: [Turn] = []
+            var seen = Set<String>()
+            for place in places {
+                let files = (try? FileManager.default.contentsOfDirectory(
+                    at: place.directory, includingPropertiesForKeys: [key])) ?? []
+                for url in files where url.pathExtension == "jsonl" {
+                    guard let modified = (try? url.resourceValues(forKeys: [key]))?.contentModificationDate,
+                          modified >= since,
+                          let parsed = parse(fileName: url.deletingPathExtension().lastPathComponent),
+                          !skip.contains(parsed.id), !seen.contains(parsed.id),
+                          !place.shared || belongs(url, to: cwd),
+                          let tail = ClaudeTranscriptTail.readTail(of: url),
+                          lastTurnWrite(tail, since: since) != nil
+                    else { continue }
+                    seen.insert(parsed.id)
+                    found.append(Turn(file: url, tail: tail))
+                }
+            }
+            return found.count == 1 ? found[0] : nil
+        }
+
+        /// The file this session's Pi is in, for reading it (the voice
+        /// call's): the one its latest turn wrote, which began at `since`
+        /// (`turn`); else the conversation it knows, unless that is only a
+        /// guess another session also holds.
+        static func current(known id: String?, exact: Bool, cwd: String, since: Date?,
+                            others: Set<String>, places: [Place]) -> URL? {
+            if let since, let turn = turn(exact: exact ? id : nil, cwd: cwd, since: since,
+                                          others: others, places: places) {
+                return turn.file
+            }
+            guard let id, exact || !others.contains(where: { $0.lowercased() == id.lowercased() }) else { return nil }
+            return file(id: id, cwd: cwd, in: places)
+        }
+
+        /// When a turn last wrote to a session file, if it did at or after
+        /// `since`, from its tail. A turn is its messages (the user's, Pi's,
+        /// a tool's result) and a compaction; a model or thinking change,
+        /// a label or a name are bookkeeping and say nothing of a turn.
+        static func lastTurnWrite(_ data: Data, since: Date) -> Date? {
+            for entry in AgentAnswer.entries(data) {
+                guard let date = AgentFiles.date(entry["timestamp"]) else { continue }
+                // Appended in order, so everything further back is older too.
+                if date < since { return nil }
+                switch entry["type"] as? String {
+                case "message", "compaction", "branch_summary": return date
+                default: continue
+                }
+            }
+            return nil
+        }
     }
 
     // MARK: - Codex

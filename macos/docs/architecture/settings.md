@@ -357,21 +357,24 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   everything (`BackdropController`), a sidebar on it, and the section in
   front on an opaque page beside it (`ChromePaneController`), with a 1pt
   hairline between them through the titlebar rows, as the main window's
-  dividers run. Nine pages since 2026-12-14, each about one thing, in four
-  groups: **General** (the commit box, where servers open) and
-  **Appearance** (light or dark, the sidebar's rows); **Sessions** (what a
-  new session starts and where) and **Agents** (the wortel skill, the
-  agents found on this Mac); **Voice** and **Speech Models** (macOS 26
-  and later, with the call); **Privacy** (usage data, the two permissions), **Updates**
-  (the version, automatic updates, betas) and **About**:
+  dividers run. Six pages since 2026-12-14, in three groups: **General**
+  (sections Tabs: the commit box, where servers open; New sessions: the
+  command and the start folder; Agents: the wortel skill and the agents
+  found on this Mac) and **Appearance** (light or dark, the sidebar's
+  rows); **Voice** and **Speech Models** (macOS 26 and later, with the
+  call); **Privacy** (usage data, the two permissions) and **Updates**
+  (the version, automatic updates, betas, and About as its last section:
+  What's New, shortcuts, privacy policy, source, feedback, as System
+  Settings keeps About and Software Update together):
   `SettingsSection`, which says which a build shows, in which group, and
-  is tested. Before, there were four: General held what is now Sessions
-  and General, Updates held the usage data, and the models were On this
-  Mac at Voice's foot.
+  is tested. The same day there were nine, one subject each (Sessions,
+  Agents and About were pages), and the owner, after clicking through them,
+  asked for fewer. A stored `settings.section` of Sessions or Agents opens
+  General and About's opens Updates (`SettingsSection.replacement`). Before
+  the nine there were four: the models were On this Mac at Voice's foot.
 - **The sidebar is drawn to the main sidebar's numbers**
   (`SettingsSidebar`): 34pt rows 8pt under the titlebar row, the page's
-  tile (20pt, its colour, its glyph in white: `SettingsTile`; About's is
-  the app's icon) centred 27pt in and the name at 44pt, as the top rows (New, Open, Search, Settings)
+  tile (20pt, its colour, its glyph in white: `SettingsTile`) centred 27pt in and the name at 44pt, as the top rows (New, Open, Search, Settings)
   have their glyphs and names, and the session list's pill, 8pt in from
   each side, at 8% selected and 4% under the pointer. A section is chosen
   on the press. 200pt wide, the hairline included. Like the main sidebar it
@@ -380,17 +383,20 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   (`SettingsWindow.keyDown`). The groups have 12pt between them, as
   System Settings spaces its own, and the list scrolls when the window is
   shorter than it: no limit on how many pages it holds. The version was at
-  its foot until About became a page (2026-12-14), and is there now.
+  its foot until 2026-12-14, and is the first row of Updates now.
 - **The page's titlebar row names the section in front**, 13pt semibold,
   starting where the rows' names start (28pt in), as System Settings names
   its pane. The window's title is the section too, which the Window menu
   and VoiceOver read.
-- **One size, 720 by 740pt with the pages' cards, 600pt without**: the
-  520pt page and the sidebar. Every page but Voice fits whole, Appearance
-  the tallest (about 700pt with its card, 535pt without), so its picture is
-  never dragged in at a scrolling edge; Voice scrolls, and each page opens
-  at its top. 740pt still leaves room on a 13-inch MacBook's default
-  screen (900pt tall, 956pt on the Air, less the menu bar and the Dock). Until 2026-12-13 the window was 520pt
+- **One size, 720 by 560pt** (`SettingsMetrics.windowHeight`; the owner's
+  ask on 2026-12-14, after clicking through nine pages: a smaller window,
+  mainly the height): the 520pt page and the sidebar. A page taller than
+  that scrolls: Voice, General, Updates and Appearance, whose picture of the
+  window is dragged in, so a drag near its scrolling edge is a fight the
+  taller window (740pt, then) used to avoid; each page opens at its top.
+  General's card and first group (Tabs) are in view without scrolling.
+  Until 2026-12-14 it was 740pt with the cards and 600pt without, and
+  until 2026-12-13 the window was 520pt
   wide and as tall as its tab, growing and shrinking on the app's motion
   curve between tabs; a window that changes height under a sidebar that
   stays put reads as broken, so the page scrolls instead.
@@ -422,27 +428,28 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
 - **The pages are as finished as System Settings', without a row more**
   (2026-12-14, the owner's ask: "General is very empty"). The parts are in
   `SettingsParts.swift`. Groups have a name and may have a footnote. Each
-  page can open on a card (`SettingsHeader`): its tile large, its name, one
-  sentence saying what it is for. Whether it does is one constant in the
+  page can open on a card (`SettingsHeader`), compact so that the first
+  group is in view in the 560pt window: a 40pt tile with its name beside it
+  and one sentence saying what the page is for under that, about 64pt tall.
+  Whether it does is one constant in the
   code, `SettingsCards.shown`, not a setting: the owner is deciding from
-  pictures of both, and the window's height follows it. Voice's card has a
-  Beta tag and what a call hears, speaks and thinks with now; the footnote
+  pictures of both. Voice's card has a
+  Beta tag after its name and what a call hears, speaks and thinks with under it; the footnote
   on where the words go ("Speech is recognised on your Mac. What you say
   and what the call reads from the agent go to Claude through your own
   Claude Code.", with wortel.sh/privacy) is under the card, or under
-  Thinking without one. About's card is the app's icon, name and version;
-  without one, that is its first row. What filled the pages is what the
+  Thinking without one. What filled the pages is what the
   app already knew and did, shown, with nothing new to set:
-  - **Agents**: the wortel skill, Installed (or for which agent) as
+  - **Agents** (on General, one group): the wortel skill, Installed (or for which agent) as
     `AgentSkill.isInstalled` reads it, read when the page is shown, with
     Install only while the popover would offer it (`AgentSkill.isOffered`),
     and that is the popover's own action; then the agents found on this
-    Mac (`AgentDiscovery`, the list the command's menu offers).
+    Mac (`AgentDiscovery`, the list the command's menu offers), in the same box.
   - **Privacy**: the usage-data switch, where a build sends any, then
     Notifications and Full Disk Access, On or Off as the sidebar's ⓘ reads
     them (`Permissions`; nothing while unknown), each a row that does what
     the popover's button does (`fixNotifications`, `fixFullDiskAccess`).
-  - **About**: What's New (wortel.sh/updates), Keyboard Shortcuts and Send
+  - **About** (the last group of Updates, under the version row): What's New (wortel.sh/updates), Keyboard Shortcuts and Send
     Feedback (the Help menu's own actions, sent up the responder chain),
     Privacy Policy (wortel.sh/privacy) and Source Code (the repository,
     GPL 3.0 or later, as the site says).

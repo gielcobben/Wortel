@@ -315,7 +315,7 @@ export const SECTIONS: Section[] = [
     { p: 'Your shells are not the app’s children. A small process beside the app holds them, with each terminal’s screen and scrollback. Quit, update or crash: an agent that was working keeps working, and each session comes back to the shell it had, with what it printed meanwhile. It is on by default, and there is nothing to switch on.' },
     { h: 'Next to nothing to configure' },
     { p: 'The font, the colours, the keys and the scrollback were chosen once. The terminal’s whole configuration is a read-only file inside the app, and there are no themes, no plugins and no dotfile. Font size, and light or dark, are all you can change about the look. A terminal you can spend an afternoon tuning is a terminal you will.' },
-    { p: 'Settings `⌘,` is a window with a sidebar of nine pages, for what differs per person: what a new session starts with and in which folder, light or dark and which rows top the sidebar, whether the commit box shows, whether a local server opens in your browser, automatic updates, beta updates, and anonymous usage data.' },
+    { p: 'Settings `⌘,` is a small window with a sidebar of six pages, for what differs per person: what a new session starts with and in which folder, light or dark and which rows top the sidebar, whether the commit box shows, whether a local server opens in your browser, automatic updates, beta updates, and anonymous usage data.' },
     { h: 'What leaves your Mac' },
     { p: 'Wortel sends nothing about your work: no session names, paths, commands, file names or repository names. A voice call you start goes through your own Claude Code. The app reports which of its features are used, anonymously, and Share anonymous usage data in Settings turns that off. It also checks for updates. wortel.sh/privacy lists every event.' },
   ]),
@@ -1165,7 +1165,7 @@ const FAQ_AUTHORED: (Beta & { q: string; a: string })[] = [
   },
   {
     q: 'How is Wortel different from iTerm2, Warp, Kitty or Alacritty?',
-    a: 'Wortel has no themes, no plugins and no AI chat box of its own, and its settings are eight rows. What it has is built around running coding agents: named sessions that come back on launch and switch on a click, a git worktree for each agent so several can work on one repository at once, shells that keep running after you quit the app, Changes, History and Files beside the terminal, and a dot and a notification when an agent out of sight needs you.',
+    a: 'Wortel has no themes, no plugins and no AI chat box of its own, and its settings are a handful of rows on six pages. What it has is built around running coding agents: named sessions that come back on launch and switch on a click, a git worktree for each agent so several can work on one repository at once, shells that keep running after you quit the app, Changes, History and Files beside the terminal, and a dot and a notification when an agent out of sight needs you.',
   },
   {
     q: 'How is Wortel different from Conductor, Emdash or Paradev?',

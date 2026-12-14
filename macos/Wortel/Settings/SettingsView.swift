@@ -115,13 +115,12 @@ enum SettingsMetrics {
     static let sidebarWidth: CGFloat = 200
     /// The window, which keeps one size: the sidebar and the page.
     static var windowWidth: CGFloat { sidebarWidth + width }
-    /// Tall enough that every page but Voice fits whole, Appearance among
-    /// them (its picture is dragged in, and a drag near a scrolling edge is
-    /// a fight), and the sidebar's nine rows with room to spare; short
-    /// enough for a 13-inch MacBook's default screen (900pt, or 956pt on the
-    /// Air) with its menu bar and Dock. With the pages' cards Appearance is
-    /// 140pt taller, and the window with it.
-    @MainActor static var windowHeight: CGFloat { SettingsCards.shown ? 740 : 600 }
+    /// About 560pt, the owner's ask (2026-12-14, after clicking through nine
+    /// pages): a short window, with the sidebar's six pages and the pages'
+    /// compact cards fitting whole above General's first group. A page taller
+    /// than that scrolls: Voice, General, Updates and, with its picture of the
+    /// window, Appearance.
+    @MainActor static var windowHeight: CGFloat { 560 }
     /// The column on the right every control shares, so the fields, the
     /// pop-ups and the switches all end on one edge, and those that fill it
     /// start on one too.
@@ -173,13 +172,10 @@ struct SettingsRows: View {
                 SettingsHeader(section: section, sentence: section.sentence(usageData: state.build.usageData))
             }
             switch section {
-            case .general: GeneralRows(settings: settings)
+            case .general: GeneralRows(state: state, settings: settings)
             case .appearance: AppearanceRows(settings: settings)
-            case .sessions: SessionsRows(state: state, settings: settings)
-            case .agents: AgentsRows(state: state)
             case .privacy: PrivacyRows(build: state.build)
             case .updates: UpdatesRows(updater: updater, build: state.build)
-            case .about: AboutRows()
             case .voice, .models:
                 if #available(macOS 26.0, *) {
                     if section == .voice {
@@ -205,7 +201,8 @@ struct SettingsRows: View {
 /// build has. It never takes the keyboard, as the main sidebar doesn't: the
 /// arrow keys move through it from anywhere in the window but a text field
 /// (`SettingsWindow`). Which Wortel this is was at its foot until About
-/// became a page of its own (2026-12-14).
+/// became a page of its own, and then the last section of Updates
+/// (2026-12-14).
 struct SettingsSidebar: View {
     @Bindable var state: SettingsState
 
@@ -275,8 +272,10 @@ private struct SettingsSidebarRow: View {
     }
 }
 
-/// General: the two switches about the tabs beside the terminal.
+/// General: the two switches about the tabs beside the terminal; what a new
+/// session starts and where it starts when no folder says; and the agents.
 private struct GeneralRows: View {
+    let state: SettingsState
     @Bindable var settings: AppSettings
 
     var body: some View {
@@ -287,31 +286,23 @@ private struct GeneralRows: View {
             SwitchRow(title: "Open local servers in Wortel", note: "Other links open in your browser.",
                       isOn: $settings.opensServersInApp)
         }
-    }
-}
-
-/// Sessions: what a new session starts, and where it starts when no folder
-/// says.
-private struct SessionsRows: View {
-    let state: SettingsState
-    @Bindable var settings: AppSettings
-
-    var body: some View {
         SettingsGroup(title: "New sessions",
                       footnote: "\u{2318}N starts a session, \u{2325}\u{2318}N one at Home.") {
             CommandRow(state: state, command: settings.newSessionCommand)
             Hairline()
             StartFolderRow(settings: settings)
         }
+        AgentsRows(state: state)
     }
 }
 
-/// Agents: the skill that teaches an agent the `wortel` command and whether
-/// it is on this Mac (`AgentSkill`), read when the page is shown as the
-/// permissions popover reads it; and the agents found on this Mac, the same
-/// list the command's menu offers (`AgentDiscovery`). Install is the
-/// popover's own action, here only while a copy is missing that nobody said
-/// yes to; a copy on a data folder of its own (a test copy) never writes it.
+/// Agents, the last section of General: the skill that teaches an agent the
+/// `wortel` command and whether it is on this Mac (`AgentSkill`), read when
+/// the page is shown as the permissions popover reads it; and the agents
+/// found on this Mac, the same list the command's menu offers
+/// (`AgentDiscovery`). Install is the popover's own action, here only while
+/// a copy is missing that nobody said yes to; a copy on a data folder of its
+/// own (a test copy) never writes it.
 private struct AgentsRows: View {
     let state: SettingsState
     @State private var claude = AgentSkill.isInstalled(.claude)
@@ -329,10 +320,10 @@ private struct AgentsRows: View {
     }
 
     var body: some View {
-        SettingsGroup(title: "The wortel skill",
-                      footnote: "With it, an agent can open a split, start a session or tell you it is done.") {
+        SettingsGroup(title: "Agents",
+                      footnote: "With the wortel skill, an agent can open a split, start a session or tell you it is done. Agents are found in your login shell when this window opens, and the command under New sessions offers each of them.") {
             HStack(spacing: 10) {
-                SettingsTile(symbol: "doc.text.fill", colour: SettingsSection.agents.tint)
+                SettingsTile(symbol: "doc.text.fill", colour: Color(nsColor: .systemOrange))
                 RowLabel(title: "Skill",
                          note: failed
                             ? "Wortel could not write the skill into ~/.claude or ~/.agents. Check that you can write there, then try again."
@@ -353,9 +344,7 @@ private struct AgentsRows: View {
             }
             .padding(.vertical, SettingRow.padding)
             .accessibilityElement(children: .combine)
-        }
-        SettingsGroup(title: "On this Mac",
-                      footnote: "Found in your login shell when this window opens. The command on Sessions offers each of them.") {
+            Hairline(leading: 30)
             if state.agentsFound.isEmpty {
                 RowLabel(title: "None found yet", note: "Install one, and it is listed the next time this window opens.")
                     .padding(.vertical, SettingRow.padding)
@@ -363,7 +352,7 @@ private struct AgentsRows: View {
                 ForEach(Array(state.agentsFound.enumerated()), id: \.element) { index, agent in
                     if index > 0 { Hairline(leading: 30) }
                     HStack(spacing: 10) {
-                        SettingsTile(symbol: "terminal.fill", colour: SettingsSection.appearance.tint)
+                        SettingsTile(symbol: "terminal.fill", colour: Color(nsColor: SettingsTile.ink))
                         Text(AgentInstall.offered.first { $0.command == agent }?.name ?? agent)
                             .font(.system(size: 13))
                             .foregroundStyle(Color(nsColor: .labelColor))
@@ -430,18 +419,14 @@ private struct PrivacyRows: View {
     }
 }
 
-/// About: which Wortel this is (on the card, or in the first row without
-/// one), and where to read about it: the shortcuts and feedback as the Help
-/// menu has them, the changelog, the privacy page the first-run notice
-/// points at, and the source.
+/// About, the last section of Updates, as System Settings keeps About and
+/// Software Update together: which Wortel this is is the row at the top of
+/// the page, and here is where to read about it: the shortcuts and feedback
+/// as the Help menu has them, the changelog, the privacy page the first-run
+/// notice points at, and the source.
 private struct AboutRows: View {
     var body: some View {
-        if !SettingsCards.shown {
-            SettingsGroup {
-                AppIdentityRow(line: AppVersion.line) { EmptyView() }
-            }
-        }
-        SettingsGroup {
+        SettingsGroup(title: "About") {
             LinkRow(symbol: "sparkles", colour: Color(nsColor: .systemGray), title: "What\u{2019}s New",
                     value: "wortel.sh/updates", leavesApp: true) {
                 NSWorkspace.shared.open(SettingsLinks.updates)
@@ -505,7 +490,7 @@ struct SectionTitle: View {
 }
 
 /// Updates: the version and what is waiting, as Software Update opens,
-/// then how new versions come.
+/// then how new versions come, and About as its last section.
 ///
 /// **A row that cannot do anything is absent, not greyed** (DESIGN.md). A
 /// development build doesn't update, so it has neither switch. The page
@@ -551,6 +536,7 @@ private struct UpdatesRows: View {
                     }
                 }
             }
+            AboutRows()
         }
     }
 

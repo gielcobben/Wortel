@@ -206,8 +206,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   still one window, and it adds no row. A release shows 8 rows in three
   sections, General, Appearance and Updates; the sidebar exists for the
   sections, not for more settings, and the rule for a row is unchanged.
-  (Superseded 2026-12-14: a release shows nine pages, and the window is
-  740 or 600pt tall. See the entry below.)
+  (Superseded 2026-12-14: a release shows six pages, and the window is
+  560pt tall. See the entry below.)
   - **Why a sidebar and not more tabs.** Apple's guidance describes a
     settings window as a toolbar of panes and says nothing of a sidebar
     (HIG, Settings): a title that follows the pane, the last pane reopened,
@@ -302,6 +302,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     (`SettingsCards.shown`), not a setting: the owner decides from
     pictures of every page both ways. With cards the window is 740pt tall
     (was 600), so every page but Voice fits whole; without, 600.
+  - **Pages combined to six, window about 560pt tall (owner, 2026-12-14,
+    the same day, after clicking through the nine).** Fewer pages and a
+    smaller window, mainly the height. General holds Tabs, New sessions
+    (from Sessions) and Agents (from Agents); Updates ends in About, as
+    System Settings keeps About and Software Update together; so the
+    sidebar is General, Appearance | Voice, Speech Models | Privacy,
+    Updates. No row went and none came. The window is 720 by 560pt and
+    the pages scroll (Voice, General, Updates, Appearance); the cards are
+    compact (a 40pt tile beside the name and its sentence, instead of a
+    56pt tile over them) so General's first group is in view. A stored
+    `settings.section` of a removed page opens the page that holds it now.
+    (Supersedes the 740 and 600pt above.)
 
 ## Window, terminal and keys
 

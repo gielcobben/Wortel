@@ -544,11 +544,12 @@ dimmed, as it never was: the cursor says where you are.
   is for a decision that stops the window: a new worktree, cleaning up.
 - **A menu for commands.** Every command is in the menu bar; that is what ⌘P
   lists. The Session menu comes before Edit. There is no File menu.
-- **Settings is one of Wortel's own windows.** One size, 720 by 740pt
-  (600pt if the pages' cards go: `SettingsCards.shown`, a constant),
+- **Settings is one of Wortel's own windows.** One size, 720 by 560pt
+  (the owner's ask, 2026-12-14: a smaller window, mainly the height; the
+  pages scroll, and the cards are `SettingsCards.shown`, a constant),
   not resizable or minimisable: a sidebar of its pages on the glass
-  (General, Appearance; Sessions, Agents; Voice, Speech Models on macOS
-  26; Privacy, Updates, About), drawn to the main sidebar's numbers
+  (General, Appearance; Voice, Speech Models on macOS
+  26; Privacy, Updates, which ends in About), drawn to the main sidebar's numbers
   (34pt rows, the page's tile centred 27pt in, the name at 44pt, the
   session list's pill at 8% and 4%), its groups 12pt apart, scrolling when
   the window is shorter than the list; a 1pt hairline through the
@@ -560,14 +561,14 @@ dimmed, as it never was: the cursor says where you are.
   in the section's colour with its glyph in white. The one place colour
   stands for a place rather than a state, asked for by the owner
   (2026-12-14), and kept to the palette and the Mac's: General and Updates
-  the Mac's grey, Appearance near-black (white 16%, 30% in dark), Sessions
-  `systemMint`, Agents `systemOrange`, Voice and Speech Models
-  `systemGreen` (a call), Privacy `systemBlue`; About's tile is the app's
-  icon. **Each page opens on a card** (`SettingsHeader`): the
-  tile at 56pt in the middle, the section's name in 17pt semibold (the one
-  large type outside the welcome), one 13pt grey sentence saying what the
-  page is for, on the boxes' band with their 10pt corners; Voice's tile
-  wears a "BETA" capsule on its corner (white on the accent) and the card
+  the Mac's grey, Appearance near-black (white 16%, 30% in dark), Voice and
+  Speech Models `systemGreen` (a call), Privacy `systemBlue`.
+  **Each page opens on a card** (`SettingsHeader`), kept short so a page's
+  first group is in view in the 560pt window: the tile at 40pt on the left,
+  the section's name beside it in 17pt semibold (the one large type outside
+  the welcome) and under the name one 13pt grey sentence saying what the
+  page is for, on the boxes' band with their 10pt corners; Voice's name
+  wears a "BETA" capsule after it (white on the accent) and the card
   ends in what a call hears, speaks and thinks with. **Groups** have a 13pt
   semibold name over the box and may have a 12pt grey footnote under it,
   20pt between groups. **A row that goes somewhere** (a pane of System
@@ -576,7 +577,7 @@ dimmed, as it never was: the cursor says where you are.
   value in grey, then a chevron, or an arrow out for what leaves the app;
   the whole row is the button, and the hairlines under such rows start at
   the name. Permissions' tiles are the Mac's own colours for those panes
-  (Notifications red, Full Disk Access blue); About's are grey.
+  (Notifications red, Full Disk Access blue); the About group's are grey.
   **Speech Models' tags** sit beside a model's name, 11pt in a 16pt
   capsule: In use semibold on the accent, the one to find at a
   glance and the accent because it marks the chosen one, as the ring on

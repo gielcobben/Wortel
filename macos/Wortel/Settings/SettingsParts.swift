@@ -22,16 +22,13 @@ extension SettingsSection {
     /// System Settings gives each pane one, each from the app's palette or
     /// the Mac's. General and Updates the Mac's grey, as its own General and
     /// Software Update are; Appearance near-black, as its own Appearance is
-    /// and as Wortel's icon is; Sessions the mint of a turn done, Agents the
-    /// orange of an agent that needs you; Voice and its models the green of
-    /// a call (the call card's incoming dot); Privacy the Mac's blue for
-    /// Privacy & Security. About wears the app's icon instead.
+    /// and as Wortel's icon is; Voice and its models the green of a call (the
+    /// call card's incoming dot); Privacy the Mac's blue for Privacy &
+    /// Security.
     var tint: Color {
         switch self {
-        case .general, .updates, .about: Color(nsColor: .systemGray)
+        case .general, .updates: Color(nsColor: .systemGray)
         case .appearance: Color(nsColor: SettingsTile.ink)
-        case .sessions: Color(nsColor: .systemMint)
-        case .agents: Color(nsColor: .systemOrange)
         case .voice, .models: Color(nsColor: .systemGreen)
         case .privacy: Color(nsColor: .systemBlue)
         }
@@ -42,38 +39,24 @@ extension SettingsSection {
     @MainActor
     func sentence(usageData: Bool = false) -> String {
         switch self {
-        case .general: "What the tabs beside the terminal show, and where local servers open."
-        case .appearance: "Light or dark, and which rows sit at the top of the sidebar."
-        case .sessions: "What a new session starts, and the folder it starts in."
-        case .agents: "What the agents in your sessions know about Wortel."
+        case .general: "Tabs, new sessions and agents."
+        case .appearance: "Light or dark, and the sidebar\u{2019}s top rows."
         case .voice: "Talk with a session out loud, and hear what its agent did."
-        case .models: "The models a call can download, and what each takes on this Mac."
+        case .models: "The models a call can download, and their size."
         case .privacy: usageData ? "What Wortel sends, and what macOS lets it do." : "What macOS lets Wortel do."
-        case .updates: "New versions of Wortel, and how they arrive."
-        case .about: AppVersion.line
+        case .updates: "New versions, and what to read about Wortel."
         }
     }
 }
 
-/// A page's tile: its glyph on its colour, or for About the app's own icon
-/// (`NSApp.applicationIconImage`, never drawn), at the same size.
+/// A page's tile: its glyph on its colour, at the same size everywhere it
+/// is drawn.
 struct SectionTile: View {
     let section: SettingsSection
     var size: CGFloat = 20
 
     var body: some View {
-        if section == .about {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .interpolation(.high)
-                // The icon's art has its own margin: drawn a little larger
-                // so its square matches the tiles'.
-                .frame(width: size * 1.2, height: size * 1.2)
-                .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        } else {
-            SettingsTile(symbol: section.symbol, colour: section.tint, size: size)
-        }
+        SettingsTile(symbol: section.symbol, colour: section.tint, size: size)
     }
 }
 
@@ -110,11 +93,12 @@ struct SettingsTile: View {
     }
 }
 
-/// The card at the top of a page, as System Settings opens its panes: the
-/// page's tile large in the middle, its name, and one grey sentence saying
-/// what the page is for. A tag on the tile's corner ("Beta"), a link under
-/// the sentence, and anything else the page wants to say first (Voice: what
-/// a call hears, speaks and thinks with) under that.
+/// The card at the top of a page, as System Settings opens its panes but
+/// kept short, so the first group is in view in the window's 560pt: the
+/// page's tile at the leading edge, its name beside it with one grey sentence
+/// under, and anything else the page wants to say first (Voice: what a call
+/// hears, speaks and thinks with) under both. A tag ("Beta") sits after the
+/// name, and a link after the sentence.
 struct SettingsHeader<Extra: View>: View {
     let section: SettingsSection
     let sentence: String
@@ -124,33 +108,31 @@ struct SettingsHeader<Extra: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SectionTile(section: section, size: 56)
-                .overlay(alignment: .topTrailing) {
-                    if let tag { HeaderTag(text: tag).offset(x: 14, y: -6) }
+            HStack(spacing: 12) {
+                SectionTile(section: section, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(section.title)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color(nsColor: .labelColor))
+                            .accessibilityAddTraits(.isHeader)
+                        if let tag { HeaderTag(text: tag) }
+                    }
+                    Text(sentence)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let link {
+                        LinkText(title: link.title, url: link.url)
+                            .font(.system(size: 13))
+                    }
                 }
-            Text(section == .about ? AppName.shown : section.title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color(nsColor: .labelColor))
-                .padding(.top, 12)
-                .accessibilityAddTraits(.isHeader)
-            Text(sentence)
-                .font(.system(size: 13))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 420)
-                .padding(.top, 4)
-            if let link {
-                LinkText(title: link.title, url: link.url)
-                    .font(.system(size: 13))
-                    .padding(.top, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             extra
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 18)
-        .padding(.bottom, 16)
-        .padding(.horizontal, 12)
+        .padding(12)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(Color(nsColor: Chrome.stripBand)))
         .accessibilityElement(children: .contain)
@@ -163,9 +145,9 @@ extension SettingsHeader where Extra == EmptyView {
     }
 }
 
-/// "Beta" on the corner of a tile, as System Settings marks Siri's: small
-/// capitals in white on the accent, which reads on the tile in light and in
-/// dark (accent type on the dark page was too faint to read).
+/// "Beta" after a page's name: small capitals in white on the accent, which
+/// reads in light and in dark (accent type on the dark page was too faint to
+/// read).
 private struct HeaderTag: View {
     let text: String
 
@@ -177,9 +159,6 @@ private struct HeaderTag: View {
             .padding(.horizontal, 5)
             .frame(height: 15)
             .background(Capsule().fill(Color.accentColor))
-            // The card's colour round it, so it stands off the tile's edge.
-            .padding(1.5)
-            .background(Capsule().fill(Color(nsColor: Chrome.content)))
             .fixedSize()
             .accessibilityLabel(text)
     }
@@ -319,8 +298,8 @@ struct SettingsButton: View {
     }
 }
 
-/// The app as it names itself: the icon, the name and the version, for
-/// About and for Updates. The icon is the app's own (`NSApp
+/// The app as it names itself: the icon, the name and the version, at the
+/// top of Updates. The icon is the app's own (`NSApp
 /// .applicationIconImage`), never drawn.
 struct AppIdentityRow<Trailing: View>: View {
     let line: String

@@ -65,7 +65,7 @@ struct VoiceRows: View {
             VStack(alignment: .leading, spacing: 6) {
                 SettingsHeader(section: .voice, sentence: SettingsSection.voice.sentence(), tag: "Beta") {
                     VoiceCallSummary(parts: summary)
-                        .padding(.top, 16)
+                        .padding(.top, 12)
                 }
                 Footnote(text: Self.whereWordsGo, link: ("wortel.sh/privacy", SettingsLinks.privacy))
             }

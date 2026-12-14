@@ -9,8 +9,7 @@ import SwiftUI
 /// rows are drawn to the main sidebar's numbers (`SettingsSidebar`).
 ///
 /// One size, whatever the section (`SettingsMetrics.windowHeight`: 720 by
-/// 740pt with the pages' cards, 600pt without): a page taller than the
-/// window scrolls. Not resizable, so zoom is dimmed, and minimise is too,
+/// 560pt): a page taller than the window scrolls. Not resizable, so zoom is dimmed, and minimise is too,
 /// as Apple's guidance asks of a settings window: ⌘, brings it back. Its
 /// title is the section in front, and it opens on the section last used.
 ///

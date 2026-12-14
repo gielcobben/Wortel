@@ -7,19 +7,26 @@ import XCTest
 final class SettingsSectionTests: XCTestCase {
     func testAMacWithoutTheCallShowsEveryPageButItsTwo() {
         XCTAssertEqual(SettingsSection.shown(hasVoice: false),
-                       [.general, .appearance, .sessions, .agents, .privacy, .updates, .about])
+                       [.general, .appearance, .privacy, .updates])
     }
 
-    func testABuildWithTheCallShowsVoiceAndItsModelsAfterAgents() {
+    func testABuildWithTheCallShowsVoiceAndItsModelsAfterAppearance() {
         XCTAssertEqual(SettingsSection.shown(hasVoice: true),
-                       [.general, .appearance, .sessions, .agents, .voice, .models, .privacy, .updates, .about])
+                       [.general, .appearance, .voice, .models, .privacy, .updates])
     }
 
-    func testThePagesComeInFourGroupsInOrder() {
+    func testThePagesComeInThreeGroupsInOrder() {
         let groups = SettingsSection.shown(hasVoice: true).map(\.group)
         XCTAssertEqual(groups, groups.sorted())
-        XCTAssertEqual(Set(groups), [0, 1, 2, 3])
+        XCTAssertEqual(Set(groups), [0, 1, 2])
         XCTAssertEqual(SettingsSection.voice.group, SettingsSection.models.group)
+    }
+
+    func testAPageFoldedIntoAnotherOpensWhereItsRowsAreNow() {
+        let shown = SettingsSection.shown(hasVoice: true)
+        XCTAssertEqual(SettingsSection.opening(stored: "sessions", shown: shown), .general)
+        XCTAssertEqual(SettingsSection.opening(stored: "agents", shown: shown), .general)
+        XCTAssertEqual(SettingsSection.opening(stored: "about", shown: shown), .updates)
     }
 
     func testItOpensOnTheSectionLastUsed() {
@@ -39,13 +46,13 @@ final class SettingsSectionTests: XCTestCase {
         let shown = SettingsSection.shown(hasVoice: false)
         XCTAssertEqual(SettingsSection.general.moved(by: -1, in: shown), .general)
         XCTAssertEqual(SettingsSection.general.moved(by: 1, in: shown), .appearance)
-        XCTAssertEqual(SettingsSection.appearance.moved(by: 1, in: shown), .sessions)
-        XCTAssertEqual(SettingsSection.about.moved(by: 1, in: shown), .about)
+        XCTAssertEqual(SettingsSection.appearance.moved(by: 1, in: shown), .privacy)
+        XCTAssertEqual(SettingsSection.updates.moved(by: 1, in: shown), .updates)
     }
 
     func testTheArrowsStepOverASectionTheBuildLacks() {
-        XCTAssertEqual(SettingsSection.agents.moved(by: 1, in: SettingsSection.shown(hasVoice: true)), .voice)
-        XCTAssertEqual(SettingsSection.agents.moved(by: 1, in: SettingsSection.shown(hasVoice: false)), .privacy)
+        XCTAssertEqual(SettingsSection.appearance.moved(by: 1, in: SettingsSection.shown(hasVoice: true)), .voice)
+        XCTAssertEqual(SettingsSection.appearance.moved(by: 1, in: SettingsSection.shown(hasVoice: false)), .privacy)
     }
 
     func testEverySectionHasANameAndAGlyph() {

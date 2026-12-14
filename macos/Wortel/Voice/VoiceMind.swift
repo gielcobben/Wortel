@@ -484,6 +484,8 @@ final class CodexMind: VoiceMind {
 /// and repositories, where no engine is ever taken from.
 struct VoiceMindSearch {
     var agent: String?
+    /// The agent chosen in Settings, nil for "Same as the session".
+    var chosen: VoiceMindEngine?
     var agentCommand: URL?
     var agentEnvironment: [String: String]?
     var excluded: [String] = []
@@ -496,8 +498,9 @@ struct VoiceMindSearch {
 @MainActor
 enum VoiceMinds {
     /// The engine a call thinks with, and its command
-    /// (`VoiceMindEngine.choose`): the session's own agent when it can be a
-    /// mind, else Claude Code, Pi, Codex, the first that can. The words to
+    /// (`VoiceMindEngine.choose`): the one chosen in Settings when it can be
+    /// a mind, else the session's own agent when it can, else Claude Code,
+    /// Pi, Codex, the first that can. The words to
     /// say when none can: what to install, or why Codex, here, can't sign
     /// in (`CodexMind.signInProblem`).
     ///
@@ -511,7 +514,12 @@ enum VoiceMinds {
         let first = search.agent.flatMap(VoiceMindEngine.init(rawValue:))
         var found: [VoiceMindEngine: URL] = [:]
         var codexProblem: String?
-        let candidates = [first].compactMap({ $0 }) + VoiceMindEngine.order.filter { $0 != first }
+        // The one chosen, then the rule of "Same as the session" for when
+        // it can't run: the session's agent, then the fixed order.
+        var candidates: [VoiceMindEngine] = []
+        for engine in [search.chosen, first].compactMap({ $0 }) + VoiceMindEngine.order where !candidates.contains(engine) {
+            candidates.append(engine)
+        }
         for engine in candidates {
             let isAgents = engine == first
             var url: URL?
@@ -526,7 +534,7 @@ enum VoiceMinds {
             found[engine] = url
             break
         }
-        guard let engine = VoiceMindEngine.choose(agent: search.agent, canRun: { found[$0] != nil }),
+        guard let engine = VoiceMindEngine.choose(agent: search.agent, chosen: search.chosen, canRun: { found[$0] != nil }),
               let url = found[engine] else {
             return .failure(VoiceCallError(codexProblem.map(VoiceMindEngine.noneMessage(codexCant:)) ?? VoiceMindEngine.noneMessage))
         }

@@ -50,11 +50,19 @@ would go. Voice's rows are in three groups, Hearing, Speaking and Thinking,
 with a row at the foot to Speech Models and what the models take; they are
 defaults: a session's language is chosen on the call's card and kept in the
 app's defaults by session id, never in the session file
-(`docs/decisions.md` at the root, 2026-12-12). Thinking is one row, Model:
-one menu grouped by the agents that can think for a call here (Claude
-Code, Pi, Codex), each group its agent's default first and then its
-models, the choice stored per agent (`VoiceSettings.model(for:)`, the
-menu `VoiceMindModels.menu`; 2026-12-14).
+(`docs/decisions.md` at the root, 2026-12-12). Thinking is two rows, Agent and Model (the owner, 2026-12-14,
+for simplicity and consistency; it was one Model menu grouped by agent). Agent:
+"Same as the session" (the default), then Claude Code, Pi and Codex, only
+those that can run here (Pi older than 1.10 and a Codex signed in through the
+keychain are not offered). A choice that can't run any more stays shown, with
+a line saying why, and a call falls back as "Same as the session" does. Model:
+the chosen agent's own default first, then its models (Claude Code's
+Haiku, Sonnet and Opus; Pi's and Codex's lists as the agent gives them); with
+"Same as the session" it holds only "The agent's default", each agent being
+on its own. One agent key and one model key (`VoiceCallMindAgent`,
+`VoiceCallMindModel`, `VoiceMindStore`), the model cleared when the agent
+changes; the one explicit model of before is Claude Code's, with that model
+(the menus `VoiceMindModels.agentMenu` and `modelMenu`).
 
 ### The voice call's models
 

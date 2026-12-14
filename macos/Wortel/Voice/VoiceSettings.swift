@@ -12,7 +12,6 @@ import Foundation
 /// language (`voice(for:)`).
 enum VoiceSettings {
     enum Key {
-        static let model = "VoiceCallModel"
         static let voice = "VoiceCallVoice"
         static let locale = "VoiceCallLocale"
         static let pause = "VoiceCallPause"
@@ -24,38 +23,25 @@ enum VoiceSettings {
         static let voices = "VoiceCallVoices"
     }
 
-    // MARK: The model
+    // MARK: The mind
 
-    /// Where each engine's model is kept (`VoiceMindEngine`). Claude Code's
-    /// is the key the one model of before was kept under, so a model the
-    /// user chose then (a Claude id such as "claude-opus-5-5") is still
-    /// theirs; one never chosen was never written, and is now Claude Code's
-    /// own default rather than Sonnet (2026-12-14).
-    static func modelKey(_ engine: VoiceMindEngine) -> String {
-        engine == .claude ? Key.model : "\(Key.model).\(engine.rawValue)"
-    }
+    /// The agent every call thinks with, or nil for "Same as the session":
+    /// the session's own agent, else the first of Claude Code, Pi and Codex
+    /// that runs here (`VoiceMindEngine.choose`). Stored with its model in
+    /// `VoiceMindStore`; the one explicit model of before agents were
+    /// chosen becomes Claude Code with that model (2026-12-14).
+    static var mindAgent: VoiceMindEngine? { VoiceMindStore.agent() }
 
-    /// The model a call on `engine` asks for, or nil for the agent's own
-    /// default: no model is passed.
-    static func model(for engine: VoiceMindEngine) -> String? {
-        UserDefaults.standard.string(forKey: modelKey(engine)).flatMap { $0.isEmpty ? nil : $0 }
-    }
+    /// The chosen agent's model, or nil for the agent's own default: no
+    /// model is passed. Always nil with no agent chosen.
+    static var mindModel: String? { VoiceMindStore.model() }
+
+    /// Nil goes back to "Same as the session". The model is cleared when
+    /// the agent changes.
+    static func setMindAgent(_ engine: VoiceMindEngine?) { VoiceMindStore.setAgent(engine) }
 
     /// Nil goes back to the agent's default.
-    static func setModel(_ id: String?, for engine: VoiceMindEngine) {
-        if let id, !id.isEmpty {
-            UserDefaults.standard.set(id, forKey: modelKey(engine))
-        } else {
-            UserDefaults.standard.removeObject(forKey: modelKey(engine))
-        }
-    }
-
-    /// Every engine's model that is set.
-    static var models: [VoiceMindEngine: String] {
-        var all: [VoiceMindEngine: String] = [:]
-        for engine in VoiceMindEngine.allCases { all[engine] = model(for: engine) }
-        return all
-    }
+    static func setMindModel(_ id: String?) { VoiceMindStore.setModel(id) }
 
     // MARK: Turn taking
 

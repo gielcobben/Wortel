@@ -175,9 +175,9 @@ the agent running in that session, so the call goes the same way (see
 ### The voice call
 
 The voice call is optional, and on macOS 26 and later. Speech is recognised on
-your Mac. The call thinks with your own Claude Code, Pi or Codex: the
-session's agent when it is one of them, otherwise the first of them on your
-Mac. What you say, and what the call reads from your agent (its
+your Mac. The call thinks with your own Claude Code, Pi or Codex: the one
+you chose in Settings, or, if you chose none, the session's agent when it is
+one of them, otherwise the first of them on your Mac. What you say, and what the call reads from your agent (its
 conversation, the session's name and folder), is sent by that agent to the
 provider of its model, under its login and that provider's terms. If your Claude Code goes through another
 provider or gateway (Amazon Bedrock, Google Vertex AI, Microsoft Foundry or
@@ -190,7 +190,9 @@ Code settings, are not used for the call. Pi and Codex take their own
 keys, provider and proxy, from the shell of the agent running in that
 session only when that agent is the same one, and each its login and the
 lines of its own settings that say which model and provider it uses and how
-it reaches them; none of your MCP servers, extensions, plugins, hooks,
+it reaches them. An agent you chose in Settings that is not the session's
+takes nothing from that session's shell, only its own login and settings.
+None of your MCP servers, extensions, plugins, hooks,
 skills or projects are loaded for the call. Wortel sends
 none of it itself and reports nothing about calls. Optional speech models
 download from Hugging Face only when you click Download, with no account of

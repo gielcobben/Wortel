@@ -5935,3 +5935,21 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   would have logged them out. The mind is told which engine and model it
   thinks with, not that it is Claude. `macos/docs/voice-call.md`, "The mind
   runs on the session's agent".
+- **2026-12-14. Two rows, Agent and Model, not one menu of every agent's
+  models (owner, 2026-12-14).** The first Model row was a menu grouped by
+  agent, a model stored per agent: three sets of choices in one list, and
+  an agent that could be chosen only by running its session. "Simplicity
+  and consistency", the owner's words: Settings, Voice, Thinking is now
+  Agent ("Same as the session", the default, then Claude Code, Pi and
+  Codex, only those that can run here) and Model (the chosen agent's own
+  default, then its models; with "Same as the session" only "The agent's
+  default"). A chosen agent thinks for every call whatever the session
+  runs; one that can't run any more (Pi older than 1.10, Codex in the
+  keychain) stays shown with a plain line saying why, and the call follows
+  "Same as the session". One agent key and one model key, the model cleared
+  when the agent changes; an explicit model of before agents were chosen
+  became Claude Code with it, the per-agent keys went, nothing else
+  migrated. Credentials as before: a session's keys and routing reach only
+  the session's own agent, so a chosen agent that differs takes only its
+  own login and config. The privacy page says so. `macos/docs/voice-call.md`,
+  "The mind runs on the session's agent".

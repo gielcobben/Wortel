@@ -24,9 +24,9 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, forget what came before a point, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below). The third, NVIDIA's Nemotron, is in `Wortel/Voice/VoiceNemotron.swift` ("Nemotron, a third recogniser", below), the fourth, NVIDIA's Parakeet, in `VoiceParakeet.swift` ("Parakeet, a fourth recogniser"), their models' download in `VoiceModelDownload.swift`, and the pinned revisions of the three downloaded models, Nemotron's, Parakeet's and Supertonic 3's, with their ready marks and what Settings needs of a recogniser's model (`VoiceDownloadedModel`), in `VoiceModels.swift`. The feed both downloaded recognisers are given the microphone's samples through (`VoiceSampleFeed`) and their keep-up check (`VoiceKeepUp`) are in `VoiceRecogniser.swift` |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
-| Mind | `Wortel/Voice/VoiceBrain.swift`, `VoiceMind.swift`, `VoiceMindEngine.swift`, `VoiceMindEvents.swift` | The user's own agent, through one adapter per engine (`VoiceMind`): Claude Code (`claude -p`, stream-json in and out with partial messages, `--effort low`), Pi (`pi --mode rpc`, `--thinking low`) or Codex (`codex app-server`, `effort: low`), the session's own agent when it is one of them and runs here, else the first of those three that does. The agent's own default model unless Settings, Voice, Model sets one for that agent. One process for the call, our system prompt, none of the agent's own coding tools, no settings, plugins, skills, context files or project config of the user's, no saved session, an empty folder of its own (`work`), and an environment built for it (`VoiceMindEnvironment`). Every engine's output is read into one stream of events (`VoiceMindEvent`), so the rest of the call doesn't know which runs. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `pause_call` |
+| Mind | `Wortel/Voice/VoiceBrain.swift`, `VoiceMind.swift`, `VoiceMindEngine.swift`, `VoiceMindEvents.swift` | The user's own agent, through one adapter per engine (`VoiceMind`): Claude Code (`claude -p`, stream-json in and out with partial messages, `--effort low`), Pi (`pi --mode rpc`, `--thinking low`) or Codex (`codex app-server`, `effort: low`), the agent chosen in Settings when it runs here, else the session's own agent when it is one of them and runs here, else the first of those three that does. The agent's own default model unless Settings, Voice, Model sets one for the agent chosen there. One process for the call, our system prompt, none of the agent's own coding tools, no settings, plugins, skills, context files or project config of the user's, no saved session, an empty folder of its own (`work`), and an environment built for it (`VoiceMindEnvironment`). Every engine's output is read into one stream of events (`VoiceMindEvent`), so the rest of the call doesn't know which runs. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `pause_call` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | Settings ▸ Voice and Settings ▸ Speech Models, on macOS 26 and later; Voice in three groups and a row to Speech Models (`macos/docs/architecture/settings.md`). Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen and not here (its name, size and licence, then Download, a bar with Cancel, Setting it up; Stopped with the reason, Move to Trash and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the model, one menu grouped by the agents that run here, each its own default first, stored per agent ("The mind runs on the session's agent"). Speech Models: every model a call can download, here or not, for hearing or speaking, its state on a tag (In use, Downloaded, Not downloaded, Downloading, Setting up, Stopped), its size or how far, and Download, Cancel, Try Again or Move to Trash, with the total on this Mac. Voice's rows are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | Settings ▸ Voice and Settings ▸ Speech Models, on macOS 26 and later; Voice in three groups and a row to Speech Models (`macos/docs/architecture/settings.md`). Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen and not here (its name, size and licence, then Download, a bar with Cancel, Setting it up; Stopped with the reason, Move to Trash and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the agent ("Same as the session", Claude Code, Pi or Codex, those that run here) and its model (its own default first), two rows ("The mind runs on the session's agent"). Speech Models: every model a call can download, here or not, for hearing or speaking, its state on a tag (In use, Downloaded, Not downloaded, Downloading, Setting up, Stopped), its size or how far, and Download, Cancel, Try Again or Move to Trash, with the total on this Mac. Voice's rows are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The call's core | `Wortel/Voice/VoiceCallCore.swift` | Pure, tested (`VoiceCallCoreTests`): the call's phase, quiet, reply and what waits on them, as a value with its invariants. Not yet driving the call ("The call's core", below) |
@@ -3181,9 +3181,11 @@ with Pi or Codex and no Claude Code couldn't call. Now it thinks with the
 user's own agent, and every engine works the same way
 (`../../docs/decisions.md`, 2026-12-14).
 
-- **Which.** The session's own agent when it is Claude Code, Pi or Codex
-  and runs here; otherwise the first of those three that does
-  (`VoiceMindEngine.choose`). None: the call doesn't start, and says "A
+- **Which.** The agent chosen in Settings, Voice, Agent, when it runs
+  here, whatever the session runs. With "Same as the session" (the
+  default), or when the one chosen can't run any more: the session's own
+  agent when it is Claude Code, Pi or Codex and runs here; otherwise the first of those three that does
+  (`VoiceMindEngine.choose`, tested with a chosen agent and with one that can't run). None: the call doesn't start, and says "A
   call needs Claude Code, Pi or Codex installed. Install one, then call
   again." "Runs here" is the command found and its `--version`
   answering, at least Pi 1.10.0 (built-in MCP) and Codex 0.174.0
@@ -3202,16 +3204,31 @@ user's own agent, and every engine works the same way
   runs the card says why. An OpenCode session's call thinks with Claude
   Code, or Pi, or Codex.
 - **Which model.** The agent's own default: no `--model` is passed, for
-  Claude Code too, which was held to Sonnet 5.5. A model the user chose
-  before stays (Claude Code's under the old key, `VoiceCallModel`; the
-  others under `VoiceCallModel.pi` and `.codex`). Settings, Voice, Model
-  is one menu, a group per agent that runs here: "<Agent>'s default", then
-  its models. Claude Code's are the aliases haiku, sonnet and opus; Pi's
-  are `pi --list-models` on an agent folder and flags as a call's (below),
-  so a model only an extension of the user's offers isn't there; Codex's
-  the app-server's `model/list`.
-  A list that can't be read leaves the group its default
-  (`VoiceMindModels.menu`, tested).
+  Claude Code too, which was held to Sonnet 5.5. Settings, Voice has two
+  rows (the owner, 2026-12-14: simplicity and consistency). **Agent**:
+  "Same as the session" (default), then Claude Code, Pi and Codex, only
+  those that run here; a stored one that doesn't is still shown, with a line
+  saying why ("Pi isn't here, or is older than 1.10, so a call follows the
+  session's agent."), and the call follows "Same as the session". **Model**:
+  the chosen agent's models, "<Agent>'s default" first: Claude Code's are
+  the aliases haiku, sonnet and opus; Pi's are `pi --list-models` on an
+  agent folder and flags as a call's (below), so a model only an extension
+  of the user's offers isn't there; Codex's the app-server's `model/list`.
+  With "Same as the session" the Model row holds only "The agent's
+  default". A list that can't be read leaves the agent its default
+  (`VoiceMindModels.modelMenu`, tested). Stored as one agent and one model
+  (`VoiceCallMindAgent`, `VoiceCallMindModel`, `VoiceMindStore`); the model
+  is cleared when the agent changes, and a call that fell back from the
+  chosen agent uses the engine's default. An explicit model chosen before
+  agents were (`VoiceCallModel`, Claude's) became Claude Code with that
+  model on first read; the per-agent keys of the day's first step
+  (`VoiceCallModel.pi`, `.codex`) were dropped, nothing else moved.
+  **Credentials:** a chosen agent that is not the session's takes nothing
+  from the session's shell (`VoiceBrain.start` passes no session
+  environment, so no route, key or proxy of it, Claude Code's included);
+  only its own login and config apply. The session's environment is used
+  only by the session's own agent, and by Claude Code's route as before
+  when a call follows "Same as the session".
 - **One stream of events.** Each engine's output is read into
   `VoiceMindEvent` (text, a tool started, its input, the turn's end), and
   `VoiceBrain` keeps its turn accounting on those alone: every message

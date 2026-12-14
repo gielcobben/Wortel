@@ -9,7 +9,9 @@ import Foundation
 ///
 /// Asked for 2026-12-14: a call ran on `claude -p` alone, so a Pi user with
 /// no Claude Code couldn't call. "It should all default and work the same":
-/// one rule for which engine, one rule for the model, one Model row.
+/// one rule for which engine, one rule for the model. The same day, for
+/// the same reason, Settings got two rows, Agent and Model, rather than a
+/// model for each agent in one menu.
 enum VoiceMindEngine: String, CaseIterable, Sendable {
     // The agent's command, as `Session.runningAgent` names it.
     case claude, pi, codex
@@ -40,12 +42,27 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         }
     }
 
-    /// The engine a call on a session running `agent` thinks with: that
-    /// agent when it can be a mind here, else the first in `order` that can.
-    /// Nil when none can: the call doesn't start (`noneMessage`).
-    static func choose(agent: String?, canRun: (VoiceMindEngine) -> Bool) -> VoiceMindEngine? {
+    /// The engine a call thinks with. The one chosen in Settings (`chosen`)
+    /// when it can run here, whatever the session runs. Otherwise, with
+    /// none chosen or the chosen one gone (Pi older than 1.10, Codex signed
+    /// in through the keychain), the rule of "Same as the session": the
+    /// agent of a session running `agent` when it can be a mind here, else
+    /// the first in `order` that can. Nil when none can: the call doesn't
+    /// start (`noneMessage`).
+    static func choose(agent: String?, chosen: VoiceMindEngine? = nil, canRun: (VoiceMindEngine) -> Bool) -> VoiceMindEngine? {
+        if let chosen, canRun(chosen) { return chosen }
         if let agent, let own = VoiceMindEngine(rawValue: agent), canRun(own) { return own }
         return order.first(where: canRun)
+    }
+
+    /// Why an engine may not be one a call can think with here, in a
+    /// sentence's first half ("Pi isn't here, or is older than 1.10").
+    var unavailableReason: String {
+        switch self {
+        case .claude: "Claude Code isn\u{2019}t installed here"
+        case .pi: "Pi isn\u{2019}t here, or is older than 1.10"
+        case .codex: "Codex isn\u{2019}t here, is older than 0.174, or keeps its sign-in in the keychain"
+        }
     }
 
     /// What the card says when no engine can run.
@@ -230,45 +247,68 @@ enum VoiceMindModels {
         }
     }
 
-    /// One line of the Model menu: a group's heading, or a choice, which
-    /// sets `id` for `engine` (nil: the agent's default).
-    struct Entry: Equatable {
-        enum Kind: Equatable { case header, choice }
-        let kind: Kind
+    /// One line of the Agent or Model menu: its title, the id it sets (nil:
+    /// "Same as the session" for the agent, the agent's default for the
+    /// model) and whether it is the one in use.
+    struct Choice: Equatable {
         let title: String
-        var engine: VoiceMindEngine?
-        var id: String?
-        var isOn = false
+        let id: String?
+        let isOn: Bool
     }
 
-    /// The Model menu: a group for each engine that can run here, in
-    /// `VoiceMindEngine.order`, headed by its name, its default first and
-    /// then its models. A stored model its list doesn't have (an id from
+    static let sameAsSession = "Same as the session"
+    static let agentsDefault = "The agent\u{2019}s default"
+
+    /// The Agent menu: "Same as the session", then each agent that can run
+    /// here in `VoiceMindEngine.order`. One chosen that can't run now is
+    /// still there, checked, so the row shows what is stored rather than
+    /// quietly changing it (`agentNote` says why it isn't used).
+    static func agentMenu(engines: [VoiceMindEngine], chosen: VoiceMindEngine?) -> [Choice] {
+        var choices = [Choice(title: sameAsSession, id: nil, isOn: chosen == nil)]
+        for engine in VoiceMindEngine.order where engines.contains(engine) || engine == chosen {
+            choices.append(Choice(title: engine.name, id: engine.rawValue, isOn: engine == chosen))
+        }
+        return choices
+    }
+
+    /// What the Agent row's pop-up shows.
+    static func agentValue(chosen: VoiceMindEngine?) -> String {
+        chosen?.name ?? sameAsSession
+    }
+
+    /// The Agent row's line under its name: what it does, or why the
+    /// stored choice isn't used. `engines` is nil until Settings has looked
+    /// for the agents here.
+    static func agentNote(engines: [VoiceMindEngine]?, chosen: VoiceMindEngine?) -> String {
+        guard let engines else { return "Which agent thinks for a call." }
+        if engines.isEmpty { return "No agent here can think for a call. Install Claude Code, Pi or Codex." }
+        if let chosen, !engines.contains(chosen) {
+            return "\(chosen.unavailableReason), so a call follows the session\u{2019}s agent."
+        }
+        return "With Same as the session, a call uses the session\u{2019}s agent, else the first of Claude Code, Pi and Codex here."
+    }
+
+    /// The Model menu: the chosen agent's models, its default first. With
+    /// "Same as the session" there is nothing to choose, each agent being
+    /// on its own default. A stored model its list doesn't have (an id from
     /// before, a Pi model since removed, a list that couldn't be read) is
     /// still there, checked, so the menu shows what a call will use.
-    static func menu(engines: [VoiceMindEngine], lists: [VoiceMindEngine: [VoiceMindModel]],
-                     stored: [VoiceMindEngine: String]) -> [[Entry]] {
-        VoiceMindEngine.order.filter(engines.contains).map { engine in
-            let chosen = stored[engine]
-            var models = engine == .claude ? claude : lists[engine] ?? []
-            if let chosen, !models.contains(where: { $0.id == chosen }) {
-                models.append(VoiceMindModel(id: chosen, name: name(of: chosen, engine: engine)))
-            }
-            var group = [Entry(kind: .header, title: engine.name, engine: engine)]
-            group.append(Entry(kind: .choice, title: defaultName(engine), engine: engine, id: nil, isOn: chosen == nil))
-            group += models.map { Entry(kind: .choice, title: $0.name, engine: engine, id: $0.id, isOn: $0.id == chosen) }
-            return group
+    static func modelMenu(chosen: VoiceMindEngine?, lists: [VoiceMindEngine: [VoiceMindModel]],
+                          stored: String?) -> [Choice] {
+        guard let chosen else { return [Choice(title: agentsDefault, id: nil, isOn: true)] }
+        var models = chosen == .claude ? claude : lists[chosen] ?? []
+        if let stored, !models.contains(where: { $0.id == stored }) {
+            models.append(VoiceMindModel(id: stored, name: name(of: stored, engine: chosen)))
         }
+        var choices = [Choice(title: defaultName(chosen), id: nil, isOn: stored == nil)]
+        choices += models.map { Choice(title: $0.name, id: $0.id, isOn: $0.id == stored) }
+        return choices
     }
 
-    /// What the Model row's pop-up shows: "Each agent's default" while no
-    /// engine has a model set, the one model set (and its agent), or "Set
-    /// per agent" for more than one.
-    static func summary(engines: [VoiceMindEngine], stored: [VoiceMindEngine: String]) -> String {
-        let set = VoiceMindEngine.order.filter { engines.contains($0) && stored[$0] != nil }
-        guard let only = set.first else { return "Each agent\u{2019}s default" }
-        guard set.count == 1, let id = stored[only] else { return "Set per agent" }
-        return "\(name(of: id, engine: only)) in \(only.name)"
+    /// What the Model row's pop-up shows.
+    static func modelValue(chosen: VoiceMindEngine?, stored: String?) -> String {
+        guard let chosen else { return agentsDefault }
+        return stored.map { name(of: $0, engine: chosen) } ?? defaultName(chosen)
     }
 
     /// How the ready line names the mind: "Sonnet, through Claude Code", or
@@ -322,6 +362,66 @@ enum VoiceMindModels {
         settings.compactMap { data in
             (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["model"] as? String
         }.last { !$0.isEmpty }
+    }
+}
+
+// MARK: What Settings keeps
+
+/// The two choices of Settings, Voice, Thinking: the agent a call thinks
+/// with (none: "Same as the session") and that agent's model (none: its
+/// own default). Foundation only, on a `UserDefaults` it is given, so the
+/// tests can hold it. The model belongs to the agent: it is cleared when
+/// the agent changes, and ignored with no agent chosen.
+enum VoiceMindStore {
+    static let agentKey = "VoiceCallMindAgent"
+    static let modelKey = "VoiceCallMindModel"
+    /// The one model of before the agent was chosen, Claude's: kept under
+    /// this key until the first read (`migrate`).
+    static let oldModelKey = "VoiceCallModel"
+    /// The per-agent keys of the step before this one, dropped unread.
+    static let oldAgentModelKeys = ["VoiceCallModel.claude", "VoiceCallModel.pi", "VoiceCallModel.codex"]
+
+    /// An explicit model chosen before agents were (a Claude id, the key
+    /// it had), becomes Claude Code with that model; nothing else moves.
+    /// The old keys go either way, so "Same as the session" is never
+    /// turned back into Claude Code by them. Idempotent.
+    static func migrate(_ defaults: UserDefaults = .standard) {
+        let old = defaults.string(forKey: oldModelKey).flatMap { $0.isEmpty ? nil : $0 }
+        if let old, defaults.object(forKey: agentKey) == nil {
+            defaults.set(VoiceMindEngine.claude.rawValue, forKey: agentKey)
+            defaults.set(old, forKey: modelKey)
+        }
+        for key in [oldModelKey] + oldAgentModelKeys where defaults.object(forKey: key) != nil {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    static func agent(_ defaults: UserDefaults = .standard) -> VoiceMindEngine? {
+        migrate(defaults)
+        return defaults.string(forKey: agentKey).flatMap(VoiceMindEngine.init(rawValue:))
+    }
+
+    /// The chosen agent's model, nil for its default (and with no agent).
+    static func model(_ defaults: UserDefaults = .standard) -> String? {
+        guard agent(defaults) != nil else { return nil }
+        return defaults.string(forKey: modelKey).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Nil goes back to "Same as the session". A different agent starts on
+    /// its own default model.
+    static func setAgent(_ engine: VoiceMindEngine?, _ defaults: UserDefaults = .standard) {
+        let before = agent(defaults)
+        if let engine { defaults.set(engine.rawValue, forKey: agentKey) } else { defaults.removeObject(forKey: agentKey) }
+        if before != engine { defaults.removeObject(forKey: modelKey) }
+    }
+
+    /// Nil goes back to the agent's default.
+    static func setModel(_ id: String?, _ defaults: UserDefaults = .standard) {
+        guard agent(defaults) != nil, let id, !id.isEmpty else {
+            defaults.removeObject(forKey: modelKey)
+            return
+        }
+        defaults.set(id, forKey: modelKey)
     }
 }
 

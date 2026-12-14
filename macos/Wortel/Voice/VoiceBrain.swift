@@ -317,8 +317,9 @@ final class VoiceBrain {
     /// engine can run here; a sign-in problem comes back on the first turn.
     func start() async throws {
         let own = ProcessInfo.processInfo.environment
+        let chosen = VoiceSettings.mindAgent
         let (engine, executable) = try await VoiceMinds.choose(VoiceMindSearch(
-            agent: agentCommand, agentCommand: agentExecutable, agentEnvironment: agentEnvironment,
+            agent: agentCommand, chosen: chosen, agentCommand: agentExecutable, agentEnvironment: agentEnvironment,
             excluded: sessionFolders, own: own)).get()
         server.onTool = { [weak self] name, input, id in
             guard let self else { return "The call has ended." }
@@ -330,9 +331,15 @@ final class VoiceBrain {
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("work"), withIntermediateDirectories: true)
         self.folder = folder
 
-        let model = VoiceSettings.model(for: engine)
+        // The model belongs to the agent chosen: a call that fell back from
+        // it runs on the engine's own default.
+        let model = chosen == engine ? VoiceSettings.mindModel : nil
         let agentIsThis = agentCommand == engine.command
-        let system = system(engine, model ?? VoiceMinds.defaultModel(engine, own: own, agent: agentIsThis || engine == .claude ? agentEnvironment : nil))
+        // An agent chosen in Settings that isn't the session's uses only
+        // its own login and config: the session's environment, its keys and
+        // routing included, is the session agent's own (2026-12-14).
+        let sessionEnvironment = chosen == engine && !agentIsThis ? nil : agentEnvironment
+        let system = system(engine, model ?? VoiceMinds.defaultModel(engine, own: own, agent: agentIsThis || engine == .claude ? sessionEnvironment : nil))
         let mind = VoiceMinds.make(engine)
         mind.onEvent = { [weak self] event in self?.handle(event) }
         mind.onExit = { [weak self] status in self?.exited(status: status) }
@@ -344,7 +351,7 @@ final class VoiceBrain {
         try await mind.start(VoiceMindSetup(
             executable: executable, system: system, url: server.url, token: server.token,
             mcpConfig: server.mcpConfig, tools: Self.toolNames, model: model, folder: folder,
-            own: own, agent: agentEnvironment, agentIsThis: agentIsThis))
+            own: own, agent: sessionEnvironment, agentIsThis: agentIsThis))
         // Found, and nothing more: its path holds the user's name.
         VoiceAudio.log.notice("mind: local \(engine.command, privacy: .public) found and started in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public) (\(model ?? "its default model", privacy: .public))")
     }

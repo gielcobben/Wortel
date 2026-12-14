@@ -24,8 +24,10 @@ import SwiftUI
 /// Once it is here it moves to On this Mac (`VoiceModelText`).
 @available(macOS 26.0, *)
 struct VoiceRows: View {
-    /// The engines that can think here, once looked for, and a bump when a
-    /// model is chosen: the choices are one key per engine.
+    /// The engines that can think here, once looked for, and a bump when
+    /// the agent or its model is chosen: the choices are two keys read
+    /// through `VoiceMindStore`, which `@AppStorage` can't hold (the model's
+    /// meaning depends on the agent).
     @State private var mindEngines: [VoiceMindEngine]?
     @State private var modelsChanged = 0
     @AppStorage(VoiceSettings.Key.recogniser) private var recogniser = VoiceRecogniserKind.speech.rawValue
@@ -132,6 +134,8 @@ struct VoiceRows: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle(text: "Thinking")
             SettingsBox {
+                MenuRow(title: "Agent", note: agentNote, value: agentValue) { agentChoices }
+                Hairline()
                 MenuRow(title: "Model", note: modelNote, value: modelValue) { modelChoices }
             }
             Text("These are the defaults. To give one session a language of its own, press the language on its call\u{2019}s card. Changes here apply from the next call.")
@@ -401,43 +405,51 @@ struct VoiceRows: View {
 
     // MARK: Model
 
+    private var agentValue: String {
+        _ = modelsChanged
+        return VoiceMindModels.agentValue(chosen: VoiceSettings.mindAgent)
+    }
+
+    private var agentNote: String {
+        _ = modelsChanged
+        return VoiceMindModels.agentNote(engines: mindEngines, chosen: VoiceSettings.mindAgent)
+    }
+
+    /// "Same as the session", then each agent that can think here
+    /// (`VoiceMindModels.agentMenu`).
+    private var agentChoices: [MenuRow.Choice] {
+        _ = modelsChanged
+        return VoiceMindModels.agentMenu(engines: mindEngines ?? [], chosen: VoiceSettings.mindAgent).map { choice in
+            MenuRow.Choice(title: choice.title, isOn: choice.isOn) {
+                VoiceSettings.setMindAgent(choice.id.flatMap(VoiceMindEngine.init(rawValue:)))
+                modelsChanged += 1
+            }
+        }
+    }
+
     private var modelValue: String {
         _ = modelsChanged
-        guard let engines = mindEngines else { return "Each agent\u{2019}s default" }
-        guard !engines.isEmpty else { return "None installed" }
-        return VoiceMindModels.summary(engines: engines, stored: VoiceSettings.models)
+        return VoiceMindModels.modelValue(chosen: VoiceSettings.mindAgent, stored: VoiceSettings.mindModel)
     }
 
     private var modelNote: String {
-        "The session\u{2019}s agent, or the first of Claude Code, Pi and Codex here."
+        _ = modelsChanged
+        return VoiceSettings.mindAgent == nil ? "Each agent uses its own default model."
+            : "The model the chosen agent thinks on."
     }
 
-    /// A group for each agent that can think here: its default, then its
-    /// models (`VoiceMindModels.menu`).
+    /// The chosen agent's default, then its models
+    /// (`VoiceMindModels.modelMenu`); with "Same as the session" only the
+    /// agent's default.
     private var modelChoices: [MenuRow.Choice] {
         _ = modelsChanged
-        let engines = mindEngines ?? []
-        guard !engines.isEmpty else {
-            return [.header(mindEngines == nil ? "Looking for agents\u{2026}" : "Install Claude Code, Pi or Codex")]
-        }
-        let groups = VoiceMindModels.menu(engines: engines, lists: VoiceMinds.models, stored: VoiceSettings.models)
-        var choices: [MenuRow.Choice] = []
-        for group in groups {
-            if !choices.isEmpty { choices.append(.separator) }
-            for entry in group {
-                switch entry.kind {
-                case .header:
-                    choices.append(.header(entry.title))
-                case .choice:
-                    choices.append(MenuRow.Choice(title: entry.title, isOn: entry.isOn) {
-                        guard let engine = entry.engine else { return }
-                        VoiceSettings.setModel(entry.id, for: engine)
-                        modelsChanged += 1
-                    })
-                }
+        return VoiceMindModels.modelMenu(chosen: VoiceSettings.mindAgent, lists: VoiceMinds.models,
+                                         stored: VoiceSettings.mindModel).map { choice in
+            MenuRow.Choice(title: choice.title, isOn: choice.isOn) {
+                VoiceSettings.setMindModel(choice.id)
+                modelsChanged += 1
             }
         }
-        return choices
     }
 
     // MARK: Pause

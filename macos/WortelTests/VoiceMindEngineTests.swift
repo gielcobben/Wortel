@@ -25,6 +25,24 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertEqual(VoiceMindEngine.choose(agent: "codex", canRun: { $0 != .codex }), .claude)
     }
 
+    /// A chosen agent thinks for every call, whatever the session runs.
+    func testChosenAgentWinsOverTheSessions() {
+        let all: (VoiceMindEngine) -> Bool = { _ in true }
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "claude", chosen: .pi, canRun: all), .pi)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", chosen: .codex, canRun: all), .codex)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: nil, chosen: .codex, canRun: all), .codex)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", chosen: nil, canRun: all), .pi)
+    }
+
+    /// A chosen agent that can't run any more (Pi older than 1.10, Codex
+    /// on the keychain): the rule of "Same as the session".
+    func testChosenAgentThatCantRunFallsBack() {
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "codex", chosen: .pi, canRun: { $0 != .pi }), .codex)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", chosen: .pi, canRun: { $0 != .pi }), .claude)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", chosen: .pi, canRun: { $0 == .codex }), .codex)
+        XCTAssertNil(VoiceMindEngine.choose(agent: "pi", chosen: .pi, canRun: { _ in false }))
+    }
+
     func testNoneMeansNoCall() {
         XCTAssertNil(VoiceMindEngine.choose(agent: "claude", canRun: { _ in false }))
         XCTAssertFalse(VoiceMindEngine.noneMessage.contains("\u{2014}"))
@@ -46,48 +64,155 @@ final class VoiceMindEngineTests: XCTestCase {
 
     // MARK: Models
 
-    /// One group per engine that runs here, in the fallback order: its
-    /// name, its default (checked when nothing is set), then its models.
-    func testMenuGroupsByAgent() {
-        let menu = VoiceMindModels.menu(engines: [.codex, .claude],
-                                        lists: [.codex: [VoiceMindModel(id: "gpt-6", name: "GPT-6")]],
-                                        stored: [:])
-        XCTAssertEqual(menu.map { $0.first?.title }, ["Claude Code", "Codex"])
-        XCTAssertEqual(menu[0].map(\.title), ["Claude Code", "Claude Code\u{2019}s default", "Haiku", "Sonnet", "Opus"])
-        XCTAssertEqual(menu[0][1].isOn, true)
-        XCTAssertNil(menu[0][1].id)
-        XCTAssertEqual(menu[0][3].id, "sonnet")
-        XCTAssertEqual(menu[1].map(\.title), ["Codex", "Codex\u{2019}s default", "GPT-6"])
-        XCTAssertTrue(menu.allSatisfy { $0.first?.kind == .header })
-        XCTAssertTrue(menu.flatMap { $0 }.allSatisfy { $0.engine != nil })
+    /// "Same as the session" first, then the agents that run here in the
+    /// fallback order; only those.
+    func testAgentMenu() {
+        let menu = VoiceMindModels.agentMenu(engines: [.codex, .claude], chosen: nil)
+        XCTAssertEqual(menu.map(\.title), ["Same as the session", "Claude Code", "Codex"])
+        XCTAssertEqual(menu.map(\.isOn), [true, false, false])
+        XCTAssertEqual(menu.map(\.id), [nil, "claude", "codex"])
+        // Pi too old, or Codex on the keychain: not offered.
+        XCTAssertEqual(VoiceMindModels.agentMenu(engines: [.claude], chosen: .claude).map(\.title), ["Same as the session", "Claude Code"])
+        XCTAssertEqual(VoiceMindModels.agentMenu(engines: [.claude], chosen: .claude).map(\.isOn), [false, true])
+        XCTAssertEqual(VoiceMindModels.agentValue(chosen: nil), "Same as the session")
+        XCTAssertEqual(VoiceMindModels.agentValue(chosen: .pi), "Pi")
     }
 
-    /// A set model is checked, and the default isn't; one kept from before
-    /// the aliases, or one a list no longer has, is still there.
-    func testMenuShowsStoredValues() {
-        let menu = VoiceMindModels.menu(engines: [.claude, .pi], lists: [.pi: []],
-                                        stored: [.claude: "claude-opus-5-5", .pi: "anthropic/claude-haiku-5-5"])
-        XCTAssertEqual(menu[0].last?.title, "Opus 5.5")
-        XCTAssertEqual(menu[0].last?.isOn, true)
-        XCTAssertEqual(menu[0][1].isOn, false)
-        // Pi's list unreadable: its default, and the model set.
-        XCTAssertEqual(menu[1].map(\.title), ["Pi", "Pi\u{2019}s default", "anthropic/claude-haiku-5-5"])
-        XCTAssertEqual(menu[1].last?.isOn, true)
+    /// A stored agent that can't run is still shown, checked, with a note
+    /// that says why a call doesn't use it.
+    func testAgentMenuShowsAStoredAgentThatCantRun() {
+        let menu = VoiceMindModels.agentMenu(engines: [.claude], chosen: .pi)
+        XCTAssertEqual(menu.map(\.title), ["Same as the session", "Claude Code", "Pi"])
+        XCTAssertEqual(menu.map(\.isOn), [false, false, true])
+        let note = VoiceMindModels.agentNote(engines: [.claude], chosen: .pi)
+        XCTAssertEqual(note, "Pi isn\u{2019}t here, or is older than 1.10, so a call follows the session\u{2019}s agent.")
+        XCTAssertTrue(VoiceMindModels.agentNote(engines: [.pi], chosen: .codex).contains("keychain"))
+        // Nothing wrong: the plain line, which mentions no problem.
+        XCTAssertFalse(VoiceMindModels.agentNote(engines: [.claude, .pi], chosen: .pi).contains("so a call follows"))
+        XCTAssertFalse(VoiceMindModels.agentNote(engines: nil, chosen: .pi).contains("so a call follows"))
+        XCTAssertTrue(VoiceMindModels.agentNote(engines: [], chosen: nil).contains("Install"))
+        for text in [note, VoiceMindModels.agentNote(engines: [.claude], chosen: nil), VoiceMindModels.agentNote(engines: [], chosen: nil)] {
+            XCTAssertFalse(text.contains("\u{2014}"))
+            XCTAssertFalse(text.contains("\u{2013}"))
+        }
     }
 
-    func testMenuWithUnreadableListOffersOnlyTheDefault() {
-        let menu = VoiceMindModels.menu(engines: [.pi, .codex], lists: [:], stored: [:])
-        XCTAssertEqual(menu.map { $0.map(\.title) }, [["Pi", "Pi\u{2019}s default"], ["Codex", "Codex\u{2019}s default"]])
+    /// The chosen agent's models, its default first and checked when no
+    /// model is set.
+    func testModelMenuPerAgent() {
+        let lists: [VoiceMindEngine: [VoiceMindModel]] = [.codex: [VoiceMindModel(id: "gpt-6", name: "GPT-6")],
+                                                          .pi: [VoiceMindModel(id: "openai/gpt-6", name: "openai/gpt-6")]]
+        let claude = VoiceMindModels.modelMenu(chosen: .claude, lists: lists, stored: nil)
+        XCTAssertEqual(claude.map(\.title), ["Claude Code\u{2019}s default", "Haiku", "Sonnet", "Opus"])
+        XCTAssertEqual(claude.map(\.isOn), [true, false, false, false])
+        XCTAssertEqual(claude.map(\.id), [nil, "haiku", "sonnet", "opus"])
+        XCTAssertEqual(VoiceMindModels.modelMenu(chosen: .codex, lists: lists, stored: "gpt-6").map(\.title), ["Codex\u{2019}s default", "GPT-6"])
+        XCTAssertEqual(VoiceMindModels.modelMenu(chosen: .codex, lists: lists, stored: "gpt-6").map(\.isOn), [false, true])
+        XCTAssertEqual(VoiceMindModels.modelMenu(chosen: .pi, lists: lists, stored: nil).map(\.title), ["Pi\u{2019}s default", "openai/gpt-6"])
     }
 
-    func testSummary() {
-        XCTAssertEqual(VoiceMindModels.summary(engines: [.claude, .pi], stored: [:]), "Each agent\u{2019}s default")
-        XCTAssertEqual(VoiceMindModels.summary(engines: [.claude, .pi], stored: [.claude: "opus"]), "Opus in Claude Code")
-        XCTAssertEqual(VoiceMindModels.summary(engines: [.claude, .pi], stored: [.claude: "opus", .pi: "a/b"]), "Set per agent")
-        // A model set for an agent that isn't here doesn't count.
-        XCTAssertEqual(VoiceMindModels.summary(engines: [.pi], stored: [.claude: "opus"]), "Each agent\u{2019}s default")
+    /// With "Same as the session" there is nothing to choose.
+    func testModelMenuWithTheSessionsAgent() {
+        let menu = VoiceMindModels.modelMenu(chosen: nil, lists: [.pi: [VoiceMindModel(id: "a/b", name: "a/b")]], stored: "opus")
+        XCTAssertEqual(menu, [VoiceMindModels.Choice(title: "The agent\u{2019}s default", id: nil, isOn: true)])
+        XCTAssertEqual(VoiceMindModels.modelValue(chosen: nil, stored: "opus"), "The agent\u{2019}s default")
+    }
+
+    /// A model kept from before the aliases, or one a list no longer has
+    /// (or couldn't be read), is still there, checked.
+    func testModelMenuShowsStoredValues() {
+        let claude = VoiceMindModels.modelMenu(chosen: .claude, lists: [:], stored: "claude-opus-5-5")
+        XCTAssertEqual(claude.last?.title, "Opus 5.5")
+        XCTAssertEqual(claude.last?.isOn, true)
+        XCTAssertEqual(claude.first?.isOn, false)
+        let pi = VoiceMindModels.modelMenu(chosen: .pi, lists: [.pi: []], stored: "anthropic/claude-haiku-5-5")
+        XCTAssertEqual(pi.map(\.title), ["Pi\u{2019}s default", "anthropic/claude-haiku-5-5"])
+        XCTAssertEqual(pi.last?.isOn, true)
+        // A list that couldn't be read: only the default.
+        XCTAssertEqual(VoiceMindModels.modelMenu(chosen: .pi, lists: [:], stored: nil).map(\.title), ["Pi\u{2019}s default"])
+    }
+
+    func testValuesAndDescriptions() {
+        XCTAssertEqual(VoiceMindModels.modelValue(chosen: .claude, stored: nil), "Claude Code\u{2019}s default")
+        XCTAssertEqual(VoiceMindModels.modelValue(chosen: .claude, stored: "opus"), "Opus")
         XCTAssertEqual(VoiceMindModels.describe(engine: .pi, model: nil), "Pi\u{2019}s default model")
         XCTAssertEqual(VoiceMindModels.describe(engine: .claude, model: "sonnet"), "Sonnet, through Claude Code")
+    }
+
+    // MARK: What Settings keeps
+
+    private func defaults(_ name: String = #function) -> UserDefaults {
+        let suite = "wortel-test-\(name)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }
+
+    func testNothingChosenIsTheSessionsAgent() {
+        let d = defaults()
+        XCTAssertNil(VoiceMindStore.agent(d))
+        XCTAssertNil(VoiceMindStore.model(d))
+    }
+
+    /// A model belongs to its agent: it goes when the agent changes, and
+    /// stays when the same one is chosen again.
+    func testModelIsClearedWhenTheAgentChanges() {
+        let d = defaults()
+        VoiceMindStore.setAgent(.claude, d)
+        VoiceMindStore.setModel("opus", d)
+        XCTAssertEqual(VoiceMindStore.model(d), "opus")
+        VoiceMindStore.setAgent(.claude, d)
+        XCTAssertEqual(VoiceMindStore.model(d), "opus")
+        VoiceMindStore.setAgent(.pi, d)
+        XCTAssertEqual(VoiceMindStore.agent(d), .pi)
+        XCTAssertNil(VoiceMindStore.model(d))
+        VoiceMindStore.setModel("openai/gpt-6", d)
+        VoiceMindStore.setAgent(nil, d)
+        XCTAssertNil(VoiceMindStore.agent(d))
+        XCTAssertNil(VoiceMindStore.model(d))
+        VoiceMindStore.setAgent(.pi, d)
+        XCTAssertNil(VoiceMindStore.model(d))
+        // With no agent there is no model to set.
+        VoiceMindStore.setAgent(nil, d)
+        VoiceMindStore.setModel("opus", d)
+        XCTAssertNil(d.string(forKey: VoiceMindStore.modelKey))
+    }
+
+    /// An explicit model from before agents were chosen is Claude Code's;
+    /// the per-agent keys of the step before are dropped; nothing else moves.
+    func testOldModelBecomesClaudeCode() {
+        let d = defaults()
+        d.set("claude-opus-5-5", forKey: VoiceMindStore.oldModelKey)
+        d.set("openai/gpt-6", forKey: "VoiceCallModel.pi")
+        d.set("gpt-6", forKey: "VoiceCallModel.codex")
+        XCTAssertEqual(VoiceMindStore.agent(d), .claude)
+        XCTAssertEqual(VoiceMindStore.model(d), "claude-opus-5-5")
+        for key in [VoiceMindStore.oldModelKey] + VoiceMindStore.oldAgentModelKeys {
+            XCTAssertNil(d.object(forKey: key), key)
+        }
+        // Back to "Same as the session": the old key can't bring Claude back.
+        VoiceMindStore.setAgent(nil, d)
+        XCTAssertNil(VoiceMindStore.agent(d))
+        XCTAssertNil(VoiceMindStore.model(d))
+    }
+
+    func testOnlyPerAgentKeysMigrateToNothing() {
+        let d = defaults()
+        d.set("openai/gpt-6", forKey: "VoiceCallModel.pi")
+        d.set("", forKey: VoiceMindStore.oldModelKey)
+        XCTAssertNil(VoiceMindStore.agent(d))
+        XCTAssertNil(VoiceMindStore.model(d))
+        XCTAssertNil(d.object(forKey: "VoiceCallModel.pi"))
+    }
+
+    /// A choice already made is not overwritten by an old key.
+    func testMigrationKeepsAChoiceAlreadyMade() {
+        let d = defaults()
+        d.set("codex", forKey: VoiceMindStore.agentKey)
+        d.set("gpt-6", forKey: VoiceMindStore.modelKey)
+        d.set("opus", forKey: VoiceMindStore.oldModelKey)
+        XCTAssertEqual(VoiceMindStore.agent(d), .codex)
+        XCTAssertEqual(VoiceMindStore.model(d), "gpt-6")
     }
 
     func testNames() {

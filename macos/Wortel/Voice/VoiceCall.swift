@@ -720,7 +720,9 @@ final class VoiceCall {
         if let fed = by.fed { shadow.feed(fed.event, from: fed.site) }
         // Ringing, there is no call to say it in: a missed call.
         if state == .ringing {
-            VoiceAudio.log.error("callback: the ring's call couldn't start: \(message, privacy: .public)")
+            // Private: the message can be `claude`'s own error text or a
+            // system error's description, words not Wortel's.
+            VoiceAudio.log.error("callback: the ring's call couldn't start: \(message, privacy: .private)")
             endedBy = by.rawValue
             return VoiceCallback.shared.ringMissed(self)
         }

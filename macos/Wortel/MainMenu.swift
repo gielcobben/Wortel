@@ -404,6 +404,16 @@ enum MainMenu {
             sessionMenu.addItem(.separator())
             let voiceCall = sessionMenu.addItem(withTitle: "Start Voice Call", action: #selector(AppDelegate.toggleVoiceCall(_:)), keyEquivalent: "t")
             voiceCall.keyEquivalentModifierMask = [.command, .control]
+            // During a call, the card's two buttons and the titlebar
+            // phone's hide, from the keyboard: ⌃⌘M and ⌃⌘P, beside ⌃⌘T,
+            // free in the menu, in libghostty's defaults and in the
+            // system's. Greyed outside a call; titles Unmute and Resume
+            // while they would undo (AppDelegate.validateMenuItem).
+            let mute = sessionMenu.addItem(withTitle: "Mute", action: #selector(AppDelegate.toggleVoiceMute(_:)), keyEquivalent: "m")
+            mute.keyEquivalentModifierMask = [.command, .control]
+            let pause = sessionMenu.addItem(withTitle: "Pause", action: #selector(AppDelegate.toggleVoicePause(_:)), keyEquivalent: "p")
+            pause.keyEquivalentModifierMask = [.command, .control]
+            sessionMenu.addItem(withTitle: "Hide Call", action: #selector(AppDelegate.toggleVoiceCard(_:)), keyEquivalent: "")
         }
         #endif
 

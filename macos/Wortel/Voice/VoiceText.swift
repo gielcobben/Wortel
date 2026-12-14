@@ -1499,14 +1499,20 @@ enum VoiceText {
         }
     }
 
-    /// The row's label while quiet: which, and how to come back. Paused and
-    /// muted, "Hey Claude" isn't heard: only the button resumes.
+    /// The row's label while quiet: which, and how to come back. Muted, the
+    /// voice talks on and "Hey Claude" unmutes nothing. Paused and muted,
+    /// "Hey Claude" isn't heard: only play resumes.
     static func quietStatus(_ quiet: Quiet, muted: Bool = false) -> String {
         switch quiet {
-        case .muted: "Muted"
-        case .paused: muted ? "Paused" : "Paused. Say \u{201C}Hey Claude\u{201D} to resume"
+        case .muted: "Muted. You still hear Claude"
+        case .paused: muted ? "Paused and muted. Press play to resume" : "Paused. \u{201C}Hey Claude\u{201D} resumes"
         }
     }
+
+    /// How a paused call comes back, when talked to without the wake
+    /// phrase (`VoiceCallCard.hintPaused`). The label's own is shorter, to
+    /// fit beside the buttons at the card's 420 (rendered 2026-12-13).
+    static let pausedHint = "Say \u{201C}Hey Claude\u{201D} or press play"
 
     /// The label's tooltip while quiet: what else brings it back, and
     /// whether news waits.
@@ -1565,10 +1571,14 @@ enum VoiceText {
 
     /// The card stays out, at its size and where it was, through a mute
     /// and a pause alike (2026-12-13): it says "Paused", with a play
-    /// button. Hiding it is the titlebar's call button's, for the card's
-    /// own reasons. A small pill stood in for it for an hour (2026-12-11)
-    /// and was taken out: the owner wants the card as it is.
-    static func cardPlace(quiet: Quiet?, buttonInView: Bool) -> CardPlace { .out }
+    /// button. Hiding it is the titlebar's call button's (and Session ▸
+    /// Hide Call): then it is in the button while that can be seen, and
+    /// out as it is otherwise, never out of sight with nothing on screen
+    /// to say a call is on. A small pill stood in for it for an hour
+    /// (2026-12-11) and was taken out: the owner wants the card as it is.
+    static func cardPlace(hidden: Bool, buttonInView: Bool) -> CardPlace {
+        hidden && buttonInView ? .inButton : .out
+    }
 
     /// Whether `heard` is the voice's echo once the voice is quiet
     /// (finished, or paused by someone talking over it): what recognition

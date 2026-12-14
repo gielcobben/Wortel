@@ -312,7 +312,8 @@ running, and the session's "…" menu at the edge, where a "more" button
 usually is. Both are about the session. Debug builds on macOS 26 put the
 voice call's phone before them (`VoiceCallButton`): a call with the session
 in front, and a callback's incoming call (green dot) and missed call (red
-dot). A dot on a titlebar glyph sits at one place in every button, the
+dot); during a call it hides the call's card into itself and shows it
+again, keeping its call look (green dot, or orange paused or muted). A dot on a titlebar glyph sits at one place in every button, the
 running list's top-right corner, whatever the glyph's size (`GlyphBadge`). They stay in their corners whatever
 the splits do. The row under each end makes
 room for it: the leftmost titlebar row for the leading end, the rightmost
@@ -566,9 +567,15 @@ dimmed, as it never was: the cursor says where you are.
   circle (`CardCloseButton`: `RowCircle`, an xmark at the symbols' 11pt
   medium) where the red End pill was: red is for a call that can still
   be hung up.
+- **A dot on the voice card's play button means news** (Debug builds,
+  `QuietButtonView`): paused with the session's news waiting, a still 6pt
+  mint dot on the symbol's corner with a ring cut out around it, as a
+  titlebar glyph's dot is drawn (`GlyphBadge`), on the button that will
+  tell it. Mint is the sidebar's colour for an agent with something for
+  you.
 - **The voice call card's one pull-down is its language** (Debug builds,
   `LanguagePullDown`): one of the row's circles, drawn by the same view
-  as the mic and the moon (`RowCircle`: 28 by 26, their fill, hover and
+  as the mic and pause (`RowCircle`: 28 by 26, their fill, hover and
   lit state, lit while open), before the mic, with the language's code
   in it and nothing else: "EN", "NL", in the symbols' 11pt medium,
   rounded, tracked 0.2, and 9.5pt for a three-letter code ("YUE"). No

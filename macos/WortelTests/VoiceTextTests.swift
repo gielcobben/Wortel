@@ -1667,13 +1667,13 @@ final class VoiceTextTests: XCTestCase {
     }
 
     /// The card stays out through a mute and a pause alike (2026-12-13):
-    /// it used to shrink into the titlebar's button while asleep.
-    func testTheCardStaysOutMutedOrPaused() {
-        for quiet in [VoiceText.Quiet.muted, .paused, nil] {
-            for inView in [false, true] {
-                XCTAssertEqual(VoiceText.cardPlace(quiet: quiet, buttonInView: inView), .out)
-            }
-        }
+    /// it used to shrink into the titlebar's button while asleep. It goes
+    /// into the button only when hidden, and only while that can be seen.
+    func testTheCardGoesIntoTheButtonOnlyWhenHidden() {
+        XCTAssertEqual(VoiceText.cardPlace(hidden: false, buttonInView: false), .out)
+        XCTAssertEqual(VoiceText.cardPlace(hidden: false, buttonInView: true), .out)
+        XCTAssertEqual(VoiceText.cardPlace(hidden: true, buttonInView: false), .out)
+        XCTAssertEqual(VoiceText.cardPlace(hidden: true, buttonInView: true), .inButton)
     }
 
     /// The mic mutes and unmutes, pause pauses and resumes: each its own
@@ -1713,12 +1713,18 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.quietButtonSymbol(.pause, muted: false, paused: true), "play.fill")
     }
 
-    /// Muted says only that; paused says how to resume, unless muted too,
-    /// when "Hey Claude" isn't heard. No string a person reads has a dash.
+    /// Muted says the voice talks on, with no "Hey Claude"; paused says
+    /// how to resume, and muted too, only play, as "Hey Claude" isn't
+    /// heard. Each is the state's word when short of room. No string a
+    /// person reads has a dash.
     func testMutedAndPausedAreSaidPlainly() {
-        XCTAssertEqual(VoiceText.quietStatus(.muted), "Muted")
-        XCTAssertEqual(VoiceText.quietStatus(.paused), "Paused. Say \u{201C}Hey Claude\u{201D} to resume")
-        XCTAssertEqual(VoiceText.quietStatus(.paused, muted: true), "Paused")
+        XCTAssertEqual(VoiceText.quietStatus(.muted), "Muted. You still hear Claude")
+        XCTAssertEqual(VoiceText.quietStatus(.paused), "Paused. \u{201C}Hey Claude\u{201D} resumes")
+        XCTAssertEqual(VoiceText.quietStatus(.paused, muted: true), "Paused and muted. Press play to resume")
+        XCTAssertFalse(VoiceText.quietStatus(.muted).contains("Hey Claude"))
+        XCTAssertEqual(VoiceText.labelForms(VoiceText.quietStatus(.muted))[1], "Muted")
+        XCTAssertEqual(VoiceText.labelForms(VoiceText.quietStatus(.paused))[1], "Paused")
+        XCTAssertEqual(VoiceText.labelForms(VoiceText.quietStatus(.paused, muted: true))[1], "Paused and muted")
         XCTAssertEqual(VoiceText.Quiet.muted.rawValue, "Muted")
         XCTAssertEqual(VoiceText.Quiet.paused.rawValue, "Paused")
         XCTAssertEqual(VoiceText.backStatus(from: .muted), "Unmuted")
@@ -1728,7 +1734,7 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.quietDetail(.muted, recording: true, updateHeld: false).hasPrefix("Recording this call. "))
         XCTAssertNotEqual(VoiceText.quietDetail(.paused, recording: false, updateHeld: true),
                           VoiceText.quietDetail(.paused, recording: false, updateHeld: false))
-        var said: [String] = [VoiceText.resumedNote, VoiceText.quietStatus(.paused, muted: true)]
+        var said: [String] = [VoiceText.resumedNote, VoiceText.quietStatus(.paused, muted: true), VoiceText.pausedHint]
         for quiet in [VoiceText.Quiet.muted, .paused] {
             said += [VoiceText.quietStatus(quiet), VoiceText.backStatus(from: quiet), VoiceText.quietAnnouncement(quiet)]
             for recording in [false, true] {

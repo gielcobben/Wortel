@@ -68,10 +68,14 @@ final class VoiceCallCard {
     private var ticker: Timer?
     /// Where the titlebar's call button is on screen, while it can be seen;
     /// set by the app (`AppDelegate.voiceCallButtonFrame`). The card shrank
-    /// into it while the call was asleep; since 2026-12-13 it stays out,
-    /// paused too (`VoiceText.cardPlace`), and the button's hiding of it is
-    /// still to come.
+    /// into it while the call was asleep; since 2026-12-13 it stays out
+    /// muted and paused alike, and goes in only when hidden (`hidden`).
     static var buttonFrame: (() -> NSRect?)?
+    /// Hidden by the titlebar's call button, or Session ▸ Hide Call: the
+    /// call runs on, and the card is in the button while that can be seen
+    /// (`VoiceText.cardPlace`). The button or Show Call brings it back, and
+    /// so does the menu bar's Show Voice Call (`bringForward`).
+    private(set) var hidden = false
     /// Shrunk into the call button and out of sight (`VoiceText.cardPlace`).
     private var inButton = false
     /// Where the window was before it shrank into the button, to come back.
@@ -269,19 +273,53 @@ final class VoiceCallCard {
         }
     }
 
-    /// The card, or shrunk into the call button when `VoiceText.cardPlace`
-    /// says so, never gone with the mic on.
     /// The menu bar's Show Voice Call: the card in front of other windows,
-    /// unless it is in the call button, which is then in sight.
+    /// out of the call button if it was hidden there.
     func bringForward() {
-        guard let panel, model.shown, !inButton else { return }
-        panel.orderFrontRegardless()
+        guard let panel, model.shown else { return }
+        if hidden { return setHidden(false) }
+        if !inButton { panel.orderFrontRegardless() }
     }
 
+    /// Whether the card can be hidden now: a call going on, nothing on the
+    /// card that has to be seen, and the call button in sight to go into.
+    /// Otherwise Hide Call is greyed and the button's click does nothing
+    /// to the card.
+    var canHide: Bool {
+        guard model.shown, !hidden else { return hidden }
+        return hidable && Self.buttonFrame?() != nil
+    }
+
+    /// A call that can be out of sight: going on, not failed or over, with
+    /// no call waiting on it. A call waiting, a failure or the end bring a
+    /// hidden card back out to say so; it goes back in once a call waiting
+    /// has been answered or put off.
+    private var hidable: Bool {
+        model.phase == .call && model.failure == nil && model.waiting == nil
+            && model.state != .ended && model.state != .ringing
+    }
+
+    /// The titlebar's call button during a call, and Session ▸ Hide Call /
+    /// Show Call: the card into the button, or back out, the call going on
+    /// either way.
+    func toggleHidden() { setHidden(!hidden) }
+
+    func setHidden(_ on: Bool) {
+        guard on != hidden, !on || canHide else { return }
+        hidden = on
+        place()
+        // The call button's tooltip and the menu's title follow.
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+    }
+
+    /// The card out, or shrunk into the call button while it is hidden and
+    /// the button can be seen (`VoiceText.cardPlace`): never out of sight
+    /// with the mic on and nothing on screen to say so.
     private func place() {
         guard let panel, model.shown else { return }
         let button = Self.buttonFrame?()
-        switch VoiceText.cardPlace(quiet: model.quietLook, buttonInView: button != nil) {
+        if hidden, model.state == .ended || model.failure != nil { hidden = false }
+        switch VoiceText.cardPlace(hidden: hidden && hidable, buttonInView: button != nil) {
         case .inButton:
             if !inButton, let button { shrink(panel, into: button) }
         case .out:
@@ -1097,7 +1135,7 @@ final class VoiceCallCard {
     func you(_ turn: String) { model.youSaid(turn, final: true) }
     /// Talked to while paused: a soft pulse, and how to resume.
     func hintPaused() {
-        status("Say \u{201C}Hey Claude\u{201D} to resume", for: 4)
+        status(VoiceText.pausedHint, for: 4)
         model.pulse += 1
     }
 
@@ -1146,6 +1184,8 @@ final class VoiceCallCard {
         model.status = nil
         model.failure = message
         announce("The call ended. \(message)", priority: .high)
+        // Out of the call button, if it was hidden there, to say why.
+        place()
     }
 
     /// A callback ringing: the same card, saying who is calling and about
@@ -1173,6 +1213,9 @@ final class VoiceCallCard {
             announce("\(call.session) is calling. \(call.headline)", priority: .medium)
         }
         model.waiting = call
+        // A hidden card comes out to show who is calling, and goes back
+        // in once that is dealt with (`hidable`).
+        place()
     }
 
     /// What a person who can't see the card would miss: said once, as VoiceOver
@@ -2360,10 +2403,20 @@ struct VoiceCallCardView: View {
             if let activity = model.activity { return (activity.label, nil) }
             if let hearing = model.hearing { return (hearing.text, hearing.detail) }
             if let status = model.status { return (status.text, status.detail) }
+            // Muted or paused, said for as long as it lasts, whatever the
+            // voice is doing: a new state takes the call's status away
+            // (`VoiceCallCard.show`), and what said muted went with it,
+            // and recording and listening, the label said "Recording this
+            // call" in its place (review of 2026-12-13). The recording has
+            // its red dot either way.
+            if let quiet = model.quietLook {
+                return (VoiceText.quietStatus(quiet, muted: model.muted),
+                        VoiceText.quietDetail(quiet, recording: model.recording, updateHeld: model.newsWaiting))
+            }
             if model.recording, model.state == .listening {
                 return ("Recording this call", "Kept on this Mac for 30 days, and never sent anywhere.")
             }
-            return (model.quietLook?.rawValue ?? model.state.rawValue, nil)
+            return (model.state.rawValue, nil)
         }
     }
 
@@ -2524,7 +2577,10 @@ struct VoiceCallCardView: View {
                 }
                 QuietButtonView(button: .mic, muted: model.muted, paused: model.paused, action: { model.onMute?() })
                     .transition(.opacity)
-                QuietButtonView(button: .pause, muted: model.muted, paused: model.paused, action: { model.onPause?() })
+                // Paused with news from the session, told on the resume:
+                // a dot on play, which is what tells it.
+                QuietButtonView(button: .pause, muted: model.muted, paused: model.paused,
+                                news: model.paused && model.newsWaiting, action: { model.onPause?() })
                     .transition(.opacity)
             }
             if model.failure != nil {
@@ -3334,21 +3390,55 @@ private struct RowCircle<Content: View>: View {
     }
 }
 
+/// The card's words for its mic and pause that go with the menu's keys:
+/// here, not in `VoiceText`, as the keys are the Session menu's
+/// (`MainMenu`, ⌃⌘M and ⌃⌘P).
+extension VoiceText {
+    /// Session ▸ Mute and Pause's keys, as the menu shows them.
+    static func quietButtonShortcut(_ button: QuietButton) -> String {
+        switch button {
+        case .mic: "\u{2303}\u{2318}M"
+        case .pause: "\u{2303}\u{2318}P"
+        }
+    }
+
+    /// The button's tooltip: its VoiceOver label and its key, as the red
+    /// pill's "End Call (⌃⌘T)", and with news waiting, that.
+    static func quietButtonHelp(_ button: QuietButton, muted: Bool, paused: Bool, news: Bool) -> String {
+        let help = "\(quietButtonLabel(button, muted: muted, paused: paused)) (\(quietButtonShortcut(button)))"
+        return news ? "\(help). \(newsWaitingValue)" : help
+    }
+
+    /// Play's VoiceOver value while its dot shows.
+    static let newsWaitingValue = "The session has news"
+}
+
 /// Beside the red pill: the mic that mutes the microphone, and pause,
 /// which pauses the call and turns to play. Each is lit, on a stronger
 /// fill, while it is in effect (`VoiceText.isLit`); a click undoes it
 /// (`VoiceText.quietStep`). The mic is struck through while muted, pause
 /// is play while paused, swapping as the system swaps a symbol.
+///
+/// Paused with news waiting (`VoiceCallModel.newsWaiting`), play has a
+/// dot on its corner, as a titlebar glyph has (`GlyphBadge`): still, 6pt,
+/// a ring cut out of the symbol around it, in the sidebar's mint for an
+/// agent with something for you. The tooltip and VoiceOver say so.
 @available(macOS 26.0, *)
 private struct QuietButtonView: View {
     let button: VoiceText.QuietButton
     let muted: Bool
     let paused: Bool
+    var news = false
     let action: () -> Void
     @State private var hovering = false
 
+    /// The dot's size, and the ring cut around it (`GlyphBadge`'s).
+    private static let dot: CGFloat = 6
+    private static let ring: CGFloat = 1.5
+
     var body: some View {
         let label = VoiceText.quietButtonLabel(button, muted: muted, paused: paused)
+        let help = VoiceText.quietButtonHelp(button, muted: muted, paused: paused, news: news)
         // A plain button again: a click is a mute and nothing else. The
         // mic held its menu from ea666563 to 2026-12-12, a right-click or a
         // press held half a second, timed beside the button; the menu is
@@ -3360,12 +3450,39 @@ private struct QuietButtonView: View {
                 Image(systemName: VoiceText.quietButtonSymbol(button, muted: muted, paused: paused))
                     .font(.system(size: 11, weight: .medium))
                     .contentTransition(.symbolEffect(.replace))
+                    .mask { glyphMask }
+                    .overlay(alignment: .topTrailing) {
+                        if news {
+                            Circle()
+                                .fill(Color(nsColor: .systemMint))
+                                .frame(width: Self.dot, height: Self.dot)
+                                .offset(x: Self.dot / 2, y: -Self.dot / 2 + 1)
+                                .transition(.opacity)
+                        }
+                    }
+                    .animation(.smooth(duration: 0.2), value: news)
             }
         }
         .buttonStyle(PressScale())
         .onHover { hovering = $0 }
-        .help(label)
+        .help(help)
         .accessibilityLabel(label)
+        .accessibilityValue(news ? VoiceText.newsWaitingValue : "")
+    }
+
+    /// The symbol whole, or with a ring cut out where the dot sits.
+    @ViewBuilder
+    private var glyphMask: some View {
+        Rectangle()
+            .overlay(alignment: .topTrailing) {
+                if news {
+                    Circle()
+                        .frame(width: Self.dot + 2 * Self.ring, height: Self.dot + 2 * Self.ring)
+                        .offset(x: Self.dot / 2 + Self.ring, y: -Self.dot / 2 + 1 - Self.ring)
+                        .blendMode(.destinationOut)
+                }
+            }
+            .compositingGroup()
     }
 }
 

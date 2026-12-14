@@ -397,6 +397,24 @@ While marking up, the keyboard is in the note. ⌘R, ⌘L and ⌘+ still reach t
 page, and going anywhere else with them ends mark-up and drops the note. So
 does switching a file between Diff, Source and Rendered.
 
+## A voice call (Debug builds)
+
+The voice call is a prototype in Debug builds on macOS 26 and later
+(`docs/voice-call.md`). Its keys are in the Session menu and work with Wortel
+in front.
+
+| Action | Shortcut | Same as |
+|---|---|---|
+| Start a voice call with the session in front, or end the one going | ⌃⌘T | the Claude app |
+| Mute or unmute your microphone (Claude still talks) | ⌃⌘M | |
+| Pause or resume the call | ⌃⌘P | |
+| Hide the call's card into the titlebar's phone, or show it | Session ▸ Hide Call, or a click on the phone | |
+
+⌃⌘M and ⌃⌘P were free in the menu, in libghostty's defaults (checked at
+the pinned commit, 2026-12-13) and among the Mac's own shortcuts, and sit
+beside ⌃⌘T. Outside a call the items are greyed. The card's mic and play
+buttons show the keys in their tooltips.
+
 ## In a file
 
 | Action | Shortcut | Same as |

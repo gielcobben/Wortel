@@ -2950,16 +2950,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// The titlebar's call button (`VoiceCallButton`): a call with the
-    /// session in front, or, during one, paused or resumed. Ringing, it
-    /// answers; with a missed call on it, it calls that session back.
+    /// session in front, or, during one, its card hidden into the button or
+    /// shown again, the call going on either way (it paused and resumed the
+    /// call until 2026-12-13). Ringing, it answers; with a missed call on
+    /// it, it calls that session back.
     @objc func voiceCallButton(_ sender: Any?) {
         guard #available(macOS 26.0, *) else { return }
         if let call = VoiceCall.current {
-            return call.state == .ringing ? call.answer() : call.togglePause()
+            if call.state == .ringing { return call.answer() }
+            VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
+            VoiceCallCard.onScreen?.toggleHidden()
+            return
         }
         VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
         if VoiceCallback.shared.returnMissed() { return }
         toggleVoiceCall(sender)
+    }
+
+    /// Session ▸ Mute (⌃⌘M): the call's microphone muted, or unmuted, as
+    /// the card's mic does (`VoiceCall.press`). Only during a call.
+    @objc func toggleVoiceMute(_ sender: Any?) {
+        guard #available(macOS 26.0, *), let call = VoiceCall.current, Self.callTakesControls(call) else { return }
+        call.press(.mic)
+    }
+
+    /// Session ▸ Pause (⌃⌘P): the call paused, or resumed, as the card's
+    /// pause and play do (`VoiceCall.press`). Only during a call.
+    @objc func toggleVoicePause(_ sender: Any?) {
+        guard #available(macOS 26.0, *), let call = VoiceCall.current, Self.callTakesControls(call) else { return }
+        call.press(.pause)
+    }
+
+    /// Session ▸ Hide Call / Show Call: the card into the titlebar's call
+    /// button or out of it, as a click on that button during a call.
+    /// Whether it can be is the card's (`VoiceCallCard.canHide`).
+    @objc func toggleVoiceCard(_ sender: Any?) {
+        guard #available(macOS 26.0, *), VoiceCall.current != nil else { return }
+        VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
+        VoiceCallCard.onScreen?.toggleHidden()
+    }
+
+    /// A call that its mute and pause act on: going on, not ringing,
+    /// still starting or over. The core ignores a press then anyway
+    /// (`VoiceCall.perform`); the menu greys the items.
+    @available(macOS 26.0, *)
+    private static func callTakesControls(_ call: VoiceCall) -> Bool {
+        call.state != .ringing && call.state != .starting && call.state != .ended
     }
 
     /// Where the call button is on screen, for the card to shrink
@@ -3018,6 +3054,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             default: "End Voice Call"
             }
             return VoiceCall.current != nil || manager.selected != nil
+        }
+        // Mute, Pause and Hide Call: titles that say what a press does now
+        // (`VoiceText.quietButtonLabel`, the card's buttons' words).
+        if #available(macOS 26.0, *), menuItem.action == #selector(toggleVoiceMute(_:))
+            || menuItem.action == #selector(toggleVoicePause(_:)) {
+            let call = VoiceCall.current
+            let button: VoiceText.QuietButton = menuItem.action == #selector(toggleVoiceMute(_:)) ? .mic : .pause
+            menuItem.title = VoiceText.quietButtonLabel(button, muted: call?.muted ?? false, paused: call?.paused ?? false)
+            return call.map(Self.callTakesControls) ?? false
+        }
+        if #available(macOS 26.0, *), menuItem.action == #selector(toggleVoiceCard(_:)) {
+            let card = VoiceCallCard.onScreen
+            menuItem.title = card?.hidden == true ? "Show Call" : "Hide Call"
+            VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
+            return VoiceCall.current != nil && card?.canHide == true
         }
         #endif
         if menuItem.action == #selector(toggleSortUnreadFirst(_:)) {

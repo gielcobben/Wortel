@@ -47,12 +47,15 @@ turn ends at the press (`listener.endTurnNow`), goes to the mind with
 What is left of "muted for a reply" is that kept turn only: once its
 reply is over (or it is not one to answer, or never handed on), the call
 simply stays muted; nothing is owed and nothing goes quiet. A mind error
-or the watchdog during it is said aloud, as unmuted. The card shows
-"Muted"; the mic lit and struck through.
+or the watchdog during it is said aloud, as unmuted. The card says
+"Muted. You still hear Claude" for as long as the call is muted, whatever
+the voice is doing (a new state takes the call's status away, so the label
+falls back to it, ahead of "Recording this call"); the mic lit and struck
+through, and in place of the meter. ⌃⌘M (Session ▸ Mute) is the mic.
 
 **Paused stops the voice at once, and holds the reply.** The card's pause
-button, the titlebar's call button and the menu bar pause and resume
-(`VoiceText.toggleStep`); the mind's `pause_call` tool pauses once its reply
+button (play while paused), ⌃⌘P (Session ▸ Pause) and the menu bar pause and
+resume (`VoiceText.toggleStep`); the mind's `pause_call` tool pauses once its reply
 has been spoken. The speaker suspends (`VoiceSpeaker.suspend`): its engines
 cancelled, the sentence it was in and everything after kept, what was
 heard so far kept for a later stop. The mind is not interrupted and writes
@@ -73,9 +76,38 @@ Claude" with more words is a turn of its own, which wins: the held reply
 is dropped, the mind told where it was cut as when talked over, and the
 words go with `VoiceText.resumedNote`.
 
-Both at once: the card says "Paused" (`VoiceText.quietLook`), "Hey Claude"
-isn't heard (muted), and only the pause button resumes, the call still
-muted after.
+Both at once: the card says "Paused and muted" (`VoiceText.quietLook`,
+`quietStatus`), "Hey Claude" isn't heard (muted), and only play or ⌃⌘P
+resumes, the call still muted after.
+
+**The card while paused, and the controls (phase B, 2026-12-13).** The card
+stays out paused, where it was and at its size, dimmed as before, and no
+longer shrinks into the titlebar's phone. Its label is "Paused. “Hey Claude”
+resumes" (the hint of how to resume that fits beside the buttons at 420;
+talked to without the phrase it says "Say “Hey Claude” or press play" for
+4 s), pause is play, and with news waiting (`newsWaiting`) play has a still
+6pt mint dot on its corner, a ring cut out of the symbol around it as a
+titlebar glyph's dot has (`GlyphBadge`); the tooltip and VoiceOver's value
+say "The session has news". The mic's and play's tooltips are their
+VoiceOver label and key: "Mute (⌃⌘M)", "Resume (⌃⌘P)". The Session menu has
+Mute (⌃⌘M) and Pause (⌃⌘P) beside Start Voice Call (⌃⌘T), Unmute and
+Resume while they would undo, greyed outside a call (ringing, starting or
+over), and Hide Call / Show Call with no key.
+
+**The titlebar's phone hides the card.** During a call a click on it (or
+Hide Call) shrinks the card into it with the animation asleep had, and a
+second click (Show Call, or the menu bar's Show Voice Call) grows it back
+out; the call goes on either way (`VoiceCallCard.hidden`, `toggleHidden`).
+It paused and resumed the call until now. The phone keeps its look, filled
+with a green dot, or the struck-through mic or pause with an orange dot, so
+a call with its card hidden still reads as one going on; only its tooltip
+changes ("Click to show the call"). Hidden goes into the button only while
+it can be seen, Wortel in front with that window showing
+(`VoiceText.cardPlace`): with Wortel behind, the card comes back out as it
+is, and goes in again when Wortel is in front. A call waiting brings a
+hidden card out until it is answered or put off; a failure or the end
+brings it out for good. Ringing, the phone still answers, and with a
+missed call it still calls back.
 
 **During a call-back's goodbye.** A pause hangs up at once, the call-back
 kept armed (`VoiceText.pressHangsUpForCallBack`); a mute lets the goodbye
@@ -1576,29 +1608,24 @@ talking. For Claude Code, the whole last message is read from its transcript
 - Wortel's menu bar item (`MenuBarItem`) has the call too: Start Voice
   Call with any session, from any app, without bringing Wortel forward;
   during a call its state and the session ("Muted" for a mute), Show Voice
-  Call (Wortel in front with that session, and the card), Put to Sleep,
-  Wake, or Unmute for a mute, Record This Call
-  ("Recording a call", below), and End; ringing,
+  Call (Wortel in front with that session, and the card, out of the phone
+  if it was hidden), Pause Voice Call or Resume Voice Call, Record This
+  Call ("Recording a call", below), and End; ringing,
   Answer and Decline; with a missed call, Call Back. Beside the mark, the
-  titlebar button's dot: green in a call or ringing, orange asleep or
+  titlebar button's dot: green in a call or ringing, orange paused or
   muted, red missed.
 - The titlebar's trailing corner has a call button (`VoiceCallButton`): a
   phone that starts a call with the session in front (as ⌃⌘T), filled with
-  a green dot during one, where a click puts the call to sleep, and while
-  asleep a moon with an orange dot (the Mac's mic-in-use colour: the mic
-  is on, listening for the wake phrase), the same still dot as the running
-  list's, where a click
-  wakes it; muted, a struck-through mic with the same dot, the tooltip
-  saying so, where a click unmutes. Asleep, the card shrinks into that button, the window moving to
-  it as the card scales down and fades (`VoiceCallCard.shrink`), and grows
-  back out of it on waking. Only while the button can be seen, Wortel in
-  front with that window showing (`VoiceText.cardPlace`): otherwise the
-  whole card stays, at its size and where it was, dimmed as asleep, and its
-  moon wakes it. Closing Wortel's last window hides it
-  (`../../docs/decisions.md`, 2026-12-11) and the call goes on, awake, the
-  card as it is: closing the window to keep talking is the point. Putting
-  the call to sleep there, and a small pill standing in for the card, were
-  each tried for a build and taken out.
+  a green dot during one; paused, pause with an orange dot (the Mac's
+  mic-in-use colour); muted, a struck-through mic with the same still dot
+  as the running list's. During a call a click hides the card into it and
+  shows it again ("The card while paused, and the controls", above, since
+  2026-12-13; before, it put the call to sleep and woke it). Closing
+  Wortel's last window hides the button (`../../docs/decisions.md`,
+  2026-12-11) and the call goes on, the card out as it is: closing the
+  window to keep talking is the point. Putting the call to sleep there,
+  and a small pill standing in for the card, were each tried for a build
+  and taken out.
 - The user's first word was sometimes lost (found 2026-12-11, from the
   code). Words heard were checked for echo against the reply for 3 s after
   the voice finished, and while it was paused by someone talking over it,

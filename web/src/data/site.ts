@@ -765,12 +765,12 @@ export const VOICE_PAGE: FeaturePage = {
   beta: true,
   name: 'Voice',
   blurb: 'Call a session and talk. A voice answers, hands the work to the agent, and reads you back what it did.',
-  /** 45 chars. */
-  title: 'Voice in Wortel: talk to your coding agent',
+  /** 47 chars. */
+  title: 'Give your agents a voice: voice calls in Wortel',
   /** 150 chars. */
   description:
     'Call a Wortel session and talk. A voice answers out loud, types what needs the code into the agent, and reads you back what it did when it is done.',
-  heading: 'Talk to your agent',
+  heading: 'Give your agents a voice',
   tone: 'It talks back',
   lead: 'Start a call with a session, `⌃⌘T`, and say what you want. A voice answers out loud, types what needs the code into the agent for you, and reads you back what it did.',
   docs: ['What it can do', '#reference'],

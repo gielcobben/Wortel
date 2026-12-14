@@ -199,14 +199,27 @@ enum OpenCodeStore {
         private var handle: OpaquePointer?
 
         init?(_ url: URL, wait: Int32 = 250) {
-            guard FileManager.default.fileExists(atPath: url.path),
-                  sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK
+            // The path can come from a session's environment (`OPENCODE_DB`),
+            // so the file is read as untrusted: only a regular file of this
+            // user's, and with SQLite's trusted schema off, so a view or a
+            // trigger in it can't call a function on Wortel's side
+            // (security review, 2026-12-14).
+            guard Self.isOwnRegularFile(url.path),
+                  sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK,
+                  sqlite3_exec(handle, "PRAGMA trusted_schema = OFF", nil, nil, nil) == SQLITE_OK
             else {
                 sqlite3_close(handle)
                 return nil
             }
             // OpenCode may be writing; a moment's wait, never a hang.
             sqlite3_busy_timeout(handle, wait)
+        }
+
+        /// Whether `path` is a regular file (after links) owned by the user
+        /// Wortel runs as.
+        static func isOwnRegularFile(_ path: String) -> Bool {
+            var info = stat()
+            return stat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG && info.st_uid == getuid()
         }
 
         deinit { sqlite3_close(handle) }

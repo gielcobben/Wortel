@@ -361,4 +361,20 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertEqual(VoiceMindEnvironment.userOpenCodeConfigs(own: ["XDG_CONFIG_HOME": "/c"], home: home).first?.path,
                        "/c/opencode/config.json")
     }
+
+    /// A shell that is slower than the limit is given up on at the limit,
+    /// whatever `runTool` does; one that answers in time is read whole. A
+    /// program left in the background doesn't hold the read (measured
+    /// here, 2026-12-14: `(sleep 20 &); echo started` answered at once).
+    func testLoginShellAnswerHasALimitThatHolds() async {
+        let start = Date()
+        let late = await LoginShell.ask(["/bin/sh", "-c", "sleep 3; echo late"], limit: .seconds(1))
+        XCTAssertNil(late)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2.5)
+        let background = await LoginShell.ask(["/bin/sh", "-c", "(sleep 20 &); echo started"], limit: .seconds(10))
+        XCTAssertEqual(background?.trimmingCharacters(in: .whitespacesAndNewlines), "started")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        let plain = await LoginShell.ask(["/bin/sh", "-c", "echo hello"], limit: .seconds(10))
+        XCTAssertEqual(plain?.trimmingCharacters(in: .whitespacesAndNewlines), "hello")
+    }
 }

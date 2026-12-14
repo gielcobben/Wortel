@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The environment the call's mind (`VoiceBrain`, through a `VoiceMind`)
 /// starts with. Foundation only, so `VoiceMindEnvironmentTests` can hold it.
@@ -269,16 +270,15 @@ enum VoiceMindEnvironment {
     /// saying how the user's tools work: `sessionNames` (Wortel's session
     /// and the call's own), a terminal host's (`GHOSTTY_`, `WORTEL_`,
     /// `CONDUCTOR_`, as `InheritedEnvironment` drops them), what Pi marks
-    /// its own children with, and every `CLAUDE_CODE_` and `CODEX_` name
-    /// but those engines' routing (`CLAUDECODE`, `CODEX_THREAD_ID`, and
-    /// whatever marker comes next).
+    /// its own children with, and every `CLAUDE_CODE_`, `CODEX_` and
+    /// `OPENCODE_` name but those engines' routing (`CLAUDECODE`,
+    /// `CODEX_THREAD_ID`, `OPENCODE_SESSION_ID`, and whatever marker comes
+    /// next).
     static func isSessionMarker(_ name: String) -> Bool {
         if sessionNames.contains(name) || piMarkers.contains(name) || name.hasPrefix("PI_SESSION") { return true }
         if ["GHOSTTY_", "WORTEL_", "CONDUCTOR_"].contains(where: name.hasPrefix) { return true }
         if name.hasPrefix("CLAUDE_CODE_") { return !isRouting(name) }
         if name.hasPrefix("CODEX_") { return !isCodexRouting(name) }
-        // OpenCode's session and server markers, as `base` drops them
-        // (joined with the OpenCode mind, 2026-12-14).
         if name.hasPrefix("OPENCODE_") { return !isOpenCodeRouting(name) }
         return false
     }
@@ -459,5 +459,38 @@ enum VoiceMindEnvironment {
             }
         }
         return routing
+    }
+}
+
+/// Asking the user's login shell, with a limit that holds.
+enum LoginShell {
+    /// What the user's login shell printed for `argv`, or nil after five
+    /// seconds whatever happens. `runTool` stops the shell at four and
+    /// then reads its output to the end; the review of 2026-12-14 feared a
+    /// program a startup file leaves in the background could hold that end
+    /// back for ever. It didn't, measured (`testLoginShellAnswerHasALimit
+    /// ThatHolds`), but a call or the Model row must never wait on a
+    /// shell, so the limit is this function's own. A read given up on
+    /// finishes on its own thread.
+    static func ask(_ argv: [String], limit: Duration = .seconds(5)) async -> String? {
+        let answered = OSAllocatedUnfairLock(initialState: false)
+        return await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+            let finish: @Sendable (String?) -> Void = { output in
+                let first = answered.withLock { done in
+                    defer { done = true }
+                    return !done
+                }
+                if first { continuation.resume(returning: output) }
+            }
+            Task.detached {
+                let result = await GitService.runTool(argv, environment: ProcessInfo.processInfo.environment,
+                                                      in: NSHomeDirectory(), timeout: 4)
+                finish(result.stdout)
+            }
+            Task.detached {
+                try? await Task.sleep(for: limit)
+                finish(nil)
+            }
+        }
     }
 }

@@ -222,4 +222,21 @@ final class OpenCodeStoreTests: XCTestCase {
         XCTAssertEqual(OpenCodeStore.database(environment: ["XDG_DATA_HOME": "/data"], home: home).path,
                        "/data/opencode/opencode.db")
     }
+
+    /// The path can come from a session's environment, so only a regular
+    /// file is opened (security review, 2026-12-14): a folder or a pipe
+    /// in its place reads as nothing, and a link to the real file still
+    /// reads.
+    func testOnlyARegularFileIsRead() throws {
+        try addVoiceRead()
+        let folder = root.appendingPathComponent("folder.db", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertNil(OpenCodeStore.conversation(voiceRead, limit: 3, database: folder))
+        let pipe = root.appendingPathComponent("pipe.db")
+        XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
+        XCTAssertNil(OpenCodeStore.conversation(voiceRead, limit: 3, database: pipe))
+        let link = root.appendingPathComponent("link.db")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: database)
+        XCTAssertNotNil(OpenCodeStore.conversation(voiceRead, limit: 3, database: link))
+    }
 }

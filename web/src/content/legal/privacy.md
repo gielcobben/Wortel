@@ -193,10 +193,11 @@ session only when that agent is the same one, and each its login and the
 lines of its own settings that say which model and provider it uses and how
 it reaches them. Pi is your own Pi setup, as in your terminal: its packages
 and extensions, its settings, and your shell's keys (from the Pi running in
-that session, or else from your login shell), but none of your MCP servers,
-and only the call's own tools. An agent you chose in Settings that is not
+that session, or else from your login shell), but none of the MCP servers
+in your MCP settings, and only the call's own tools. Your Pi extensions see
+the call as they see any Pi conversation. An agent you chose in Settings that is not
 the session's takes nothing from that session's shell, only its own login
-and settings. None of your MCP servers, hooks, skills or projects are
+and settings. None of your MCP settings, hooks, skills or projects are
 loaded for the call, nor Claude Code's, Codex's or OpenCode's plugins and
 extensions. OpenCode keeps its login in its own database, so a call that
 thinks with OpenCode writes its conversation there while it lasts and

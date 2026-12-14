@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One engine of a call's mind, as the call (`VoiceBrain`) sees it: start
 /// it, send it a message, stop the turn it is on, end it, and hear what it
@@ -1201,11 +1202,10 @@ enum VoiceMinds {
         case .other:
             return [:]
         }
-        let result = await GitService.runTool([shell, "-l", "-i", "-c", script], environment: ProcessInfo.processInfo.environment,
-                                              in: NSHomeDirectory(), timeout: 4)
+        guard let output = await LoginShell.ask([shell, "-l", "-i", "-c", script]) else { return [:] }
         var found: [String: String] = [:]
         var inside = false
-        for line in result.stdout.split(whereSeparator: \.isNewline).map(String.init) {
+        for line in output.split(whereSeparator: \.isNewline).map(String.init) {
             if line == "wortel-minds-begin" { inside = true; continue }
             if line == "wortel-minds-end" { break }
             guard inside, let equals = line.firstIndex(of: "=") else { continue }
@@ -1227,10 +1227,9 @@ enum VoiceMinds {
     static func loginShellEnvironment() async -> [String: String]? {
         let shell = ShellSpawn.loginShell()
         guard ShellSpawn.Shell(path: shell) != .other else { return nil }
-        let result = await GitService.runTool([shell, "-l", "-i", "-c", VoiceMindEnvironment.shellEnvironmentScript],
-                                              environment: ProcessInfo.processInfo.environment,
-                                              in: NSHomeDirectory(), timeout: 4)
-        return VoiceMindEnvironment.shellEnvironment(fromOutput: result.stdout)
+        guard let output = await LoginShell.ask([shell, "-l", "-i", "-c", VoiceMindEnvironment.shellEnvironmentScript])
+        else { return nil }
+        return VoiceMindEnvironment.shellEnvironment(fromOutput: output)
     }
 
     /// The model `engine` thinks on when none is chosen, when its own

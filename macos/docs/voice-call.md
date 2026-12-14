@@ -3308,7 +3308,14 @@ user's own agent, and every engine works the same way
   lands in the user's own file: Pi 1.10.0 writes `auth.json` with
   `writeFileSync` on the path, which follows the link, and locks the
   resolved file ("so symlinked aliases of auth.json share one lock", its
-  own comment), read in its `core/auth-storage.js` on 2026-12-14.
+  own comment), read in its `core/auth-storage.js` on 2026-12-14. So
+  does whatever else Pi or an extension writes through a link (an
+  extension's own state, `models-store.json`, `trust.json`): a call's Pi
+  writes there as the user's Pi would. Only `settings.json` (a copy) and
+  `sessions` (left out) are the call's own. A server a package registers
+  from its own `session_start`, or a package's own MCP client, gets past
+  the guard (its tools stay hidden), so the privacy page says "none of
+  the MCP servers in your MCP settings", not none at all.
 - **Codex** is `codex app-server` with Wortel's server as its one MCP
   server (`-c mcp_servers.wortel...`, the token by its variable's name,
   `default_tools_approval_mode="approve"`, or every call fails), its shell,

@@ -327,7 +327,10 @@ targets:
         # terminal that started it, so the prompt says "Wortel", and without a
         # line here for a kind of access the request is refused with no prompt
         # at all. Under the hardened runtime each also needs its entitlement
-        # (Wortel.entitlements, applied by scripts/release.sh).
+        # (Wortel.entitlements, applied by scripts/release.sh). The microphone
+        # and speech recognition are Wortel's own as well since the voice call
+        # shipped (2026-12-14), so their lines name both: whichever asks
+        # first, the one prompt answers for the other.
         NSAppleEventsUsageDescription: A program running in Wortel wants to control another app.
         NSBluetoothAlwaysUsageDescription: A program running in Wortel wants to use Bluetooth.
         NSCalendarsUsageDescription: A program running in Wortel wants to use your calendars.
@@ -336,11 +339,11 @@ targets:
         NSContactsUsageDescription: A program running in Wortel wants to use your contacts.
         NSLocalNetworkUsageDescription: A program running in Wortel wants to reach devices on your local network.
         NSLocationUsageDescription: A program running in Wortel wants to use your location.
-        NSMicrophoneUsageDescription: A program running in Wortel wants to use your microphone.
+        NSMicrophoneUsageDescription: Wortel listens to you during a voice call. A program running in Wortel may ask for the microphone too.
         NSPhotoLibraryUsageDescription: A program running in Wortel wants to use your photo library.
         NSRemindersUsageDescription: A program running in Wortel wants to use your reminders.
         NSRemindersFullAccessUsageDescription: A program running in Wortel wants to use your reminders.
-        NSSpeechRecognitionUsageDescription: A program running in Wortel wants to use speech recognition.
+        NSSpeechRecognitionUsageDescription: Wortel turns what you say in a voice call into text. A program running in Wortel may ask for speech recognition too.
         NSSystemAdministrationUsageDescription: A program running in Wortel wants to change system settings.
         # Browser tabs load what a session serves (http://localhost:5173) and
         # whatever else is typed, which App Transport Security would otherwise

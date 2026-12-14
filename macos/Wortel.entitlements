@@ -2,12 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Hardened-runtime exceptions for the app, applied by scripts/release.sh when it
-  signs. Not for Wortel's own use: macOS charges what a program in a session
+  signs. Mostly not for Wortel's own use: macOS charges what a program in a session
   does to the terminal that started it, and under the hardened runtime a
   terminal without these has every such request refused before the person is
   ever asked. With them, ffmpeg recording the camera or osascript driving
   another app gets the ordinary system prompt, worded by the matching
   NS*UsageDescription in project.yml.
+
+  One of them is Wortel's own too: the voice call (macos/docs/voice-call.md)
+  hears the microphone through audio-input, and a hardened Wortel without it
+  hears silence. Nothing else the call does needs an exception: the app is not
+  sandboxed (so no network entitlement), its Core ML models need no JIT, and
+  FluidAudio is linked statically, so library validation has nothing to refuse.
 -->
 <plist version="1.0">
 <dict>

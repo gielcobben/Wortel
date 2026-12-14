@@ -67,7 +67,7 @@
 	<key>NSLocationUsageDescription</key>
 	<string>A program running in Wortel wants to use your location.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>A program running in Wortel wants to use your microphone.</string>
+	<string>Wortel listens to you during a voice call. A program running in Wortel may ask for the microphone too.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>A program running in Wortel wants to use your photo library.</string>
 	<key>NSPrincipalClass</key>
@@ -77,7 +77,7 @@
 	<key>NSRemindersUsageDescription</key>
 	<string>A program running in Wortel wants to use your reminders.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>A program running in Wortel wants to use speech recognition.</string>
+	<string>Wortel turns what you say in a voice call into text. A program running in Wortel may ask for speech recognition too.</string>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
 	<key>NSSystemAdministrationUsageDescription</key>

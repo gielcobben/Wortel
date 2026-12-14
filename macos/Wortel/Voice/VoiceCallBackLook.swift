@@ -36,6 +36,13 @@ enum VoiceCallBackLook {
         armedSince.map { $0.addingTimeInterval(lasts) }.filter { $0 > now }.min()
     }
 
+    /// What closing or archiving a session leaves (`VoiceCallback.forget`):
+    /// the other sessions' call-backs, and the missed call if it is
+    /// another's. Its own dot went with it, not with the next look.
+    static func afterClosing<ID: Hashable>(_ closed: ID, armed: Set<ID>, missed: ID?) -> (armed: Set<ID>, missed: ID?) {
+        (armed.subtracting([closed]), missed == closed ? nil : missed)
+    }
+
     /// Session ▸ Cancel Call-Back: the session in front if it has one
     /// waiting, otherwise the latest armed. Nil, greyed, with none.
     static func cancelTarget<ID: Equatable>(front: ID?, waiting: [ID]) -> ID? {

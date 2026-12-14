@@ -4930,15 +4930,21 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   call-back stays armed until that call tells the news, as for any call
   with it (`callback: called now from the titlebar`). Session ▸ Cancel
   Call-Back About “…” cancels the call-back of the session in front, or
-  the latest (`VoiceCallback.cancel`, `callback: cancelled from the
-  Session menu`), and is greyed with none waiting or a call on (the call's
+  the latest (`VoiceCallback.cancel`, `callback: cancelled, by Session,
+  Cancel Call-Back`), and is greyed with none waiting or a call on (the call's
   core keeps a call-back during a call, and "don't call me back" is said
   to it). The set-aside call-back exists only during a call, so it never
   shows. `VoiceCallback` posts `VoiceCallNotice.changed` once after every
   change of what is armed (armed, put back, disarmed, cancelled, used up,
   rung, run out when looked at), so the phone and the menu bar follow, and
   again when a call-back runs out of its two hours (a timer at the next
-  end, `VoiceCallBackLook.nextRunOut`), when its dot goes. Blue is the sidebar's "finished" too;
+  end, `VoiceCallBackLook.nextRunOut`), when its dot goes and the
+  call-back is let go of, its transcript no longer watched. Closing or
+  archiving a session forgets its call-back, its news held for a ring and
+  its missed call (`VoiceCallback.forget`, `callback: its session was
+  closed, forgotten`): its dot stayed, naming a session that was gone, and
+  once it was freed a click called the session in front (review of
+  8120dcb5). A rename tells the phone too, whose tooltip names it. Blue is the sidebar's "finished" too;
   on the phone it reads as the call's own, and the owner asked for it.
 - **Asked for each time.** The voice's `call_back_when_done` tool, for
   "call me back" or "ring me when it's done": it says it will call, and

@@ -366,6 +366,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // running its scripts and its dev server's socket, and a document
         // keeps watching its file, for as long as anything holds them.
         manager.onSessionClosed = { [weak self] session in
+            #if DEBUG
+            // Its call-back and missed call go with it: the phone's dot
+            // named a closed session (`VoiceCallback.forget`).
+            if #available(macOS 26.0, *) { VoiceCallback.shared.forget(session) }
+            #endif
             let workspace = session.workspace
             let tabs = workspace.allTabs + workspace.closed.map(\.tab)
             for tab in tabs {
@@ -2982,8 +2987,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// or the latest armed, called off with no call on (`VoiceCallback.cancel`).
     @objc func cancelVoiceCallBack(_ sender: Any?) {
         guard #available(macOS 26.0, *), VoiceCall.current == nil, let session = voiceCallBackToCancel() else { return }
-        VoiceAudio.log.notice("callback: cancelled from the Session menu")
-        VoiceCallback.shared.cancel(session)
+        VoiceCallback.shared.cancel(session, why: "by Session, Cancel Call-Back")
     }
 
     /// The call-back Cancel Call-Back is for (`VoiceCallBackLook.cancelTarget`).

@@ -3446,6 +3446,10 @@ final class SessionManager {
         if session.folderPath != folder { reveal(session) }
         scheduleSave()
         refreshAttentionNotification(session)
+        #if DEBUG
+        // The call button's tooltip names the session (a call-back waiting).
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+        #endif
         // Whether people name sessions themselves, which is the premise of the
         // sidebar. `trimmed` is the name they chose and stays here.
         Telemetry.capture(.sessionRenamed(automatic: false))
@@ -6008,6 +6012,10 @@ final class SessionManager {
         // The rename that races the turn-end banner: this is the one that
         // arrives seconds after `announceFinishedTurn` posted it.
         refreshAttentionNotification(session)
+        #if DEBUG
+        // The call button's tooltip names the session (a call-back waiting).
+        NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+        #endif
         // Whether automatic naming earns its keep is visible in the ratio of
         // these to hand renames, and nowhere else. `leaf` stays here.
         Telemetry.capture(.sessionRenamed(automatic: true))

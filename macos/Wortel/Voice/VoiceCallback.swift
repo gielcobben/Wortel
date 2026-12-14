@@ -99,10 +99,20 @@ final class VoiceCallback {
         guard let at = VoiceCallBackLook.nextRunOut(armedSince: armed.values.map(\.since),
                                                     lasts: VoiceText.callbackLasts, now: Date()) else { return }
         let timer = Timer(fire: at.addingTimeInterval(0.1), interval: 0, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.armedChanged() }
+            MainActor.assumeIsolated { self?.runOut() }
         }
         RunLoop.main.add(timer, forMode: .common)
         runOutTimer = timer
+    }
+    /// The call-backs run out are let go of now, as `look` would later, so
+    /// their transcripts stop being watched; `didSet` tells the phone.
+    private func runOut() {
+        let now = Date()
+        let live = armed.filter { VoiceText.callbackArmed(since: $0.value.since, now: now) }
+        guard live.count != armed.count else { return armedChanged() }
+        VoiceAudio.log.notice("callback: ran out, let go of")
+        armed = live
+        watchTranscripts()
     }
     /// A session's news that came into a call with it while its call-back
     /// was armed: the call-back stays armed until the call tells it
@@ -270,7 +280,7 @@ final class VoiceCallback {
     /// The user said not to call back (`VoiceCallCore.Call.cancelCallBack`):
     /// nothing rings for `session` after this call, neither the mind's
     /// call-back nor one armed before the call, nor news queued for it.
-    func cancel(_ session: Session) {
+    func cancel(_ session: Session, why: String = "the user said not to call back") {
         queue.removeAll { $0.session === session }
         let had = armed.removeValue(forKey: session.id) != nil
             || setAside.removeValue(forKey: session.id) != nil
@@ -278,7 +288,31 @@ final class VoiceCallback {
         setAside[session.id] = nil
         calledOff[session.id] = nil
         newsInCall[session.id] = nil
-        if had { VoiceAudio.log.notice("callback: the user said not to call back, cancelled") }
+        if had { VoiceAudio.log.notice("callback: cancelled, \(why, privacy: .public)") }
+        watchTranscripts()
+    }
+
+    /// A session closed or archived: nothing of it is kept, rings or shows,
+    /// neither its call-back (armed, set aside, called off) nor its news
+    /// queued or held for a ring, nor its missed call. Its blue or red dot
+    /// stayed, naming a session that was gone, and once it was freed a
+    /// click called the session in front (review of 8120dcb5).
+    func forget(_ session: Session) {
+        let id = session.id
+        let left = VoiceCallBackLook.afterClosing(id, armed: Set(armed.keys), missed: missed?.session?.id)
+        let missedHere = missed != nil && left.missed == nil
+        let had = armed[id] != nil || setAside[id] != nil || newsInCall[id] != nil || missedHere
+            || queue.contains { $0.session === session }
+        queue.removeAll { $0.session === session }
+        armed = armed.filter { left.armed.contains($0.key) }
+        setAside[id] = nil
+        calledOff[id] = nil
+        newsInCall[id] = nil
+        if missedHere {
+            closeMissedCard()
+            missed = nil
+        }
+        if had { VoiceAudio.log.notice("callback: its session was closed, forgotten") }
         watchTranscripts()
     }
 

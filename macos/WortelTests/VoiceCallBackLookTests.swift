@@ -43,6 +43,18 @@ final class VoiceCallBackLookTests: XCTestCase {
         XCTAssertNil(VoiceCallBackLook.nextRunOut(armedSince: [], lasts: lasts, now: now))
     }
 
+    /// A closed or archived session takes its call-back and its missed
+    /// call with it, and leaves the others' (`VoiceCallback.forget`).
+    func testClosingASessionTakesItsDotsWithIt() {
+        let left = VoiceCallBackLook.afterClosing(1, armed: [1, 2], missed: 1)
+        XCTAssertEqual(left.armed, [2])
+        XCTAssertNil(left.missed)
+        let other = VoiceCallBackLook.afterClosing(3, armed: [1, 2], missed: 1)
+        XCTAssertEqual(other.armed, [1, 2])
+        XCTAssertEqual(other.missed, 1)
+        XCTAssertEqual(VoiceCallBackLook.afterClosing(1, armed: [1], missed: nil).armed, [])
+    }
+
     /// Cancel Call-Back: the session in front when it has one, else the
     /// latest armed; none, greyed.
     func testCancelGoesToTheSessionInFrontFirst() {

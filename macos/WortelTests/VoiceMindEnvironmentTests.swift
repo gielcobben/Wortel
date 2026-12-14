@@ -377,6 +377,63 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertFalse(VoiceMindEnvironment.isGeminiRouting("GEMINI_SYSTEM_MD"))
     }
 
+    /// A key in `~/.gemini/.env` is a login: its names are seen, never its
+    /// values, and the shell's own wins.
+    func testGeminiEnvFileShowsWhatIsSetNotWhatItIs() {
+        let text = """
+        # a comment
+        export GEMINI_API_KEY="abc123 # not a comment"
+        GOOGLE_GENAI_USE_VERTEXAI=true
+        GOOGLE_CLOUD_PROJECT = 'p'
+        GEMINI_SANDBOX=docker
+        HTTPS_PROXY=http://proxy:3128 # corporate
+        EMPTY=
+        GOOGLE_CLOUD_LOCATION=
+        """
+        let seen = VoiceMindEnvironment.geminiEnvFile(text, over: ["GOOGLE_CLOUD_PROJECT": "mine"])
+        XCTAssertEqual(seen["GEMINI_API_KEY"], "set")
+        XCTAssertEqual(seen["GOOGLE_GENAI_USE_VERTEXAI"], "true")
+        XCTAssertEqual(seen["GOOGLE_CLOUD_PROJECT"], "mine")
+        XCTAssertEqual(seen["HTTPS_PROXY"], "set")
+        XCTAssertNil(seen["GEMINI_SANDBOX"])
+        XCTAssertNil(seen["EMPTY"])
+        XCTAssertNil(seen["GOOGLE_CLOUD_LOCATION"])
+        XCTAssertFalse(seen.values.contains { $0.contains("abc123") })
+        XCTAssertEqual(VoiceMindLaunch.geminiAuthType(settings: nil, environment: seen), "vertex-ai")
+        let key = VoiceMindEnvironment.geminiEnvFile("GEMINI_API_KEY=x", over: [:])
+        XCTAssertEqual(VoiceMindLaunch.geminiAuthType(settings: nil, environment: key), "gemini-api-key")
+        XCTAssertTrue(VoiceMindLaunch.geminiSignedIn(authType: "gemini-api-key", environment: key, hasCredentials: false))
+    }
+
+    /// A call's folders a crash left are swept after a day, by their own
+    /// names alone, never a link, a file or what a call may still be using.
+    func testStaleCallFoldersAreSwept() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("sweep-test-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let id = UUID().uuidString
+        let names = ["wortel-voice-\(id)", "wortel-voice-home-\(id)", "wortel-voice-models-\(id)",
+                     "wortel-voice-opencode-x", "wortel-voice-harness-\(id)", "wortel-voice-\(id)-x", "other-\(id)"]
+        for name in names { try fm.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: false) }
+        let keep = "wortel-voice-\(UUID().uuidString)"
+        try fm.createDirectory(at: root.appendingPathComponent(keep), withIntermediateDirectories: false)
+        let file = "wortel-voice-\(UUID().uuidString)"
+        fm.createFile(atPath: root.appendingPathComponent(file).path, contents: Data())
+        let target = root.appendingPathComponent("target")
+        try fm.createDirectory(at: target, withIntermediateDirectories: false)
+        let link = "wortel-voice-\(UUID().uuidString)"
+        try fm.createSymbolicLink(at: root.appendingPathComponent(link), withDestinationURL: target)
+
+        // Nothing is a day old yet.
+        XCTAssertEqual(VoiceCallFolders.sweep(in: root), 0)
+        let later = Date().addingTimeInterval(VoiceCallFolders.staleAfter + 60)
+        XCTAssertEqual(VoiceCallFolders.sweep(in: root, now: later, keeping: root.appendingPathComponent(keep)), 3)
+        let left = Set(try fm.contentsOfDirectory(atPath: root.path))
+        XCTAssertEqual(left, Set(["wortel-voice-opencode-x", "wortel-voice-harness-\(id)", "wortel-voice-\(id)-x",
+                                  "other-\(id)", keep, file, link, "target"]))
+    }
+
     /// Where the user's own `.gemini` is: the home their shell (or the app)
     /// names for it, else the home folder.
     func testUserGeminiFolder() {

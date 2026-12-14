@@ -131,6 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 await OpenCodeMind.sweepLeftovers()
             }
+            // The folders of calls that never got to end, off main
+            // (`VoiceCallFolders`).
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 8) {
+                VoiceCallFolders.sweep()
+            }
         }
 
         // Claude Code's Stop hook, for the voice call: the plugin is written

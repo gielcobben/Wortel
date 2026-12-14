@@ -456,6 +456,33 @@ enum VoiceMindEnvironment {
     /// its files are (`GEMINI_CLI_HOME`: read to find the user's own, and
     /// replaced by the call's), its sandbox, its system prompt, nor what
     /// ties it to an editor.
+    /// What a Gemini CLI `.env` file (`~/.gemini/.env`, which Gemini CLI loads
+    /// into its environment) sets of the names a call routes by, as the
+    /// shell's environment would say it: `true` and `false` as they are,
+    /// anything else as "set", so a key is only ever known to be there, and
+    /// its value is dropped as the line is read. A name the shell already
+    /// has is the shell's (Gemini CLI never overrides the environment).
+    static func geminiEnvFile(_ text: String, over shell: [String: String]) -> [String: String] {
+        var merged = shell
+        for raw in text.split(whereSeparator: \.isNewline) {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#") { continue }
+            if line.hasPrefix("export ") { line = String(line.dropFirst(7)).trimmingCharacters(in: .whitespaces) }
+            guard let equals = line.firstIndex(of: "=") else { continue }
+            let name = line[..<equals].trimmingCharacters(in: .whitespaces)
+            var value = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+            if let quote = value.first, quote == "\"" || quote == "'" {
+                value = String(value.dropFirst())
+                if let end = value.firstIndex(of: quote) { value = String(value[..<end]) }
+            } else if let hash = value.range(of: " #") {
+                value = String(value[..<hash.lowerBound]).trimmingCharacters(in: .whitespaces)
+            }
+            guard isGeminiRouting(name), !value.isEmpty, (merged[name] ?? "").isEmpty else { continue }
+            merged[name] = value == "true" || value == "false" ? value : "set"
+        }
+        return merged
+    }
+
     static func isGeminiRouting(_ name: String) -> Bool {
         if name.hasPrefix("GOOGLE_") { return true }
         return geminiNames.contains(name) || proxyNames.contains(name) || name == "SSL_CERT_FILE"
@@ -548,5 +575,44 @@ enum LoginShell {
                 finish(nil)
             }
         }
+    }
+}
+
+/// The folders a call makes in the temporary directory, and the sweep of ones
+/// a crash or a quit left (2026-12-14). A call's folder holds its mind's
+/// private home: a Gemini CLI's chats and, after a token refresh, a real
+/// OAuth file; a Codex home's copy of its login. It is removed when the call
+/// ends, which a crash or a force quit never reaches.
+///
+/// Only Wortel's own names count: `wortel-voice-`, `wortel-voice-home-` and
+/// `wortel-voice-models-`, each followed by a UUID and nothing else, a real
+/// directory (never a link) made more than a day ago, which no call lasts.
+/// OpenCode's work folder has its own sweep (`OpenCodeMind.sweepLeftovers`).
+enum VoiceCallFolders {
+    static let staleAfter: TimeInterval = 24 * 60 * 60
+
+    static func isOurs(_ name: String) -> Bool {
+        ["wortel-voice-", "wortel-voice-home-", "wortel-voice-models-"].contains { prefix in
+            name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+        }
+    }
+
+    /// Removes what is stale in `directory`, not `keeping`; how many went.
+    /// `removeItem` takes a link inside a folder away, never what it points at.
+    @discardableResult
+    static func sweep(in directory: URL = FileManager.default.temporaryDirectory, now: Date = Date(),
+                      keeping: URL? = nil) -> Int {
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .creationDateKey, .contentModificationDateKey]
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: keys, options: []) else { return 0 }
+        var removed = 0
+        for entry in entries where isOurs(entry.lastPathComponent) && entry.lastPathComponent != keeping?.lastPathComponent {
+            guard let values = try? entry.resourceValues(forKeys: Set(keys)),
+                  values.isSymbolicLink != true, values.isDirectory == true,
+                  let made = values.creationDate ?? values.contentModificationDate,
+                  now.timeIntervalSince(made) > staleAfter else { continue }
+            if (try? FileManager.default.removeItem(at: entry)) != nil { removed += 1 }
+        }
+        return removed
     }
 }

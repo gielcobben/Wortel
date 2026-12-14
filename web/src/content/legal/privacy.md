@@ -187,7 +187,7 @@ your organisation's managed settings or in Wortel's own environment, or
 named in the shell of the agent running in that session, the call goes that
 way too, with that route's own credentials, region and proxy. A key or proxy
 exported in that shell without naming a route, and a project's own Claude
-Code settings, are not used for the call. Codex, OpenCode and Gemini CLI take their own
+Code settings, are not used for the call. Codex and OpenCode take their own
 keys, provider and proxy from the shell of the agent running in that
 session only when that agent is the same one, and each its login and the
 lines of its own settings that say which model and provider it uses and how
@@ -202,9 +202,11 @@ loaded for the call, nor Claude Code's, Codex's, OpenCode's or Gemini CLI's plug
 extensions. OpenCode keeps its login in its own database, so a call that
 thinks with OpenCode writes its conversation there while it lasts and
 deletes it when it ends (or, if Wortel quit first, when Wortel next opens).
-Gemini CLI takes its login (an API key from your shell, or its sign-in
-file) and nothing else of its settings: its usage statistics are off, and
-none of your settings, MCP servers, extensions or GEMINI.md are loaded.
+Gemini CLI takes its API key and its Google routing and proxy from the
+Gemini CLI running in that session, or else from your login shell, as in
+your terminal, and its sign-in file and its `.env` file; its usage
+statistics are off, and none of your settings, MCP servers, extensions or
+GEMINI.md are loaded.
 Wortel sends
 none of it itself and reports nothing about calls. Optional speech models
 download from Hugging Face only when you click Download, with no account of

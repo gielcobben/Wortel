@@ -167,12 +167,15 @@ final class VoiceBrain {
     /// is what the wanted turn asked for, once.
     ///
     /// Gemini CLI's stream never says a block's input (`VoiceMindEngine.
-    /// knowsToolInput`), so its block matches by its tool alone: an
-    /// identical withdrawn call could take the wanted turn's block, as one
-    /// with the same input could above, and the call is then refused as
-    /// claimed, never done twice. Its turns run one at a time, and the
-    /// block leads the call (the update is awaited before the call is
-    /// made), which keeps the window narrow.
+    /// knowsToolInput`), so its block matches by its tool alone, and a
+    /// call is matched once, when it arrives, with no waiting: Gemini's
+    /// update is awaited before the call is made, so the block leads the
+    /// call, and a call that finds none of the wanted turn's is a withdrawn
+    /// turn's (the next turn has said no tool yet) and refused. Not
+    /// airtight: a withdrawn turn's call that arrives after the wanted turn
+    /// has started a block of the same tool takes it, and the wanted turn's
+    /// own call is then refused as claimed; what is done is still one call
+    /// of what the wanted turn asked for, never twice.
     func turnOf(toolCall id: String?, name: String, input: [String: Any]) async -> Int {
         let began = Date()
         func waited() -> Bool { Date().timeIntervalSince(began) >= VoiceText.streamLeadLimit }
@@ -188,7 +191,8 @@ final class VoiceBrain {
                 }
             }
             var found = match()
-            while found == nil, !waited() {
+            let leads = engine?.knowsToolInput == false // Gemini CLI: its block leads, see above
+            while found == nil, !leads, !waited() {
                 try? await Task.sleep(nanoseconds: 10_000_000)
                 found = match()
             }

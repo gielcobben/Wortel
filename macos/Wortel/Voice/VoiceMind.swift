@@ -262,7 +262,13 @@ final class PiMind: VoiceMind {
 
     func start(_ setup: VoiceMindSetup) async throws {
         process.onObject = { [weak self] object in self?.received(object) }
-        process.onExit = { [weak self] status in self?.onExit?(status) }
+        // A Pi given up on is ended by `gaveUp`, whose turn already says why
+        // (`notReadyMessage`): its exit is not told as well, or the person
+        // hears "stopped" on top of it.
+        process.onExit = { [weak self] status in
+            guard let self, !gate.hasFailed else { return }
+            onExit?(status)
+        }
         let extensionFile = setup.folder.appendingPathComponent("wortel-voice.ts")
         try VoiceMindLaunch.piExtension.write(to: extensionFile, atomically: true, encoding: .utf8)
         let shell = await Self.shellEnvironment(setup.agentIsThis ? setup.agent : nil, own: setup.own)
@@ -1104,7 +1110,9 @@ final class GeminiMind: VoiceMind {
         let shell = await VoiceMinds.shellEnvironment(agent, own: setup.own, name: "Gemini CLI")
         let user = VoiceMindEnvironment.userGeminiFolder(shell: shell, own: setup.own, home: FileManager.default.homeDirectoryForCurrentUser)
         let userSettings = VoiceMindEnvironment.readSettings(user.appendingPathComponent(VoiceMindLaunch.geminiSettingsName))
-        let authType = VoiceMindLaunch.geminiAuthType(settings: userSettings, environment: shell)
+        let envFile = user.appendingPathComponent(Self.envFile)
+        let seen = Self.environment(shell, withEnvFileAt: envFile)
+        let authType = VoiceMindLaunch.geminiAuthType(settings: userSettings, environment: seen)
         let home = setup.folder.appendingPathComponent("gemini-home")
         let config = home.appendingPathComponent(".gemini")
         try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -1117,6 +1125,11 @@ final class GeminiMind: VoiceMind {
         if authType == "oauth-personal", FileManager.default.fileExists(atPath: login.path) {
             try FileManager.default.createSymbolicLink(at: config.appendingPathComponent(Self.loginFile), withDestinationURL: login)
         }
+        // A key kept in `~/.gemini/.env` is read by Gemini CLI from its own
+        // home, so the file is linked in the way the sign-in file is.
+        if FileManager.default.fileExists(atPath: envFile.path) {
+            try FileManager.default.createSymbolicLink(at: config.appendingPathComponent(Self.envFile), withDestinationURL: envFile)
+        }
         let environment = VoiceMindEnvironment.gemini(own: setup.own, shell: shell, home: home.path, system: prompt.path,
                                                       folder: setup.executable.deletingLastPathComponent().path)
         try process.run(setup.executable, arguments: VoiceMindLaunch.gemini(model: setup.model),
@@ -1124,8 +1137,17 @@ final class GeminiMind: VoiceMind {
         _ = try await request("initialize", VoiceMindLaunch.geminiInitialize)
     }
 
-    /// Gemini CLI's own name for the Google login it keeps.
+    /// Gemini CLI's own name for the Google login it keeps, and for the file
+    /// its environment may be set in.
     private static let loginFile = "oauth_creds.json"
+    private static let envFile = ".env"
+
+    /// The shell's environment with what the user's `.env` file adds of
+    /// routing, for seeing how they sign in (never given to the process).
+    private static func environment(_ shell: [String: String], withEnvFileAt url: URL) -> [String: String] {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return shell }
+        return VoiceMindEnvironment.geminiEnvFile(text, over: shell)
+    }
 
     /// Whether a call could sign in as Gemini CLI does for the user: a key
     /// (or a cloud project) in their shell's environment, or their Google
@@ -1134,8 +1156,9 @@ final class GeminiMind: VoiceMind {
         let shell = await VoiceMinds.shellEnvironment(agent, own: own, name: "Gemini CLI")
         let user = VoiceMindEnvironment.userGeminiFolder(shell: shell, own: own, home: FileManager.default.homeDirectoryForCurrentUser)
         let settings = VoiceMindEnvironment.readSettings(user.appendingPathComponent(VoiceMindLaunch.geminiSettingsName))
+        let seen = environment(shell, withEnvFileAt: user.appendingPathComponent(envFile))
         let signedIn = VoiceMindLaunch.geminiSignedIn(
-            authType: VoiceMindLaunch.geminiAuthType(settings: settings, environment: shell), environment: shell,
+            authType: VoiceMindLaunch.geminiAuthType(settings: settings, environment: seen), environment: seen,
             hasCredentials: FileManager.default.fileExists(atPath: user.appendingPathComponent(loginFile).path))
         if !signedIn { VoiceAudio.log.notice("mind: gemini is here but not signed in") }
         return signedIn

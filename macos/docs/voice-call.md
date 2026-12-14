@@ -3472,7 +3472,19 @@ user's own agent, and every engine works the same way
   to the turn's block by its name alone (`VoiceMindEngine.knowsToolInput`,
   `StreamBlock.inputUnknown`). Each engine is on its own default model:
   Gemini starts on `auto`. Nothing is left in `~/.gemini`: the call's
-  home is its own.
+  home is its own. A key in the user's `~/.gemini/.env` counts as a login
+  (only that a name is set is read, never its value) and the file is linked
+  into the call's home, as the sign-in file is. **Not in the call's
+  hands:** Gemini CLI reads system settings
+  (`/Library/Application Support/GeminiCli/settings.json`, or where
+  `GEMINI_CLI_SYSTEM_SETTINGS_PATH` says) over the user's and the call's,
+  so a managed Mac can turn statistics, MCP servers or the rest back on.
+  **Folders left by a crash:** a call's folder in the temporary directory
+  (`wortel-voice-`, `-home-` and `-models-` and a UUID) holds Gemini's
+  chats and, after a token refresh, a real OAuth file; one a crash or a
+  force quit left is removed at the next launch, off main, only when it is
+  a directory, not a link, and made more than a day ago
+  (`VoiceCallFolders.sweep`).
 
 - **The tool's id.** Claude Code's tools/call carries
   `_meta["claudecode/toolUseId"]`, Codex's `_meta.callId` (the item's id),

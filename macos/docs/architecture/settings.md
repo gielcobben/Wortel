@@ -76,8 +76,9 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
   speaking), its name, its state on a tag beside the name, a grey line
   ("For hearing." then its size on disk, what it takes to download, or how
   far, then the licence) and the button that fits: Download, Cancel, Try
-  Again, Move to Trash. The tags are In use (white on the accent, the one
-  loud one), Downloaded, Not downloaded, Downloading, Setting up and
+  Again, Move to Trash. The tags are In use (on the accent, the one
+  loud one, its words white or black by what is readable on the Mac's
+  accent: `AccentInk`), Downloaded, Not downloaded, Downloading, Setting up and
   Stopped (red on a wash of it). The total on this Mac, measured
   (`VoiceModelStorage`, off main, when the page is shown and when a state
   changes), is beside the list's name; every size in whole megabytes. Its
@@ -106,7 +107,8 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
 | Ready | absent | In use or Downloaded: "621 MB on this Mac." and the licence; Move to Trash |
 | Stopped | the reason in the label colour; Move to Trash, Try Again | Stopped: the same |
 
-The last three are on Updates and Privacy, and are absent on a build where they can do
+Update automatically and Beta updates are on Updates, and Share anonymous
+usage data is on Privacy. Each is absent on a build where it can do
 nothing (a development build has no updater and never reports): absent, not
 greyed. Beta updates shows on every build that updates, so anyone can join
 the betas from Settings (since 2026-11-29; before, only a beta build or a Mac

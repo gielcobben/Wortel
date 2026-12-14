@@ -526,8 +526,9 @@ struct VoiceModelRow: View {
             .fixedSize(horizontal: !hasBar, vertical: false)
         }
         .padding(.vertical, SettingRow.padding)
+        // The name, its tag and its line are read once, by the combined
+        // element above; the container only holds it and the buttons.
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(text.tag.map { "\(text.title), \($0.lowercased())" } ?? text.title)
     }
 
     private var hasBar: Bool {
@@ -557,9 +558,9 @@ struct VoiceModelRow: View {
 }
 
 /// A model's state beside its name in the Speech Models list. In use is
-/// the one to find at a glance, so it is the loud one: white on the accent,
-/// the accent because it marks the chosen one, as the ring on Appearance's
-/// picture does. Stopped is in the failed red on a wash of it; the rest
+/// the one to find at a glance, so it is the loud one: the accent, because
+/// it marks the chosen one, as the ring on Appearance's picture does, with
+/// its words white or black by what can be read on it (`AccentInk`). Stopped is in the failed red on a wash of it; the rest
 /// are quiet, grey on the label colour at 7%.
 @available(macOS 26.0, *)
 private struct StateTag: View {
@@ -571,11 +572,11 @@ private struct StateTag: View {
     var body: some View {
         Text(text)
             .font(.system(size: 11, weight: isInUse ? .semibold : .medium))
-            .foregroundStyle(isInUse ? Color.white
+            .foregroundStyle(isInUse ? Color(nsColor: AccentInk.onControlAccent)
                              : isStopped ? Color(nsColor: .systemRed) : Color(nsColor: .secondaryLabelColor))
             .padding(.horizontal, 6)
             .frame(height: 16)
-            .background(Capsule().fill(isInUse ? Color.accentColor
+            .background(Capsule().fill(isInUse ? Color(nsColor: .controlAccentColor)
                                        : isStopped ? Color(nsColor: .systemRed).opacity(0.12)
                                        : Color(nsColor: .labelColor).opacity(0.07)))
             .fixedSize()

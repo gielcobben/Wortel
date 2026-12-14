@@ -206,6 +206,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   still one window, and it adds no row. A release shows 8 rows in three
   sections, General, Appearance and Updates; the sidebar exists for the
   sections, not for more settings, and the rule for a row is unchanged.
+  (Superseded 2026-12-14: a release shows nine pages, and the window is
+  740 or 600pt tall. See the entry below.)
   - **Why a sidebar and not more tabs.** Apple's guidance describes a
     settings window as a toolbar of panes and says nothing of a sidebar
     (HIG, Settings): a title that follows the pane, the last pane reopened,
@@ -217,18 +219,21 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     tallest tab, wanted a section of its own. Tabs kept would have meant a
     wider window anyway. The guidance's three asks are kept: the title is
     the section, the last one reopens, and minimise and zoom are dimmed.
-  - **One size, 720 by 600pt, the page scrolling.** The tabs' window grew
+  - **Superseded 2026-12-14 (window 720 by 740pt with the cards, 600pt
+    without): one size, 720 by 600pt, the page scrolling.** The tabs' window grew
     and shrank to each tab; under a sidebar that stays put, a window that
     jumps in height reads as broken. 600 fits a 13-inch MacBook's default
     screen with its menu bar and Dock, with room to spare; General,
     Appearance and Updates fit whole, and the Voice page scrolls.
-  - **Hearing and Speaking are one Voice section**, with Thinking and On
+  - **Hearing and Speaking are one Voice section** (On this Mac as a group
+    of it superseded 2026-12-14), with Thinking and On
     this Mac as groups on the same page. The language is what the call
     listens for and what it speaks, and the voices offered follow it:
     split into two sections, it would have had to live in one of them. The
     call card's Voice Settings… lands on one page.
-  - **The downloaded models are chosen where they are used, and listed
-    under On this Mac.** A Models section (a row per model, download,
+  - **Superseded 2026-12-14 (Speech Models is a page of its own, and On
+    this Mac is gone): the downloaded models are chosen where they are
+    used, and listed under On this Mac.** A Models section (a row per model, download,
     active, delete) was proposed and not built: with three models, of two
     kinds, it would have listed 3 of the 6 choices (Apple's recognisers and
     voices are not downloads) and been a second place to choose. Apps with
@@ -269,7 +274,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     choose (branch `settings-sidebar-bold`).
   How it works: `macos/docs/architecture/settings.md`.
 - **2026-12-14. Settings has nine small pages, as finished as System
-  Settings', with no row added.** The owner, on the calm Voice page and
+  Settings', with no setting added.** The owner, on the calm Voice page and
   General: "General is very empty", with System Settings' General,
   Appearance, Displays and Siri as the bar; then: split the pages up, one
   thing each, and let the sidebar grow and scroll.

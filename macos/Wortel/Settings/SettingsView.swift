@@ -317,6 +317,7 @@ private struct AgentsRows: View {
     @State private var claude = AgentSkill.isInstalled(.claude)
     @State private var shared = AgentSkill.isInstalled(.agents)
     @State private var offered = AgentSkill.applies && AgentSkill.isOffered()
+    @State private var failed = false
 
     private var value: String {
         switch (claude, shared) {
@@ -333,10 +334,13 @@ private struct AgentsRows: View {
             HStack(spacing: 10) {
                 SettingsTile(symbol: "doc.text.fill", colour: SettingsSection.agents.tint)
                 RowLabel(title: "Skill",
-                         note: "A short file that teaches your agents the wortel command.")
+                         note: failed
+                            ? "Wortel could not write the skill into ~/.claude or ~/.agents. Check that you can write there, then try again."
+                            : "A short file that teaches your agents the wortel command.",
+                         isProblem: failed)
                 if offered {
-                    SettingsButton(title: "Install", spoken: "Install the wortel skill") {
-                        AgentSkill.answer(true)
+                    SettingsButton(title: failed ? "Try Again" : "Install", spoken: "Install the wortel skill") {
+                        failed = !AgentSkill.answer(true)
                         claude = AgentSkill.isInstalled(.claude)
                         shared = AgentSkill.isInstalled(.agents)
                         offered = AgentSkill.isOffered()

@@ -578,9 +578,11 @@ dimmed, as it never was: the cursor says where you are.
   the name. Permissions' tiles are the Mac's own colours for those panes
   (Notifications red, Full Disk Access blue); About's are grey.
   **Speech Models' tags** sit beside a model's name, 11pt in a 16pt
-  capsule: In use white semibold on the accent, the one to find at a
+  capsule: In use semibold on the accent, the one to find at a
   glance and the accent because it marks the chosen one, as the ring on
-  Appearance's picture does; Stopped red on red at 12%; the rest grey on
+  Appearance's picture does; its words are white, or black where white is
+  under 3:1 on the Mac's accent (a yellow, orange or green one), as a mark's
+  solid chip chooses (`AccentInk`); Stopped red on red at 12%; the rest grey on
   the label colour at 7%.
   The rows on the page: 13pt
   names, a 12pt grey line under each saying what it does, rows that belong

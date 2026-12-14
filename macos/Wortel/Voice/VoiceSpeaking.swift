@@ -208,11 +208,13 @@ final class VoiceSpeaking {
 
     /// Settings' pictures (`SettingsSnapshots`): a state shown without
     /// fetching anything.
+    #if DEBUG
     func stageForSnapshot(_ state: State) {
         task?.cancel()
         task = nil
         supertonicState = state
     }
+    #endif
 
     // MARK: A call
 

@@ -99,11 +99,13 @@ final class VoiceModelDownload {
 
     /// Settings' pictures (`SettingsSnapshots`): a state shown without
     /// fetching anything.
+    #if DEBUG
     func stageForSnapshot(_ state: State) {
         task?.cancel()
         task = nil
         self.state = state
     }
+    #endif
 
     /// In the speaking row's words (`VoiceSpeaking`): one row, one voice.
     private static func failureMessage(_ error: Error, reason: String) -> String {

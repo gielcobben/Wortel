@@ -1,11 +1,11 @@
 ---
 title: Settings
-description: Eight rows on two tabs, and everything else decided once
+description: Nine pages in a sidebar, a few settings, and everything else decided once
 group: Reference
 order: 4
 ---
 
-Settings `⌘,` holds what differs from one person to the next, and it is short on purpose: eight rows on two tabs. Everything else was decided once.
+Settings `⌘,` holds what differs from one person to the next, and it is short on purpose. It is a window with a sidebar of nine pages, each about one thing (Voice and Speech Models, for the voice call, need macOS 26). The table below lists the settings, without the voice call’s. Everything else was decided once.
 
 | Row | What it does |
 | --- | --- |

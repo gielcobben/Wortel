@@ -42,11 +42,13 @@ final class VoiceModelStorage {
         bytes[model] = 0
     }
 
+    #if DEBUG
     func stageForSnapshot(_ bytes: [VoiceModel: Int64]) {
         staged = true
         measuring?.cancel()
         self.bytes = bytes
     }
+    #endif
 
     /// Everything under `folder`, as the disk counts it; 0 when it isn't
     /// there.

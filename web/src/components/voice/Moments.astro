@@ -1,0 +1,54 @@
+---
+// The call's card at the moments a part of /voice is about, each on a piece
+// of the lake, as the card floats on the desktop: a label of a few words
+// over it, and the card as the app draws it then (Card.astro), its words
+// coming in each time it comes on screen (scripts/voice.ts, initCards).
+// The card is 420 wide at its narrowest, so the tiles are two to a row at
+// most; a third goes the whole width. The words are VOICE_TILES in
+// data/site.ts.
+import Card from './Card.astro';
+import { VOICE_TILES } from '../../data/site';
+import { photo as crop } from '../../data/photo';
+interface Props { set: keyof typeof VOICE_TILES }
+const { set } = Astro.props;
+// Neighbouring tiles never show the same part of a photo.
+const CROPS: [string, string, number][] = [['haze', '20% 40%', 1.6], ['lake', '70% 60%', 1.8], ['skye', '40% 30%', 1.4], ['hills', '60% 50%', 1.6]];
+const start = 0;
+---
+<ul class:list={['moments', set]} data-reveal>
+  {VOICE_TILES[set].map((m, i) => {
+    const [name, at, zoom] = CROPS[(start + i) % CROPS.length];
+    return (
+      <li class="stage moment" data-photo style={crop(name, at, zoom)}>
+        <p class="cap glass">{m.cap}</p>
+        <Card
+          look={m.look}
+          label={m.label}
+          words={m.you}
+          who="you"
+        />
+      </li>
+    );
+  })}
+</ul>
+
+<script>
+  import { initCards } from '../../scripts/voice';
+  initCards();
+</script>
+
+<style>
+  .moments { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .moments.talk .moment:last-child { grid-column: 1 / -1; }
+  .moment { height: 320px; padding: 24px; gap: 0; justify-content: space-between; }
+  /* The label, as the film's keys are: a small pill of glass on the photo. */
+  .cap { align-self: flex-start; margin: 0; height: 32px; padding: 0 16px; border-radius: 16px; display: inline-flex; align-items: center; font: 500 15px/32px var(--font-sans); color: var(--ink); }
+  .moment :global(.vcard) { margin-bottom: 40px; }
+  @media (max-width: 900px) {
+    .moments { grid-template-columns: minmax(0, 1fr); }
+    .moment { height: auto; gap: 32px; padding: 16px; }
+    .moment :global(.vcard) { margin-bottom: 16px; }
+  }
+  /* The panel does not move when it arrives; it fades in whole. */
+  :global(.js) .moments[data-reveal] { translate: none; filter: none; }
+</style>

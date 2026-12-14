@@ -1,0 +1,68 @@
+---
+// The models a turn passes through, drawn as a flow (site.css, a flow): what
+// hears you, what hears whether you have finished, what thinks, and what
+// speaks, left to right, each saying which model it is, what else it can be,
+// how fast it is, and what it is doing now. While it is on screen one turn
+// goes through it over and over: your words written down as you say them,
+// the turn judged unfinished and then finished, Claude's answer and its
+// hand-over to the agent, and the answer spoken. On a phone the four stack.
+// The words are VOICE_MODELS in data/site.ts.
+import { VOICE_MODELS as M } from '../../data/site';
+const last = M.nodes.length - 1;
+---
+<figure class="flow mflow" data-mflow data-reveal data-nosnippet>
+  <svg class="wires" aria-hidden="true">
+    {M.nodes.slice(1).map((n, i) => <path data-from={`${M.nodes[i].id}-out`} data-to={n.id} pathLength="1" />)}
+  </svg>
+  <div class="packets" aria-hidden="true">
+    {M.nodes.slice(1).map((n) => <i class="packet" data-on={n.id}></i>)}
+  </div>
+  {M.nodes.map((n, i) => (
+    <div class="node" data-node={n.id}>
+      {i > 0 && <i class="port" data-port={n.id} aria-hidden="true"></i>}
+      <header><span class="title">{n.title}</span><span class="end kind">{n.where}</span></header>
+      <dl>
+        <dt>{M.terms.model}</dt><dd>{n.model}</dd>
+        <dt>{M.terms.or}</dt><dd class="dim">{n.or}</dd>
+        <dt>{M.terms.speed}</dt><dd class="dim">{n.speed}</dd>
+        <dt>{M.terms.now}</dt><dd class="now" data-now>{M.sample.idle}</dd>
+      </dl>
+      {i < last && <i class="port out" data-port={`${n.id}-out`} aria-hidden="true"></i>}
+    </div>
+  ))}
+</figure>
+
+<script>
+  import { wires } from '../../scripts/wires';
+  import { initModels } from '../../scripts/voice';
+  document.querySelectorAll<HTMLElement>('[data-mflow]').forEach((root) => { wires(root); initModels(root); });
+</script>
+
+<style>
+  .mflow { margin: 0; padding: 48px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 48px; align-items: start; }
+  /* Side by side, a wire leaves a node at its right and comes into the next
+     at its left (scripts/wires.ts, fan). */
+  .mflow .port { --side: fan; top: 20px; left: 0; }
+  .mflow .port.out { top: 20px; left: 100%; }
+  .mflow dl { grid-template-columns: 48px minmax(0, 1fr); }
+  .mflow dd.dim { color: var(--ink-2); }
+  /* What it is doing now: two lines, always, so nothing moves under it. */
+  .mflow dd.now { height: 48px; overflow: hidden; color: var(--ink); }
+  .mflow dd.now .w { animation: m-word 0.3s cubic-bezier(0.25, 1, 0.5, 1) both; }
+  @keyframes m-word { from { opacity: 0; filter: blur(2px); } }
+  .mflow [data-node][data-on] { box-shadow: 0 0 0 1px var(--ink-3), 0 8px 24px rgb(0 0 0 / 0.08); }
+  .mflow .node { transition: box-shadow 0.3s ease-out; }
+  /* A packet goes once, when the turn moves on (scripts/voice.ts). */
+  .mflow .packet { animation: none; }
+  .mflow .packet[data-go] { animation: packet 0.7s linear 1 both; }
+  /* Narrower, the four stand in a column, a wire from each to the next. */
+  @media (max-width: 1100px) {
+    .mflow { grid-template-columns: minmax(0, 400px); gap: 48px; }
+    .mflow .port { --side: top; top: 0; left: 50%; }
+    .mflow .port.out { top: 100%; left: 50%; }
+  }
+  @media (max-width: 640px) {
+    .mflow { grid-template-columns: minmax(0, 1fr); padding: 32px 16px; }
+  }
+  :global(.js) .mflow[data-reveal] { translate: none; filter: none; }
+</style>

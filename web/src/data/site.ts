@@ -564,8 +564,311 @@ export const LAYOUTS_PAGE: FeaturePage = {
   ],
 };
 
+// ---- /voice ---------------------------------------------------------------
+// A call with a session: you talk, a voice answers, and what needs the code
+// goes to the agent. What it does is macos/docs/voice-call.md on the voice
+// branch, and docs/decisions.md from 2026-12-11; nothing here says more than
+// they do. The card on this page is drawn from VoiceCallCard.swift's own
+// numbers (components/voice/Card.astro), as the canvas has no frame of it yet.
+//
+// The page's three films are written here as scripts (scripts/voice.ts plays
+// them): a chapter is the session it happens in, what its terminal shows
+// when the chapter starts, and its steps in order. A step is one of
+//   you    your words, heard as you say them
+//   voice  the voice's words, spoken; `cut` stops it after that many words,
+//          as being talked over does
+//   look   the card's state and its label (a tool at work, muted, ringing)
+//   type   what the voice types into the agent's prompt, left there
+//   send   the same, sent: the agent takes it and starts
+//   print  lines the agent prints (a line is [kind, text, tool])
+//   done   the agent finishes: its answer, then how long it worked
+//   hide / show   the card going away (hung up) and coming back (ringing)
+//   session  the call moves to another session (End & Answer), and its screen
+//   keys   the keys pressed, under the window
+// The pace is the app's: a voice speaks about three words a second.
+
+export type VoiceLine = readonly [kind: 'You' | 'Claude' | 'Tool' | 'Result' | 'Worked', text: string, tool?: string];
+export type VoiceStep =
+  | { you: string } | { voice: string; cut?: number }
+  | { look: 'listening' | 'speaking' | 'thinking' | 'muted' | 'sleeping' | 'incoming' | 'waiting' | 'sending' | 'drafting' | 'checking' | 'reading' | 'searching'; label: string }
+  | { type: string } | { send: string; status?: string } | { print: readonly VoiceLine[]; status?: string }
+  | { done: string; worked: string } | { hide: true } | { show: true } | { session: string; screen: readonly VoiceLine[] } | { keys: string } | { wait: number };
+export type VoiceChapter = { name: string; session: string; screen: readonly VoiceLine[]; working?: string; steps: readonly VoiceStep[] };
+
+const HERO_ASK: VoiceLine[] = [['You', 'Make the landing page hero load faster.'], ['Claude', 'The photo was the slow part. I resized it and inlined the critical CSS.']];
+const HERO_SENT: VoiceLine[] = [...HERO_ASK, ['You', 'Make the hero’s download button the accent colour. It looks flat next to the window.'], ['Tool', '(web/src/components/home/Hero.astro)', 'Read'], ['Result', 'Read 65 lines']];
+const HERO_EDIT: VoiceLine[] = [['Tool', '(web/src/components/home/Hero.astro)', 'Update'], ['Result', 'Updated with 2 additions and 2 removals']];
+const HERO_DONE = 'The download button now uses the accent colour, with its hover a step darker. Checked in light and dark.';
+
+/** The film at the top of /voice: one call, start to end. */
+export const VOICE_FILM = {
+  session: 'Landing page hero',
+  chapters: [
+    {
+      name: 'Ask', session: 'Landing page hero', screen: HERO_ASK,
+      steps: [
+        { keys: '⌃⌘T' }, { show: true },
+        { you: 'The download button on the hero looks flat. Can we make it the accent colour?' },
+        { voice: 'Sure, I’ll ask Claude Code.' },
+        { look: 'sending', label: 'Sending to the agent' },
+        { send: 'Make the hero’s download button the accent colour. It looks flat next to the window.', status: 'Reading…' },
+        { look: 'listening', label: 'Listening' },
+        { print: [['Tool', '(web/src/components/home/Hero.astro)', 'Read'], ['Result', 'Read 65 lines']], status: 'Editing…' },
+      ],
+    },
+    {
+      name: 'Talk over it', session: 'Landing page hero', screen: HERO_SENT, working: 'Editing…',
+      steps: [
+        { voice: 'While it works: the lead under the button runs to four lines on a phone, so once this lands we could shorten it to', cut: 13 },
+        { you: 'Wait, hold on.' },
+        { look: 'muted', label: 'Muted' },
+        { print: HERO_EDIT, status: 'Checking…' },
+        { done: HERO_DONE, worked: 'Worked for 52s' },
+      ],
+    },
+    {
+      name: 'Hear back', session: 'Landing page hero', screen: [...HERO_SENT, ...HERO_EDIT, ['Claude', HERO_DONE], ['Worked', 'Worked for 52s']],
+      steps: [
+        { look: 'muted', label: 'Muted' },
+        { wait: 0.6 },
+        { you: 'Hey Claude, I’m back.' },
+        { voice: 'Claude Code is done. The button uses the accent colour now, in light and dark.' },
+      ],
+    },
+  ] satisfies VoiceChapter[],
+} as const;
+
+/** The second film: where a call beats typing, a case a chapter. */
+export const VOICE_CASES: VoiceChapter[] = [
+  {
+    name: 'Check in', session: 'Marketing screenshots', working: 'Capturing…',
+    screen: [['You', 'Retake the marketing screenshots in light and dark.'], ['Claude', 'Starting with the light ones, then the dark.'], ['Tool', '(npm run shots -- --theme light)', 'Bash'], ['Result', 'Captured 6 of 9']],
+    steps: [
+      { you: 'How’s it going?' },
+      { look: 'checking', label: 'Checking on the agent' },
+      { wait: 0.6 },
+      { voice: 'Six of nine are done. It’s on the browser ones now, and nothing has failed.' },
+    ],
+  },
+  {
+    name: 'Think it through', session: 'Changelog typography',
+    screen: [['You', 'Tighten the changelog’s type.'], ['Claude', 'Headings are on the 8px grid now, and long version numbers no longer wrap.'], ['Worked', 'Worked for 1m 4s']],
+    steps: [
+      { you: 'Hm. The dates feel loud next to the versions. Maybe smaller, and grey, and on the same line as the version, so a release is one row.' },
+      { voice: 'Want me to write that up for Claude Code?' },
+      { you: 'Yes, but don’t send it yet.' },
+      { look: 'drafting', label: 'Typing for the agent' },
+      { type: 'Make each release’s date smaller and grey, on the same line as its version number, so a release reads as one row.' },
+      { voice: 'It’s in the box. Send it when you’re happy.' },
+    ],
+  },
+  {
+    name: 'Another calls', session: 'Landing page hero',
+    screen: [['You', 'Make the landing page hero load faster.'], ['Claude', 'The photo was the slow part. I resized it and inlined the critical CSS.'], ['Worked', 'Worked for 48s']],
+    steps: [
+      { voice: 'The hero paints in under a second now. The photo was the slow part.' },
+      { look: 'waiting', label: 'Marketing screenshots is…' },
+      { wait: 1.6 },
+      { session: 'Marketing screenshots', screen: [['You', 'Retake the marketing screenshots in light and dark.'], ['Tool', '(npm run shots)', 'Bash'], ['Result', 'Captured 9 of 9'], ['Claude', 'All nine are retaken, in light and dark, and saved over the old ones.'], ['Worked', 'Worked for 2m 40s']] },
+      { voice: 'All nine screenshots are done, in light and dark.' },
+    ],
+  },
+  {
+    name: 'Call back', session: 'Pricing FAQ copy', working: 'Writing…',
+    screen: [['You', 'Draft the pricing questions for the FAQ.'], ['Tool', '(web/src/data/site.ts)', 'Read'], ['Result', 'Read 1,204 lines']],
+    steps: [
+      { you: 'Call me back when it’s done.' },
+      { voice: 'Will do.' },
+      { hide: true },
+      { print: [['Tool', '(web/src/data/site.ts)', 'Update'], ['Result', 'Updated with 14 additions']] },
+      { done: 'It is free, so there are two questions: is it free, and will it stay free. Both are answered in a sentence.', worked: 'Worked for 1m 38s' },
+      { look: 'incoming', label: 'Incoming call' },
+      { show: true },
+      { voice: 'Pricing FAQ copy is done.' },
+      { wait: 1.4 },
+      { look: 'speaking', label: 'Speaking' },
+      { voice: 'It wrote two questions, is it free and will it stay free, each answered in a sentence.' },
+    ],
+  },
+];
+
+const APPCAST_DONE = 'Done. The appcast lists only the last five releases now, newest first. I removed eleven entries that pointed at builds nobody can update from any more, and left their zips on the server, so an old install can still update. The script that writes the feed now refuses an entry without its EdDSA signature, and checks each enclosure’s length against the file. I added a test for both and ran the script against the live feed as a dry run: five items, all signed, all lengths match.';
+const APPCAST: VoiceLine[] = [['You', 'Clean up the Sparkle appcast and the script that writes it.'], ['Tool', '(scripts/appcast.sh)', 'Update'], ['Result', 'Updated with 31 additions and 12 removals'], ['Tool', '(./scripts/appcast.sh --dry-run)', 'Bash'], ['Result', '5 items, all signed']];
+
+/** The third film: the agent writes a wall of text, and you hear what
+ *  matters, then what you ask for, then what was said before. */
+export const VOICE_READ: VoiceChapter[] = [
+  {
+    name: 'The gist', session: 'Sparkle appcast cleanup', screen: APPCAST, working: 'Checking…',
+    steps: [
+      { done: APPCAST_DONE, worked: 'Worked for 3m 12s' },
+      { wait: 0.4 },
+      { voice: 'It’s done. The feed keeps the last five releases, and the script won’t add one without its signature.' },
+    ],
+  },
+  {
+    name: 'Ask for more', session: 'Sparkle appcast cleanup', screen: [...APPCAST, ['Claude', APPCAST_DONE], ['Worked', 'Worked for 3m 12s']],
+    steps: [
+      { you: 'What about the old versions?' },
+      { look: 'reading', label: 'Reading the session' },
+      { wait: 0.5 },
+      { voice: 'Their zips stay on the server, so an old install can still update. Only the feed lost them.' },
+    ],
+  },
+  {
+    name: 'From earlier', session: 'Sparkle appcast cleanup', screen: [...APPCAST, ['Claude', APPCAST_DONE], ['Worked', 'Worked for 3m 12s']],
+    steps: [
+      { you: 'What did we decide about betas this morning?' },
+      { look: 'reading', label: 'Reading the session' },
+      { wait: 0.5 },
+      { voice: 'A beta goes in the same feed on a channel of its own, and only people who opted in see it.' },
+    ],
+  },
+];
+
+/** The card's moments on /voice, each a tile (components/voice/Moments.astro):
+ *  the label over it, and the card as it is then. */
+export const VOICE_TILES = {
+  talk: [
+    { cap: 'A thought left hanging', you: 'So the button, I think it should be more like', label: 'Waiting for you to go on', look: 'listening' },
+    { cap: 'Talk over it', you: 'Wait, not the green one.', label: 'Listening', look: 'listening' },
+    { cap: 'Hold on', you: 'Okay, hold on.', label: 'Muted', look: 'muted' },
+  ],
+} as const;
+
+/** The models a turn passes through, for the drawing on /voice
+ *  (components/voice/Models.astro), with what each is doing as the sample
+ *  turn goes by. `model` is what a call uses unless Settings says otherwise,
+ *  `or` the others there (Parakeet, Nemotron and Supertonic 3 are downloads).
+ *  The speeds are the ones voice-call.md measured. */
+export const VOICE_MODELS = {
+  terms: { model: 'Model', or: 'Or', speed: 'Speed', now: 'Now' },
+  nodes: [
+    { id: 'hear', title: 'Hearing', where: 'on this Mac', model: 'Apple speech', or: 'Parakeet, Nemotron', speed: 'as you talk' },
+    { id: 'turn', title: 'Turn taking', where: 'on this Mac', model: 'Smart Turn v3.2', or: 'the pause alone', speed: 'answers in 15 ms' },
+    { id: 'think', title: 'Thinking', where: 'your Claude', model: 'Claude Sonnet 5.5', or: 'Haiku, Opus', speed: 'starts as you pause' },
+    { id: 'speak', title: 'Speaking', where: 'on this Mac', model: 'Apple’s voices', or: 'Supertonic 3', speed: 'a sentence at a time' },
+  ],
+  /** One turn on its way through. */
+  sample: {
+    heard: 'make the button the accent colour',
+    unsure: 'not finished',
+    sure: 'finished',
+    reply: 'Sure, I’ll ask the agent.',
+    tool: 'Calls ask_agent.',
+    idle: 'waiting',
+  },
+} as const;
+
+export const VOICE_PAGE: FeaturePage = {
+  path: '/voice',
+  beta: true,
+  name: 'Voice',
+  blurb: 'Call a session and talk. A voice answers, hands the work to the agent, and reads you back what it did.',
+  /** 47 chars. */
+  title: 'Give your agents a voice: voice calls in Wortel',
+  /** 150 chars. */
+  description:
+    'Call a Wortel session and talk. A voice answers out loud, types what needs the code into the agent, and reads you back what it did when it is done.',
+  heading: 'Give your agents a voice',
+  tone: 'It talks back',
+  lead: 'Start a call with a session, `⌃⌘T`, and say what you want. A voice answers out loud, types what needs the code into the agent for you, and reads you back what it did.',
+  docs: ['What it can do', '#reference'],
+  parts: [
+    {
+      id: 'cases',
+      title: 'Where a call beats typing',
+      tone: 'Hands busy, eyes elsewhere',
+      body: 'Check in on an agent without leaving what you are doing. Think a change through out loud and have the voice write the prompt. Take a call from another session, or hang up and be rung when the work is done.',
+      facts: [
+        ['Any agent', 'Claude Code, Codex and Pi tell the call when they finish or need you.'],
+        ['It drafts, you send', 'Ask for a prompt in the agent’s box and the voice leaves Return to you.'],
+        ['It remembers', 'A call with the same session within half an hour carries on from the last one.'],
+      ],
+    },
+    {
+      id: 'read',
+      title: 'It reads it back to you',
+      tone: 'The gist, not the wall of text',
+      body: 'When the agent finishes, the voice reads what it wrote and tells you what matters in a sentence or two. Ask about a part and it reads you that. It can look back through the whole conversation in the session, for what was decided this morning.',
+      facts: [
+        ['From the agent’s own words', 'It reads the agent’s answer from its own transcript, not off the screen.'],
+        ['When there is a gap', 'News waits for you to finish, or for the end of the voice’s own sentence.'],
+        ['The call itself', 'Ask what was said earlier in the call, and it finds it.'],
+      ],
+    },
+    {
+      id: 'talk',
+      title: 'Talk the way you talk',
+      tone: 'It waits, and it stops',
+      body: 'Think out loud: a sentence left hanging is waited for, and “that’s it” sends it. Talk over the voice and it quietens at once, then stops for you. Say “hold on” to talk to someone in the room, and “Hey Claude” when you are back.',
+      facts: [
+        ['Short answers', 'One or two sentences, and nothing at all when nothing needs saying.'],
+        ['A pause that fits', 'A turn ends about a second after you stop. Settings has a shorter and a longer pause.'],
+        ['Its own language', 'A session can be heard in a language of its own, picked on the card.'],
+      ],
+    },
+    {
+      id: 'models',
+      title: 'The models in between',
+      tone: 'Three on your Mac, and Claude',
+      body: 'A call is four models handing a turn along. One writes down your words as you say them, one hears from the sound of your voice whether you have finished, Claude answers, starting while you pause, and a voice speaks the answer a sentence at a time. Hearing and speaking each come in a better model to download.',
+      facts: [
+        ['Private where it can be', 'Hearing, turn taking and the voice run on your Mac. Claude gets your words as text, through `claude` on your own subscription.'],
+        ['Hear it your way', 'Apple’s recognisers are already on your Mac. NVIDIA’s Parakeet and Nemotron are a download, and hear 25 languages.'],
+        ['A voice that sounds like one', 'Apple’s voices come with the Mac. Supertonic 3 is a download, and far more natural.'],
+      ],
+    },
+    {
+      id: 'card',
+      title: 'Out of the way, within reach',
+      tone: 'A card above every app',
+      body: 'The call is a small card that floats over every app and every Space, full screen too, and never takes the keyboard. Drag it anywhere and it snaps to a corner. Scroll up over it to read back through the call.',
+      facts: [
+        ['The moon', 'Puts the call to sleep in the phone in the window’s titlebar. It wakes by itself when the agent reports.'],
+        ['The mic', 'Mutes the call where the card is. What the agent reports waits until you are back.'],
+        ['Close the window', 'The call goes on with Wortel’s window closed, the card still in view.'],
+      ],
+    },
+  ],
+  reference: [
+    {
+      id: 'reference',
+      title: 'In a call',
+      blocks: [
+        {
+          table: {
+            head: ['To', 'Do'],
+            rows: [
+              ['Start a call with the session you are in, or end it', '`⌃⌘T`'],
+              ['Send what you said now', 'Say “that’s it”'],
+              ['Mute the call', 'The mic on the card, or say “hold on”'],
+              ['Unmute it, or wake it', 'Say “Hey Claude”, or click the mic or the moon'],
+              ['Hear back later', 'Say “call me back” and hang up'],
+              ['Read back through the call', 'Scroll up over the card'],
+            ],
+          },
+        },
+        { p: 'A call also starts from the phone in the window’s titlebar, and from Wortel in the menu bar. Settings has a Voice tab of its own: how it hears, how it speaks, and which Claude thinks.' },
+      ],
+    },
+    {
+      id: 'beta',
+      title: 'In beta',
+      blocks: [
+        { p: 'Voice is new, and changes from one build to the next. It needs macOS 26 or later, and Claude Code installed and signed in, as the voice thinks through it. The agent in the session can be any: Claude Code, Codex and Pi tell the call when they finish or need you.' },
+        { p: 'Nothing of a call is written down. The conversation is kept in memory for half an hour, so the next call can carry on, and is gone when Wortel quits.' },
+      ],
+    },
+  ],
+  more: [
+    { name: 'Documentation', blurb: 'Every shortcut and command, and the parts worth knowing exactly.', href: '/docs' },
+    { name: 'Everything around the terminal', blurb: 'Worktrees, the command palette, a browser, and sessions that outlive the app.', href: '/#more' },
+  ],
+};
+
 /** Every feature page, in the order another page lists them. */
-export const FEATURE_PAGES: FeaturePage[] = [LAYOUTS_PAGE, MARKUP_PAGE];
+export const FEATURE_PAGES: FeaturePage[] = [LAYOUTS_PAGE, MARKUP_PAGE, VOICE_PAGE];
 
 // ==========================================================================
 // /learn: Wortel in the order you will need it.

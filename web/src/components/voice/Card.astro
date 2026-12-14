@@ -1,0 +1,146 @@
+---
+// The voice call's card, as the app draws it (macos/Wortel/Voice/
+// VoiceCallCard.swift on the voice branch): words first, one turn at a time,
+// three lines high, and one row under them with the meter or a symbol, the
+// label, the session's name, and the controls. The canvas has no frame of it
+// yet, so it is drawn here from the Swift's own numbers, at its own size:
+//   420 wide (its narrowest), 18 corners, 16 in at the sides, 12 above the
+//   words and 10 under the row, 6 between them;
+//   the words 20pt semibold for the voice and regular for you, both in the
+//   text colour, a line every 26;
+//   the row 30 high: the label 12pt medium, the session's name 12pt in the
+//   tertiary grey, the language pull-down, the mic and the moon 28 by 26,
+//   the red pill 44 by 26, 8 apart; ringing, Decline and Accept as pills of
+//   their own; a call waiting, Later and End & Answer;
+//   the system's popover material, a 0.5 edge, and three shadows.
+// A tool at work puts its symbol where the meter is (VoiceCallModel
+// .Activity): sending, typing, checking, reading, searching.
+// The glyphs are the SF Symbols the card uses, exported from the system at
+// the card's sizes (public/img/voice). scripts/voice.ts makes it move.
+import { VOICE_FILM } from '../../data/site';
+import type { VoiceStep } from '../../data/site';
+export type Look = Extract<VoiceStep, { look: unknown }>['look'];
+interface Props {
+  look?: Look;
+  label?: string;
+  /** The turn on the card, and whose it is. */
+  words?: string;
+  who?: 'you' | 'voice';
+  session?: string;
+  class?: string;
+  [key: string]: unknown;
+}
+const { look = 'listening', label = 'Listening', words = '', who = 'voice', session = VOICE_FILM.session, class: cls, ...rest } = Astro.props;
+---
+<div class:list={['vcard', cls]} data-look={look} data-vcard aria-hidden="true" data-nosnippet {...rest}>
+  <div class="vc-words"><p class="vc-turn" data-who={who}>{words}</p></div>
+  <div class="vc-row">
+    <span class="vc-glyph">
+      <span class="vc-meter"><i></i><i></i><i></i><i></i><i></i></span>
+      <i class="vc-sym"></i>
+    </span>
+    <span class="vc-text"><span class="vc-label">{label}</span><span class="vc-name">{session}</span></span>
+    <span class="vc-buttons">
+      <span class="vc-quiet vc-lang">EN</span>
+      <span class="vc-quiet vc-mic"><i></i></span>
+      <span class="vc-quiet vc-moon"><i></i></span>
+      <span class="vc-later">Later</span>
+      <span class="vc-pill vc-switch">End &amp; Answer</span>
+      <span class="vc-pill vc-decline"><i></i>Decline</span>
+      <span class="vc-pill vc-accept"><i></i>Accept</span>
+      <span class="vc-end"><i></i></span>
+    </span>
+  </div>
+</div>
+
+<style is:global>
+  .vcard {
+    --vc-ink: rgb(0 0 0 / 0.85); --vc-ink-2: rgb(0 0 0 / 0.5); --vc-ink-3: rgb(0 0 0 / 0.26);
+    --vc-fill: rgb(0 0 0 / 0.06); --vc-lit: rgb(0 0 0 / 0.14); --vc-red: #ff3b30; --vc-green: #34c759;
+    position: relative; width: 420px; max-width: 100%; box-sizing: border-box; container: vcard / inline-size;
+    display: flex; flex-direction: column; gap: 6px; padding: 12px 16px 10px;
+    border-radius: 18px; text-align: left;
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', var(--font-sans);
+    /* The popover material over whatever is behind it. */
+    background: rgb(240 240 240 / 0.74);
+    backdrop-filter: blur(40px) saturate(1.8); -webkit-backdrop-filter: blur(40px) saturate(1.8);
+    box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 0.5px 2px rgb(0 0 0 / 0.08), 0 1.5px 6px rgb(0 0 0 / 0.12), 0 9px 36px rgb(0 0 0 / 0.26);
+    transition: opacity 0.35s var(--ease-out, ease-out);
+  }
+  @media (prefers-color-scheme: dark) {
+    .vcard {
+      --vc-ink: rgb(255 255 255 / 0.85); --vc-ink-2: rgb(255 255 255 / 0.55); --vc-ink-3: rgb(255 255 255 / 0.25);
+      --vc-fill: rgb(255 255 255 / 0.06); --vc-lit: rgb(255 255 255 / 0.14); --vc-red: #ff453a; --vc-green: #30d158;
+      background: rgb(52 52 52 / 0.76);
+      box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 0.5px 2px rgb(0 0 0 / 0.08), 0 1.5px 6px rgb(0 0 0 / 0.12), 0 9px 36px rgb(0 0 0 / 0.36);
+    }
+  }
+  /* Asleep, the card steps back. */
+  .vcard[data-look="sleeping"] { opacity: 0.72; }
+
+  /* The words: one turn, three lines high. A turn longer than that is held to
+     the bottom, its oldest lines going out under a fade at the top. */
+  .vc-words { position: relative; height: 78px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-start; }
+  .vc-words[data-full] { justify-content: flex-end; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px); mask-image: linear-gradient(to bottom, transparent, #000 14px); }
+  .vc-turn { margin: 0; flex: none; font-size: 20px; line-height: 26px; letter-spacing: -0.01em; color: var(--vc-ink); font-weight: 600; transition: opacity 0.25s ease-out; }
+  .vc-turn[data-who="you"] { font-weight: 400; }
+  /* A word as it comes in: out of a small blur, up a point and a half. */
+  .vc-turn .w { display: inline; animation: vc-word 0.4s cubic-bezier(0.25, 1, 0.5, 1) both; }
+  @keyframes vc-word { from { opacity: 0; filter: blur(2.5px); translate: 0 1.5px; } }
+  @media (prefers-reduced-motion: reduce) { @keyframes vc-word { from { opacity: 0; } } }
+
+  .vc-row { display: flex; align-items: center; gap: 8px; height: 30px; }
+  .vc-glyph { position: relative; flex: none; width: 18px; height: 14px; display: flex; align-items: center; justify-content: center; }
+  .vc-meter { display: flex; align-items: center; gap: 2px; height: 100%; }
+  .vc-meter i { width: 2.5px; height: 3px; border-radius: 2px; background: var(--vc-ink-2); }
+  .vc-sym { position: absolute; inset: 0; margin: auto; display: none; background: var(--vc-ink-2); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+  .vcard:not(:is([data-look="listening"], [data-look="speaking"], [data-look="thinking"])) .vc-meter { display: none; }
+  .vcard:not(:is([data-look="listening"], [data-look="speaking"], [data-look="thinking"])) .vc-sym { display: block; }
+  .vcard[data-look="muted"] .vc-sym { --m: url(/img/voice/voice-microphone-slash-fill.png); width: 12px; height: 14px; }
+  .vcard[data-look="sleeping"] .vc-sym { --m: url(/img/voice/voice-moon-fill.png); width: 13px; height: 14px; }
+  .vcard[data-look="incoming"] .vc-sym { --m: url(/img/voice/voice-phone-fill.png); width: 13px; height: 13px; background: var(--vc-green); }
+  .vcard[data-look="waiting"] .vc-sym { --m: url(/img/voice/voice-phone-arrow-down-left.png); width: 13px; height: 13px; background: var(--vc-green); }
+  .vcard[data-look="sending"] .vc-sym { --m: url(/img/voice/voice-paperplane-fill.png); width: 14px; height: 14px; }
+  .vcard[data-look="drafting"] .vc-sym { --m: url(/img/voice/voice-keyboard.png); width: 17px; height: 11px; }
+  .vcard[data-look="checking"] .vc-sym { --m: url(/img/voice/voice-eye.png); width: 17px; height: 12px; }
+  .vcard[data-look="reading"] .vc-sym { --m: url(/img/voice/voice-text-bubble.png); width: 16px; height: 14px; }
+  .vcard[data-look="searching"] .vc-sym { --m: url(/img/voice/voice-magnifyingglass.png); width: 13px; height: 13px; }
+
+  .vc-text { flex: 1; min-width: 0; display: flex; align-items: baseline; overflow: hidden; white-space: nowrap; }
+  .vc-label { flex: none; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--vc-ink-2); transition: color 1s ease-out; }
+  .vcard:is([data-look="muted"], [data-look="sleeping"], [data-look="waiting"]) .vc-label { color: var(--vc-ink); }
+  /* Muted, asleep or with a call waiting, the label says it all and the
+     session's name gives way: the app leaves a name out rather than show a
+     letter or two of it. Narrower than the app ever draws the card (a
+     phone's), there is no room for it at all. */
+  .vcard:is([data-look="muted"], [data-look="sleeping"], [data-look="waiting"]) .vc-name { display: none; }
+  @container vcard (max-width: 399px) { .vc-name { display: none; } }
+  .vc-name { min-width: 0; margin-left: 8px; font-size: 12px; line-height: 16px; color: var(--vc-ink-3); overflow: hidden; text-overflow: ellipsis; }
+
+  .vc-buttons { flex: none; display: flex; align-items: center; gap: 8px; }
+  .vc-quiet { display: flex; align-items: center; justify-content: center; width: 28px; height: 26px; border-radius: 13px; background: var(--vc-fill); }
+  .vc-quiet i { display: block; background: var(--vc-ink-2); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+  /* The call's language, a pull-down: its two letters in the rounded face. */
+  .vc-lang { font: 500 11px/26px ui-rounded, -apple-system, var(--font-sans); letter-spacing: 0.02em; color: var(--vc-ink-2); }
+  .vc-mic i { --m: url(/img/voice/voice-microphone-fill.png); width: 12px; height: 14px; }
+  .vc-moon i { --m: url(/img/voice/voice-moon-fill.png); width: 13px; height: 14px; }
+  .vcard[data-look="muted"] .vc-mic { background: var(--vc-lit); }
+  .vcard[data-look="muted"] .vc-mic i { --m: url(/img/voice/voice-microphone-slash-fill.png); background: var(--vc-ink); }
+  .vcard[data-look="sleeping"] .vc-moon { background: var(--vc-lit); }
+  .vcard[data-look="sleeping"] .vc-moon i { background: var(--vc-ink); }
+  .vc-end { display: flex; align-items: center; justify-content: center; width: 44px; height: 26px; border-radius: 13px; background: var(--vc-red); opacity: 0.88; }
+  .vc-end i, .vc-pill i { display: block; background: #fff; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+  .vc-end i, .vc-decline i { --m: url(/img/voice/voice-phone-down-fill.png); width: 16px; height: 7px; }
+  .vc-pill { display: none; align-items: center; gap: 4px; height: 26px; padding: 0 12px; border-radius: 13px; font-size: 12px; line-height: 16px; font-weight: 600; color: #fff; opacity: 0.9; white-space: nowrap; }
+  .vc-later { display: none; font-size: 12px; line-height: 16px; color: var(--vc-ink-2); }
+  .vc-decline { background: var(--vc-red); }
+  .vc-accept, .vc-switch { background: var(--vc-green); }
+  .vc-accept i { --m: url(/img/voice/voice-phone-fill.png); width: 13px; height: 13px; }
+  /* Ringing: Decline and Accept in place of the rest. */
+  .vcard[data-look="incoming"] :is(.vc-quiet, .vc-end) { display: none; }
+  .vcard[data-look="incoming"] :is(.vc-decline, .vc-accept) { display: flex; }
+  /* Another session calling: Later and End & Answer, then the red pill. */
+  .vcard[data-look="waiting"] .vc-quiet { display: none; }
+  .vcard[data-look="waiting"] .vc-later { display: block; }
+  .vcard[data-look="waiting"] .vc-switch { display: flex; }
+</style>

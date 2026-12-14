@@ -2194,11 +2194,15 @@ universal binary (measured 2026-12-12).
   what is distributed. Every build links it since 2026-12-14, a release
   included, and `THIRD-PARTY-NOTICES.md` carries the licence and the
   credits, which travel in the app's `Contents/Resources`. Linked with it: fastcluster (BSD-2-Clause), FluidAudio's
-  `text-processing-rs` (Apache-2.0, with Apache-2.0 and MIT parts), and a
-  resource bundle of LuxTTS pronunciation data from espeak-ng
-  (GPL-3.0-or-later) and word keys from FrequencyWords (CC-BY-SA-4.0),
-  which Wortel doesn't use. Wortel is GPL-3.0, so it can carry them, and a
-  release does.
+  `text-processing-rs` (Apache-2.0, with Apache-2.0 and MIT parts), and
+  the code of its Japanese frontend, ported from cutlet and num2kana (MIT,
+  both notices in `THIRD-PARTY-NOTICES.md`), which Wortel doesn't call.
+  FluidAudio's resource bundle of LuxTTS pronunciation data (espeak-ng,
+  GPL-3.0-or-later; FrequencyWords, CC-BY-SA-4.0) is removed from every
+  build by a build phase ("No LuxTTS data", 2026-12-14): only
+  `LuxTtsManager` reads it (through `LuxTtsG2p`, the one user of
+  `LuxTtsG2pResources.bundle` in FluidAudio 0.18.7's sources), nothing
+  else in FluidAudio makes one, and Wortel names no LuxTTS type.
 - The weights are Supertone's, under BigScience OpenRAIL-M (2022-08-18),
   converted by FluidInference. Wortel doesn't ship them: the person's Mac
   fetches them from Hugging Face when they choose the voice. Paragraph 4

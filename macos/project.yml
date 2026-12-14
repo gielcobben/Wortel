@@ -296,6 +296,18 @@ targets:
       - name: Display name
         script: '"$SRCROOT/scripts/display-name.sh"'
         basedOnDependencyAnalysis: false
+      # FluidAudio's LuxTTS pronunciation data (eSpeak NG, GPL-3.0-or-later,
+      # and FrequencyWords, CC-BY-SA-4.0) comes with the package whether or
+      # not anything uses it. Nothing Wortel calls can: only FluidAudio's
+      # LuxTtsManager reads it, and Wortel never makes one. So no build
+      # carries it (THIRD-PARTY-NOTICES.md, 2026-12-14).
+      # The bundle is the script's input so it runs after Xcode copies it
+      # in: with none, the parallel build ran it first (measured).
+      - name: No LuxTTS data
+        script: rm -rf "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/FluidAudio_LuxTtsG2pResources.bundle"
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/FluidAudio_LuxTtsG2pResources.bundle
+        basedOnDependencyAnalysis: false
     info:
       path: Wortel/Info.plist
       properties:

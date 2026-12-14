@@ -3932,35 +3932,66 @@ final class VoiceTextTests: XCTestCase {
     // MARK: - Typing into the session
 
     /// The call never types into an agent that waits on the user: text and a
-    /// Return there would answer a permission prompt for them. And it never
-    /// presses Return for an agent whose state it can't read.
+    /// Return there would answer a permission prompt for them. It never
+    /// types into one that can report and isn't, and for one with no
+    /// reporting it types only as a bracketed paste, and never presses
+    /// Return.
     func testNothingIsTypedWhileTheAgentWaitsOnTheUser() {
-        func typing(reports: Bool = true, attention: AttentionKind? = nil, outcome: AttentionKind? = nil,
-                    asks: Bool = false) -> VoiceText.Typing {
-            VoiceText.typing(reports: reports, attention: attention, outcome: outcome, asksForAction: asks)
+        func typing(reports: Bool = true, canReport: Bool = true, pasted: Bool = true,
+                    attention: AttentionKind? = nil, outcome: AttentionKind? = nil, asks: Bool = false) -> VoiceText.Typing {
+            VoiceText.typing(reports: reports, canReport: canReport, bracketedPaste: pasted,
+                             attention: attention, outcome: outcome, asksForAction: asks)
         }
         // A prompt in the session in front: showing it cleared the dot, and
         // the turn's outcome still says it waits.
-        XCTAssertEqual(typing(attention: nil, outcome: .needsInput), .refuse)
+        XCTAssertEqual(typing(attention: nil, outcome: .needsInput), .refuse(.waiting))
         // The block it reports, whatever the dot and the outcome say.
-        XCTAssertEqual(typing(asks: true), .refuse)
+        XCTAssertEqual(typing(asks: true), .refuse(.waiting))
         // The dot, when it is up, reporting or not.
-        XCTAssertEqual(typing(attention: .needsInput), .refuse)
-        XCTAssertEqual(typing(reports: false, attention: .needsInput), .refuse)
+        XCTAssertEqual(typing(attention: .needsInput), .refuse(.waiting))
+        XCTAssertEqual(typing(reports: false, canReport: false, attention: .needsInput), .refuse(.waiting))
         // It resumed work: the outcome was cleared at the busy edge, no block.
         XCTAssertEqual(typing(), .send)
         for kind: AttentionKind in [.failed, .turnDone, .finished] {
             XCTAssertEqual(typing(attention: kind, outcome: kind), .send, "\(kind)")
         }
-        // An agent that doesn't report (none at all, an old version, its
-        // first seconds, started before Wortel): typed, Return the user's.
-        XCTAssertEqual(typing(reports: false), .typeOnly)
-        XCTAssertEqual(typing(reports: false, attention: .turnDone), .typeOnly)
-        for answer in [VoiceText.waitsOnTheUser(agent: "Claude Code"), VoiceText.typedForTheUser(agent: "Codex"),
-                       VoiceText.typedPromptCameUp(agent: "Pi")] {
+        // An agent that can report and isn't (an old version, its first
+        // seconds, started before Wortel): nothing, with paste or without.
+        XCTAssertEqual(typing(reports: false), .refuse(.silent))
+        XCTAssertEqual(typing(reports: false, pasted: false), .refuse(.silent))
+        // No reporting at all: typed as a bracketed paste, Return the
+        // user's; with no bracketed paste (a y/n prompt, or never seen),
+        // nothing.
+        XCTAssertEqual(typing(reports: false, canReport: false), .typeOnly)
+        XCTAssertEqual(typing(reports: false, canReport: false, attention: .turnDone), .typeOnly)
+        XCTAssertEqual(typing(reports: false, canReport: false, pasted: false), .refuse(.noPaste))
+        var answers = [VoiceText.typedForTheUser(agent: "Codex"), VoiceText.typedPromptCameUp(agent: "Pi")]
+        for why: VoiceText.Refusal in [.waiting, .silent, .noPaste] {
+            let answer = VoiceText.refusal(why, agent: "Claude Code")
+            XCTAssertTrue(answer.hasPrefix("Nothing was typed"), answer)
+            answers.append(answer)
+        }
+        for answer in answers {
             XCTAssertFalse(answer.contains("\u{2014}") || answer.contains("\u{2013}"), "no dashes in what the voice is told")
         }
-        XCTAssertTrue(VoiceText.waitsOnTheUser(agent: "Claude Code").hasPrefix("Nothing was typed"))
         XCTAssertTrue(VoiceText.typedForTheUser(agent: "Codex").contains("Return is the user's"))
+    }
+
+    /// What the voice types can't act as a key: a newline can't press
+    /// Return, an escape can't drive the program or end a bracketed paste.
+    func testTypedTextCarriesNoKeys() {
+        XCTAssertEqual(VoiceText.typeable("fix the tests"), "fix the tests")
+        XCTAssertEqual(VoiceText.typeable("one\ntwo\r\nthree\rfour"), "one two  three four")
+        XCTAssertEqual(VoiceText.typeable("a\u{2028}b\u{2029}c\u{85}d\te"), "a b c d e")
+        XCTAssertEqual(VoiceText.typeable("x\u{1B}[201~y\u{1B}[200~z"), "xyz")
+        XCTAssertEqual(VoiceText.typeable("go\u{1B}[1;5Ax"), "gox")
+        XCTAssertEqual(VoiceText.typeable("t\u{1B}]0;title\u{07}u\u{1B}]52;c;Zm9v\u{1B}\\v"), "tuv")
+        XCTAssertEqual(VoiceText.typeable("k\u{1B}Ol\u{1B}(Bm"), "klm")
+        XCTAssertEqual(VoiceText.typeable("c1\u{9B}31mx\u{9D}0;t\u{9C}y"), "c1xy")
+        XCTAssertEqual(VoiceText.typeable("\u{03}\u{04}\u{08}\u{15}\u{7F}\u{1A}y\u{1B}"), "y")
+        XCTAssertEqual(VoiceText.typeable("café ✓ 日本"), "café ✓ 日本")
+        for scalar in VoiceText.typeable((0...0x9F).map { String(UnicodeScalar(UInt8($0))) }.joined()).unicodeScalars {
+            XCTAssertFalse(scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value), "\(scalar.value)")
+        }
     }
 }

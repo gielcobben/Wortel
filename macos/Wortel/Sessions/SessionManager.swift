@@ -5360,12 +5360,15 @@ final class SessionManager {
     }
 
     /// What the voice call may do with the session's agent's input box
-    /// (`VoiceText.typing`): by whether its program reports, its reported
-    /// block, how its last stretch of work ended, and the dot. Read-only;
-    /// looking at the session clears none of the first three.
+    /// (`VoiceText.typing`): by whether its program reports or could, its
+    /// reported block, how its last stretch of work ended, the dot, and
+    /// whether its input takes a bracketed paste. Read-only; looking at the
+    /// session clears none of the first four.
     func typing(_ session: Session) -> VoiceText.Typing {
-        VoiceText.typing(reports: reports(session), attention: session.attention,
-                         outcome: turnOutcomes[session.id],
+        VoiceText.typing(reports: reports(session),
+                         canReport: session.runningAgent.map { ReportedStatus.knownReporters[$0] != nil } ?? false,
+                         bracketedPaste: TerminalModeRecorder.shared.modes(for: session.id).bracketedPaste,
+                         attention: session.attention, outcome: turnOutcomes[session.id],
                          asksForAction: programRecords[session.id]?.block != nil)
     }
 

@@ -3834,7 +3834,23 @@ enum VoiceText {
     /// What the call may do with the session's agent's input box: type
     /// and press Return, type and leave Return to the user, or nothing.
     enum Typing: Equatable {
-        case send, typeOnly, refuse
+        case send, typeOnly
+        case refuse(Refusal)
+    }
+
+    /// Why nothing is typed.
+    enum Refusal: Equatable {
+        /// It waits on the user: a reported block, a needs-input outcome,
+        /// the dot.
+        case waiting
+        /// An agent that can report (`ReportedStatus.knownReporters`) and
+        /// isn't: an old version, its first seconds, one started before
+        /// Wortel. It could be showing a prompt nothing told Wortel of.
+        case silent
+        /// No reporting, and its input doesn't take a bracketed paste: a
+        /// single-key prompt (y/n) usually turns that off, and the first
+        /// letter typed could answer it.
+        case noPaste
     }
 
     /// Never anything while the agent waits on the user (a permission
@@ -3853,21 +3869,93 @@ enum VoiceText {
     /// the session in front be answered). The dot still counts when it is
     /// up.
     ///
-    /// And Return only for a program that `reports`: one that doesn't (an
-    /// agent with no reporting, an old version, a reporter's first seconds,
-    /// one started before Wortel launched) could be showing a prompt nothing
-    /// told Wortel of. Its text is typed and Return is the user's (the
-    /// review of 2026-12-14; the version before let such an agent be sent
-    /// to).
-    static func typing(reports: Bool, attention: AttentionKind?, outcome: AttentionKind?,
-                       asksForAction: Bool) -> Typing {
-        if asksForAction || outcome == .needsInput || attention == .needsInput { return .refuse }
-        return reports ? .send : .typeOnly
+    /// Return only for a program that `reports`. One that can and isn't
+    /// (`canReport`) is refused outright: it could be showing a prompt
+    /// nothing told Wortel of. One with no reporting at all gets the text
+    /// and Return is the user's, and only as a bracketed paste
+    /// (`bracketedPaste`, `?2004`, as Wortel last saw it; not seen is off):
+    /// without it, a letter could answer a one-key prompt. (The reviews of
+    /// 2026-12-14; the version before let any agent that didn't report be
+    /// sent to.)
+    static func typing(reports: Bool, canReport: Bool, bracketedPaste: Bool, attention: AttentionKind?,
+                       outcome: AttentionKind?, asksForAction: Bool) -> Typing {
+        if asksForAction || outcome == .needsInput || attention == .needsInput { return .refuse(.waiting) }
+        if reports { return .send }
+        if canReport { return .refuse(.silent) }
+        return bracketedPaste ? .typeOnly : .refuse(.noPaste)
     }
 
     /// The tool's answer when `typing` refuses.
-    static func waitsOnTheUser(agent: String) -> String {
-        "Nothing was typed: \(agent) is waiting on the user, such as a permission prompt or a question, and only the user answers it, on the keyboard. Tell the user it is waiting for them."
+    static func refusal(_ refusal: Refusal, agent: String) -> String {
+        switch refusal {
+        case .waiting:
+            return "Nothing was typed: \(agent) is waiting on the user, such as a permission prompt or a question, and only the user answers it, on the keyboard. Tell the user it is waiting for them."
+        case .silent:
+            return "Nothing was typed: \(agent) isn't saying what it is doing right now, so a permission prompt there can't be ruled out. Ask the user to type it, or to update \(agent) if it is an old version."
+        case .noPaste:
+            return "Nothing was typed: Wortel can't tell whether \(agent) is waiting on a prompt, and its input isn't taking pasted text right now, so a single letter could answer one. Ask the user to type it."
+        }
+    }
+
+    /// `text` as it may be typed into an agent: one line, with nothing
+    /// that acts as a key. Escape sequences go whole (CSI, OSC and the
+    /// other strings, the bracketed paste's `ESC[200~`/`ESC[201~` among
+    /// them), and so does every other C0 and C1 control and DEL; line
+    /// breaks (CR, LF, NEL, U+2028, U+2029) and tabs become a space, so
+    /// an embedded newline can't press Return. Ghostty's paste turns ESC
+    /// and some C0 into spaces too, but sends a newline as Return when the
+    /// program has no bracketed paste; this holds whatever the terminal
+    /// does (2026-12-14).
+    static func typeable(_ text: String) -> String {
+        let scalars = Array(text.unicodeScalars)
+        var out = String.UnicodeScalarView()
+        var index = 0
+        func isFinal(_ v: UInt32) -> Bool { (0x40...0x7E).contains(v) }
+        // A control string (OSC, DCS, SOS, PM, APC): to BEL or ST, or the end.
+        func skipString() {
+            while index < scalars.count {
+                let v = scalars[index].value
+                if v == 0x07 || v == 0x9C { index += 1; return }
+                if v == 0x1B, index + 1 < scalars.count, scalars[index + 1] == "\\" { index += 2; return }
+                index += 1
+            }
+        }
+        // A CSI's parameters, intermediates and final byte.
+        func skipCSI() {
+            while index < scalars.count {
+                let v = scalars[index].value
+                index += 1
+                if isFinal(v) || !(0x20...0x3F).contains(v) { return }
+            }
+        }
+        while index < scalars.count {
+            let scalar = scalars[index]
+            let v = scalar.value
+            index += 1
+            switch v {
+            case 0x1B:
+                guard index < scalars.count else { continue }
+                let next = scalars[index].value
+                index += 1
+                switch next {
+                case 0x5B: skipCSI()                          // ESC [
+                case 0x5D, 0x50, 0x58, 0x5E, 0x5F: skipString() // ESC ] P X ^ _
+                case 0x20...0x2F:                             // ESC, intermediates, final
+                    while index < scalars.count, (0x20...0x2F).contains(scalars[index].value) { index += 1 }
+                    if index < scalars.count { index += 1 }
+                default: break                                // ESC and one more
+                }
+            case 0x9B: skipCSI()
+            case 0x9D, 0x90, 0x98, 0x9E, 0x9F: skipString()
+            case 0x09, 0x0A, 0x0D, 0x85, 0x2028, 0x2029:
+                out.append(" ")
+            case 0x00...0x1F, 0x7F, 0x80...0x9F:
+                continue
+            default:
+                out.append(scalar)
+            }
+        }
+        return String(out)
     }
 
     /// The tool's answer when the text went in and Return is the user's,

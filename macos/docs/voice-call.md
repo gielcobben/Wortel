@@ -64,10 +64,14 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   state (its OSC 7501 block, how its last turn ended), not the sidebar's
   dot, which showing the session clears. Asked before the wait for the
   terminal, before the text and again before Return, 0.2 s later. An agent
-  whose state can't be read (it doesn't report: none at all, an old
-  version, a reporter's first seconds, one started before Wortel) gets the
-  text and never Return; the voice tells the user it waits for their
-  Return (`VoiceText.typing`, `SessionManager.typing`).
+  that can report and isn't (an old version, a reporter's first seconds,
+  one started before Wortel) gets nothing. One with no reporting at all
+  gets the text only as a bracketed paste (`?2004` on, as Wortel last saw
+  it; a one-key y/n prompt usually turns it off) and never Return; the
+  voice tells the user it waits for their Return (`VoiceText.typing`,
+  `SessionManager.typing`). What is typed is one line with no control
+  character or escape sequence in it (`VoiceText.typeable`), so a newline
+  in it can't press Return.
 - **No Hugging Face token** goes with a model download: Wortel's process
   forgets `HF_TOKEN` and its two other names at launch (`main.swift`),
   which FluidAudio's `HFClient` would send as a Bearer header.

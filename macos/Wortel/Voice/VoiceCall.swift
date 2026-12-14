@@ -2867,14 +2867,18 @@ final class VoiceCall {
     /// left typed and unsent would sit in the input, and the next message
     /// pasted after it would go in as one. Whether the agent waits on the
     /// user is asked three times, before the wait, before the text and
-    /// before Return, and an agent whose state can't be read gets its text
-    /// and no Return (`VoiceText.typing`).
-    private func type(_ message: String, pressReturn: Bool, turn: Int) async -> String {
+    /// before Return: an agent that can report and isn't gets nothing, and
+    /// one with no reporting gets its text, as a bracketed paste only, and
+    /// no Return (`VoiceText.typing`). The text is one line with nothing in
+    /// it that acts as a key (`VoiceText.typeable`).
+    private func type(_ said: String, pressReturn: Bool, turn: Int) async -> String {
         guard let session else { return "The session has closed." }
+        let message = VoiceText.typeable(said).trimmingCharacters(in: .whitespaces)
+        guard !message.isEmpty else { return "Nothing was typed: the message was empty once control characters were taken out." }
         guard session.sleep.agent == nil, session.runningAgent != nil else {
             return "No agent is running in this session, so nothing was sent: typed into the shell it would run as a command. Ask the user to start one there, such as Claude Code, Codex or Pi."
         }
-        if manager.typing(session) == .refuse { return VoiceText.waitsOnTheUser(agent: agentName) }
+        if case .refuse(let why) = manager.typing(session) { return VoiceText.refusal(why, agent: agentName) }
         guard let view = manager.warmSurface(of: session) else { return "The session has no terminal right now." }
         let name = pressReturn ? VoiceBrain.askTool : VoiceBrain.draftTool
         let entry = VoiceText.CallEntry(at: Date(), who: .sent, text: pressReturn ? message : "(typed, not sent) " + message)
@@ -2899,9 +2903,9 @@ final class VoiceCall {
         // Again at the point of no return: a prompt may have come up while
         // the paste waited for the program.
         let typing = manager.typing(session)
-        if typing == .refuse {
+        if case .refuse(let why) = typing {
             rewrite(entry, as: "(not sent: the agent may be waiting on the user) " + message)
-            return VoiceText.waitsOnTheUser(agent: agentName)
+            return VoiceText.refusal(why, agent: agentName)
         }
         let sentAt = Date()
         view.sendText(message, scripted: true)

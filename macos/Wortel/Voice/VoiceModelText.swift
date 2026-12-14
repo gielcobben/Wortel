@@ -1,8 +1,8 @@
 import Foundation
 
 /// The voice call's downloaded models as Settings tells them: their names,
-/// their licences, what a model's row says in each state, and which are
-/// listed under On this Mac. Foundation only, so every line is tested
+/// their licences, what a model's row says in each state under its picker
+/// on the Voice page, and in the list on Speech Models. Foundation only, so every line is tested
 /// (`VoiceModelTextTests`); the rows that draw it are `VoiceModelRow` and
 /// `VoiceRows`, and the downloads themselves are `VoiceModelDownload` and
 /// `VoiceSpeaking`.
@@ -98,6 +98,10 @@ struct VoiceModelRowText: Equatable {
     let controls: [VoiceModelControl]
     /// The note is a failure's reason, in the label colour.
     var isProblem = false
+    /// Its state at a glance, on a tag beside the name in the Speech Models
+    /// list ("In use", "Downloaded", …): read down the names, not row by
+    /// row. Nil under a picker, where the picker says it is chosen.
+    var tag: String? = nil
 }
 
 enum VoiceModelText {
@@ -157,46 +161,103 @@ enum VoiceModelText {
         }
     }
 
-    /// One model as On this Mac shows it, from what it takes on disk.
-    struct Stored: Equatable {
+    /// One model as Settings ▸ Speech Models lists it: where its download
+    /// is, what it takes on disk, and whether a call uses it.
+    struct Listed: Equatable {
         let model: VoiceModel
         let state: VoiceModelState
-        /// Measured on disk, not the download's size.
+        /// Measured on disk, not the download's size: what a stopped
+        /// download left, or the whole model once it is here.
         let bytes: Int64
-        /// Chosen in Hearing or Speaking.
+        /// The whole download, for one not here yet.
+        let downloadBytes: Int64
+        /// Chosen in Voice ▸ Hearing or Speaking.
         let isChosen: Bool
     }
 
-    /// The models On this Mac lists, in `VoiceModel`'s order: every one
-    /// that is ready, chosen or not, and one that is not chosen with files
-    /// left from a download that stopped. A chosen one on its way down, or
-    /// stopped, is told under its picker instead, and one downloading or
-    /// preparing is only ever told there. Empty, the group is absent.
-    static func stored(_ models: [Stored]) -> [Stored] {
-        models.filter { stored in
-            switch stored.state {
-            case .ready: return true
-            case .downloading, .preparing: return false
-            case .notDownloaded, .failed: return !stored.isChosen && stored.bytes > 0
+    /// A model's state at a glance, the word on its tag. In use is a model
+    /// that is here and chosen: one chosen and not here yet is not used by
+    /// any call, so it is Not downloaded, with a line saying it is chosen.
+    enum Standing: Equatable {
+        case inUse
+        case downloaded
+        case notDownloaded
+        case downloading
+        case settingUp
+        case stopped
+
+        var label: String {
+            switch self {
+            case .inUse: "In use"
+            case .downloaded: "Downloaded"
+            case .notDownloaded: "Not downloaded"
+            case .downloading: "Downloading"
+            case .settingUp: "Setting up"
+            case .stopped: "Stopped"
             }
         }
     }
 
-    /// The row On this Mac draws for one it lists.
-    static func storedRow(_ stored: Stored, licenceLink: String) -> VoiceModelRowText {
-        let name = stored.model.name
-        let size = size(stored.bytes)
-        switch stored.state {
-        case .ready:
-            return VoiceModelRowText(title: name,
-                                     note: "\(stored.isChosen ? "In use" : "Not in use"). \(size).\n"
-                                        + stored.model.licence(link: licenceLink),
-                                     controls: [.moveToTrash])
-        case .failed(let why):
-            return VoiceModelRowText(title: name, note: why, controls: stoppedControls(why), isProblem: true)
-        case .notDownloaded, .downloading, .preparing:
-            return VoiceModelRowText(title: name, note: "Partly downloaded. \(size).", controls: [.moveToTrash])
+    static func standing(_ listed: Listed) -> Standing {
+        switch listed.state {
+        case .ready: listed.isChosen ? .inUse : .downloaded
+        case .notDownloaded: .notDownloaded
+        case .downloading: .downloading
+        case .preparing: .settingUp
+        case .failed: .stopped
         }
+    }
+
+    /// What it is for, said first on its line.
+    static func purpose(_ model: VoiceModel) -> String {
+        model == .supertonic ? "For speaking." : "For hearing."
+    }
+
+    /// The row Speech Models draws for a model, in every state: its name
+    /// and its tag, what it is for, then its size, how far, or why it
+    /// stopped, and the buttons that fit. Every model Wortel can download
+    /// is listed, here or not, so the list is where they are managed.
+    static func listRow(_ listed: Listed, licenceLink: String) -> VoiceModelRowText {
+        let model = listed.model
+        let name = model.name
+        let tag = standing(listed).label
+        let purpose = purpose(model)
+        let licence = model.licence(link: licenceLink)
+        switch listed.state {
+        case .ready:
+            return VoiceModelRowText(title: name, note: "\(purpose) \(size(listed.bytes)) on this Mac. " + licence,
+                                     controls: [.moveToTrash], tag: tag)
+        case .notDownloaded:
+            let chosen = listed.isChosen ? " Chosen, and used once it is here." : ""
+            guard listed.bytes > 0 else {
+                return VoiceModelRowText(title: name,
+                                         note: "\(purpose) \(size(listed.downloadBytes)) to download.\(chosen) " + licence,
+                                         controls: [.download], tag: tag)
+            }
+            // What a download that stopped left: Download picks up from
+            // it, and one not chosen can go to the Trash.
+            return VoiceModelRowText(title: name,
+                                     note: "\(purpose) \(size(listed.bytes)) of \(size(listed.downloadBytes)) came down.\(chosen)",
+                                     controls: listed.isChosen ? [.download] : [.moveToTrash, .download], tag: tag)
+        case .downloading(nil):
+            return VoiceModelRowText(title: name, note: "\(purpose) Starting the download.",
+                                     controls: [.spinner, .cancel], tag: tag)
+        case .downloading(let done?):
+            let done = min(max(done, 0), 1)
+            return VoiceModelRowText(title: name,
+                                     note: "\(purpose) \(size(Int64(done * Double(listed.downloadBytes)))) of \(size(listed.downloadBytes)).",
+                                     controls: [.progress(done), .cancel], tag: tag)
+        case .preparing:
+            return VoiceModelRowText(title: name, note: "\(purpose) Setting it up for this Mac.",
+                                     controls: [.spinner], tag: tag)
+        case .failed(let why):
+            return VoiceModelRowText(title: name, note: why, controls: stoppedControls(why), isProblem: true, tag: tag)
+        }
+    }
+
+    /// What the models take on this Mac together, measured.
+    static func total(_ listed: [Listed]) -> Int64 {
+        listed.reduce(0) { $0 + max($1.bytes, 0) }
     }
 
     /// What the picker's line adds while the model it chose isn't here:

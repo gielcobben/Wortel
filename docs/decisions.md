@@ -268,6 +268,35 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
     bar of what the models take. Rendered beside this one for the owner to
     choose (branch `settings-sidebar-bold`).
   How it works: `macos/docs/architecture/settings.md`.
+- **2026-12-14. Settings has nine small pages, as finished as System
+  Settings', with no row added.** The owner, on the calm Voice page and
+  General: "General is very empty", with System Settings' General,
+  Appearance, Displays and Siri as the bar; then: split the pages up, one
+  thing each, and let the sidebar grow and scroll.
+  - **The pages, from what already existed**: General (the commit box,
+    where servers open), Appearance; Sessions (the command, the start
+    folder, moved from General), Agents (the wortel skill's state, the
+    agents found); Voice, Speech Models (macOS 26, with the call); Privacy (usage data, moved
+    from Updates, and the two permissions the sidebar's ⓘ shows), Updates
+    (the version and what is waiting, as Software Update opens), About
+    (version, What's New, shortcuts, privacy policy, source, feedback;
+    the version left the sidebar's foot for it). Each row that goes
+    somewhere does what the popover or the Help menu already does.
+  - **Tiles in the sidebar**, colour for a place, not a state, which
+    DESIGN.md otherwise keeps out; asked for, and one per page from the
+    palette or the Mac's. The sidebar's groups are 12pt apart and it
+    scrolls: no limit on the pages.
+  - **Speech Models is a page of its own**, listing every model a call can
+    download, here or not, with its purpose, size, state and the button
+    that fits; Voice keeps its pickers and links to it. Voice is the
+    longest page, and freeing a gigabyte is another errand from choosing
+    how a call hears. **"In use" is the one loud tag**, white on the
+    accent beside the name; "Not in use" is gone. A checkmark was
+    considered: it reads as "downloaded" beside a list of downloads.
+  - **The card at the top of each page is behind a constant**
+    (`SettingsCards.shown`), not a setting: the owner decides from
+    pictures of every page both ways. With cards the window is 740pt tall
+    (was 600), so every page but Voice fits whole; without, 600.
 
 ## Window, terminal and keys
 

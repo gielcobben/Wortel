@@ -40,13 +40,14 @@ A row that survives gets a dated line in `docs/decisions.md`.
 | Beta updates | `WortelBetaUpdates` in the app's defaults, through `Updater.getsBetaUpdates` and `setGetsBetaUpdates` | `Updater.allowedChannels(for:)`, which Sparkle asks on each check |
 | Share anonymous usage data | `TelemetrySettings.isEnabledByUser`, through `Telemetry.setReporting` | `TelemetrySettings.isEnabled` |
 
-On macOS 26 there is a third section, Voice, holding the voice call
-prototype's settings (`docs/voice-call.md`). It is not held to the rules
-above: the section is for trying the call different ways. Since 2026-12-14
-it ships in betas with the call, as it is (the owner's call: testers know a
-feature may be unfinished). Before the call leaves its prototype, each of
-its rows has to be argued for like any other, and most would go. Its rows
-are in four groups, Hearing, Speaking, Thinking and On this Mac, and are
+On macOS 26 there are two more pages, Voice and Speech Models, holding the
+voice call prototype's settings (`docs/voice-call.md`). They are not held
+to the rules above: they are for trying the call different ways. Since
+2026-12-14 they ship in betas with the call, as they are (the owner's call:
+testers know a feature may be unfinished). Before the call leaves its
+prototype, each of its rows has to be argued for like any other, and most
+would go. Voice's rows are in three groups, Hearing, Speaking and Thinking,
+with a row at the foot to Speech Models and what the models take; they are
 defaults: a session's language is chosen on the call's card and kept in the
 app's defaults by session id, never in the session file
 (`docs/decisions.md` at the root, 2026-12-12).
@@ -68,14 +69,26 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
   adds what a call uses meanwhile ("Until it is here, calls hear with
   speech recognition", or dictation, whichever of Apple's hears the default
   language, as `VoiceRecognition.choose` picks). Once it is ready the row
-  goes, and the model is under On this Mac.
-- **On this Mac** lists every model that is ready, In use (chosen in
-  Hearing or Speaking) or Not in use, with what it takes on disk, measured
+  goes, and the model is managed on Speech Models.
+- **Speech Models is a page of its own** (`VoiceModelsRows`, since
+  2026-12-14): every model a call can download, here or not, in one list,
+  each with a tile for what it is for (an ear for hearing, a waveform for
+  speaking), its name, its state on a tag beside the name, a grey line
+  ("For hearing." then its size on disk, what it takes to download, or how
+  far, then the licence) and the button that fits: Download, Cancel, Try
+  Again, Move to Trash. The tags are In use (white on the accent, the one
+  loud one), Downloaded, Not downloaded, Downloading, Setting up and
+  Stopped (red on a wash of it). The total on this Mac, measured
   (`VoiceModelStorage`, off main, when the page is shown and when a state
-  changes), its licence and Move to Trash; every size in whole megabytes; and one not chosen with files
-  left by a download that stopped ("Partly downloaded"). Absent when it
-  would be empty. Before it, a model downloaded and then chosen away from
-  was on disk with no row anywhere.
+  changes), is beside the list's name; every size in whole megabytes. Its
+  footnote says Apple's recognisers and voices come with macOS and Smart
+  Turn with Wortel, which is why none of them is listed. A page and not
+  the foot of Voice: Voice is the longest page, and freeing a gigabyte is
+  a different errand from choosing how a call hears. The list replaced On
+  this Mac, which showed only the models that were here, and before that a
+  model downloaded and then chosen away from was on disk with no row
+  anywhere. Until 2026-12-14 the grey line began "In use." or "Not in
+  use." on every row, and which one was in use had to be read row by row.
 - **Move to Trash** puts the model's folder in the Trash
   (`FileManager.trashItem`; `VoiceModelDownload.remove`,
   `VoiceSpeaking.remove`), never deletes it. Trashing the one in use leaves
@@ -84,16 +97,16 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
   Trash is the undo. A Trash that is refused says so and offers only the
   Trash again.
 
-| State | Under its picker | On this Mac |
+| State | Under its picker | On Speech Models (after "For hearing." or "For speaking.") |
 | --- | --- | --- |
-| Not downloaded | "621 MB to download." and the licence; Download | absent, or "Partly downloaded. 211 MB."; Move to Trash, when not chosen and files are left |
-| Starting | "Starting the download."; spinner, Cancel | absent |
-| Downloading | "211 MB of 621 MB."; bar, Cancel | absent |
-| Preparing | "Setting it up for this Mac."; spinner | absent |
-| Ready | absent | "In use. 621 MB." or "Not in use. 621 MB.", and the licence; Move to Trash |
-| Stopped | the reason in the label colour; Move to Trash, Try Again | the same, when not chosen |
+| Not downloaded | "621 MB to download." and the licence; Download | Not downloaded: "621 MB to download.", "Chosen, and used once it is here." when chosen; Download. With files left by a stopped download: "211 MB of 621 MB came down."; Move to Trash too, when not chosen |
+| Starting | "Starting the download."; spinner, Cancel | Downloading: the same |
+| Downloading | "211 MB of 621 MB."; bar, Cancel | Downloading: the same |
+| Preparing | "Setting it up for this Mac."; spinner | Setting up: the same |
+| Ready | absent | In use or Downloaded: "621 MB on this Mac." and the licence; Move to Trash |
+| Stopped | the reason in the label colour; Move to Trash, Try Again | Stopped: the same |
 
-The last three are the Updates section, and are absent on a build where they can do
+The last three are on Updates and Privacy, and are absent on a build where they can do
 nothing (a development build has no updater and never reports): absent, not
 greyed. Beta updates shows on every build that updates, so anyone can join
 the betas from Settings (since 2026-11-29; before, only a beta build or a Mac
@@ -342,30 +355,40 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   everything (`BackdropController`), a sidebar on it, and the section in
   front on an opaque page beside it (`ChromePaneController`), with a 1pt
   hairline between them through the titlebar rows, as the main window's
-  dividers run. Four sections, **General** (what a new session starts and
-  where, the commit box, where servers open), **Appearance** (light or dark
-  with the sidebar's rows), **Voice** (Debug on macOS 26) and **Updates**
-  (automatic updates, betas, usage data): `SettingsSection`, which says
-  which a build shows and is tested.
+  dividers run. Nine pages since 2026-12-14, each about one thing, in four
+  groups: **General** (the commit box, where servers open) and
+  **Appearance** (light or dark, the sidebar's rows); **Sessions** (what a
+  new session starts and where) and **Agents** (the wortel skill, the
+  agents found on this Mac); **Voice** and **Speech Models** (macOS 26
+  and later, with the call); **Privacy** (usage data, the two permissions), **Updates**
+  (the version, automatic updates, betas) and **About**:
+  `SettingsSection`, which says which a build shows, in which group, and
+  is tested. Before, there were four: General held what is now Sessions
+  and General, Updates held the usage data, and the models were On this
+  Mac at Voice's foot.
 - **The sidebar is drawn to the main sidebar's numbers**
-  (`SettingsSidebar`): 34pt rows 8pt under the titlebar row, a glyph at
-  14pt centred 27pt in and the name at 44pt, as the top rows (New, Open,
-  Search, Settings) have them, and the session list's pill, 8pt in from
+  (`SettingsSidebar`): 34pt rows 8pt under the titlebar row, the page's
+  tile (20pt, its colour, its glyph in white: `SettingsTile`; About's is
+  the app's icon) centred 27pt in and the name at 44pt, as the top rows (New, Open, Search, Settings)
+  have their glyphs and names, and the session list's pill, 8pt in from
   each side, at 8% selected and 4% under the pointer. A section is chosen
   on the press. 200pt wide, the hairline included. Like the main sidebar it
   never takes the keyboard, so it has no focus ring; the up and down arrows
   move through it from anywhere in the window but a text field
-  (`SettingsWindow.keyDown`). At its foot, in the section headers' grey,
-  the version ("Wortel 2026.50.2"), left out on a development build.
+  (`SettingsWindow.keyDown`). The groups have 12pt between them, as
+  System Settings spaces its own, and the list scrolls when the window is
+  shorter than it: no limit on how many pages it holds. The version was at
+  its foot until About became a page (2026-12-14), and is there now.
 - **The page's titlebar row names the section in front**, 13pt semibold,
   starting where the rows' names start (28pt in), as System Settings names
   its pane. The window's title is the section too, which the Window menu
   and VoiceOver read.
-- **One size, 720 by 600pt**: the 520pt page and the sidebar. General
-  (about 290pt of rows), Appearance (about 470pt) and Updates fit whole; the
-  Voice page scrolls, and each section opens at its top. 600pt leaves
-  room on a 13-inch MacBook's default screen (900pt tall, 956pt on the Air,
-  less the menu bar and the Dock). Until 2026-12-13 the window was 520pt
+- **One size, 720 by 740pt with the pages' cards, 600pt without**: the
+  520pt page and the sidebar. Every page but Voice fits whole, Appearance
+  the tallest (about 700pt with its card, 535pt without), so its picture is
+  never dragged in at a scrolling edge; Voice scrolls, and each page opens
+  at its top. 740pt still leaves room on a 13-inch MacBook's default
+  screen (900pt tall, 956pt on the Air, less the menu bar and the Dock). Until 2026-12-13 the window was 520pt
   wide and as tall as its tab, growing and shrinking on the app's motion
   curve between tabs; a window that changes height under a sidebar that
   stays put reads as broken, so the page scrolls instead.
@@ -377,9 +400,11 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   call card's Voice Settings… opens it on Voice (`show(tab:)`). Its place
   on screen is saved under `settings.window`; the tabs' old frame, saved
   under `settings`, is not read, so its size can't come back.
-- **Pictures of it** (`SettingsSnapshots`, Debug only): every section in
-  light and dark, a release's set of sections, the Voice page at its top
-  and its foot in three states, and a model's row in each state, drawn
+- **Pictures of it** (`SettingsSnapshots`, Debug only): every page in
+  light and dark, with its card and without, as a window and whole, a
+  release's set of pages, Voice and Speech Models in three states, the
+  sidebar in a short window at its top and scrolled to its foot, and a
+  model's row in each state, drawn
   offscreen at 2x on the glass's fixed colour. It stages the call's
   choices in the app's defaults, so it runs only in a copy with a bundle id
   of its own (the `test-copy` skill), and refuses otherwise:
@@ -392,6 +417,41 @@ down, is in `../../../docs/decisions.md` (2026-12-05).
   toolbar, which is what the guidelines say for five rows and read as a
   dialog. The owner chose the app's own tabs after using all three, and the
   sidebar replaced those tabs on 2026-12-13 (`docs/decisions.md`).
+- **The pages are as finished as System Settings', without a row more**
+  (2026-12-14, the owner's ask: "General is very empty"). The parts are in
+  `SettingsParts.swift`. Groups have a name and may have a footnote. Each
+  page can open on a card (`SettingsHeader`): its tile large, its name, one
+  sentence saying what it is for. Whether it does is one constant in the
+  code, `SettingsCards.shown`, not a setting: the owner is deciding from
+  pictures of both, and the window's height follows it. Voice's card has a
+  Beta tag and what a call hears, speaks and thinks with now; the footnote
+  on where the words go ("Speech is recognised on your Mac. What you say
+  and what the call reads from the agent go to Claude through your own
+  Claude Code.", with wortel.sh/privacy) is under the card, or under
+  Thinking without one. About's card is the app's icon, name and version;
+  without one, that is its first row. What filled the pages is what the
+  app already knew and did, shown, with nothing new to set:
+  - **Agents**: the wortel skill, Installed (or for which agent) as
+    `AgentSkill.isInstalled` reads it, read when the page is shown, with
+    Install only while the popover would offer it (`AgentSkill.isOffered`),
+    and that is the popover's own action; then the agents found on this
+    Mac (`AgentDiscovery`, the list the command's menu offers).
+  - **Privacy**: the usage-data switch, where a build sends any, then
+    Notifications and Full Disk Access, On or Off as the sidebar's ⓘ reads
+    them (`Permissions`; nothing while unknown), each a row that does what
+    the popover's button does (`fixNotifications`, `fixFullDiskAccess`).
+  - **About**: What's New (wortel.sh/updates), Keyboard Shortcuts and Send
+    Feedback (the Help menu's own actions, sent up the responder chain),
+    Privacy Policy (wortel.sh/privacy) and Source Code (the repository,
+    GPL 3.0 or later, as the site says).
+  Updates opens on the version and what is waiting, as Software Update
+  does: Restart to Update while one is (`Updater.readyVersion`), else
+  Check for Updates… while Sparkle can check, and how new versions come.
+  Considered and left out: a "Wortel is up to date" line (the updater
+  doesn't know when it last looked without a new read of Sparkle's), the
+  licence's text from the bundle (TextEdit could save over a signed app's
+  file), and anything about the `wortel` command besides the skill (it is
+  on the PATH in every session, always).
 - **The page** (`SettingsPage` in `SettingsView.swift`) is the app's type and
   numbers: 13pt names, 12pt grey lines, small switches, and a 28pt field
   with 8pt corners, with the rows that belong together in a box

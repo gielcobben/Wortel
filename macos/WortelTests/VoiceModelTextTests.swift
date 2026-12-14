@@ -1,8 +1,8 @@
 #if DEBUG
 import XCTest
 
-/// What a downloaded model's row says in Settings ▸ Voice, and which models
-/// On this Mac lists. Its first version named only the licence's owner
+/// What a downloaded model's row says in Settings ▸ Voice, under its picker,
+/// and in the list on Settings ▸ Speech Models. Its first version named only the licence's owner
 /// ("Downloaded", then NVIDIA's licence), and a model chosen away from was
 /// on disk with no row anywhere: both are lines, not crashes.
 final class VoiceModelTextTests: XCTestCase {
@@ -21,9 +21,10 @@ final class VoiceModelTextTests: XCTestCase {
                 XCTAssertEqual(chosen(state, model)?.title, model.name)
             }
             for state in states + [.ready] {
-                let row = VoiceModelText.storedRow(.init(model: model, state: state, bytes: 1_000, isChosen: false),
-                                                   licenceLink: link)
+                let row = VoiceModelText.listRow(.init(model: model, state: state, bytes: 1_000, downloadBytes: bytes,
+                                                       isChosen: false), licenceLink: link)
                 XCTAssertEqual(row.title, model.name)
+                XCTAssertNotNil(row.tag)
             }
         }
         XCTAssertEqual(VoiceModel.supertonic.name, "Supertonic 3")
@@ -61,8 +62,8 @@ final class VoiceModelTextTests: XCTestCase {
 
     func testATrashThatWasRefusedOffersOnlyTheTrashAgain() {
         XCTAssertEqual(chosen(.failed(VoiceModelText.trashRefused))?.controls, [.moveToTrash])
-        let row = VoiceModelText.storedRow(.init(model: .parakeet, state: .failed(VoiceModelText.trashRefused),
-                                                 bytes: 480, isChosen: false), licenceLink: link)
+        let row = VoiceModelText.listRow(.init(model: .parakeet, state: .failed(VoiceModelText.trashRefused),
+                                               bytes: 480, downloadBytes: bytes, isChosen: false), licenceLink: link)
         XCTAssertEqual(row.controls, [.moveToTrash])
         XCTAssertEqual(chosen(.failed(VoiceModelText.connection))?.controls, [.moveToTrash, .tryAgain])
     }
@@ -77,45 +78,59 @@ final class VoiceModelTextTests: XCTestCase {
         XCTAssertNil(VoiceModelControl.spinner.title)
     }
 
-    func testOnThisMacListsWhatIsReadyChosenOrNot() {
-        let listed = VoiceModelText.stored([
-            .init(model: .nemotron, state: .ready, bytes: 600, isChosen: false),
-            .init(model: .parakeet, state: .notDownloaded, bytes: 0, isChosen: true),
-            .init(model: .supertonic, state: .ready, bytes: 200, isChosen: true),
-        ])
-        XCTAssertEqual(listed.map(\.model), [.nemotron, .supertonic])
+    private func listed(_ state: VoiceModelState, model: VoiceModel = .nemotron, bytes onDisk: Int64 = 0,
+                        chosen: Bool = false) -> VoiceModelText.Listed {
+        .init(model: model, state: state, bytes: onDisk, downloadBytes: bytes, isChosen: chosen)
     }
 
-    func testOnThisMacListsWhatAStoppedDownloadLeftOnlyWhenNotChosen() {
-        let left = VoiceModelText.stored([
-            .init(model: .nemotron, state: .notDownloaded, bytes: 210, isChosen: false),
-            .init(model: .parakeet, state: .notDownloaded, bytes: 210, isChosen: true),
-            .init(model: .supertonic, state: .failed("Why."), bytes: 100, isChosen: false),
-        ])
-        XCTAssertEqual(left.map(\.model), [.nemotron, .supertonic])
+    func testEveryStateHasItsWordAtAGlance() {
+        XCTAssertEqual(VoiceModelText.standing(listed(.ready, chosen: true)), .inUse)
+        XCTAssertEqual(VoiceModelText.standing(listed(.ready, chosen: false)), .downloaded)
+        XCTAssertEqual(VoiceModelText.standing(listed(.notDownloaded, chosen: true)), .notDownloaded)
+        XCTAssertEqual(VoiceModelText.standing(listed(.downloading(0.4))), .downloading)
+        XCTAssertEqual(VoiceModelText.standing(listed(.preparing)), .settingUp)
+        XCTAssertEqual(VoiceModelText.standing(listed(.failed("Why."))), .stopped)
+        XCTAssertEqual(VoiceModelText.Standing.inUse.label, "In use")
+        XCTAssertEqual(VoiceModelText.Standing.downloaded.label, "Downloaded")
+        XCTAssertEqual(VoiceModelText.Standing.notDownloaded.label, "Not downloaded")
     }
 
-    func testOnThisMacLeavesOutADownloadUnderWay() {
-        let none = VoiceModelText.stored([
-            .init(model: .nemotron, state: .downloading(0.2), bytes: 120, isChosen: false),
-            .init(model: .parakeet, state: .preparing, bytes: 480, isChosen: true),
-            .init(model: .supertonic, state: .notDownloaded, bytes: 0, isChosen: false),
-        ])
-        XCTAssertTrue(none.isEmpty)
-    }
-
-    func testAStoredRowSaysWhetherItIsInUseAndWhatItTakes() {
-        let inUse = VoiceModelText.storedRow(.init(model: .nemotron, state: .ready, bytes: 620_900_000, isChosen: true),
-                                             licenceLink: link)
-        XCTAssertEqual(inUse.note, "In use. 621 MB.\nNVIDIA\u{2019}s [licence](\(link)) allows any use.")
+    func testAModelHereSaysWhatItIsForAndWhatItTakes() {
+        let inUse = VoiceModelText.listRow(listed(.ready, bytes: 620_900_000, chosen: true), licenceLink: link)
+        XCTAssertEqual(inUse.note, "For hearing. 621 MB on this Mac. NVIDIA\u{2019}s [licence](\(link)) allows any use.")
+        XCTAssertEqual(inUse.tag, "In use")
         XCTAssertEqual(inUse.controls, [.moveToTrash])
-        let spare = VoiceModelText.storedRow(.init(model: .nemotron, state: .ready, bytes: 620_900_000, isChosen: false),
-                                             licenceLink: link)
-        XCTAssertTrue(spare.note.hasPrefix("Not in use. 621 MB.\n"))
-        let partial = VoiceModelText.storedRow(.init(model: .parakeet, state: .notDownloaded, bytes: 210_000_000,
-                                                     isChosen: false), licenceLink: link)
-        XCTAssertEqual(partial.note, "Partly downloaded. 210 MB.")
-        XCTAssertEqual(partial.controls, [.moveToTrash])
+        let spare = VoiceModelText.listRow(listed(.ready, model: .supertonic, bytes: 219_000_000), licenceLink: link)
+        XCTAssertTrue(spare.note.hasPrefix("For speaking. 219 MB on this Mac. "))
+        XCTAssertEqual(spare.tag, "Downloaded")
+    }
+
+    func testAModelNotHereOffersItsDownloadAndSaysWhenItIsChosen() {
+        let row = VoiceModelText.listRow(listed(.notDownloaded), licenceLink: link)
+        XCTAssertEqual(row.note, "For hearing. 621 MB to download. NVIDIA\u{2019}s [licence](\(link)) allows any use.")
+        XCTAssertEqual(row.controls, [.download])
+        let chosen = VoiceModelText.listRow(listed(.notDownloaded, chosen: true), licenceLink: link)
+        XCTAssertTrue(chosen.note.contains("Chosen, and used once it is here."))
+    }
+
+    func testWhatAStoppedDownloadLeftCanGoToTheTrashWhenNotChosen() {
+        let left = VoiceModelText.listRow(listed(.notDownloaded, bytes: 210_000_000), licenceLink: link)
+        XCTAssertEqual(left.note, "For hearing. 210 MB of 621 MB came down.")
+        XCTAssertEqual(left.controls, [.moveToTrash, .download])
+        let chosen = VoiceModelText.listRow(listed(.notDownloaded, bytes: 210_000_000, chosen: true), licenceLink: link)
+        XCTAssertEqual(chosen.controls, [.download])
+    }
+
+    func testADownloadInTheListHasItsBarAndCancel() {
+        let half = VoiceModelText.listRow(listed(.downloading(0.5)), licenceLink: link)
+        XCTAssertEqual(half.note, "For hearing. 310 MB of 621 MB.")
+        XCTAssertEqual(half.controls, [.progress(0.5), .cancel])
+        XCTAssertEqual(VoiceModelText.listRow(listed(.preparing), licenceLink: link).controls, [.spinner])
+    }
+
+    func testTheTotalIsWhatIsOnDisk() {
+        XCTAssertEqual(VoiceModelText.total([listed(.ready, bytes: 600), listed(.notDownloaded, model: .parakeet, bytes: 0),
+                                             listed(.notDownloaded, model: .supertonic, bytes: 200)]), 800)
     }
 
     func testSizesAreWholeMegabytes() {
@@ -144,9 +159,13 @@ final class VoiceModelTextTests: XCTestCase {
             for state: VoiceModelState in [.notDownloaded, .downloading(nil), .downloading(0.3), .preparing] {
                 lines.append(chosen(state, model)?.note ?? "")
             }
-            for state: VoiceModelState in [.ready, .notDownloaded] {
-                lines.append(VoiceModelText.storedRow(.init(model: model, state: state, bytes: 1_000_000, isChosen: true),
-                                                      licenceLink: link).note)
+            for state: VoiceModelState in [.ready, .notDownloaded, .downloading(0.3), .preparing] {
+                for onDisk: Int64 in [0, 1_000_000] {
+                    let row = VoiceModelText.listRow(.init(model: model, state: state, bytes: onDisk, downloadBytes: bytes,
+                                                           isChosen: true), licenceLink: link)
+                    lines.append(row.note)
+                    lines.append(row.tag ?? "")
+                }
             }
         }
         for line in lines {

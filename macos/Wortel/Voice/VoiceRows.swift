@@ -39,6 +39,8 @@ struct VoiceRows: View {
     /// language menu offers the Mac's own language meanwhile.
     @State private var supported: [VoiceRecogniserKind: [String]] = [:]
     @State private var installed: [VoiceRecogniserKind: Set<String>] = [:]
+    /// Speech Models in front: the row at the page's foot.
+    var openModels: () -> Void = {}
 
     var body: some View {
         Group { rows }
@@ -53,11 +55,21 @@ struct VoiceRows: View {
         var parts = [kind.rawValue, speaking.chosenEngine]
         if let chosen = VoiceModel.of(kind), chosenRow(chosen) != nil { parts.append("under-\(chosen.rawValue)") }
         if usesSupertonic, chosenRow(.supertonic) != nil { parts.append("under-supertonic") }
-        parts += stored.map { "stored-\($0.model.rawValue)" }
         return parts
     }
 
     @ViewBuilder private var rows: some View {
+        // What the page is for, and what a call uses now, before any row is
+        // read; then where the words go. The call ships in a beta first.
+        if SettingsCards.shown {
+            VStack(alignment: .leading, spacing: 6) {
+                SettingsHeader(section: .voice, sentence: SettingsSection.voice.sentence(), tag: "Beta") {
+                    VoiceCallSummary(parts: summary)
+                        .padding(.top, 16)
+                }
+                Footnote(text: Self.whereWordsGo, link: ("wortel.sh/privacy", SettingsLinks.privacy))
+            }
+        }
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle(text: "Hearing")
             SettingsBox {
@@ -127,22 +139,18 @@ struct VoiceRows: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12)
                 .padding(.top, 2)
-        }
-        // What the downloads take, and the way to give it back. Absent
-        // while nothing is here.
-        if !stored.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                // Apart from the note above it, which is about the defaults.
-                SectionTitle(text: "On this Mac")
-                    .padding(.top, 8)
-                SettingsBox {
-                    ForEach(Array(stored.enumerated()), id: \.element.model) { index, entry in
-                        if index > 0 { Hairline() }
-                        VoiceModelRow(model: entry.model,
-                                      text: VoiceModelText.storedRow(entry, licenceLink: entry.model.licenceLink))
-                    }
-                }
+            // Without the card, where the words go is said here, under
+            // Thinking, which is where they go.
+            if !SettingsCards.shown {
+                Footnote(text: Self.whereWordsGo, link: ("wortel.sh/privacy", SettingsLinks.privacy))
             }
+        }
+        // The downloads are managed on a page of their own; the pickers
+        // above choose among them.
+        SettingsGroup(title: "Downloads") {
+            LinkRow(symbol: SettingsSection.models.symbol, colour: SettingsSection.models.tint,
+                    title: SettingsSection.models.title, note: "Every model a call can download, and what each takes.",
+                    value: totalOnMac.map { "\(VoiceModelText.size($0)) on this Mac" }) { openModels() }
         }
         Color.clear
             .frame(height: 0)
@@ -159,6 +167,35 @@ struct VoiceRows: View {
             .onChange(of: VoiceModel.allCases.map(\.state.phase)) { storage.measure() }
     }
 
+    // MARK: The card
+
+    /// Which recogniser a call hears with now: the chosen one once it is
+    /// here, else the one of Apple's that hears the language, as a call
+    /// chooses (`VoiceRecognition.choose`).
+    private var hearsWith: VoiceRecogniserKind {
+        guard let chosen = VoiceModel.of(kind), chosen.state != .ready else { return kind }
+        let apple: [VoiceRecogniserKind] = [.speech, .dictation]
+        let index = VoiceText.recogniser(for: locale.isEmpty ? Locale.current.identifier : locale, preferred: 0,
+                                         supported: apple.map { supported[$0] ?? [] })
+        return apple.indices.contains(index) ? apple[index] : .speech
+    }
+
+    /// What a call hears, speaks and thinks with now, and, while a model
+    /// chosen isn't here, what it waits for.
+    private var summary: [VoiceCallSummary.Part] {
+        let supertonicHere = usesSupertonic && VoiceModel.supertonic.state == .ready
+        let voice = supertonicHere ? "Supertonic 3"
+            : voiceValue == "Best installed" ? "Apple\u{2019}s voice" : voiceValue.components(separatedBy: ",")[0]
+        let heard = hearsWith
+        return [
+            .init(does: "Hears with", what: heard.name,
+                  until: heard != kind ? "Until \(kind.name) is here" : nil),
+            .init(does: "Speaks with", what: voice,
+                  until: usesSupertonic && !supertonicHere ? "Until Supertonic 3 is here" : nil),
+            .init(does: "Thinks with", what: modelValue, until: nil),
+        ]
+    }
+
     // MARK: Downloads
 
     /// The row under a picker for the model it chose, while it isn't here.
@@ -167,16 +204,15 @@ struct VoiceRows: View {
                                  licenceLink: model.licenceLink)
     }
 
-    /// The models On this Mac lists.
-    private var stored: [VoiceModelText.Stored] {
-        VoiceModelText.stored(VoiceModel.allCases.map { model in
-            let chosen = model == .supertonic ? usesSupertonic : model.recogniser == kind
-            // Before the first measure, one that is ready is said at its
-            // download's size rather than as nothing.
-            let bytes = storage.bytes[model] ?? (model.state == .ready ? model.downloadBytes : 0)
-            return VoiceModelText.Stored(model: model, state: model.state, bytes: bytes, isChosen: chosen)
-        })
+    /// What the downloaded models take on this Mac, once measured and when
+    /// there is any.
+    private var totalOnMac: Int64? {
+        let total = storage.bytes.values.reduce(0) { $0 + max($1, 0) }
+        return total > 0 ? total : nil
     }
+
+    /// Where the words of a call go, said once on the page.
+    static let whereWordsGo = "Speech is recognised on your Mac. What you say and what the call reads from the agent go to Claude through your own Claude Code."
 
     /// The recogniser's line, and while its model isn't here, what a call
     /// hears with instead: the first of Apple's two that hears the default
@@ -378,6 +414,68 @@ struct VoiceRows: View {
     }
 }
 
+/// Settings ▸ Speech Models: every model a call can download, here or not,
+/// in one list: what each is for, its state on a tag beside its name (In
+/// use unmistakable: white on the accent), its size or how far, and the
+/// button that fits. The total on this Mac beside the list's name.
+///
+/// A page of its own rather than the foot of Voice: the Voice page is
+/// already the longest, and choosing how a call hears and speaks is a
+/// different errand from freeing a gigabyte. The pickers on Voice keep
+/// their place and their download row while a chosen model is not here;
+/// this is where all of them are seen and managed together.
+@available(macOS 26.0, *)
+struct VoiceModelsRows: View {
+    @AppStorage(VoiceSettings.Key.recogniser) private var recogniser = VoiceRecogniserKind.speech.rawValue
+    private var speaking: VoiceSpeaking { .shared }
+    private var storage: VoiceModelStorage { .shared }
+
+    private var kind: VoiceRecogniserKind { VoiceRecogniserKind(rawValue: recogniser) ?? .speech }
+
+    private var listed: [VoiceModelText.Listed] {
+        VoiceModel.allCases.map { model in
+            let chosen = model == .supertonic ? speaking.chosenEngine == VoiceSpeaking.supertonic
+                : model.recogniser == kind
+            // Before the first measure, one that is ready is said at its
+            // download's size rather than as nothing.
+            let bytes = storage.bytes[model] ?? (model.state == .ready ? model.downloadBytes : 0)
+            return VoiceModelText.Listed(model: model, state: model.state, bytes: bytes,
+                                         downloadBytes: model.downloadBytes, isChosen: chosen)
+        }
+    }
+
+    var body: some View {
+        let listed = self.listed
+        let total = VoiceModelText.total(listed)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionTitle(text: "Models")
+                Spacer(minLength: 8)
+                Text(total > 0 ? "\(VoiceModelText.size(total)) on this Mac" : "Nothing on this Mac yet")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .padding(.trailing, 12)
+            }
+            SettingsBox {
+                ForEach(Array(listed.enumerated()), id: \.element.model) { index, entry in
+                    if index > 0 { Hairline(leading: 30) }
+                    VoiceModelRow(model: entry.model,
+                                  text: VoiceModelText.listRow(entry, licenceLink: entry.model.licenceLink),
+                                  tile: true)
+                }
+            }
+            Footnote(text: "Apple\u{2019}s speech recognition, dictation and voices come with macOS, and Smart Turn, which hears when you have finished, comes with Wortel. Choose which a call uses on the Voice page.")
+        }
+        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: Motion.opening), value: listed.map(\.state.phase))
+        Color.clear
+            .frame(height: 0)
+            .task { storage.measure() }
+            // A model that came down, stopped or went to the Trash takes
+            // something else on disk now.
+            .onChange(of: VoiceModel.allCases.map(\.state.phase)) { storage.measure() }
+    }
+}
+
 /// A model the call downloads, by its name: under the picker that chose
 /// it while it isn't here, and under On this Mac once it is (or while what
 /// came down of it is left). What it says in each state is
@@ -389,13 +487,24 @@ struct VoiceRows: View {
 struct VoiceModelRow: View {
     let model: VoiceModel
     let text: VoiceModelRowText
+    /// A tile before the name, saying what it is for: an ear for hearing,
+    /// a waveform for speaking. In the Speech Models list.
+    var tile = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
+            if tile {
+                SettingsTile(symbol: model == .supertonic ? "waveform" : "ear.fill",
+                             colour: SettingsSection.voice.tint)
+                    .padding(.trailing, -2)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text(text.title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color(nsColor: .labelColor))
+                HStack(spacing: 6) {
+                    Text(text.title)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .labelColor))
+                    if let tag = text.tag { StateTag(text: tag) }
+                }
                 Text((try? AttributedString(markdown: text.note,
                                             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
                      ?? AttributedString(text.note))
@@ -418,7 +527,7 @@ struct VoiceModelRow: View {
         }
         .padding(.vertical, SettingRow.padding)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(text.title)
+        .accessibilityLabel(text.tag.map { "\(text.title), \($0.lowercased())" } ?? text.title)
     }
 
     private var hasBar: Bool {
@@ -443,6 +552,75 @@ struct VoiceModelRow: View {
             RowButton(title: "Try Again", spoken: "Try downloading \(model.name) again") { model.download() }
         case .moveToTrash:
             RowButton(title: "Move to Trash", spoken: "Move \(model.name) to the Trash") { model.moveToTrash() }
+        }
+    }
+}
+
+/// A model's state beside its name in the Speech Models list. In use is
+/// the one to find at a glance, so it is the loud one: white on the accent,
+/// the accent because it marks the chosen one, as the ring on Appearance's
+/// picture does. Stopped is in the failed red on a wash of it; the rest
+/// are quiet, grey on the label colour at 7%.
+@available(macOS 26.0, *)
+private struct StateTag: View {
+    let text: String
+
+    private var isInUse: Bool { text == VoiceModelText.Standing.inUse.label }
+    private var isStopped: Bool { text == VoiceModelText.Standing.stopped.label }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: isInUse ? .semibold : .medium))
+            .foregroundStyle(isInUse ? Color.white
+                             : isStopped ? Color(nsColor: .systemRed) : Color(nsColor: .secondaryLabelColor))
+            .padding(.horizontal, 6)
+            .frame(height: 16)
+            .background(Capsule().fill(isInUse ? Color.accentColor
+                                       : isStopped ? Color(nsColor: .systemRed).opacity(0.12)
+                                       : Color(nsColor: .labelColor).opacity(0.07)))
+            .fixedSize()
+    }
+}
+
+/// The Voice card's summary, in its calm form: three columns under the
+/// sentence, each what it does in grey over the one a call uses now, and
+/// while a chosen model is on its way, what it waits for.
+@available(macOS 26.0, *)
+struct VoiceCallSummary: View {
+    struct Part {
+        let does: String
+        let what: String
+        let until: String?
+    }
+
+    let parts: [Part]
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Hairline()
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                    VStack(spacing: 2) {
+                        Text(part.does)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        Text(part.what)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color(nsColor: .labelColor))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        if let until = part.until {
+                            Text(until)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                                .lineLimit(1)
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .combine)
+                }
+            }
         }
     }
 }

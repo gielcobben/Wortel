@@ -260,6 +260,9 @@ the app.
   headings 32, 24, 20, 16, 14, 13.6 semibold, inline code at 85%.
 - **Weight is used sparingly.** Bold marks the tool an agent called and the
   scope before the colon in a commit subject. Little else.
+- **Settings' cards** have the section's name in 17pt semibold, the only
+  other large type: the title of a page that holds a dozen rows, as System
+  Settings heads its panes.
 - **The welcome's heading is the one large type in the app**, and it is the
   site's: 28pt regular, two tones on two lines (the claim in ink, its other
   half in grey), with a 15pt paragraph under it. Only the welcome uses it
@@ -541,15 +544,44 @@ dimmed, as it never was: the cursor says where you are.
   is for a decision that stops the window: a new worktree, cleaning up.
 - **A menu for commands.** Every command is in the menu bar; that is what ⌘P
   lists. The Session menu comes before Edit. There is no File menu.
-- **Settings is one of Wortel's own windows.** One size, 720 by 600pt,
-  not resizable or minimisable: a sidebar of its sections on the glass
-  (General, Appearance, Voice in a Debug build, Updates), drawn to the
-  main sidebar's numbers (34pt rows, the glyph at 14pt centred 27pt in, the
-  name at 44pt, the session list's pill at 8% and 4%), with the version at
-  its foot in the section headers' grey; a 1pt hairline through the
+- **Settings is one of Wortel's own windows.** One size, 720 by 740pt
+  (600pt if the pages' cards go: `SettingsCards.shown`, a constant),
+  not resizable or minimisable: a sidebar of its pages on the glass
+  (General, Appearance; Sessions, Agents; Voice, Speech Models on macOS
+  26; Privacy, Updates, About), drawn to the main sidebar's numbers
+  (34pt rows, the page's tile centred 27pt in, the name at 44pt, the
+  session list's pill at 8% and 4%), its groups 12pt apart, scrolling when
+  the window is shorter than the list; a 1pt hairline through the
   titlebar rows; and the section in front on a page that scrolls when it is
   taller, under a titlebar row naming it in 13pt semibold where the rows'
   names start. Switching section is instant, and a section opens at its top.
+  **Each section has a tile**, as System Settings gives each pane one: a
+  20pt rounded square (corners a quarter of the side, a hairline round it)
+  in the section's colour with its glyph in white. The one place colour
+  stands for a place rather than a state, asked for by the owner
+  (2026-12-14), and kept to the palette and the Mac's: General and Updates
+  the Mac's grey, Appearance near-black (white 16%, 30% in dark), Sessions
+  `systemMint`, Agents `systemOrange`, Voice and Speech Models
+  `systemGreen` (a call), Privacy `systemBlue`; About's tile is the app's
+  icon. **Each page opens on a card** (`SettingsHeader`): the
+  tile at 56pt in the middle, the section's name in 17pt semibold (the one
+  large type outside the welcome), one 13pt grey sentence saying what the
+  page is for, on the boxes' band with their 10pt corners; Voice's tile
+  wears a "BETA" capsule on its corner (white on the accent) and the card
+  ends in what a call hears, speaks and thinks with. **Groups** have a 13pt
+  semibold name over the box and may have a 12pt grey footnote under it,
+  20pt between groups. **A row that goes somewhere** (a pane of System
+  Settings, a web page, Mail) is drawn as System Settings' rows with a
+  chevron are (`LinkRow`): a 20pt tile, the name and its grey line, the
+  value in grey, then a chevron, or an arrow out for what leaves the app;
+  the whole row is the button, and the hairlines under such rows start at
+  the name. Permissions' tiles are the Mac's own colours for those panes
+  (Notifications red, Full Disk Access blue); About's are grey.
+  **Speech Models' tags** sit beside a model's name, 11pt in a 16pt
+  capsule: In use white semibold on the accent, the one to find at a
+  glance and the accent because it marks the chosen one, as the ring on
+  Appearance's picture does; Stopped red on red at 12%; the rest grey on
+  the label colour at 7%.
   The rows on the page: 13pt
   names, a 12pt grey line under each saying what it does, rows that belong
   together in a box (a faint band, 10pt corners), small switches, a 28pt
@@ -567,8 +599,9 @@ dimmed, as it never was: the cursor says where you are.
   in the sidebar). A row whose controls are
   buttons alone (a model's Move to Trash) lets its lines run up to them; a
   progress bar fills the column. A group of boxes with a name (the Voice
-  page's Hearing, Speaking, Thinking, On this Mac) has it over the box in
-  13pt semibold. A row coming or going on the Voice page (a download done)
+  page's Hearing, Speaking, Thinking) has it over the box in
+  13pt semibold; Speech Models has the models' total beside its list's
+  name, in the grey of a value. A row coming or going on the Voice page (a download done)
   opens and closes in the pane times on the app's curve.
   The whole of a row's text is the switch's to click. A row that can do
   nothing on this build is absent. The system's preferences window was

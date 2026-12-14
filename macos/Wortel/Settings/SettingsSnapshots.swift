@@ -33,31 +33,49 @@ enum SettingsSnapshots {
         let out = URL(fileURLWithPath: folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let defaults = UserDefaults.standard
-        let release = SettingsBuild(hasVoice: false, updates: true, usageData: true)
+        // A release on macOS 26 has the call; one on an older Mac doesn't.
+        // A development build has no updater and reports nothing.
+        let release = SettingsBuild(hasVoice: true, updates: true, usageData: true)
+        let older = SettingsBuild(hasVoice: false, updates: true, usageData: true)
         let debug = SettingsBuild(hasVoice: true, updates: false, usageData: false)
 
-        for dark in [false, true] {
-            let look = dark ? "dark" : "light"
-            for section in release.sections {
-                defaults.set(section.rawValue, forKey: SettingsSection.storedKey)
-                window(build: release, dark: dark, name: "release-\(section.rawValue)-\(look)", out: out)
-            }
-            defaults.set(SettingsSection.general.rawValue, forKey: SettingsSection.storedKey)
-            window(build: debug, dark: dark, name: "debug-general-\(look)", out: out)
-            defaults.set(SettingsSection.updates.rawValue, forKey: SettingsSection.storedKey)
-            window(build: debug, dark: dark, name: "debug-updates-\(look)", out: out)
-            #if DEBUG
-            if #available(macOS 26.0, *) {
-                defaults.set(SettingsSection.voice.rawValue, forKey: SettingsSection.storedKey)
-                for (name, stage) in voiceStages {
-                    stage(defaults)
-                    window(build: debug, dark: dark, name: "voice-\(name)-\(look)-top", out: out)
-                    window(build: debug, dark: dark, name: "voice-\(name)-\(look)-foot", out: out, scrolled: true)
+        for cards in [true, false] {
+            SettingsCards.shown = cards
+            let mode = cards ? "card" : "plain"
+            for dark in [false, true] {
+                let look = dark ? "dark" : "light"
+                for section in release.sections where section != .voice && section != .models {
+                    defaults.set(section.rawValue, forKey: SettingsSection.storedKey)
+                    window(build: release, dark: dark, name: "release-\(section.rawValue)-\(look)-\(mode)", out: out)
+                    page(section, build: release, dark: dark, name: "page-\(section.rawValue)-\(look)-\(mode)", out: out)
                 }
-                rows(dark: dark, name: "model-rows-\(look)", out: out)
+                defaults.set(SettingsSection.updates.rawValue, forKey: SettingsSection.storedKey)
+                window(build: debug, dark: dark, name: "debug-updates-\(look)-\(mode)", out: out)
+                if #available(macOS 26.0, *) {
+                    for (name, stage) in voiceStages {
+                        stage(defaults)
+                        for section in [SettingsSection.voice, .models] {
+                            defaults.set(section.rawValue, forKey: SettingsSection.storedKey)
+                            window(build: release, dark: dark, name: "\(section.rawValue)-\(name)-\(look)-\(mode)", out: out)
+                            page(section, build: release, dark: dark,
+                                 name: "page-\(section.rawValue)-\(name)-\(look)-\(mode)", out: out)
+                        }
+                    }
+                    if cards { rows(dark: dark, name: "model-rows-\(look)", out: out) }
+                }
+                // The sidebar alone in a short window, at its top and
+                // scrolled to its foot.
+                if cards {
+                    for build in [release, older] {
+                        let which = build.hasVoice ? "macos26" : "older"
+                        sidebar(build: build, dark: dark, name: "sidebar-\(which)-short-\(look)", out: out)
+                        sidebar(build: build, dark: dark, name: "sidebar-\(which)-short-scrolled-\(look)", out: out,
+                                scrolled: true)
+                    }
+                }
             }
-            #endif
         }
+        SettingsCards.shown = true
         exit(0)
     }
 
@@ -81,6 +99,51 @@ enum SettingsSnapshots {
         write(window.contentView!, dark: dark, to: out.appendingPathComponent("\(name).png"))
         window.orderOut(nil)
         controller.close()
+    }
+
+    /// A section's whole page at its own height, on the page's colour: what
+    /// the window shows a part of at a time.
+    private static func page(_ section: SettingsSection, build: SettingsBuild, dark: Bool, name: String, out: URL) {
+        let state = SettingsState(settings: .shared, build: build)
+        let view = SettingsRows(section: section, state: state, settings: .shared, updater: .shared)
+            .background(Color(nsColor: Chrome.content))
+        let host = NSHostingView(rootView: view)
+        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        host.frame.size = host.fittingSize
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = host.appearance
+        window.contentView = host
+        window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        window.orderFrontRegardless()
+        settle(0.6)
+        write(host, dark: dark, to: out.appendingPathComponent("\(name).png"))
+        window.orderOut(nil)
+    }
+
+    /// The sidebar alone, 200pt wide and `height` tall, on the glass's
+    /// colour: what it does when the window is shorter than its rows.
+    private static func sidebar(build: SettingsBuild, dark: Bool, name: String, out: URL, height: CGFloat = 260,
+                                scrolled: Bool = false) {
+        let state = SettingsState(settings: .shared, build: build)
+        let host = NSHostingView(rootView: SettingsSidebar(state: state)
+            .frame(width: SettingsMetrics.sidebarWidth - 1, height: height))
+        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        host.frame.size = NSSize(width: SettingsMetrics.sidebarWidth - 1, height: height)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = host.appearance
+        window.contentView = host
+        window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        window.orderFrontRegardless()
+        settle(0.5)
+        if scrolled, let scroll = firstScrollView(in: host) {
+            let document = scroll.documentView?.bounds.height ?? 0
+            let visible = scroll.contentView.bounds.height
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document - visible)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            settle(0.3)
+        }
+        write(host, dark: dark, to: out.appendingPathComponent("\(name).png"))
+        window.orderOut(nil)
     }
 
     private static func firstScrollView(in view: NSView) -> NSScrollView? {
@@ -133,8 +196,8 @@ enum SettingsSnapshots {
             VoiceModelText.chosenRow(.nemotron, state: state, downloadBytes: bytes, licenceLink: link)
         }
         func stored(_ state: VoiceModelState, chosen: Bool, size: Int64) -> VoiceModelRowText {
-            VoiceModelText.storedRow(.init(model: .nemotron, state: state, bytes: size, isChosen: chosen),
-                                     licenceLink: link)
+            VoiceModelText.listRow(.init(model: .nemotron, state: state, bytes: size, downloadBytes: bytes,
+                                         isChosen: chosen), licenceLink: link)
         }
         let under: [VoiceModelRowText] = [
             chosen(.notDownloaded), chosen(.downloading(nil)), chosen(.downloading(0.34)), chosen(.preparing),
@@ -157,11 +220,11 @@ enum SettingsSnapshots {
                 }
             }
             VStack(alignment: .leading, spacing: 6) {
-                SectionTitle(text: "On this Mac")
+                SectionTitle(text: "Speech Models")
                 SettingsBox {
                     ForEach(Array(onMac.enumerated()), id: \.offset) { index, text in
-                        if index > 0 { Hairline() }
-                        VoiceModelRow(model: .nemotron, text: text)
+                        if index > 0 { Hairline(leading: 30) }
+                        VoiceModelRow(model: .nemotron, text: text, tile: true)
                     }
                 }
             }

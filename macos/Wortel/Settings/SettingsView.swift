@@ -10,7 +10,8 @@ import SwiftUI
 // Every row is a name and one short grey line saying what it does, and the
 // whole of that text is the switch's to click.
 
-/// What this build has to show: the voice call (macOS 26 and later), updates (not on a development build) and the usage-data switch.
+/// What this build has to show: the voice call (macOS 26 and later),
+/// updates (not on a development build) and the usage-data switch.
 /// Settings' pictures make one up, to draw a release's window from a Debug
 /// build (`SettingsSnapshots`).
 struct SettingsBuild {
@@ -114,10 +115,13 @@ enum SettingsMetrics {
     static let sidebarWidth: CGFloat = 200
     /// The window, which keeps one size: the sidebar and the page.
     static var windowWidth: CGFloat { sidebarWidth + width }
-    /// Tall enough that General, Appearance and Updates fit whole and the
-    /// Voice page scrolls; short enough for a 13-inch MacBook's default
-    /// screen (900pt, or 956pt on the Air) with its menu bar and Dock.
-    static let windowHeight: CGFloat = 600
+    /// Tall enough that every page but Voice fits whole, Appearance among
+    /// them (its picture is dragged in, and a drag near a scrolling edge is
+    /// a fight), and the sidebar's nine rows with room to spare; short
+    /// enough for a 13-inch MacBook's default screen (900pt, or 956pt on the
+    /// Air) with its menu bar and Dock. With the pages' cards Appearance is
+    /// 140pt taller, and the window with it.
+    @MainActor static var windowHeight: CGFloat { SettingsCards.shown ? 740 : 600 }
     /// The column on the right every control shares, so the fields, the
     /// pop-ups and the switches all end on one edge, and those that fill it
     /// start on one too.
@@ -125,6 +129,10 @@ enum SettingsMetrics {
     /// The page's inset from the window's edges, and the gap between boxes.
     static let inset: CGFloat = 16
     static let boxGap: CGFloat = 12
+    /// Between the groups of a page, each a name, a box and maybe a
+    /// footnote: more than between two boxes, so a group's footnote reads
+    /// as its own and not as the next one's heading.
+    static let groupGap: CGFloat = 20
     /// Where a row's name starts, from the page's edge: the inset and the
     /// box's own 12. The titlebar row's name starts there too.
     static var nameLeading: CGFloat { inset + 12 }
@@ -159,13 +167,27 @@ struct SettingsRows: View {
     let updater: Updater
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.boxGap) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.groupGap) {
+            // Voice draws its own card, with what a call uses in it.
+            if SettingsCards.shown, section != .voice {
+                SettingsHeader(section: section, sentence: section.sentence(usageData: state.build.usageData))
+            }
             switch section {
-            case .general: GeneralRows(state: state, settings: settings)
+            case .general: GeneralRows(settings: settings)
             case .appearance: AppearanceRows(settings: settings)
+            case .sessions: SessionsRows(state: state, settings: settings)
+            case .agents: AgentsRows(state: state)
+            case .privacy: PrivacyRows(build: state.build)
             case .updates: UpdatesRows(updater: updater, build: state.build)
-            case .voice:
-                if #available(macOS 26.0, *) { VoiceRows() }
+            case .about: AboutRows()
+            case .voice, .models:
+                if #available(macOS 26.0, *) {
+                    if section == .voice {
+                        VoiceRows(openModels: { [state] in state.show(.models) })
+                    } else {
+                        VoiceModelsRows()
+                    }
+                }
             }
         }
         .padding(SettingsMetrics.inset)
@@ -174,39 +196,36 @@ struct SettingsRows: View {
     }
 }
 
-/// The sidebar: one row per section, drawn as the main window's sidebar
-/// draws its top rows (`SidebarActionRowView`): 34pt rows, the glyph at 14pt
-/// centred 27pt in, the name at 44pt, and the session list's pill, 8pt in
-/// from each side, at its selected and hover strengths. It never takes the
-/// keyboard, as the main sidebar doesn't: the arrow keys move through it
-/// from anywhere in the window but a text field (`SettingsWindow`).
+/// The sidebar: one row per page, drawn as the main window's sidebar draws
+/// its top rows (`SidebarActionRowView`): 34pt rows, the page's tile centred
+/// 27pt in, the name at 44pt, and the session list's pill, 8pt in from each
+/// side, at its selected and hover strengths. The pages come in groups with
+/// a 12pt gap between them, as System Settings spaces its own, and the list
+/// scrolls when it is taller than the window: it holds as many pages as a
+/// build has. It never takes the keyboard, as the main sidebar doesn't: the
+/// arrow keys move through it from anywhere in the window but a text field
+/// (`SettingsWindow`). Which Wortel this is was at its foot until About
+/// became a page of its own (2026-12-14).
 struct SettingsSidebar: View {
     @Bindable var state: SettingsState
-    /// A development build's 0.0.0 says nothing, and is left out.
-    private let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-        .flatMap { $0.hasPrefix("0.0") ? nil : $0 }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(state.sections, id: \.self) { section in
-                SettingsSidebarRow(section: section, isSelected: state.section == section) {
-                    state.show(section)
+        ScrollView(.vertical) {
+            VStack(spacing: 0) {
+                ForEach(Array(state.sections.enumerated()), id: \.element) { index, section in
+                    if index > 0, state.sections[index - 1].group != section.group {
+                        Color.clear.frame(height: 12)
+                    }
+                    SettingsSidebarRow(section: section, isSelected: state.section == section) {
+                        state.show(section)
+                    }
                 }
             }
-            Spacer(minLength: 0)
-            // Which Wortel this is, at the foot, where the window is
-            // otherwise empty: what someone in Updates wants to know first.
-            if let version {
-                Text("Wortel \(version)")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(nsColor: Chrome.sectionHeader))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, SidebarPillRowView.textLeading)
-                    .padding(.bottom, 16)
-            }
+            // Under the titlebar row, as the main sidebar's rows are.
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
-        // Under the titlebar row, as the main sidebar's rows are.
-        .padding(.top, 8)
+        .scrollIndicators(.automatic)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Settings sections")
@@ -229,11 +248,10 @@ private struct SettingsSidebarRow: View {
                     .padding(.horizontal, SidebarPillRowView.pillInset.width)
                     .padding(.vertical, SidebarPillRowView.pillInset.height)
             }
-            Image(systemName: section.symbol)
-                .font(.system(size: 14))
-                .foregroundStyle(Color(nsColor: .labelColor))
-                .frame(width: 28)
-                // Centred on the top rows' axis, 27pt in.
+            // The section's tile, as System Settings lists its panes: a
+            // 20pt square in the section's colour, centred on the top rows'
+            // axis, 27pt in, so the names keep their 44pt column.
+            SectionTile(section: section)
                 .position(x: 27, y: SidebarPillRowView.oneLineRowHeight / 2)
             Text(section.title)
                 .font(.system(size: SidebarPillRowView.nameFont))
@@ -257,25 +275,193 @@ private struct SettingsSidebarRow: View {
     }
 }
 
-/// General: what a new session starts and where, and the two switches about
-/// the panes and the browser.
+/// General: the two switches about the tabs beside the terminal.
 private struct GeneralRows: View {
-    let state: SettingsState
     @Bindable var settings: AppSettings
 
     var body: some View {
-        // What a new session starts, and where it starts when no folder says.
-        SettingsBox {
-            CommandRow(state: state, command: settings.newSessionCommand)
-            Hairline()
-            StartFolderRow(settings: settings)
-        }
-        SettingsBox {
+        SettingsGroup(title: "Tabs") {
             SwitchRow(title: "Commit box", note: "The message field in Source Control.",
                       isOn: $settings.showsCommitBox)
             Hairline()
             SwitchRow(title: "Open local servers in Wortel", note: "Other links open in your browser.",
                       isOn: $settings.opensServersInApp)
+        }
+    }
+}
+
+/// Sessions: what a new session starts, and where it starts when no folder
+/// says.
+private struct SessionsRows: View {
+    let state: SettingsState
+    @Bindable var settings: AppSettings
+
+    var body: some View {
+        SettingsGroup(title: "New sessions",
+                      footnote: "\u{2318}N starts a session, \u{2325}\u{2318}N one at Home.") {
+            CommandRow(state: state, command: settings.newSessionCommand)
+            Hairline()
+            StartFolderRow(settings: settings)
+        }
+    }
+}
+
+/// Agents: the skill that teaches an agent the `wortel` command and whether
+/// it is on this Mac (`AgentSkill`), read when the page is shown as the
+/// permissions popover reads it; and the agents found on this Mac, the same
+/// list the command's menu offers (`AgentDiscovery`). Install is the
+/// popover's own action, here only while a copy is missing that nobody said
+/// yes to; a copy on a data folder of its own (a test copy) never writes it.
+private struct AgentsRows: View {
+    let state: SettingsState
+    @State private var claude = AgentSkill.isInstalled(.claude)
+    @State private var shared = AgentSkill.isInstalled(.agents)
+    @State private var offered = AgentSkill.applies && AgentSkill.isOffered()
+
+    private var value: String {
+        switch (claude, shared) {
+        case (true, true): "Installed"
+        case (true, false): "For Claude Code"
+        case (false, true): "For other agents"
+        case (false, false): "Not installed"
+        }
+    }
+
+    var body: some View {
+        SettingsGroup(title: "The wortel skill",
+                      footnote: "With it, an agent can open a split, start a session or tell you it is done.") {
+            HStack(spacing: 10) {
+                SettingsTile(symbol: "doc.text.fill", colour: SettingsSection.agents.tint)
+                RowLabel(title: "Skill",
+                         note: "A short file that teaches your agents the wortel command.")
+                if offered {
+                    SettingsButton(title: "Install", spoken: "Install the wortel skill") {
+                        AgentSkill.answer(true)
+                        claude = AgentSkill.isInstalled(.claude)
+                        shared = AgentSkill.isInstalled(.agents)
+                        offered = AgentSkill.isOffered()
+                    }
+                } else {
+                    Text(value)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
+            }
+            .padding(.vertical, SettingRow.padding)
+            .accessibilityElement(children: .combine)
+        }
+        SettingsGroup(title: "On this Mac",
+                      footnote: "Found in your login shell when this window opens. The command on Sessions offers each of them.") {
+            if state.agentsFound.isEmpty {
+                RowLabel(title: "None found yet", note: "Install one, and it is listed the next time this window opens.")
+                    .padding(.vertical, SettingRow.padding)
+            } else {
+                ForEach(Array(state.agentsFound.enumerated()), id: \.element) { index, agent in
+                    if index > 0 { Hairline(leading: 30) }
+                    HStack(spacing: 10) {
+                        SettingsTile(symbol: "terminal.fill", colour: SettingsSection.appearance.tint)
+                        Text(AgentInstall.offered.first { $0.command == agent }?.name ?? agent)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color(nsColor: .labelColor))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(agent)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    }
+                    .padding(.vertical, 8)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+}
+
+/// Privacy: the usage data Wortel sends, where the build sends any, and
+/// what macOS lets it do, as the sidebar's ⓘ shows it (`Permissions`): each
+/// row with the Mac's own tile for that pane, its state in grey, and a
+/// click that goes where it is changed (the system's question while it can
+/// still be asked, else System Settings).
+private struct PrivacyRows: View {
+    let build: SettingsBuild
+    private var permissions: Permissions { .shared }
+    /// `TelemetrySettings` is static `UserDefaults`, which SwiftUI can't
+    /// watch, and the sidebar's ⓘ flips the same preference. Read when the
+    /// view is made and again whenever a window becomes key.
+    @State private var sharesUsageData = TelemetrySettings.isEnabledByUser
+
+    private func value(_ state: Permissions.State) -> String? {
+        switch state {
+        case .granted: "On"
+        case .denied, .notAsked: "Off"
+        case .unknown: nil
+        }
+    }
+
+    var body: some View {
+        if build.usageData {
+            SettingsGroup(title: "Usage data", footnote: "What is sent, and what never is:",
+                          link: ("wortel.sh/privacy", SettingsLinks.privacy)) {
+                SwitchRow(title: "Share anonymous usage data",
+                          note: "Which features are used, never your work.",
+                          isOn: Binding(get: { sharesUsageData },
+                                        set: {
+                                            sharesUsageData = $0
+                                            Telemetry.setReporting($0)
+                                        }))
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+                sharesUsageData = TelemetrySettings.isEnabledByUser
+            }
+        }
+        SettingsGroup(title: "Permissions",
+                      footnote: "Anything else, like the camera, is asked for by the program that needs it.") {
+            LinkRow(symbol: "bell.badge.fill", colour: Color(nsColor: .systemRed), title: "Notifications",
+                    note: "When an agent needs you: a banner, a sound, the Dock badge.",
+                    value: value(permissions.notifications)) { permissions.fixNotifications() }
+            Hairline(leading: 30)
+            LinkRow(symbol: "internaldrive.fill", colour: Color(nsColor: .systemBlue), title: "Full Disk Access",
+                    note: "Optional. Lets what you run read any folder without asking.",
+                    value: value(permissions.fullDiskAccess)) { permissions.fixFullDiskAccess() }
+        }
+    }
+}
+
+/// About: which Wortel this is (on the card, or in the first row without
+/// one), and where to read about it: the shortcuts and feedback as the Help
+/// menu has them, the changelog, the privacy page the first-run notice
+/// points at, and the source.
+private struct AboutRows: View {
+    var body: some View {
+        if !SettingsCards.shown {
+            SettingsGroup {
+                AppIdentityRow(line: AppVersion.line) { EmptyView() }
+            }
+        }
+        SettingsGroup {
+            LinkRow(symbol: "sparkles", colour: Color(nsColor: .systemGray), title: "What\u{2019}s New",
+                    value: "wortel.sh/updates", leavesApp: true) {
+                NSWorkspace.shared.open(SettingsLinks.updates)
+            }
+            Hairline(leading: 30)
+            LinkRow(symbol: "keyboard.fill", colour: Color(nsColor: .systemGray), title: "Keyboard Shortcuts",
+                    leavesApp: true) {
+                NSApp.sendAction(#selector(AppDelegate.showKeyboardShortcuts(_:)), to: nil, from: nil)
+            }
+            Hairline(leading: 30)
+            LinkRow(symbol: "hand.raised.fill", colour: Color(nsColor: .systemGray), title: "Privacy Policy",
+                    value: "wortel.sh/privacy", leavesApp: true) {
+                NSWorkspace.shared.open(SettingsLinks.privacy)
+            }
+            Hairline(leading: 30)
+            LinkRow(symbol: "chevron.left.forwardslash.chevron.right", colour: Color(nsColor: .systemGray),
+                    title: "Source Code", value: "GPL 3.0 or later", leavesApp: true) {
+                NSWorkspace.shared.open(SettingsLinks.source)
+            }
+            Hairline(leading: 30)
+            LinkRow(symbol: "envelope.fill", colour: Color(nsColor: .systemGray), title: "Send Feedback",
+                    value: "hello@wortel.sh", leavesApp: true) {
+                NSApp.sendAction(#selector(AppDelegate.sendFeedback(_:)), to: nil, from: nil)
+            }
         }
     }
 }
@@ -289,20 +475,13 @@ private struct AppearanceRows: View {
     @Bindable var settings: AppSettings
 
     var body: some View {
-        SettingsBox {
+        SettingsGroup(title: "Light or dark",
+                      footnote: "System follows the Mac. The terminal follows, in GitHub\u{2019}s light and dark themes.") {
             ThemePicker(selection: $settings.appearance)
         }
-        VStack(alignment: .leading, spacing: 6) {
-            SectionTitle(text: "Sidebar")
-            SettingsBox {
-                SidebarRowsPicture(settings: settings)
-                    .padding(.top, 12)
-                Text("Drag a row to move it. Hide one, and its shortcut still works.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    .padding(.top, 8)
-                    .padding(.bottom, 12)
-            }
+        SettingsGroup(title: "Sidebar", footnote: "Drag a row to move it. Hide one, and its shortcut still works.") {
+            SidebarRowsPicture(settings: settings)
+                .padding(.vertical, 12)
         }
     }
 }
@@ -321,53 +500,64 @@ struct SectionTitle: View {
     }
 }
 
-/// Updates: keeping the app current, and what it reports.
+/// Updates: the version and what is waiting, as Software Update opens,
+/// then how new versions come.
 ///
 /// **A row that cannot do anything is absent, not greyed** (DESIGN.md). A
-/// development build doesn't update and doesn't report, so it has neither
-/// row. The section stays, with one line saying so, since a window whose
-/// sections come and go with the build is a different window to test.
+/// development build doesn't update, so it has neither switch. The page
+/// stays, with one line saying so, since a window whose pages come and go
+/// with the build is a different window to test.
 private struct UpdatesRows: View {
     let updater: Updater
     let build: SettingsBuild
-    /// `TelemetrySettings` is static `UserDefaults`, which SwiftUI can't
-    /// watch, and the sidebar's ⓘ flips the same preference. Read when the
-    /// view is made and again whenever a window becomes key.
-    @State private var sharesUsageData = TelemetrySettings.isEnabledByUser
 
     var body: some View {
-        SettingsBox {
+        VStack(alignment: .leading, spacing: SettingsMetrics.groupGap) {
             if build.updates {
-                SwitchRow(title: "Update automatically", note: "New versions install when you quit.",
-                          isOn: Binding(get: { updater.updatesAutomatically },
-                                        set: { updater.setUpdatesAutomatically($0) }))
-                // Anyone who updates can join the betas here; a tester handed
-                // a beta DMG is already on (`Updater.joinBetaOnce`) and leaves
-                // here.
-                Hairline()
-                SwitchRow(title: "Beta updates", note: "New versions a few days before everyone else.",
-                          isOn: Binding(get: { updater.getsBetaUpdates },
-                                        set: { updater.setGetsBetaUpdates($0) }))
+                // Which version this is and what is waiting, as Software
+                // Update opens on: the app's own icon, the state, and the one
+                // thing to do about it.
+                SettingsGroup {
+                    AppIdentityRow(line: status) {
+                        if updater.readyVersion != nil {
+                            SettingsButton(title: "Restart to Update") { updater.restartToUpdate() }
+                        } else if updater.canCheckForUpdates {
+                            SettingsButton(title: "Check for Updates\u{2026}") { updater.checkForUpdates() }
+                        }
+                    }
+                }
+                SettingsGroup(title: "New versions",
+                              footnote: "Turning betas off keeps the version you have until the next release passes it.") {
+                    SwitchRow(title: "Update automatically", note: "New versions install when you quit.",
+                              isOn: Binding(get: { updater.updatesAutomatically },
+                                            set: { updater.setUpdatesAutomatically($0) }))
+                    // Anyone who updates can join the betas here; a tester
+                    // handed a beta DMG is already on
+                    // (`Updater.joinBetaOnce`) and leaves here.
+                    Hairline()
+                    SwitchRow(title: "Beta updates", note: "New versions a few days before everyone else.",
+                              isOn: Binding(get: { updater.getsBetaUpdates },
+                                            set: { updater.setGetsBetaUpdates($0) }))
+                }
             }
-            if build.updates, build.usageData { Hairline() }
-            if build.usageData {
-                SwitchRow(title: "Share anonymous usage data",
-                          note: "Which features are used, never your work.",
-                          isOn: Binding(get: { sharesUsageData },
-                                        set: {
-                                            sharesUsageData = $0
-                                            Telemetry.setReporting($0)
-                                        }))
-            }
-            if !build.updates, !build.usageData {
-                RowLabel(title: "Nothing to set in this build",
-                         note: "A development build doesn\u{2019}t update itself and reports nothing.")
-                    .padding(.vertical, SettingRow.padding)
+            if !build.updates {
+                SettingsGroup {
+                    AppIdentityRow(line: "A development build doesn\u{2019}t update itself.") {
+                        EmptyView()
+                    }
+                }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            sharesUsageData = TelemetrySettings.isEnabledByUser
+    }
+
+    /// The version, then what is waiting or how new ones come.
+    private var status: String {
+        if let ready = updater.readyVersion {
+            return AppVersion.line + "\nVersion \(ready) is ready. It installs when you restart."
         }
+        return AppVersion.line + (updater.updatesAutomatically
+            ? "\nNew versions are looked for every few hours."
+            : "\nNew versions are looked for when you ask.")
     }
 }
 
@@ -416,10 +606,16 @@ struct SettingsBox<Rows: View>: View {
 
 /// The hairline between two rows of a box.
 struct Hairline: View {
+    /// From the row's text rather than the box's edge, under rows that
+    /// start with a tile (20pt and its 10pt gap), as System Settings draws
+    /// its lines.
+    var leading: CGFloat = 0
+
     var body: some View {
         Rectangle()
             .fill(Color(nsColor: Chrome.hairline))
             .frame(height: 1)
+            .padding(.leading, leading)
     }
 }
 

@@ -5751,8 +5751,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the conversation Pi had left and spoke its last answer as the new turn's.
   The call and the turn's banner now take Pi's file the way Codex's is
   taken: the one a turn wrote since it began, the known conversation first
-  only when its id is exact, never one another session is in, and none when
-  two could be. Pi's own session folder settings are read. And the call's
+  only when its id is exact, else one a user's message since the turn began
+  is in, never one another session is in (its known conversation, or the
+  file its turns were last found in), and none when two could be. Pi's own session folder settings are read. And the call's
   turn-end read, for every agent, takes nothing written before the turn:
   the banner's words rather than an old answer. Resume still goes by the
   conversation Pi started in: following a guess there is what put four
@@ -5762,8 +5763,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   of silence.** An agent that can report and runs a version too old to was
   told to update only after it had said nothing for 20 seconds: a leftover
   from when silence was the evidence, which 2026-12-03 ended. Now the
-  version is read as soon as the agent's interface is up (bracketed paste
-  on, looked for every half second), and the triangle comes then. Still
+  version is read two seconds after the agent's interface is up (bracketed
+  paste on, looked for every half second), and the triangle comes then: the
+  two seconds give one that reports the time to, so a misread version is
+  still caught by the report. Still
   only for an agent seen starting, never for a version that can't be read
   or is current, and `agent_outdated` once per run. A voice call on such a
   session says so on its card and to its mind from the start, reading the

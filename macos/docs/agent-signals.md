@@ -372,10 +372,13 @@ since it says nothing new until its state changes.
 **An agent too old to report.** Codex, Claude Code, Pi, opencode and crush are
 known to report (`ReportedStatus.knownReporters`, with the version each needs
 and where its release notes are). One of them seen starting has its version
-read as soon as its interface is up (it turned on bracketed paste, so not
-`codex exec` or `claude -p`; looked for every half second for 20s,
+read two seconds after its interface is up (it turned on bracketed paste, so
+not `codex exec` or `claude -p`; looked for every half second for 20s,
 `ReportedStatus.oldVersionLook`), and is told to update at once if that
-version is too old (`SessionManager.watchForSilence`). Until 2026-12-14 it
+version is too old (`SessionManager.watchForSilence`). The two seconds are
+for one that reports: it does so as its interface comes up, so a version
+misread as old is still caught by its first report, as the 20s used to
+catch it. Until 2026-12-14 it
 first had to say nothing for 20s, a leftover from when silence was the
 evidence. It isn't: a new one that took its question for unanswered says
 nothing for its whole run too, and on 2026-12-03 the triangle told someone

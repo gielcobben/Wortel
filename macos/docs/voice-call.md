@@ -3089,10 +3089,17 @@ in. Now the file is the one the session's latest turn wrote
 (`AgentConversation.Pi.current` and `turn`, the shape of Codex's
 `turnReading`): the conversation it knows, if a turn wrote to it and the
 id is exact (named on the command line, or started when Pi started,
-`Pi.isExact`); else the one file of the folder a turn wrote to since the
-turn began that no other session is in. Two such files (two Pi sessions
-busy in one folder, neither known) give none, rather than the other's
-words. Between turns, the conversation it knows, unless that is only a
+`Pi.isExact`); else the one file of the folder a turn began in (a user's
+message stamped since the turn began: one only written to, by an
+extension or another session's answer, is not this turn's) that no other
+session is in. A session is in the conversation it knows and in the file
+its turns were last found in, for as long as that run of Pi goes on
+(`SessionManager.conversationsHeld`, `notePiFile`): without the second, a
+Pi session moved by `/new` wrote a file nobody held, and another Pi
+session in the folder whose turn wrote nothing (a `/new` not yet written,
+an extension's command) read that one's answer as its own. Two such files
+(two Pi sessions busy in one folder, neither known) give none, rather than
+the other's words. Between turns, the conversation it knows, unless that is only a
 `-c` guess another session holds too. Where Pi writes is read from Pi's
 own code (0.82.1 and 1.10.0, `Pi.places`): `--session-dir`, then
 `PI_CODING_AGENT_SESSION_DIR`, then `sessionDir` in the project's
@@ -3100,8 +3107,8 @@ own code (0.82.1 and 1.10.0, `Pi.places`): `--session-dir`, then
 `<agent dir>/sessions/--<cwd>--`, the agent dir being
 `PI_CODING_AGENT_DIR` or `~/.pi/agent`; a `/new` writes into the same
 folder, a set one holding every project's files, told apart by the `cwd`
-in their first line. The environment is Pi's own, read from its process,
-else the app's. The finished turn's banner finds its answer the same way
+in their first line. The environment is Pi's own, read from its process
+once per run of Pi in a call, else the app's. The finished turn's banner finds its answer the same way
 (`announceFinishedTurn`). Not covered: a `/resume` into another project's
 conversation, which Pi appends to in that project's folder.
 

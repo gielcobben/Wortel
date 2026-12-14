@@ -219,6 +219,36 @@ final class AgentConversationTests: XCTestCase {
         XCTAssertNil(pi.file(id: c, cwd: cwd, in: piPlaces()))
     }
 
+    /// Two Pi sessions in one folder, B moved by `/new` to a file no
+    /// session's known id names. A's turn wrote nothing of its own (a
+    /// `/new` not yet written, an extension's command): B's file is B's,
+    /// by the file B's turns were last found in, and never A's answer.
+    func testAnotherPiSessionsNewFileIsNeverThisOnes() throws {
+        let now = Date()
+        try writePi(a, started: now.addingTimeInterval(-600), turnAt: now.addingTimeInterval(-300))
+        try writePi(b, started: now.addingTimeInterval(-590), turnAt: now.addingTimeInterval(-290))
+        try writePi(n, started: now.addingTimeInterval(-30), turnAt: now.addingTimeInterval(-5))
+        let since = now.addingTimeInterval(-20)
+        XCTAssertEqual(piTurn(exact: a, others: [b], since: since), n,
+                       "what A would take with only the ids sessions started with")
+        XCTAssertNil(piTurn(exact: a, others: [b, n], since: since))
+        XCTAssertEqual(piTurn(exact: b, others: [a], since: since), n, "B's own read finds it")
+    }
+
+    /// A file found by folder is a turn's only if the turn began in it: a
+    /// user's message since the turn began. One only answered into since,
+    /// or written by an extension, began elsewhere.
+    func testAPiFileWithNoMessageOfTheUsersSinceIsNotTheTurns() throws {
+        let now = Date()
+        let url = try writePi(n, started: now.addingTimeInterval(-600), turnAt: now.addingTimeInterval(-300))
+        let handle = try FileHandle(forWritingTo: url)
+        handle.seekToEndOfFile()
+        handle.write(Data(("\n" + #"{"type":"message","id":"x","timestamp":"\#(stamp(now.addingTimeInterval(-5)))","message":{"role":"assistant","content":[{"type":"text","text":"Late"}],"stopReason":"stop"}}"#).utf8))
+        try handle.close()
+        XCTAssertNil(piTurn(exact: nil, since: now.addingTimeInterval(-20)))
+        XCTAssertEqual(piTurn(exact: nil, since: now.addingTimeInterval(-400)), n)
+    }
+
     /// A model or name change is no turn: only messages are.
     func testPiBookkeepingIsNoTurn() throws {
         let now = Date()

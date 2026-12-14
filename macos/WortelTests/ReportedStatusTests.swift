@@ -386,14 +386,20 @@ final class ReportedStatusTests: XCTestCase {
     /// watch keeps looking, until `interfaceWait`; one that reports is no
     /// old version, whenever.
     func testAnOldVersionIsReadAsSoonAsTheInterfaceIsUp() {
-        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 0.5, interfaceUp: true, reporting: false), .read)
-        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 0.5, interfaceUp: false, reporting: false), .wait)
-        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 19.5, interfaceUp: false, reporting: false), .wait)
-        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 20, interfaceUp: false, reporting: false), .stop,
-                       "`codex exec`, `claude -p`: no interface, no word")
-        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 0.5, interfaceUp: true, reporting: true), .stop)
-        XCTAssertEqual(ReportedStatus.oldVersionLook(sinceWatchBegan: 25, interfaceUp: true, reporting: false), .read,
-                       "an interface that came up late is still read")
+        func look(_ elapsed: TimeInterval, up: TimeInterval?, reporting: Bool = false) -> ReportedStatus.OldVersionLook {
+            ReportedStatus.oldVersionLook(sinceWatchBegan: elapsed, interfaceUpFor: up, reporting: reporting)
+        }
+        XCTAssertEqual(look(1, up: 0), .wait, "just up: an agent that reports does so now")
+        XCTAssertEqual(look(2.5, up: 1.5), .wait)
+        XCTAssertEqual(look(3, up: 2), .read, "two seconds up and silent: read it")
+        XCTAssertEqual(look(0.5, up: nil), .wait)
+        XCTAssertEqual(look(19.5, up: nil), .wait)
+        XCTAssertEqual(look(20, up: nil), .stop, "`codex exec`, `claude -p`: no interface, no word")
+        XCTAssertEqual(look(3, up: 2, reporting: true), .stop)
+        XCTAssertEqual(look(1, up: 0, reporting: true), .stop, "a report in the grace: nothing read")
+        XCTAssertEqual(look(20.5, up: 0.5), .wait, "an interface that came up late gets its grace")
+        XCTAssertEqual(look(25, up: 3), .read, "and is still read")
+        XCTAssertLessThanOrEqual(ReportedStatus.interfaceGrace, 3, "never the old wait again")
         XCTAssertLessThanOrEqual(ReportedStatus.interfaceLook, 1)
     }
 

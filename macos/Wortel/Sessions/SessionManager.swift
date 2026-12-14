@@ -534,6 +534,28 @@ final class SessionManager {
     func lastTurnStart(of session: Session) -> Date? {
         busyStartedAt[session.id] ?? lastBusyInterval[session.id]?.start
     }
+    /// The Pi conversation each session's turns were last found in
+    /// (`AgentConversation.Pi.turn`), for the run of the agent it was found
+    /// for. A `/new`, `/resume` or `-r` moves Pi to a file no
+    /// `liveConversationID` names; this is what still says whose it is.
+    @ObservationIgnored private var piFiles: [Session.ID: (run: Date?, id: String)] = [:]
+
+    /// The Pi file `session`'s turn was found in (`notePiFile`).
+    func notePiFile(_ session: Session, id: String) {
+        piFiles[session.id] = (session.runningStartedAt, id.lowercased())
+    }
+
+    /// The conversations other sessions than `session` are in, never this
+    /// one's evidence: each one's known conversation, and the Pi file its
+    /// turns were last found in while the same run goes on.
+    func conversationsHeld(besides session: Session) -> Set<String> {
+        var held = Set<String>()
+        for other in sessions where other !== session {
+            if let id = other.liveConversationID { held.insert(id) }
+            if let pi = piFiles[other.id], pi.run == other.runningStartedAt { held.insert(pi.id) }
+        }
+        return held
+    }
     /// When each session's program answered while its own work held the
     /// turn open (`ProgramRecords.answeredWhileHeld`), for as long as it
     /// stays so. Absent for one heard only in a replay: when is not known.
@@ -2809,6 +2831,7 @@ final class SessionManager {
         attentionContent.removeValue(forKey: session.id)
         lastBanner.removeValue(forKey: session.id)
         reportsBegan.removeValue(forKey: session.id)
+        piFiles.removeValue(forKey: session.id)
         raisedWhileAway.remove(session.id)
         unreadSince.removeValue(forKey: session.id)
         // Closing ends its reminder, and takes back a banner one already showed.
@@ -4753,13 +4776,14 @@ final class SessionManager {
         let id = session.liveConversationID
         let (argv, agentStartedAt, shellPID) = (session.runningArgv, session.runningStartedAt, session.runningShellPID)
         // Other sessions' conversations, which are never this one's to quote.
-        let others = Set(sessions.compactMap { $0 === session ? nil : $0.liveConversationID })
+        let others = conversationsHeld(besides: session)
         // Two seconds of slack: the prompt that opened the turn is stamped
         // when the agent wrote it, which can be a moment before it said
         // `working`.
         let since = startedAt.addingTimeInterval(-2)
         DispatchQueue.global(qos: .userInitiated).async {
             var answer: String?
+            var piFound: String?
             switch (agent, id) {
             case ("claude", let id?):
                 answer = AgentResumeStore.claudeTranscript(id: id, cwd: cwd)
@@ -4781,20 +4805,25 @@ final class SessionManager {
                     AgentConversation.Pi.isExact($0, argv: argv, startedAt: agentStartedAt, cwd: cwd, places: places)
                         ? $0 : nil
                 }
-                answer = AgentConversation.Pi.turn(exact: exact, cwd: cwd, since: since, others: others,
-                                                   places: places)
-                    .flatMap { AgentAnswer.pi($0.tail, since: since) }
+                let turn = AgentConversation.Pi.turn(exact: exact, cwd: cwd, since: since, others: others,
+                                                     places: places)
+                answer = turn.flatMap { AgentAnswer.pi($0.tail, since: since) }
+                piFound = turn.flatMap {
+                    AgentConversation.Pi.parse(fileName: $0.file.deletingPathExtension().lastPathComponent)?.id
+                }
             case ("opencode", let id?):
                 answer = OpenCodeStore.lastAnswer(conversation: id, since: since)
                     .flatMap { AgentAnswer.summary(ofMarkdown: $0) }
             default:
                 break
             }
+            let (said, found) = (answer, piFound)
             DispatchQueue.main.async { [weak self, weak session] in
                 guard let self, let session else { return }
+                if let found { self.notePiFile(session, id: found) }
                 // Working again while the file was read: it carried on.
                 guard !session.isBusy, self.busyTimers[session.id] == nil else { return }
-                raise(answer, since)
+                raise(said, since)
             }
         }
     }
@@ -5113,12 +5142,16 @@ final class SessionManager {
             session.silentAgent = nil
             session.silentAgentVersion = nil
         }
+        // A call that said this session's agent is too old stops saying so
+        // once that run is over.
+        if #available(macOS 26.0, *) { VoiceCall.current?.agentRunChanged(session) }
         guard let marker, ReportedStatus.knownReporters[marker.agent] != nil else { return }
-        lookForOldVersion(session, agent: marker.agent, started: marker.startedAt, watchBegan: Date())
+        lookForOldVersion(session, agent: marker.agent, started: marker.startedAt, watchBegan: Date(), interfaceUpAt: nil)
     }
 
     /// One look of `watchForSilence`, `ReportedStatus.interfaceLook` from now.
-    private func lookForOldVersion(_ session: Session, agent: String, started: Date?, watchBegan: Date) {
+    private func lookForOldVersion(_ session: Session, agent: String, started: Date?, watchBegan: Date,
+                                   interfaceUpAt: Date?) {
         let id = session.id
         let work = DispatchWorkItem { [weak self, weak session] in
             guard let self, let session else { return }
@@ -5126,12 +5159,16 @@ final class SessionManager {
             guard session.runningAgent == agent, session.runningStartedAt == started else { return }
             let interfaceUp = session.surfaceView?.keeperSession
                 .map { TerminalModeRecorder.shared.modes(for: $0).bracketedPaste } ?? false
-            switch ReportedStatus.oldVersionLook(sinceWatchBegan: Date().timeIntervalSince(watchBegan),
-                                                 interfaceUp: interfaceUp, reporting: self.reports(session)) {
+            let now = Date()
+            let upAt = interfaceUp ? interfaceUpAt ?? now : nil
+            switch ReportedStatus.oldVersionLook(sinceWatchBegan: now.timeIntervalSince(watchBegan),
+                                                 interfaceUpFor: upAt.map { now.timeIntervalSince($0) },
+                                                 reporting: self.reports(session)) {
             case .stop:
                 return
             case .wait:
-                self.lookForOldVersion(session, agent: agent, started: started, watchBegan: watchBegan)
+                self.lookForOldVersion(session, agent: agent, started: started, watchBegan: watchBegan,
+                                       interfaceUpAt: upAt)
             case .read:
                 self.readOldVersion(session, agent: agent, started: started)
             }

@@ -222,9 +222,10 @@ enum ReportedStatus {
 
     /// What a look for an old version does (`SessionManager.watchForSilence`).
     enum OldVersionLook: Equatable {
-        /// Its interface isn't up yet: look again in `interfaceLook`.
+        /// Its interface isn't up yet, or only just: look again in
+        /// `interfaceLook`.
         case wait
-        /// Its interface is up: read its version now.
+        /// Its interface has been up `interfaceGrace`: read its version now.
         case read
         /// It reports, so it isn't old; or its interface never came up
         /// (`codex exec`, `claude -p`) within `interfaceWait`.
@@ -237,13 +238,20 @@ enum ReportedStatus {
     /// turns bracketed paste on at its first draw, Claude Code and Pi as
     /// their interface comes up: inside a second or two.
     static let interfaceWait: TimeInterval = 20
+    /// How long the interface is up before the version is read: an agent
+    /// that reports does so as its interface comes up, so in this time a
+    /// version misread as old (a path that names another number) is still
+    /// caught by its first report, as the 20 seconds of silence used to
+    /// catch it, without the long wait.
+    static let interfaceGrace: TimeInterval = 2
 
-    /// The version is read the moment the interface is up, not after a
+    /// The version is read shortly after the interface is up, not after a
     /// wait for silence: the version alone decides (2026-12-14).
-    static func oldVersionLook(sinceWatchBegan elapsed: TimeInterval, interfaceUp: Bool,
+    /// `interfaceUpFor`: how long it has been up, nil while it isn't.
+    static func oldVersionLook(sinceWatchBegan elapsed: TimeInterval, interfaceUpFor: TimeInterval?,
                                reporting: Bool) -> OldVersionLook {
         if reporting { return .stop }
-        if interfaceUp { return .read }
+        if let up = interfaceUpFor { return up >= interfaceGrace ? .read : .wait }
         return elapsed >= interfaceWait ? .stop : .wait
     }
 

@@ -536,8 +536,12 @@ enum AgentConversation {
         /// can be one it has left, or none, or another session's.
         ///
         /// 1. `exact` (an id `isExact` vouches for), if a turn wrote to it.
-        /// 2. Else the one file of `cwd` a turn wrote to since `since` that
-        ///    no other session is in (`others`). Two such files are two Pi
+        /// 2. Else the one file of `cwd` a turn *began* in since `since` (a
+        ///    user's message stamped then: a file only written to, by an
+        ///    extension or another session's answer coming in, is not this
+        ///    turn's) that no other session is in (`others`: each one's
+        ///    known conversation and the file its turns were last found in,
+        ///    `SessionManager.conversationsHeld`). Two such files are two Pi
         ///    sessions busy in one folder with nothing to tell them apart:
         ///    nil, rather than the other session's words.
         ///
@@ -564,7 +568,7 @@ enum AgentConversation {
                           !skip.contains(parsed.id), !seen.contains(parsed.id),
                           !place.shared || belongs(url, to: cwd),
                           let tail = ClaudeTranscriptTail.readTail(of: url),
-                          lastTurnWrite(tail, since: since) != nil
+                          turnBegan(tail, since: since)
                     else { continue }
                     seen.insert(parsed.id)
                     found.append(Turn(file: url, tail: tail))
@@ -585,6 +589,20 @@ enum AgentConversation {
             }
             guard let id, exact || !others.contains(where: { $0.lowercased() == id.lowercased() }) else { return nil }
             return file(id: id, cwd: cwd, in: places)
+        }
+
+        /// Whether a user's message was written at or after `since`: a turn
+        /// began in this file then.
+        static func turnBegan(_ data: Data, since: Date) -> Bool {
+            for entry in AgentAnswer.entries(data) {
+                guard let date = AgentFiles.date(entry["timestamp"]) else { continue }
+                if date < since { return false }
+                if entry["type"] as? String == "message",
+                   (entry["message"] as? [String: Any])?["role"] as? String == "user" {
+                    return true
+                }
+            }
+            return false
         }
 
         /// When a turn last wrote to a session file, if it did at or after

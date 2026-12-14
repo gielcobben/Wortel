@@ -78,6 +78,8 @@ final class AgentUpdateNotice: NSObject, NSPopoverDelegate {
     /// See `UpdateNotice.closedAt`: the click on the icon that closes the
     /// popover must not open it again.
     private var closedAt = Date.distantPast
+    /// Where the popover that closed at `closedAt` was shown from.
+    private weak var closedFrom: NSView?
 
     func register(anchor: HoverFillButton) { self.anchor = anchor }
 
@@ -109,10 +111,22 @@ final class AgentUpdateNotice: NSObject, NSPopoverDelegate {
     /// stays where it was: the card never takes it.
     func show(_ reporters: [ReportedStatus.Reporter], from view: NSView) {
         if let popover, popover.isShown {
+            // Its own popover a second time closes it.
+            if shownFrom === view {
+                popover.close()
+                return
+            }
+            // The sidebar's gives way, the keyboard staying where it is.
+            (shownFrom as? HoverFillButton)?.isSelected = false
+            popover.delegate = nil
             popover.close()
+            self.popover = nil
+            shownFrom = nil
+            responder = nil
+        } else if closedFrom === view, Date().timeIntervalSince(closedAt) <= 0.3 {
             return
         }
-        guard Date().timeIntervalSince(closedAt) > 0.3, view.window != nil, !reporters.isEmpty else { return }
+        guard view.window != nil, !reporters.isEmpty else { return }
         present(reporters, from: view, takesFocus: false)
     }
 
@@ -140,6 +154,7 @@ final class AgentUpdateNotice: NSObject, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         closedAt = Date()
+        closedFrom = shownFrom
         if let window = shownFrom?.window, let responder {
             window.makeKey()
             window.makeFirstResponder(responder)

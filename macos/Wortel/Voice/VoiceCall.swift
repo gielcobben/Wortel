@@ -3008,6 +3008,15 @@ final class VoiceCall {
         Task { await checkAgentVersion() }
     }
 
+    /// The session's agent quit or another started: the card's line about
+    /// an old one goes with the run it was about, before any message to the
+    /// mind would clear it (`sessionState`).
+    func agentRunChanged(_ changedSession: Session) {
+        guard changedSession === session, outdated != nil, outdatedNote == nil else { return }
+        outdated = nil
+        panel.agentCurrent()
+    }
+
     /// Whether the session's agent is a version too old for the call, said
     /// at once on the card and to the mind. What the sidebar's watch read,
     /// else read now, off main, as it reads it: a call started on an agent
@@ -3181,22 +3190,40 @@ final class VoiceCall {
         guard let session, let agent = session.runningAgent, Self.readableAgents.contains(agent),
               let cwd = session.runningCwd ?? session.cwd else { return nil }
         let id = session.liveConversationID
-        let others = Set(manager.sessions.compactMap { $0 === session ? nil : $0.liveConversationID })
-        let pi = PiSession(argv: session.runningArgv, startedAt: session.runningStartedAt,
-                           shellPID: session.runningShellPID, turnSince: manager.lastTurnStart(of: session))
-        return await Task.detached(priority: .userInitiated) {
-            VoiceCall.conversationFile(agent: agent, id: id, cwd: cwd, others: others, pi: pi)
+        let others = manager.conversationsHeld(besides: session)
+        let (argv, started, shellPID) = (session.runningArgv, session.runningStartedAt, session.runningShellPID)
+        // Where Pi writes, found once per run of it: finding it scans the
+        // process table for Pi's environment.
+        let cached = agent == "pi" ? piPlaces.flatMap { $0.run == started && $0.shell == shellPID ? $0.places : nil } : []
+        let pi = PiSession(argv: argv, startedAt: started, turnSince: manager.lastTurnStart(of: session), places: cached)
+        let (url, places) = await Task.detached(priority: .userInitiated) {
+            let places = pi.places ?? AgentConversation.Pi.places(cwd: cwd, argv: argv, shellPID: shellPID)
+            var known = pi
+            known.places = places
+            return (VoiceCall.conversationFile(agent: agent, id: id, cwd: cwd, others: others, pi: known), places)
         }.value
+        guard agent == "pi" else { return url }
+        if cached == nil { piPlaces = (started, shellPID, places) }
+        // Whose this file is, for the other sessions' reads.
+        if let url, let found = AgentConversation.Pi.parse(fileName: url.deletingPathExtension().lastPathComponent)?.id,
+           session.runningStartedAt == started {
+            manager.notePiFile(session, id: found)
+        }
+        return url
     }
 
+    /// Where this call's session's Pi writes, for the run it was found for.
+    private var piPlaces: (run: Date?, shell: pid_t?, places: [AgentConversation.Pi.Place])?
+
     /// What finds a Pi session's file besides its id: how Pi was started
-    /// (`AgentConversation.Pi.places`, `isExact`) and when its latest turn
-    /// began, two seconds early as `announceFinishedTurn` reads it.
+    /// (`isExact`), when its latest turn began (two seconds early, as
+    /// `announceFinishedTurn` reads it), and where it writes
+    /// (`AgentConversation.Pi.places`).
     struct PiSession: Sendable {
         var argv: String?
         var startedAt: Date?
-        var shellPID: pid_t?
         var turnSince: Date?
+        var places: [AgentConversation.Pi.Place]?
     }
 
     /// Blocking file IO. Codex with no known id (a conversation picked
@@ -3209,7 +3236,8 @@ final class VoiceCall {
         switch (agent, id) {
         case ("claude", let id?): return AgentResumeStore.claudeTranscript(id: id, cwd: cwd)
         case ("pi", _):
-            let places = AgentConversation.Pi.places(cwd: cwd, argv: pi.argv, shellPID: pi.shellPID)
+            let places = pi.places ?? AgentConversation.Pi.places(cwd: cwd, argv: pi.argv,
+                                                                  environment: ProcessInfo.processInfo.environment)
             let exact = id.map {
                 AgentConversation.Pi.isExact($0, argv: pi.argv, startedAt: pi.startedAt, cwd: cwd, places: places)
             } ?? false

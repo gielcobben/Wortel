@@ -166,28 +166,49 @@ enum ProcessTable {
         guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
         var buffer = [UInt8](repeating: 0, count: size)
         guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
-        let argc = Int(buffer.withUnsafeBytes { $0.load(as: Int32.self) })
-        let prefix = Array("\(WortelCommandParser.sessionVariable)=".utf8)
+        return sessionTag(procArgs: Array(buffer.prefix(size)))
+    }
 
-        // Executable path, its padding, then argc arguments, then the
-        // environment, each NUL-terminated. Counted as strings, not NULs,
-        // because the padding after the path is a run of them.
-        var index = MemoryLayout<Int32>.size
-        var strings = 0
-        while index < size {
-            let start = index
-            while index < size, buffer[index] != 0 { index += 1 }
-            let length = index - start
-            while index < size, buffer[index] == 0 { index += 1 }
-            guard length > 0 else { continue }
-            strings += 1
-            guard strings > argc + 1 else { continue }
-            guard length > prefix.count,
-                  buffer[start..<(start + prefix.count)].elementsEqual(prefix) else { continue }
-            let value = String(decoding: buffer[(start + prefix.count)..<(start + length)], as: UTF8.self)
-            return UUID(uuidString: value)
+    /// `sessionTag(of:)` on the buffer: the session variable among the
+    /// environment strings (`environmentRanges`).
+    static func sessionTag(procArgs buffer: [UInt8]) -> UUID? {
+        let prefix = Array("\(WortelCommandParser.sessionVariable)=".utf8)
+        for range in environmentRanges(procArgs: buffer) ?? [] {
+            guard range.count > prefix.count,
+                  buffer[range.lowerBound..<(range.lowerBound + prefix.count)].elementsEqual(prefix) else { continue }
+            return UUID(uuidString: String(decoding: buffer[(range.lowerBound + prefix.count)..<range.upperBound], as: UTF8.self))
         }
         return nil
+    }
+
+    /// Where each environment string is in a `KERN_PROCARGS2` buffer: argc
+    /// (Int32), the executable path, a run of NULs padding it, then argc
+    /// arguments and the environment strings, each ended by one NUL, the
+    /// environment by an empty string. Only the path's padding is a run:
+    /// an empty argument is a single NUL and still counts, so skipping every
+    /// run, as both readers did until 2026-12-14, took the first variable
+    /// after one for an argument. Nil when the buffer doesn't parse.
+    static func environmentRanges(procArgs buffer: [UInt8]) -> [Range<Int>]? {
+        let size = buffer.count
+        guard size > MemoryLayout<Int32>.size else { return nil }
+        let argc = Int(buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+        guard argc >= 0 else { return nil }
+        var index = MemoryLayout<Int32>.size
+        while index < size, buffer[index] != 0 { index += 1 }   // the path
+        while index < size, buffer[index] == 0 { index += 1 }   // its padding
+        for _ in 0..<argc {
+            guard index < size else { return nil }
+            while index < size, buffer[index] != 0 { index += 1 }
+            index += 1
+        }
+        var ranges: [Range<Int>] = []
+        while index < size, buffer[index] != 0 {
+            let start = index
+            while index < size, buffer[index] != 0 { index += 1 }
+            ranges.append(start..<index)
+            index += 1
+        }
+        return ranges
     }
 
     /// The environment `pid` was started with, from the same
@@ -206,27 +227,14 @@ enum ProcessTable {
         return environment(procArgs: Array(buffer.prefix(size)))
     }
 
-    /// `environment(of:)` on the buffer: argc, the executable path and its
-    /// padding, argc arguments, then the environment, each NUL-terminated.
-    /// Counted as strings, not NULs, as `sessionTag` does. A string without
-    /// `=` (Apple's `ptr_munge` and the like after the environment) ends it.
+    /// `environment(of:)` on the buffer (`environmentRanges`). A string
+    /// without `=` (Apple's `ptr_munge` and the like after the environment)
+    /// ends it; the first of a name twice wins.
     static func environment(procArgs buffer: [UInt8]) -> [String: String]? {
-        let size = buffer.count
-        guard size > MemoryLayout<Int32>.size else { return nil }
-        let argc = Int(buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
-        guard argc >= 0 else { return nil }
+        guard let ranges = environmentRanges(procArgs: buffer) else { return nil }
         var environment: [String: String] = [:]
-        var index = MemoryLayout<Int32>.size
-        var strings = 0
-        while index < size {
-            let start = index
-            while index < size, buffer[index] != 0 { index += 1 }
-            let length = index - start
-            while index < size, buffer[index] == 0 { index += 1 }
-            guard length > 0 else { continue }
-            strings += 1
-            guard strings > argc + 1 else { continue }
-            let entry = String(decoding: buffer[start..<(start + length)], as: UTF8.self)
+        for range in ranges {
+            let entry = String(decoding: buffer[range], as: UTF8.self)
             guard let equals = entry.firstIndex(of: "="), equals != entry.startIndex else { break }
             let name = String(entry[..<equals])
             if environment[name] == nil { environment[name] = String(entry[entry.index(after: equals)...]) }

@@ -156,6 +156,20 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         let environment = try XCTUnwrap(ProcessTable.environment(procArgs: buffer))
         XCTAssertEqual(environment, ["AWS_PROFILE": "work", "A": "b=c", "EMPTY": ""])
         XCTAssertNil(ProcessTable.environment(procArgs: [1, 0]))
+        // An empty argument is one NUL, not padding: the variable after it
+        // is still the first of the environment. And the session's tag is
+        // read past it the same way.
+        let session = UUID()
+        var empty = withUnsafeBytes(of: Int32(3)) { Array($0) }
+        for part in ["/bin/sh", "", "", "", "sh", "", "-c", "WORTEL_SESSION_ID=\(session.uuidString)", "B=2"] {
+            empty += Array(part.utf8) + [0]
+        }
+        XCTAssertEqual(ProcessTable.environment(procArgs: empty), ["WORTEL_SESSION_ID": session.uuidString, "B": "2"])
+        XCTAssertEqual(ProcessTable.sessionTag(procArgs: empty), session)
+        // The environment ends at an empty string.
+        var ended = withUnsafeBytes(of: Int32(1)) { Array($0) }
+        for part in ["/x", "", "x", "A=1", "", "ptr_munge=", "C=3"] { ended += Array(part.utf8) + [0] }
+        XCTAssertEqual(ProcessTable.environment(procArgs: ended), ["A": "1"])
         // Our own process answers (xctest isn't one of Apple's platform
         // binaries here, or it says nothing, never something wrong).
         if let own = ProcessTable.environment(of: getpid()) { XCTAssertEqual(own["HOME"], ProcessInfo.processInfo.environment["HOME"]) }

@@ -5359,6 +5359,17 @@ final class SessionManager {
         var lastStarted: Date?
     }
 
+    /// Whether the session's program may be waiting on the user, for the
+    /// voice call's typing (`VoiceText.mayType`): its reported block, how
+    /// its last stretch of work ended, the dot, and whether it is an agent
+    /// that can report and doesn't. Read-only; looking at the session
+    /// clears none of the first two.
+    func waitsOnUser(_ session: Session) -> Bool {
+        !VoiceText.mayType(attention: session.attention, outcome: turnOutcomes[session.id],
+                           asksForAction: programRecords[session.id]?.block != nil,
+                           silentAgent: session.silentAgent != nil)
+    }
+
     func activity(of session: Session) -> ActivityReading {
         let id = session.id
         return ActivityReading(

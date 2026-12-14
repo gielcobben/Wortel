@@ -3934,12 +3934,27 @@ final class VoiceTextTests: XCTestCase {
     /// The call never types into an agent that waits on the user: text and a
     /// Return there would answer a permission prompt for them.
     func testNothingIsTypedWhileTheAgentWaitsOnTheUser() {
-        XCTAssertFalse(VoiceText.mayType(attention: .needsInput))
-        for kind: AttentionKind? in [nil, .failed, .turnDone, .finished] {
-            XCTAssertTrue(VoiceText.mayType(attention: kind), "\(String(describing: kind))")
+        func mayType(attention: AttentionKind? = nil, outcome: AttentionKind? = nil,
+                     asks: Bool = false, silent: Bool = false) -> Bool {
+            VoiceText.mayType(attention: attention, outcome: outcome, asksForAction: asks, silentAgent: silent)
         }
-        let answer = VoiceText.waitsOnTheUser(agent: "Claude Code")
-        XCTAssertTrue(answer.hasPrefix("Nothing was typed"))
-        XCTAssertFalse(answer.contains("\u{2014}") || answer.contains("\u{2013}"), "no dashes in what the voice is told")
+        // A prompt in the session in front: showing it cleared the dot, and
+        // the turn's outcome still says it waits.
+        XCTAssertFalse(mayType(attention: nil, outcome: .needsInput))
+        // The block it reports, whatever the dot and the outcome say.
+        XCTAssertFalse(mayType(asks: true))
+        // The dot, when it is up.
+        XCTAssertFalse(mayType(attention: .needsInput))
+        // An agent that can report and doesn't: closed.
+        XCTAssertFalse(mayType(silent: true))
+        // It resumed work: the outcome was cleared at the busy edge, no block.
+        XCTAssertTrue(mayType())
+        for kind: AttentionKind in [.failed, .turnDone, .finished] {
+            XCTAssertTrue(mayType(attention: kind, outcome: kind), "\(kind)")
+        }
+        for answer in [VoiceText.waitsOnTheUser(agent: "Claude Code"), VoiceText.cantTellIfWaiting(agent: "Codex")] {
+            XCTAssertTrue(answer.hasPrefix("Nothing was typed"))
+            XCTAssertFalse(answer.contains("\u{2014}") || answer.contains("\u{2013}"), "no dashes in what the voice is told")
+        }
     }
 }

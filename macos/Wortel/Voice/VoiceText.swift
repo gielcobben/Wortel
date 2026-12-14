@@ -3835,20 +3835,38 @@ enum VoiceText {
 
     // MARK: Typing into the session
 
-    /// Whether the call may type into the session's agent, given what the
-    /// session is asking for. Never while it waits on the user
-    /// (`needsInput`: a permission prompt, a question with choices): text
-    /// and a Return typed there answer it, and only the person may. The
-    /// system prompt asked the mind not to; this holds whatever it does
+    /// Whether the call may type into the session's agent. Never while it
+    /// waits on the user (a permission prompt, a question with choices):
+    /// text and a Return typed there answer it, and only the person may.
+    /// The system prompt asked the mind not to; this holds whatever it does
     /// (2026-12-14). Asked before the wait for the terminal and again just
-    /// before the text goes in.
-    static func mayType(attention: AttentionKind?) -> Bool {
-        attention != .needsInput
+    /// before the text goes in (`SessionManager.waitsOnUser`).
+    ///
+    /// Judged by the program's own state, which looking doesn't clear: the
+    /// block it reports (OSC 7501, `asksForAction`) and how its last
+    /// stretch of work ended (`outcome`, cleared when it starts working
+    /// again or answers). Not by the sidebar's dot alone: `attention` is
+    /// cleared the moment the session is shown, and in a call it usually
+    /// is (the first version of this rule, the same day, let a prompt in
+    /// the session in front be answered). The dot still counts when it is
+    /// up. And closed when the state can't be known where it matters: an
+    /// agent that can report and doesn't (`silentAgent`, an old version)
+    /// could be showing a prompt nothing told Wortel of. An agent with no
+    /// reporting at all types as before: there is nothing to read.
+    static func mayType(attention: AttentionKind?, outcome: AttentionKind?,
+                        asksForAction: Bool, silentAgent: Bool) -> Bool {
+        !(asksForAction || outcome == .needsInput || attention == .needsInput || silentAgent)
     }
 
     /// The tool's answer when `mayType` refuses.
     static func waitsOnTheUser(agent: String) -> String {
         "Nothing was typed: \(agent) is waiting on the user, such as a permission prompt or a question, and only the user answers it, on the keyboard. Tell the user it is waiting for them."
+    }
+
+    /// The tool's answer when `mayType` refuses an agent that doesn't say
+    /// what it is doing.
+    static func cantTellIfWaiting(agent: String) -> String {
+        "Nothing was typed: this version of \(agent) doesn't say when it is waiting on the user, so a permission prompt there can't be ruled out. Ask the user to type it, or to update \(agent)."
     }
 
     // MARK: Calling back

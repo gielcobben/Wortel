@@ -183,6 +183,13 @@ final class VoiceListener {
     /// while the call is paused, where only the wake rule judges. Nil
     /// keeps none.
     var keepsFaintWords: (() -> Bool)?
+    /// Whether a turn whose words are still a guess waits for their final
+    /// before it ends: over a voice that gave way, where a guess no longer
+    /// stops it (`VoiceCall.wordsArrived`), so its final decides
+    /// (2026-12-13). Nil waits for none.
+    var waitsForFinal: (() -> Bool)?
+    /// This turn's end has waited for its final once already (`endTurn`).
+    private var waitedForFinal = false
     /// Whether a turn of fillers alone may wait for more words
     /// (`VoiceText.onlyFillers`): while the call listens and no reply is
     /// playing or giving way. Over a reply a filler is a backchannel and
@@ -1323,6 +1330,7 @@ final class VoiceListener {
             sentByUser = false
             wholeCheck?.cancel()
             stopCatchingUp()
+            waitedForFinal = false
             pauseFrom = nil
             restartedThrough = nil
             opening = (at, overVoice, wordResults)
@@ -1489,6 +1497,10 @@ final class VoiceListener {
                 pauseStartedAt = Date()
                 timeEndOfTurn()
             }
+        } else if waitedForFinal, catchingUp != nil {
+            // The turn's end waits for its final (`endTurn`): the
+            // `finalize`'s return or its limit ends it (`caughtUp`), not
+            // the guesses on the way.
         } else {
             // Words with no close: a quiet voice the gate missed, or one
             // that went on after a close. The pause starts again from them,
@@ -1667,6 +1679,16 @@ final class VoiceListener {
             catchUp(through: through)
             return
         }
+        // Its words still a guess over a voice that gave way: recognition
+        // is asked to finish them (`catchUp`, at most `recognitionLag`),
+        // once a turn, so the final says whether they were words at all.
+        // A turn with no close otherwise ends on its guess.
+        if !waitedForFinal, heard.open != nil, waitsForFinal?() == true {
+            waitedForFinal = true
+            VoiceAudio.log.notice("turn: its words still a guess over the voice, waiting for their final")
+            catchUp(through: fedSeconds)
+            return
+        }
         handOn()
     }
 
@@ -1824,8 +1846,9 @@ final class VoiceListener {
         catchUpGrace = nil
         settledThrough = max(settledThrough, wait.through)
         timing.catchUp = (Date().timeIntervalSince(wait.began), end, wait.queued)
-        // Ended by a mute: no pause is timed again.
-        if endingNow != nil { return handOn() }
+        // Ended by a mute: no pause is timed again. Nor once the wait for
+        // a guess's final is over, at its limit: it ends as it is.
+        if endingNow != nil || (waitedForFinal && pauseFrom == nil) { return handOn() }
         timeEndOfTurn()
     }
 
@@ -1842,6 +1865,7 @@ final class VoiceListener {
     }
 
     private func handOn() {
+        waitedForFinal = false
         let endedNow = endingNow
         endingNow = nil
         endingDeadline?.cancel()

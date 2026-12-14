@@ -334,7 +334,37 @@ talking. For Claude Code, the whole last message is read from its transcript
   second after it (`VoiceText.recognitionLag`,
   `VoiceListener.wordsMayStillCome`), it stays down (up to 4 s) waiting for
   them, and only quiet with nothing said, or a backchannel ("mm-hm",
-  "yeah"), brings it back up. A cough costs a dip, about 1.35 s from the
+  "yeah"), brings it back up. **Once it has given way, only a final
+  stops it** (2026-12-14): a guess of words that take a turn pauses it
+  (if it was only ducked) and keeps it paused (`barge-in: words over the
+  voice, a guess: paused|kept paused until their final`); their final
+  stops it, and the mind is told what was heard, while a final with no
+  words, or echo, or a backchannel brings it back up from where it
+  paused. On 2026-12-13, on the Mac's speakers, a one-word guess stopped a
+  reply twice and its final then had no words (a ducked guess kept, then
+  one kept by the tail test; the echo level and the code were the same
+  as before, so a lone guess could always do this). A turn that ends
+  while its words are still a guess, as both did, asks recognition for
+  its final first (`VoiceListener.waitsForFinal`: `turn: its words still
+  a guess over the voice, waiting for their final`, at most
+  `VoiceText.recognitionLag`, 1 s, once a turn; Nemotron's asked-for
+  finals come back in about 0.1 s), and ends on the final, or on the
+  guess at the limit, which stops it as before. Words that stand as a
+  guess for 4 s from the first (`VoiceText.guessWaitsForFinal`, the same
+  as a sound's limit) stop it anyway (`barge-in: words that stood as a
+  guess for T, voice stopped`): someone talking on. Of that day's 42
+  stops over the voice, 20 had their final within 2.8 s of the guess and
+  23 saw none before their turn ended, which now asks for it. A stop word
+  is no faster than other words here: the voice is already silent. The
+  core keeps it as the reply's `guessSince` beside `givingWay`, judged at
+  `confirm`; muted, nothing of this runs (a muted call never ducks), and
+  no speculation starts meanwhile, as before (none starts while the voice
+  is in a reply). The mind hears nothing until the stop. Pinned by `VoiceCallCoreTests`
+  (`testAGuessOverAVoiceThatGaveWayWaitsForItsFinal`) and the random
+  sequences, which send guesses and must reach each end (2026-12-14, 100,000
+  sequences: a final stopped it 212 times, a guess that stood 63, played
+  on 108); not tried in a call, and not replayed: the replay runs the ears
+  alone, in real time. A cough costs a dip, about 1.35 s from the
   gate opening for a cough that holds it open 0.35 s. The check looks again
   when words can no longer come (the second after the gate's close), or
   every 0.3 s while it is open (`VoiceText.nextBargeInLook`); it used to

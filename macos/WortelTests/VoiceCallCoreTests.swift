@@ -658,6 +658,76 @@ final class VoiceCallCoreTests: XCTestCase {
         }
     }
 
+    /// Over a voice that gave way, a guess only keeps it down; a final
+    /// stops it, and one that withdraws the words, or echo, lets it play on
+    /// (2026-12-13: the cut-offs at 23:44:43 and 23:45:05, on the Mac's
+    /// speakers).
+    func testAGuessOverAVoiceThatGaveWayWaitsForItsFinal() {
+        var ducked = Self.speaking()
+        ducked.on(.gate(open: true))
+        XCTAssertTrue(ducked.did(.voice(.duck)))
+        var guessed = ducked
+        guessed.on(.words(Words(inHand: 1, takesTurn: true, final: false)))
+        XCTAssertEqual(guessed.phase, .speaking, "a one-word guess doesn't stop it")
+        XCTAssertFalse(guessed.did(.mind(.interrupt)))
+        XCTAssertNotNil(guessed.core.reply?.guessSince)
+        guessed.on(.gate(open: false))
+
+        // 23:44:43: the final withdraws the word.
+        var withdrawn = guessed
+        withdrawn.on(.words(Words(inHand: 0)), after: 1.5)
+        XCTAssertNil(withdrawn.core.reply?.guessSince)
+        withdrawn.fire(.confirm)
+        XCTAssertEqual(withdrawn.phase, .speaking)
+        XCTAssertTrue(withdrawn.did(.voice(.resume)), "plays on from where it gave way")
+        XCTAssertFalse(withdrawn.did(.mind(.interrupt)))
+        XCTAssertEqual(withdrawn.problems, [])
+
+        // 23:45:05: the words turn out to be the voice's own echo.
+        var echo = guessed
+        echo.on(.words(Words(inHand: 4, echo: true)))
+        echo.fire(.confirm)
+        XCTAssertEqual(echo.phase, .speaking)
+        XCTAssertTrue(echo.did(.voice(.resume)))
+        XCTAssertEqual(echo.problems, [])
+
+        // A real interruption: the final has the words, and stops it.
+        var real = guessed
+        real.on(.words(Words(inHand: 3, takesTurn: true)))
+        XCTAssertEqual(real.phase, .listening)
+        XCTAssertTrue(real.did(.mind(.interrupt)))
+        XCTAssertNil(real.core.reply)
+        real.on(.turn(Turn(words: 3)))
+        XCTAssertEqual(real.phase, .thinking, "the turn goes to the mind")
+        XCTAssertNotNil(real.sent)
+        XCTAssertEqual(real.problems, [])
+
+        // The turn ending on the words, its final in it: stopped and sent.
+        var turn = guessed
+        turn.on(.turn(Turn(words: 2)))
+        XCTAssertTrue(turn.did(.mind(.interrupt)))
+        XCTAssertNotNil(turn.sent)
+        XCTAssertEqual(turn.problems, [])
+
+        // A backchannel's final: plays on.
+        var nod = guessed
+        nod.on(.words(Words(inHand: 1)))
+        nod.fire(.confirm)
+        XCTAssertTrue(nod.did(.voice(.resume)))
+
+        // Words that stand as a guess: down until `guessWaitsForFinal`,
+        // then stopped.
+        var stood = guessed
+        stood.fire(.confirm)
+        XCTAssertEqual(stood.phase, .speaking)
+        let since = stood.core.reply?.guessSince ?? 0
+        XCTAssertEqual(stood.core.deadlines[.confirm] ?? 0, since + VoiceText.guessWaitsForFinal, accuracy: 0.001)
+        stood.fire(.confirm)
+        XCTAssertEqual(stood.phase, .listening)
+        XCTAssertTrue(stood.did(.mind(.interrupt)))
+        XCTAssertEqual(stood.problems, [])
+    }
+
     func testSpeaking() {
         let speaking = Self.speaking()
         let id = speaking.id
@@ -2654,7 +2724,9 @@ final class VoiceCallCoreTests: XCTestCase {
         for situation in ["muted over a reply", "muted and paused", "paused holding a reply",
                           "resumed, the held reply plays", "resumed by the phrase, the held reply dropped",
                           "resumed, the chime", "news waiting while paused", "the pause tool carried out",
-                          "a pause during the call-back's goodbye", "a mute during the call-back's goodbye"] {
+                          "a pause during the call-back's goodbye", "a mute during the call-back's goodbye",
+                          "a guess that stood stopped the voice", "a guess's final stopped the voice",
+                          "the voice played on after a guess"] {
             XCTAssertGreaterThan(stats.reached[situation] ?? 0, 0, situation)
         }
         XCTAssertGreaterThan(stats.ends["paused"] ?? 0, 0)
@@ -2686,7 +2758,7 @@ final class VoiceCallCoreTests: XCTestCase {
         enum Act: Equatable {
             case press(VoiceText.QuietButton), toggle, answer, hangUp, cardReplaced
             case gate(open: Bool)
-            case words(add: Int, echo: Bool, takesTurn: Bool, wakes: Bool, keeps: Bool, ungated: Bool)
+            case words(add: Int, echo: Bool, takesTurn: Bool, wakes: Bool, keeps: Bool, ungated: Bool, final: Bool)
             case turn(Turn)
             case speculate
             case device(fails: Bool)
@@ -2733,7 +2805,8 @@ final class VoiceCallCoreTests: XCTestCase {
             case ..<0.27: return .gate(open: false)
             case ..<0.46:
                 return .words(add: rng.int(0...4), echo: rng.chance(0.1), takesTurn: rng.chance(0.5),
-                              wakes: rng.chance(0.15), keeps: rng.chance(0.7), ungated: rng.chance(0.2))
+                              wakes: rng.chance(0.15), keeps: rng.chance(0.7), ungated: rng.chance(0.2),
+                              final: rng.chance(0.6))
             case ..<0.60:
                 return .turn(Turn(words: 0, echo: rng.chance(0.08), fillersOnly: rng.chance(0.1),
                                   takesTurn: rng.chance(0.7), late: rng.chance(0.15), wakes: rng.chance(0.25),
@@ -2909,9 +2982,9 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .gate(let open):
                     guard open != gateOpen else { return nil }
                     return .gate(open: open)
-                case .words(let add, let echo, let takesTurn, let wakes, let keeps, let ungated):
+                case .words(let add, let echo, let takesTurn, let wakes, let keeps, let ungated, let final):
                     return .words(Words(inHand: (inHand ?? 0) + add, echo: echo, takesTurn: takesTurn,
-                                        wakes: wakes, keepsSpeculation: keeps, stopsUngated: ungated))
+                                        wakes: wakes, keepsSpeculation: keeps, stopsUngated: ungated, final: final))
                 case .turn(var turn):
                     guard let inHand else { return nil }
                     turn.words = inHand
@@ -3011,6 +3084,14 @@ final class VoiceCallCoreTests: XCTestCase {
                 let effects = core.handle(event, at: now)
                 run.events += 1
                 note(before, event, effects)
+                if before.reply?.guessSince != nil {
+                    if effects.contains(.mind(.interrupt)) {
+                        run.reached[event == .deadline(.confirm) ? "a guess that stood stopped the voice"
+                                    : "a guess's final stopped the voice", default: 0] += 1
+                    } else if effects.contains(.voice(.resume)) {
+                        run.reached["the voice played on after a guess", default: 0] += 1
+                    }
+                }
                 for case .callback(let on) in effects { armed = on }
                 if tracing {
                     run.trace.append(String(format: "t=%7.2f ", now) + Sim.describe(event) + "  -> " + Sim.describe(core)
@@ -3498,7 +3579,8 @@ final class VoiceCallCoreTests: XCTestCase {
             switch event {
             case .words(let words):
                 let flags = [words.echo ? "echo" : nil, words.takesTurn ? "takes" : nil, words.wakes ? "wakes" : nil,
-                             words.keepsSpeculation ? nil : "differs", words.stopsUngated ? "ungated" : nil]
+                             words.keepsSpeculation ? nil : "differs", words.stopsUngated ? "ungated" : nil,
+                             words.final ? nil : "guess"]
                 return "words(\(words.inHand)\(flags.compactMap { $0 }.map { " " + $0 }.joined()))"
             case .turn(let turn):
                 let flags = [turn.echo ? "echo" : nil, turn.fillersOnly ? "fillers" : nil, turn.takesTurn ? nil : "nod",

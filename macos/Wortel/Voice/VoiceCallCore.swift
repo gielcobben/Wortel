@@ -109,6 +109,11 @@ struct VoiceCallCore: Equatable {
         /// The mind's result came; an own line has no mind.
         var mindDone = false
         var givingWay: GiveWay?
+        /// Words that take the turn came over it while it gave way, as a
+        /// guess only, at this time: they stop it once final, or at
+        /// `VoiceText.guessWaitsForFinal` from here (`confirm`); withdrawn,
+        /// echo or a backchannel, it plays on. Never without `givingWay`.
+        var guessSince: Double?
         /// A backchannel was said over it: sent when it ends, if it was an
         /// answer to its closing question.
         var nod = false
@@ -365,9 +370,12 @@ struct VoiceCallCore: Equatable {
         var keepsSpeculation = true
         /// Over the voice with the gate shut, they pass `ungatedStop`.
         var stopsUngated = false
+        /// The latest result is a final, not a guess: over a voice that gave
+        /// way, only a final stops it (2026-12-13).
+        var final = true
 
         init(inHand: Int, echo: Bool = false, takesTurn: Bool = false, takesBack: Bool? = nil, wakes: Bool = false,
-             keepsSpeculation: Bool = true, stopsUngated: Bool = false) {
+             keepsSpeculation: Bool = true, stopsUngated: Bool = false, final: Bool = true) {
             self.inHand = inHand
             self.echo = echo
             self.takesTurn = takesTurn
@@ -375,6 +383,7 @@ struct VoiceCallCore: Equatable {
             self.wakes = wakes
             self.keepsSpeculation = keepsSpeculation
             self.stopsUngated = stopsUngated
+            self.final = final
         }
     }
 
@@ -693,6 +702,7 @@ struct VoiceCallCore: Equatable {
                 throwSpeculation(&out)
             } else if reply.kind == .mind {
                 reply.givingWay = nil
+                reply.guessSince = nil
                 reply.nod = false
                 reply.audibleWhileHeld = false
                 self.reply = reply
@@ -763,6 +773,7 @@ struct VoiceCallCore: Equatable {
         guard isLive, !muted else { return }
         if words.echo {
             if reply?.speculative == true { throwSpeculation(&out) }
+            forgetGuess(now)
             heard = nil
             wokeThisTurn = false
             out += [.ears(.discard), .mind(.turnDropped)]
@@ -784,12 +795,35 @@ struct VoiceCallCore: Equatable {
             if words.takesBack { takeBack(&out) }
             return
         }
-        guard words.takesTurn else { return }
-        if reply.givingWay != nil || gateOpen { return interrupt(&out) }
+        guard words.takesTurn else { return forgetGuess(now) }
+        if reply.givingWay != nil {
+            // Given way already: a guess keeps it down until its final, or
+            // until it has stood `guessWaitsForFinal` (`confirm`).
+            guard words.final else {
+                if reply.guessSince == nil {
+                    var reply = reply
+                    reply.guessSince = now
+                    self.reply = reply
+                }
+                return
+            }
+            return interrupt(&out)
+        }
+        if gateOpen { return interrupt(&out) }
         // The gate shut: only a reply of the mind's being spoken, and only
         // words that pass the stricter test.
         guard phase == .speaking, reply.kind == .mind, words.stopsUngated else { return }
         interrupt(&out)
+    }
+
+    /// A guess that stood over a voice that gave way is gone (withdrawn,
+    /// echo, or no longer words that take the turn): judged again as any
+    /// sound is, once its words can no longer be on their way.
+    private mutating func forgetGuess(_ now: Double) {
+        guard var reply, reply.guessSince != nil, let givingWay = reply.givingWay else { return }
+        reply.guessSince = nil
+        self.reply = reply
+        deadlines.confirm = gateOpen ? givingWay.giveUpAt : min(givingWay.giveUpAt, max(now, wordsMayComeUntil))
     }
 
     private mutating func turn(_ turn: Turn, _ now: Double, _ out: inout [Effect]) {
@@ -1099,6 +1133,7 @@ struct VoiceCallCore: Equatable {
     private mutating func playOn(_ reply: inout Reply, _ now: Double, _ out: inout [Effect]) {
         guard let givingWay = reply.givingWay else { return }
         reply.givingWay = nil
+        reply.guessSince = nil
         deadlines.confirm = nil
         switch givingWay {
         case .held:
@@ -1398,6 +1433,16 @@ struct VoiceCallCore: Equatable {
                 deadlines.confirm = givingWay.giveUpAt
                 return
             }
+            // Words that take the turn, still a guess: down until their
+            // final, and stopped once they have stood that long.
+            if let since = reply.guessSince, !muted {
+                let until = since + VoiceText.guessWaitsForFinal
+                if now < until - 1e-9 {
+                    deadlines.confirm = until
+                    return
+                }
+                return interrupt(&out)
+            }
             playOn(&reply, now, &out)
             self.reply = reply
             considerBreakingIn(now, &out)
@@ -1523,6 +1568,9 @@ struct VoiceCallCore: Equatable {
         case pausedNotOneThing
         /// I10: held or ducked with no judgement coming.
         case givingWayUnjudged
+        /// I10: a guess waiting for its final over a voice that no longer
+        /// gives way.
+        case guessWithoutGivingWay
         /// I11: a speculation outside listening, or not short-lived.
         case speculationShowing
         /// I15: an ended call holding something live.
@@ -1560,6 +1608,7 @@ struct VoiceCallCore: Equatable {
             }
             if !fits { found.append(.replyOutOfPlace) }
             if reply.givingWay != nil, deadlines.confirm == nil { found.append(.givingWayUnjudged) }
+            if reply.guessSince != nil, reply.givingWay == nil { found.append(.guessWithoutGivingWay) }
             if reply.speculative, phase != .listening || afterSpeaking != nil || muted
                 || deadlines.speculation == nil { found.append(.speculationShowing) }
         }

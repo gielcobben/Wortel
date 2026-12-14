@@ -279,6 +279,10 @@ final class VoiceCall {
     /// Pauses the ducked voice if the sound over it goes on
     /// (`pauseIfTheSoundGoesOn`).
     private var duckCheck: DispatchWorkItem?
+    /// Words that take the turn came over a voice that gave way, as a guess
+    /// only, at this time: the voice stays down for their final
+    /// (`wordsArrived`, `confirmBargeIn`), the core's `guessSince`.
+    private var guessOverSince: Date?
     /// Why the last words with the gate shut didn't stop the voice, logged
     /// once a reply rather than at every guess (`wordsArrived`).
     private var ungatedKeptOut: VoiceText.UngatedStop?
@@ -816,6 +820,12 @@ final class VoiceCall {
         listener.onMark = { [weak self] event, at in self?.scorecard.add(event, at: at) }
         speaker.onPieceSounded = { [weak self] text, seconds, cut in self?.listener.noteVoice(text, seconds: seconds, cut: cut) }
         listener.onTalkingChanged = { [weak self] talking in self?.talkingChanged(talking) }
+        // Over a voice that gave way, a turn whose words are still a guess
+        // waits for their final before it ends (`guessOverSince`).
+        listener.waitsForFinal = { [weak self] in
+            guard let self, !self.muted, let speaker = self.speaker else { return false }
+            return speaker.isGivingWay
+        }
         listener.onWords = { [weak self] words in self?.wordsArrived(words) }
         listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }
         listener.onProbablyFinished = { [weak self] finished in self?.speculate(finished) }
@@ -1066,10 +1076,19 @@ final class VoiceCall {
                 // brings if nothing sooner does; until then, or `giveUpAt`,
                 // the voice stays down (and pauses if the sound goes on).
                 let undecided = takes && !echo && self.listener.echoUndecided
-                if takes, !echo, !undecided {
+                // Given way, words still a guess wait for their final, as
+                // long as `guessWaitsForFinal` from the first.
+                let guessFor = self.guessOverSince.map { Date().timeIntervalSince($0) }
+                if takes, !echo, !undecided, !held, !self.listener.latestWordsFinal, let guessFor,
+                   guessFor < VoiceText.guessWaitsForFinal {
+                    self.confirmBargeIn(giveUpAt: giveUpAt)
+                } else if takes, !echo, !undecided {
                     if held {
                         VoiceAudio.log.notice("hold: words while it thought, the reply is taken back")
                         self.takeBack()
+                    } else if let guessFor, !self.listener.latestWordsFinal {
+                        VoiceAudio.log.notice("barge-in: words that stood as a guess for \(VoiceListener.ms(guessFor), privacy: .public), voice stopped")
+                        self.interrupt()
                     } else {
                         VoiceAudio.log.notice("barge-in: words that take the turn, voice stopped")
                         self.interrupt()
@@ -1134,6 +1153,7 @@ final class VoiceCall {
     }
 
     private func resumeVoice() {
+        guessOverSince = nil
         guard let speaker, speaker.isGivingWay else { return }
         // Audible again only if there is sound to play (`onAudible`): a
         // reply paused in a gap stays quiet.
@@ -1143,13 +1163,15 @@ final class VoiceCall {
 
     private func wordsArrived(_ words: String) {
         let shadowSlot = shadow.open(.wordsArrived)
-        var shadowWords: VoiceCallCore.Words? = .init(inHand: VoiceText.words(listener.currentTurn).count)
+        var shadowWords: VoiceCallCore.Words? = .init(inHand: VoiceText.words(listener.currentTurn).count,
+                                                      final: listener.latestWordsFinal)
         defer { shadow.close(shadowSlot, shadowWords.map { .words($0) }) }
         guard !muted, let speaker else { return }
         let said = speaker.recentlySaid
         if !said.isEmpty, isEcho(words, of: said) {
             // The voice's own words, heard back: not the user's turn.
             shadowWords?.echo = true
+            guessOverSince = nil
             logEcho("words", words)
             // A stop word in them with the gate shut: the ungated stop was
             // never asked. Counted, to see whether a real "stop" is lost here.
@@ -1235,7 +1257,27 @@ final class VoiceCall {
         // the words before a tool have played and the tool waits to be
         // heard; so does one whose end waits on the judgement (`isGivingWay`).
         guard speaker.isInReply || speaker.isGivingWay else { return show() }
-        guard VoiceText.takesTurn(words) else { return }
+        guard VoiceText.takesTurn(words) else {
+            guessOverSince = nil
+            return
+        }
+        // Given way already, a guess only keeps it down, paused, until its
+        // final: a final that withdraws the words, or is echo, lets the
+        // reply play on (2026-12-13: twice a one-word guess stopped a reply
+        // for good and its final had no words). The turn's end waits for
+        // that final (`VoiceListener.waitsForFinal`); words that stand as a
+        // guess for `guessWaitsForFinal` stop it anyway (`confirmBargeIn`).
+        if speaker.isGivingWay, !listener.latestWordsFinal {
+            if guessOverSince == nil {
+                guessOverSince = Date()
+                VoiceAudio.log.notice("barge-in: words over the voice, a guess: \(speaker.isPaused ? "kept paused" : "paused", privacy: .public) until their final")
+            }
+            if !speaker.isPaused {
+                speaker.pause()
+                listener.mark("pause")
+            }
+            return
+        }
         if speaker.isGivingWay || listener.isTalking {
             let how = speaker.isPaused ? "paused" : speaker.isDucked ? "ducked" : "gate open"
             VoiceAudio.log.notice("barge-in: words over the voice, stopped it (\(how, privacy: .public))")
@@ -1592,6 +1634,7 @@ final class VoiceCall {
     /// was heard and what wasn't.
     private func interrupt() {
         confirmInterruption?.cancel()
+        guessOverSince = nil
         nod = nil
         guard let speaker, let brain else { return }
         listener.mark("stop gate=\(listener.isTalking ? "open" : "shut")")
@@ -2616,6 +2659,7 @@ final class VoiceCall {
         // and no barge-in judged on it (review of 35c9a012).
         confirmInterruption?.cancel()
         duckCheck?.cancel()
+        guessOverSince = nil
         if keepingTurn {
             let words = VoiceText.words(listener.currentTurn).count
             VoiceAudio.log.notice("mute: muted with \(words, privacy: .public) words in hand, the turn ends now and is answered")
@@ -2685,6 +2729,7 @@ final class VoiceCall {
         abandonSpeculation(.pressed)
         confirmInterruption?.cancel()
         duckCheck?.cancel()
+        guessOverSince = nil
         nod = nil
         pauseLine = speaker?.recentlySaid ?? ""
         pausedAt = Date()

@@ -5694,3 +5694,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the latest armed is named and called, the rest counted. Session ▸
   Cancel Call-Back cancels the one of the session in front, or the
   latest. `macos/docs/voice-call.md`, "Hung up: Wortel rings".
+
+- **2026-12-14. Over a voice that gave way, only a final stops it.** Twice
+  on the Mac's speakers a one-word guess stopped a reply for good and its
+  final then had no words. Ducked or paused, a guess of words that take a
+  turn now keeps the voice paused; their final stops it, and a final that
+  is empty, echo or a backchannel lets it play on from the pause. A turn
+  ending on a guess over it asks for its final first (at most 1 s), and
+  words that stand as a guess for 4 s stop it anyway. Not ducked: as
+  before. A rule on held words, or on two words, would have missed one of
+  the two cut-offs.
+  `macos/docs/voice-call.md`, "Talking over the voice".

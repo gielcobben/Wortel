@@ -756,6 +756,22 @@ enum VoiceText {
     /// the voice by then.
     static let duckBeforePause: TimeInterval = 0.5
 
+    /// How long words that take the turn may stand as a guess over a voice
+    /// that gave way (ducked or paused) before they stop it anyway, from
+    /// the first such guess. Until then only a final stops it, and a final
+    /// that withdraws them, or turns out to be echo, lets the reply play
+    /// on: twice on 2026-12-13, on the Mac's speakers, a one-word guess
+    /// stopped a reply for good and its final then had no words. The
+    /// turn's end waits for its final over such a voice too
+    /// (`VoiceListener.waitsForFinal`, at most `recognitionLag`), so this
+    /// is for someone who goes on talking: of that day's 42 stops over the
+    /// voice, 23 saw no final before their turn ended, 1.4 to 27 s later,
+    /// and the card shows nothing of their words until the stop. Both
+    /// cut-offs would have been settled within 3 s of their guess (the
+    /// turn's end asking for the final, an echo drop); a person talking
+    /// for 4 s is taken as one. The same as a sound's `giveUpAfter`.
+    static let guessWaitsForFinal: TimeInterval = 4
+
     /// How long a fade to silence takes before the player is paused. The
     /// mixer fades every volume change itself, at a fixed pace: 1 to 0.2 in
     /// about 20 ms and 0 to 1 in about 25 ms, measured 2026-12-11 on an

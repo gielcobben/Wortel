@@ -3715,24 +3715,54 @@ final class VoiceTextTests: XCTestCase {
     /// stays off, with no safety net to put it back.
     func testATurnThatSaysNotToCallBack() {
         for text in ["Don't call me back, bye.", "don't call me back", "No need to call me back.", "Do not call back",
-                     "you don't need to ring me", "please don't call back", "no callback, thanks", "Don\u{2019}t call."] {
+                     "you don't need to ring me", "please don't call back", "no callback, thanks", "Don\u{2019}t call me."] {
             XCTAssertTrue(VoiceText.refusesCallBack(text, language: "en-US"), text)
         }
         for text in ["bel me niet terug, doei", "Je hoeft me niet terug te bellen.", "niet terugbellen", "bel me maar niet",
-                     "geen terugbelletje nodig", "nee, bellen is niet nodig", "don't call me back"] {
+                     "geen terugbelletje nodig", "nee, bel me niet", "don't call me back"] {
             XCTAssertTrue(VoiceText.refusesCallBack(text, language: "nl-NL"), text)
         }
         for text in ["call me back", "No, call me back.", "don't forget to call me back", "call me back if it's not done",
                      "not now, call me later", "I don't know, call me back", "never mind, bye", "bye", "don't go back",
-                     "don't hesitate to call", ""] {
+                     "don't hesitate to call", "don't call that function", "never call this method twice", "Don't call.",
+                     "no need, bye", ""] {
             XCTAssertFalse(VoiceText.refusesCallBack(text, language: "en-US"), text)
         }
         for text in ["bel me terug", "bel me terug als het niet lukt", "niet vergeten terug te bellen", "doei",
-                     "je hoeft me alleen te bellen als het af is", "nee, bel me terug"] {
+                     "je hoeft me alleen te bellen als het af is", "nee, bel me terug",
+                     // "Don't forget": the turner just before the negation.
+                     "vergeet niet terug te bellen", "vergeet niet me te bellen", "laat maar, doei"] {
             XCTAssertFalse(VoiceText.refusesCallBack(text, language: "nl-NL"), text)
         }
         // Dutch words are not English ones.
         XCTAssertFalse(VoiceText.refusesCallBack("bel me niet", language: "en-US"))
+    }
+
+    /// Second review of 609aadc6: short ways of saying no ("no need,
+    /// bye", "laat maar") count with a call-back at stake (its goodbye
+    /// talked over, owed or just called off), and only then.
+    func testAShortNoRefusesOnlyWithACallBackAtStake() {
+        func refuses(_ text: String, _ language: String = "en-US") -> Bool {
+            VoiceText.refusesCallBack(text, language: language, callBackAtStake: true)
+        }
+        for text in ["no need, bye", "never mind, bye", "forget the call back", "skip the call back", "Don\u{2019}t call.",
+                     "no need", "nah, never mind", "forget it, thanks, bye"] {
+            XCTAssertTrue(refuses(text), text)
+            if text != "Don\u{2019}t call." {
+                XCTAssertFalse(VoiceText.refusesCallBack(text, language: "en-US"), "not at stake: \(text)")
+            }
+        }
+        for text in ["niet nodig, doei", "hoeft niet", "laat maar, doei", "nee, bellen is niet nodig", "laat maar zitten",
+                     "no need, bye"] {
+            XCTAssertTrue(refuses(text, "nl-NL"), text)
+        }
+        for text in ["okay, bye", "no, call me back", "never mind the tests, run them", "no need to run the tests",
+                     "wait", "skip the tests", "forget the second file, call me back", ""] {
+            XCTAssertFalse(refuses(text), text)
+        }
+        for text in ["oké, doei", "laat maar zien", "niet nodig om te testen", "hoeft niet, bel me terug als het af is"] {
+            XCTAssertFalse(refuses(text, "nl-NL"), text)
+        }
     }
 
     /// Review of 9641b004: an answer queued for the mind is not told until

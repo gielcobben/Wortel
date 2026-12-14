@@ -5620,9 +5620,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   in its reply to that turn, or to a goodbye straight after, the
   call-back is put back. `macos/docs/voice-call.md`, "call_back_when_done".
   The same day: a turn that says not to call back ("don't call me back",
-  "bel me niet terug") calls it off with no net, so the mind's hang-up
-  after it rings nobody later; a turn that takes the turn only as the
-  goodbye ends is decided the same way as one with words in hand.
+  "bel me niet terug", and with a call-back at stake also "no need, bye"
+  or "laat maar") calls it off with no net and cancels the session's
+  call-backs, one armed before the call too, so nothing rings later; a
+  turn that takes the turn only as the goodbye ends is decided the same
+  way as one with words in hand.
 - **2026-12-13. A call-back's answer is newer than its request.** An
   answer is taken for a call-back only if it was written after the
   request it waits on reached the session (`ask_agent`'s send in the

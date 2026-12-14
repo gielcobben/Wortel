@@ -406,19 +406,32 @@ enum VoiceText {
     /// again if the user still wants one.
     static let callBackCalledOffNote = "(The user talked over your goodbye, so the call-back you set is off and the call stays open. Set it again only if they ask.)"
 
-    /// Whether a turn says not to call back ("don't call me back", "no
-    /// need to ring", "bel me niet terug", "je hoeft niet te bellen"): a
-    /// negation and a word for calling in the same clause, a few words
-    /// apart, nothing between them that turns it round ("don't forget to
-    /// call"), and no condition in the clause ("call me back if it's not
-    /// done", "bel terug als het niet lukt"). Then the call-back is off for
-    /// good: talked over, it is called off, and the safety net that puts
-    /// one back when the mind hangs up straight after is not set
-    /// (`VoiceCallCore.callBackNet`). In Dutch, English counts too.
-    static func refusesCallBack(_ text: String, language: String) -> Bool {
+    /// Whether a turn says not to call back. Anywhere in a call: a
+    /// negation and a word for calling someone back in the same clause, a
+    /// few words apart ("don't call me back", "no callback", "bel me niet
+    /// terug", "je hoeft me niet terug te bellen"), with nothing between
+    /// them, or just before the negation, that turns it round ("don't
+    /// forget to call", "vergeet niet terug te bellen"), and no condition in
+    /// the clause ("call me back if it's not done", "bel terug als het niet
+    /// lukt"). The calling must name the user or "back" ("me", "back",
+    /// "terug", "callback"): "don't call that function" is about code.
+    ///
+    /// With a call-back at stake (`callBackAtStake`: its goodbye talked
+    /// over, owed, or just called off), short ways of saying no count too:
+    /// "no need, bye", "never mind", "laat maar, doei", "skip the call
+    /// back", a short turn of such a phrase and closing words only. Said
+    /// anywhere else they mean something else, so only there.
+    ///
+    /// Then the session's call-back is off for good, one armed before the
+    /// call too, and the safety net that puts one back when the mind hangs
+    /// up straight after is not set (`VoiceCallCore.callBackNet`). In
+    /// Dutch, English counts too.
+    static func refusesCallBack(_ text: String, language: String, callBackAtStake: Bool = false) -> Bool {
         let dutch = languageCode(language) == "nl"
+        if callBackAtStake, declinesShortly(text, dutch: dutch) { return true }
         let negations = dutch ? englishNegations.union(dutchNegations) : englishNegations
         let calling = dutch ? englishCalling.union(dutchCalling) : englishCalling
+        let named = dutch ? englishCalledBack.union(dutchCalledBack) : englishCalledBack
         let turners = dutch ? englishTurners.union(dutchTurners) : englishTurners
         let conditions = dutch ? englishConditions.union(dutchConditions) : englishConditions
         let clauses = text.replacingOccurrences(of: "\u{2019}", with: "'")
@@ -428,18 +441,49 @@ enum VoiceText {
             // A condition is not a refusal: "call me back if it's not done".
             guard !heard.contains(where: conditions.contains) else { continue }
             for (at, word) in heard.enumerated() where calling.contains(word) {
+                let reach = refusalReach
+                // Calling someone back: the word itself ("callback",
+                // "terugbellen"), or "me", "back", "terug" beside it.
+                let near = heard[max(0, at - reach)..<min(heard.count, at + 1 + reach)]
+                guard word.hasPrefix("callback") || word.hasPrefix("call-back") || word.hasPrefix("terug")
+                        || near.contains(where: named.contains) else { continue }
                 // English says it before the verb ("don't call"); Dutch
                 // after it too ("bel me niet").
-                let reach = refusalReach
                 let before = heard[max(0, at - reach)..<at]
                 let after = dutch ? heard[(at + 1)..<min(heard.count, at + 1 + reach)] : []
-                if let found = before.lastIndex(where: negations.contains),
-                   !heard[(found + 1)..<at].contains(where: turners.contains) { return true }
-                if let found = after.firstIndex(where: negations.contains),
-                   !heard[(at + 1)..<found].contains(where: turners.contains) { return true }
+                func turned(_ negation: Int, _ range: Range<Int>) -> Bool {
+                    heard[range].contains(where: turners.contains)
+                        || (negation > 0 && turners.contains(heard[negation - 1]))
+                }
+                if let found = before.lastIndex(where: negations.contains), !turned(found, (found + 1)..<at) {
+                    return true
+                }
+                if let found = after.firstIndex(where: negations.contains), !turned(found, (at + 1)..<found) {
+                    return true
+                }
             }
         }
         return false
+    }
+
+    /// A short turn that says no to the call-back in a phrase ("no need",
+    /// "never mind", "laat maar") with nothing but closing words, soft
+    /// words or the call-back's own words around it.
+    private static func declinesShortly(_ text: String, dutch: Bool) -> Bool {
+        let heard = words(text.replacingOccurrences(of: "\u{2019}", with: "'"))
+        guard !heard.isEmpty, heard.count <= goodbyeWords else { return false }
+        let phrases = dutch ? englishShortRefusals + dutchShortRefusals : englishShortRefusals
+        var said = " " + heard.joined(separator: " ") + " "
+        var found = false
+        for phrase in phrases.sorted(by: { $0.count > $1.count }) where said.contains(" " + phrase + " ") {
+            said = said.replacingOccurrences(of: " " + phrase + " ", with: " ")
+            found = true
+        }
+        guard found else { return false }
+        let around = dutch
+            ? englishClosing.union(englishSoft).union(dutchClosing).union(dutchSoft).union(refusalFiller)
+            : englishClosing.union(englishSoft).union(refusalFiller)
+        return said.split(separator: " ").allSatisfy { around.contains(String($0)) }
     }
 
     /// The most words between a negation and the calling it refuses: "don't
@@ -453,6 +497,7 @@ enum VoiceText {
     private static let englishCalling: Set<String> = [
         "call", "calls", "calling", "callback", "callbacks", "call-back", "ring", "ringing", "phone",
     ]
+    private static let englishCalledBack: Set<String> = ["me", "us", "back"]
     private static let englishTurners: Set<String> = ["forget", "hesitate", "fail", "know", "mind", "worry", "but"]
     private static let englishConditions: Set<String> = ["if", "when", "unless", "until", "once"]
     private static let dutchNegations: Set<String> = ["niet", "geen", "nooit"]
@@ -460,8 +505,26 @@ enum VoiceText {
         "bel", "bellen", "belt", "belletje", "terugbellen", "terugbelt", "terugbel", "terugbelletje",
         "opbellen", "opbelt",
     ]
+    private static let dutchCalledBack: Set<String> = ["me", "mij", "ons", "terug"]
     private static let dutchTurners: Set<String> = ["vergeten", "vergeet", "weet"]
     private static let dutchConditions: Set<String> = ["als", "wanneer", "zodra", "tenzij", "totdat", "indien"]
+    /// Short ways of saying no, counted only with a call-back at stake
+    /// (`declinesShortly`).
+    private static let englishShortRefusals = [
+        "no need", "not needed", "never mind", "nevermind", "forget it", "forget the call back",
+        "forget the callback", "forget about it", "skip the call back", "skip the callback", "skip it",
+        "don't bother", "don't call", "do not call", "no thanks", "no thank you",
+    ]
+    private static let dutchShortRefusals = [
+        "niet nodig", "is niet nodig", "hoeft niet", "hoeft niet meer", "laat maar", "laat maar zitten",
+        "laat maar gaan", "vergeet het maar", "vergeet het", "bel maar niet", "niet bellen", "niet terugbellen",
+        "hoef niet", "nee hoor", "nee dank je",
+    ]
+    /// Words that may go with a short refusal: the call-back's own.
+    private static let refusalFiller: Set<String> = [
+        "the", "call", "back", "callback", "call-back", "please", "just", "about", "that", "it", "me",
+        "bellen", "terugbellen", "terug", "dat", "het", "maar", "meer", "hoor", "toch", "is", "nah", "nope", "nee",
+    ]
     /// "Dag" and its long form: a closing word only at the turn's edge,
     /// and not after one of `dutchDayTurners` (`isGoodbye`).
     private static let dutchDayWords: Set<String> = ["dag", "daag"]

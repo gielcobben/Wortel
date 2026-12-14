@@ -214,6 +214,21 @@ final class VoiceCallback {
         watchTranscripts()
     }
 
+    /// The user said not to call back (`VoiceCallCore.Call.cancelCallBack`):
+    /// nothing rings for `session` after this call, neither the mind's
+    /// call-back nor one armed before the call, nor news queued for it.
+    func cancel(_ session: Session) {
+        queue.removeAll { $0.session === session }
+        let had = armed.removeValue(forKey: session.id) != nil
+            || setAside.removeValue(forKey: session.id) != nil
+            || newsInCall[session.id] != nil
+        setAside[session.id] = nil
+        calledOff[session.id] = nil
+        newsInCall[session.id] = nil
+        if had { VoiceAudio.log.notice("callback: the user said not to call back, cancelled") }
+        watchTranscripts()
+    }
+
     // MARK: An answer no report announces
 
     /// Claude Code ends a turn that leaves a background agent running by

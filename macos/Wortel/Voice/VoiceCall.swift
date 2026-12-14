@@ -1299,7 +1299,9 @@ final class VoiceCall {
         judged.goodbye = VoiceText.isGoodbye(clean, language: language)
         // And whether it says not to call back: the call-back is then off
         // for good, and the mind's `end_call` hangs up plainly.
-        judged.refusesCallBack = VoiceText.refusesCallBack(clean, language: language)
+        // With a call-back at stake, a short "no need, bye" counts too.
+        judged.refusesCallBack = VoiceText.refusesCallBack(clean, language: language,
+                                                           callBackAtStake: shadow.core.callBackAtStake)
         if case .commit? = step {
             judged.matchesSpeculation = true
             judged.words = VoiceText.words(turn).count
@@ -2471,6 +2473,7 @@ final class VoiceCall {
             let request = requestSent.flatMap { $0.turn == brain?.wantedTurn ? $0.at : nil }
             VoiceCallback.shared.arm(session, manager: manager, requestAt: request)
         case .putBackCallBack: if let session { VoiceCallback.shared.putBack(session, manager: manager) }
+        case .cancelCallBack: if let session { VoiceCallback.shared.cancel(session) }
         case .disarmCallBack: if let session { VoiceCallback.shared.disarm(session) }
         case .hangUpForCallBack(let by):
             switch by {

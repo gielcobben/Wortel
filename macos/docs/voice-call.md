@@ -986,10 +986,17 @@ talking. For Claude Code, the whole last message is read from its transcript
   speculation runs while that turn decides, so the turn is sent after
   the call-off and its note goes with it. A turn that says not to call
   back (`VoiceText.refusesCallBack`: a negation and a word for calling
-  in one clause, "don't call me back, bye", "no need to ring", "bel me
-  niet terug", never "call me back if it's not done" or "don't forget to
-  call") calls the call-back off and sets no net, so the mind's
-  `end_call` after it hangs up plainly. The words dropped with no turn (echo), or a
+  the user back in one clause, "don't call me back, bye", "no need to
+  ring me", "bel me niet terug"; never "call me back if it's not done",
+  "don't forget to call", "vergeet niet terug te bellen", or "don't call
+  that function") calls the call-back off and sets no net, so the mind's
+  `end_call` after it hangs up plainly, and cancels every call-back of
+  the session, one armed before the call too (`VoiceCallback.cancel`;
+  it used to be put back and ring). With a call-back at stake (its
+  goodbye talked over, owed, or the net out) short ways of saying no
+  count too: "no need, bye", "never mind, bye", "skip the call back",
+  "niet nodig, doei", "hoeft niet", "laat maar, doei"; anywhere else
+  they mean something else. The words dropped with no turn (echo), or a
   kept turn lost, call it off as before. A mute pressed meanwhile with
   words in hand keeps them as any mute does, and the kept turn decides
   the same way; the moon, or a mute with none, hangs up with the

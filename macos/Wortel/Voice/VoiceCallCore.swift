@@ -254,6 +254,10 @@ struct VoiceCallCore: Equatable {
     /// A call-back owed: a goodbye in progress, or one talked over whose
     /// turn is still to end.
     var callBackOwed: Bool { afterSpeaking?.action == .callBack || callBackTalkedOver != nil }
+    /// A call-back in the balance: owed, talked over, or just called off
+    /// with the net still out. Short refusals count only then
+    /// (`VoiceText.refusesCallBack`).
+    var callBackAtStake: Bool { callBackOwed || callBackNet != nil }
     /// Among the updates waiting: news of the call's own session.
     private(set) var newsPending = false
     /// Unmuted while the turn kept at the mute was still ending: hearing
@@ -554,7 +558,7 @@ struct VoiceCallCore: Equatable {
 
     // MARK: The person
 
-    private var isLive: Bool {
+    fileprivate var isLive: Bool {
         switch phase {
         case .listening, .thinking, .speaking, .quiet: true
         case .ringing, .starting, .ended: false
@@ -780,10 +784,14 @@ struct VoiceCallCore: Equatable {
             netsThisTurn = true
         }
         // "Don't call me back": the call-back is off and stays off, and the
-        // mind's `end_call` that follows hangs up plainly (no net).
+        // mind's `end_call` that follows hangs up plainly (no net). One
+        // armed before the call goes too: the user said no to being called
+        // back (the call cancels it, `Call.cancelCallBack`).
         if turn.refusesCallBack, !turn.echo {
             netsThisTurn = false
+            callBackSetAside = false
             if afterSpeaking?.action == .callBack { dropAfterSpeaking(&out) }
+            callBackFromBefore = false
         }
         let message = judge(turn, answersMute: answersMute, now, &out)
         cutInThisTurn = false
@@ -1550,6 +1558,9 @@ extension VoiceCallCore {
         /// The call-back called off a moment ago, put back by the safety
         /// net (`callBackNet`) as it was armed.
         case putBackCallBack
+        /// The user said not to call back (`Turn.refusesCallBack`): every
+        /// call-back of the session goes, one armed before the call too.
+        case cancelCallBack
         /// The call ends with the call-back armed, `by` how.
         case hangUpForCallBack(by: EndedBy)
     }
@@ -1630,6 +1641,13 @@ extension VoiceCallCore {
         if muteForReply {
             // The speculation on the kept turn, thrown away.
             cover { $0 == .mind(.withdraw) || $0 == .voice(.discard) }
+        }
+
+        // A turn of the call's that says not to call back: after any
+        // disarm above, which may have put one from before back.
+        if case .turn(let turn) = event, turn.refusesCallBack, !turn.echo, before.isLive,
+           before.keptTurn(late: turn.late) != false {
+            step.calls.append(.cancelCallBack)
         }
 
         let forgets = effects.contains(.ears(.forget))

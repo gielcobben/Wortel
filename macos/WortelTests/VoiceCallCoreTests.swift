@@ -1725,6 +1725,45 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
+    /// Second review of 609aadc6: "don't call me back" over the goodbye put
+    /// back the call-back armed before the call, which then rang. A
+    /// refusal cancels every call-back of the session, that one too.
+    func testARefusalCancelsTheCallBackFromBeforeToo() {
+        var call = Call(callBackArmed: true)
+        call.on(.connected)
+        call.hear(3)
+        call.on(.turn(Turn(words: 3)))
+        call.on(.mindText(reply: call.id))
+        call.on(.voiceAudible(reply: call.id))
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.mindDone(reply: call.id))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 3, takesTurn: true)))
+        call.on(.voiceStopped(talkedOver: true))
+        call.on(.gate(open: false))
+        call.on(.turn(Turn(words: 2, refusesCallBack: true)))
+        XCTAssertFalse(call.core.callBackFromBefore)
+        XCTAssertFalse(call.core.callBackSetAside)
+        XCTAssertNil(call.core.callBackNet)
+        XCTAssertEqual(call.step.calls, [.callOff(.callBack, talkedOver: true), .disarmCallBack, .cancelCallBack])
+        XCTAssertFalse(call.core.view(callBackArmed: false).callBackArmed)
+        call.on(.mindTool(.endCall, reply: call.id))
+        XCTAssertEqual(call.phase, .ended(.tool))
+        XCTAssertFalse(call.core.callBackFromBefore)
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+
+        // Said with nothing at stake, before the call-back's goodbye: the
+        // one from before goes all the same.
+        var early = Call(callBackArmed: true)
+        early.on(.connected)
+        early.hear(5)
+        early.on(.turn(Turn(words: 5, refusesCallBack: true)))
+        XCTAssertFalse(early.core.callBackFromBefore)
+        XCTAssertTrue(early.step.calls.contains(.cancelCallBack))
+        XCTAssertEqual(early.problems, [])
+    }
+
     /// The news came during the goodbye and the owner talked over it: the
     /// one from before is back, and then used up as the news is told.
     func testThePutBackCallBackIsUsedUpByTheNewsToldAfter() {
@@ -2215,7 +2254,15 @@ final class VoiceCallCoreTests: XCTestCase {
                     run.failure = .forbidden(wrong, after: Sim.describe(event))
                 }
                 if collectingKinds { for effect in effects { run.effectKinds.insert(Sim.kind(effect)) } }
-                if before.callBackFromBefore, !core.callBackFromBefore {
+                // "Don't call me back": every call-back goes, by the user.
+                let refused = step.calls.contains(.cancelCallBack)
+                if refused {
+                    run.reached["call-back cancelled by a refusal", default: 0] += 1
+                    if !ended, core.callBackFromBefore || core.callBackSetAside || core.callBackOwed, run.failure == nil {
+                        run.failure = .forbidden("refused, a call-back left", after: Sim.describe(event))
+                    }
+                }
+                if before.callBackFromBefore, !core.callBackFromBefore, !refused {
                     let told = effects.contains { if case .send(.update, _) = $0 { true } else { false } }
                     if told {
                         run.reached["call-back from before used up", default: 0] += 1
@@ -2225,7 +2272,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 }
                 // The mind's own called off puts the one it set aside back,
                 // unless the news is told in the same event, which uses it up.
-                if before.callBackSetAside, effects.contains(.callback(armed: false)) {
+                if before.callBackSetAside, effects.contains(.callback(armed: false)), !refused {
                     let told = effects.contains { if case .send(.update, _) = $0 { true } else { false } }
                     if core.callBackFromBefore || told {
                         run.reached["call-back from before put back", default: 0] += 1

@@ -26,27 +26,35 @@ enum VoiceSettings {
 
     // MARK: The model
 
-    /// The models the voice can think with, fastest first.
-    struct Model {
-        let id: String
-        let name: String
-        let note: String
+    /// Where each engine's model is kept (`VoiceMindEngine`). Claude Code's
+    /// is the key the one model of before was kept under, so a model the
+    /// user chose then (a Claude id such as "claude-opus-5-5") is still
+    /// theirs; one never chosen was never written, and is now Claude Code's
+    /// own default rather than Sonnet (2026-12-14).
+    static func modelKey(_ engine: VoiceMindEngine) -> String {
+        engine == .claude ? Key.model : "\(Key.model).\(engine.rawValue)"
     }
 
-    static let models = [
-        Model(id: "claude-haiku-5-5", name: "Claude Haiku 5.5", note: "Fastest."),
-        Model(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", note: "Quick, and stronger than Haiku."),
-        Model(id: "claude-opus-5-5", name: "Claude Opus 5.5", note: "The most capable, and the slowest to answer."),
-    ]
-    static let defaultModel = "claude-sonnet-5-5"
-
-    /// The voice's model: Sonnet 5.5 unless another is set.
-    static var model: String {
-        UserDefaults.standard.string(forKey: Key.model).flatMap { $0.isEmpty ? nil : $0 } ?? defaultModel
+    /// The model a call on `engine` asks for, or nil for the agent's own
+    /// default: no model is passed.
+    static func model(for engine: VoiceMindEngine) -> String? {
+        UserDefaults.standard.string(forKey: modelKey(engine)).flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    static func modelName(_ id: String) -> String {
-        models.first { $0.id == id }?.name ?? id
+    /// Nil goes back to the agent's default.
+    static func setModel(_ id: String?, for engine: VoiceMindEngine) {
+        if let id, !id.isEmpty {
+            UserDefaults.standard.set(id, forKey: modelKey(engine))
+        } else {
+            UserDefaults.standard.removeObject(forKey: modelKey(engine))
+        }
+    }
+
+    /// Every engine's model that is set.
+    static var models: [VoiceMindEngine: String] {
+        var all: [VoiceMindEngine: String] = [:]
+        for engine in VoiceMindEngine.allCases { all[engine] = model(for: engine) }
+        return all
     }
 
     // MARK: Turn taking

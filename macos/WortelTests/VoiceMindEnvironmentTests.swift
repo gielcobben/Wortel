@@ -174,4 +174,88 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         // binaries here, or it says nothing, never something wrong).
         if let own = ProcessTable.environment(of: getpid()) { XCTAssertEqual(own["HOME"], ProcessInfo.processInfo.environment["HOME"]) }
     }
+
+    // MARK: Pi and Codex (2026-12-14)
+
+    /// Every agent's session markers go from every engine's environment.
+    func testEveryAgentsMarkersAreDropped() {
+        let own = [
+            "PATH": "/usr/bin", "HOME": "/h",
+            "PI_SESSION_FILE": "/h/.pi/agent/sessions/x.jsonl", "PI_SESSION_ID": "abc", "PI_MODEL": "m",
+            "PI_PROVIDER": "p", "PI_REASONING_LEVEL": "low", "PI_CODING_AGENT": "true",
+            "PI_CODING_AGENT_SESSION_DIR": "/h/s", "OSC7577_TOKEN": "t",
+            "CODEX_THREAD_ID": "t", "CODEX_SANDBOX": "seatbelt", "CODEX_CI": "1",
+            "CLAUDECODE": "1", "WORTEL_SESSION_ID": "s",
+            "PI_CODING_AGENT_DIR": "/h/.pi-work", "CODEX_HOME": "/h/.codex-work",
+        ]
+        let kept = ["PATH": "/usr/bin", "HOME": "/h", "PI_CODING_AGENT_DIR": "/h/.pi-work", "CODEX_HOME": "/h/.codex-work"]
+        XCTAssertEqual(VoiceMindEnvironment.base(own: own), kept)
+        XCTAssertEqual(VoiceMindEnvironment.make(own: own, settings: [:]), kept)
+    }
+
+    /// Pi's: the base, Pi's routing from the Pi running in the session and
+    /// nothing else of its environment, the tool server for the extension,
+    /// and Pi's folder first on the PATH (it is a Node script).
+    func testPiEnvironment() {
+        let agent = [
+            "ANTHROPIC_API_KEY": "pi-key", "OPENROUTER_API_KEY": "or", "AWS_PROFILE": "work",
+            "PI_CODING_AGENT_DIR": "/h/.pi-work", "HTTPS_PROXY": "http://proxy:1",
+            "GITHUB_TOKEN": "gh", "DATABASE_URL": "postgres://x", "PI_SESSION_FILE": "/h/x.jsonl",
+        ]
+        let env = VoiceMindEnvironment.pi(own: ["PATH": "/usr/bin:/bin", "HOME": "/h", "PI_SESSION_ID": "x"], agent: agent,
+                                          folder: "/h/.fnm/bin", url: "http://127.0.0.1:5/mcp", token: "tok")
+        XCTAssertEqual(env["ANTHROPIC_API_KEY"], "pi-key")
+        XCTAssertEqual(env["OPENROUTER_API_KEY"], "or")
+        XCTAssertEqual(env["AWS_PROFILE"], "work")
+        XCTAssertEqual(env["PI_CODING_AGENT_DIR"], "/h/.pi-work")
+        XCTAssertEqual(env["HTTPS_PROXY"], "http://proxy:1")
+        XCTAssertNil(env["GITHUB_TOKEN"])
+        XCTAssertNil(env["DATABASE_URL"])
+        XCTAssertNil(env["PI_SESSION_FILE"])
+        XCTAssertNil(env["PI_SESSION_ID"])
+        XCTAssertEqual(env["PI_OFFLINE"], "1")
+        XCTAssertEqual(env["WORTEL_VOICE_MCP_URL"], "http://127.0.0.1:5/mcp")
+        XCTAssertEqual(env["WORTEL_VOICE_MCP_TOKEN"], "tok")
+        XCTAssertEqual(env["PATH"], "/h/.fnm/bin:/usr/bin:/bin")
+    }
+
+    /// Another agent's environment never reaches Pi: its keys are its own.
+    /// The caller passes it only when the session's agent is Pi.
+    func testPiWithoutItsAgentTakesNoKeys() {
+        let env = VoiceMindEnvironment.pi(own: ["PATH": "/usr/bin"], agent: nil, folder: "/b", url: "u", token: "t")
+        XCTAssertNil(env["ANTHROPIC_API_KEY"])
+        XCTAssertEqual(Set(env.keys), ["PATH", "PI_OFFLINE", "PI_SKIP_VERSION_CHECK", "WORTEL_VOICE_MCP_URL", "WORTEL_VOICE_MCP_TOKEN"])
+    }
+
+    /// Codex's: the call's own `CODEX_HOME` over any other, the variables
+    /// the user's providers read their keys from, and no token on it but
+    /// the tool server's.
+    func testCodexEnvironment() {
+        let agent = [
+            "OPENAI_API_KEY": "sk", "CODEX_HOME": "/h/.codex-work", "MY_PROVIDER_KEY": "k",
+            "GITHUB_TOKEN": "gh", "CODEX_THREAD_ID": "t", "AZURE_OPENAI_API_KEY": "az",
+        ]
+        let env = VoiceMindEnvironment.codex(own: ["PATH": "/usr/bin", "CODEX_THREAD_ID": "x"], agent: agent,
+                                             variables: ["MY_PROVIDER_KEY"], home: "/tmp/call/codex-home",
+                                             folder: "/b", token: "tok")
+        XCTAssertEqual(env["CODEX_HOME"], "/tmp/call/codex-home")
+        XCTAssertEqual(env["OPENAI_API_KEY"], "sk")
+        XCTAssertEqual(env["AZURE_OPENAI_API_KEY"], "az")
+        XCTAssertEqual(env["MY_PROVIDER_KEY"], "k")
+        XCTAssertEqual(env["WORTEL_VOICE_MCP_TOKEN"], "tok")
+        XCTAssertNil(env["GITHUB_TOKEN"])
+        XCTAssertNil(env["CODEX_THREAD_ID"])
+        XCTAssertEqual(env["PATH"], "/b:/usr/bin")
+        XCTAssertNil(VoiceMindEnvironment.codex(own: [:], agent: nil, variables: ["MY_PROVIDER_KEY"], home: "/c",
+                                                folder: "/b", token: "t")["MY_PROVIDER_KEY"])
+    }
+
+    /// Where the user's own Codex login is: the session's Codex's home,
+    /// then Wortel's, then `~/.codex`.
+    func testUserCodexHome() {
+        let home = URL(fileURLWithPath: "/Users/someone")
+        XCTAssertEqual(VoiceMindEnvironment.userCodexHome(own: [:], agent: nil, home: home).path, "/Users/someone/.codex")
+        XCTAssertEqual(VoiceMindEnvironment.userCodexHome(own: ["CODEX_HOME": "/w"], agent: nil, home: home).path, "/w")
+        XCTAssertEqual(VoiceMindEnvironment.userCodexHome(own: ["CODEX_HOME": "/w"], agent: ["CODEX_HOME": "/a"], home: home).path, "/a")
+    }
 }

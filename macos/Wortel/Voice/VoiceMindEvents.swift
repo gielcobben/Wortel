@@ -1,0 +1,364 @@
+import Foundation
+
+/// What a mind's output comes to, the same for every engine
+/// (`VoiceMindEngine`), so the call (`VoiceBrain`) doesn't know which runs.
+/// Foundation only, so `VoiceMindEventsTests` can read recorded output of
+/// each through its parser.
+///
+/// Every message sent to a mind ends in exactly one `turnDone`, in the
+/// order they were sent, interrupted or not: `VoiceBrain` counts turns by it.
+enum VoiceMindEvent {
+    /// Words of the reply, as they are written.
+    case text(String)
+    /// A tool call starts: `key` is the parser's own for this block, `id`
+    /// the engine's (the one its tool call over the tool server carries,
+    /// when it carries one: `VoiceToolServer.toolUseId`), `name` the tool's
+    /// as Wortel serves it ("ask_agent", never "mcp__wortel__ask_agent").
+    case toolStarted(key: Int, id: String?, name: String)
+    /// The same block's input, complete; nil when it couldn't be read.
+    case toolInput(key: Int, input: [String: Any]?)
+    /// The turn is over: an error to say, or nil (done, or interrupted).
+    /// `cache`: prompt-cache tokens written and read, when the engine says.
+    case turnDone(error: String?, cache: (written: Int, read: Int)?)
+}
+
+/// A tool's name as Wortel serves it: Claude Code and Pi prefix it with
+/// the server's (`mcp__wortel__`).
+func voiceToolName(_ name: String) -> String {
+    let prefix = "mcp__\(VoiceMindLaunch.serverName)__"
+    return name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : name
+}
+
+/// Lines of JSON from a pipe, split on LF only: JSON strings may hold
+/// U+2028, which a line reader that splits there would cut (Pi's RPC
+/// documentation warns of it).
+struct VoiceMindLines {
+    private var pending = Data()
+
+    mutating func append(_ data: Data) -> [[String: Any]] {
+        pending.append(data)
+        var objects: [[String: Any]] = []
+        while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
+            let line = pending[pending.startIndex..<newline]
+            pending.removeSubrange(pending.startIndex...newline)
+            if let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] {
+                objects.append(object)
+            }
+        }
+        return objects
+    }
+}
+
+/// Words of a new block join the last block's with a space: Pi and Codex
+/// stream each block (a sentence before a tool call, the answer after it)
+/// on its own, with nothing between them ("Let me check.It is idle").
+struct VoiceMindJoiner {
+    private var wrote = false
+    private var endsInSpace = true
+    private var newBlock = false
+
+    mutating func blockStarts() { newBlock = true }
+
+    mutating func turnStarts() {
+        wrote = false
+        endsInSpace = true
+        newBlock = false
+    }
+
+    mutating func join(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        var text = text
+        if newBlock, wrote, !endsInSpace, !(text.first?.isWhitespace ?? true) { text = " " + text }
+        newBlock = false
+        wrote = true
+        endsInSpace = text.last?.isWhitespace ?? false
+        return text
+    }
+}
+
+// MARK: Claude Code
+
+/// `claude -p --output-format stream-json --include-partial-messages`:
+/// `stream_event`s with the API's content blocks, and a `result` per
+/// message sent.
+struct ClaudeStreamParser {
+    private var nextKey = 0
+    /// The tool blocks of the message being streamed, by their index in it.
+    private var open: [Int: (key: Int, json: String)] = [:]
+
+    mutating func parse(_ event: [String: Any]) -> [VoiceMindEvent] {
+        switch event["type"] as? String {
+        case "stream_event":
+            guard let inner = event["event"] as? [String: Any] else { return [] }
+            let index = inner["index"] as? Int
+            switch inner["type"] as? String {
+            case "content_block_start":
+                if let index { open[index] = nil }
+                guard let index, let block = inner["content_block"] as? [String: Any],
+                      block["type"] as? String == "tool_use", let name = block["name"] as? String else { return [] }
+                nextKey += 1
+                open[index] = (nextKey, "")
+                return [.toolStarted(key: nextKey, id: (block["id"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                     name: voiceToolName(name))]
+            case "content_block_delta":
+                guard let delta = inner["delta"] as? [String: Any] else { return [] }
+                switch delta["type"] as? String {
+                case "text_delta":
+                    return (delta["text"] as? String).map { [.text($0)] } ?? []
+                case "input_json_delta":
+                    if let index, let piece = delta["partial_json"] as? String { open[index]?.json += piece }
+                    return []
+                default:
+                    return []
+                }
+            case "content_block_stop":
+                guard let index, let block = open.removeValue(forKey: index) else { return [] }
+                // No pieces is no input: `{}`.
+                let json = block.json.isEmpty ? "{}" : block.json
+                let input = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+                return [.toolInput(key: block.key, input: input)]
+            default:
+                return []
+            }
+        case "result":
+            open = [:]
+            let usage = event["usage"] as? [String: Any]
+            let cache = usage.map { ($0["cache_creation_input_tokens"] as? Int ?? -1, $0["cache_read_input_tokens"] as? Int ?? -1) }
+            guard event["is_error"] as? Bool == true else { return [.turnDone(error: nil, cache: cache)] }
+            let message = (event["result"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? "The reply stopped (\(event["subtype"] as? String ?? "error"))."
+            return [.turnDone(error: message, cache: cache)]
+        default:
+            return []
+        }
+    }
+}
+
+// MARK: Pi
+
+/// `pi --mode rpc`: `message_update`s whose `assistantMessageEvent` is a
+/// text or tool-call piece, and `agent_settled` once Pi will do nothing
+/// more for the prompt. Read from Pi 1.10.0's documentation and its output
+/// (2026-12-14).
+struct PiRPCParser {
+    private var nextKey = 0
+    /// Tool-call blocks by their index in the message being streamed.
+    private var open: [Int: Int] = [:]
+    private var joiner = VoiceMindJoiner()
+    /// The turn's error, said once it settles.
+    private var error: String?
+
+    mutating func parse(_ event: [String: Any]) -> [VoiceMindEvent] {
+        switch event["type"] as? String {
+        case "agent_start":
+            joiner.turnStarts()
+            error = nil
+            return []
+        case "message_start":
+            open = [:]
+            return []
+        case "message_update":
+            guard let update = event["assistantMessageEvent"] as? [String: Any] else { return [] }
+            let index = update["contentIndex"] as? Int ?? -1
+            switch update["type"] as? String {
+            case "text_start":
+                joiner.blockStarts()
+                return []
+            case "text_delta":
+                guard let delta = update["delta"] as? String else { return [] }
+                let text = joiner.join(delta)
+                return text.isEmpty ? [] : [.text(text)]
+            case "toolcall_start":
+                guard let name = update["toolName"] as? String else { return [] }
+                nextKey += 1
+                open[index] = nextKey
+                joiner.blockStarts()
+                return [.toolStarted(key: nextKey, id: update["id"] as? String, name: voiceToolName(name))]
+            case "toolcall_end":
+                let call = update["toolCall"] as? [String: Any]
+                var events: [VoiceMindEvent] = []
+                let key: Int
+                if let known = open.removeValue(forKey: index) {
+                    key = known
+                } else {
+                    // An end without its start: both, so the call is known.
+                    nextKey += 1
+                    key = nextKey
+                    events.append(.toolStarted(key: key, id: call?["id"] as? String,
+                                               name: voiceToolName(call?["name"] as? String ?? "")))
+                }
+                events.append(.toolInput(key: key, input: call?["arguments"] as? [String: Any]))
+                return events
+            default:
+                return []
+            }
+        case "message_end":
+            // An aborted message says "This operation was aborted": not an
+            // error to tell, it was stopped on purpose.
+            if let message = event["message"] as? [String: Any], message["role"] as? String == "assistant",
+               message["stopReason"] as? String == "error" {
+                error = (message["errorMessage"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "The reply stopped."
+            }
+            return []
+        case "auto_retry_end":
+            if event["success"] as? Bool == false {
+                error = (event["finalError"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? error
+            }
+            return []
+        case "agent_settled":
+            let aborted = event["aborted"] as? Bool == true
+            defer { error = nil; open = [:] }
+            return [.turnDone(error: aborted ? nil : error, cache: nil)]
+        case "response":
+            // A prompt Pi refused never runs, and settles nothing.
+            guard event["command"] as? String == "prompt", event["success"] as? Bool == false else { return [] }
+            let message = (event["error"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Pi didn\u{2019}t take the message."
+            return [.turnDone(error: message, cache: nil)]
+        default:
+            return []
+        }
+    }
+}
+
+// MARK: Codex
+
+/// `codex app-server`: JSON-RPC 2.0 over stdio. Notifications carry the
+/// reply (`item/agentMessage/delta`), Wortel's tool calls (`item/started`
+/// of an `mcpToolCall`) and the turn's end (`turn/completed`); responses
+/// answer `turn/start` with the turn's id; and the server may ask the
+/// client something, which is answered no. Read from the schema
+/// `codex app-server generate-json-schema` wrote, Codex 0.174.0
+/// (2026-12-14).
+struct CodexAppServerParser {
+    private var nextKey = 0
+    private var joiner = VoiceMindJoiner()
+    private var error: String?
+    /// Ids of `turn/start` requests not yet answered.
+    var turnRequests: Set<Int> = []
+    /// The turn running now, once known: what `turn/interrupt` names.
+    private(set) var runningTurn: String?
+    private var finishedTurns: [String] = []
+
+    struct Output {
+        var events: [VoiceMindEvent] = []
+        /// Answers to write back: a request of the server's, refused.
+        var replies: [[String: Any]] = []
+        /// The id of a response to a request of the client's, other than a
+        /// turn's start, and its result or error.
+        var response: (id: Int, result: [String: Any]?, error: String?)?
+    }
+
+    mutating func parse(_ message: [String: Any]) -> Output {
+        var output = Output()
+        let method = message["method"] as? String
+        if let id = message["id"], let method {
+            // A request of the server's (an approval, a question for the
+            // user): nothing here asks the user, so it is declined.
+            output.replies.append(["id": id, "error": ["code": -32601, "message": "Not supported by Wortel\u{2019}s voice call: \(method)"]])
+            return output
+        }
+        if let id = message["id"] as? Int {
+            let failure = ((message["error"] as? [String: Any])?["message"] as? String)
+                ?? (message["error"] != nil ? "The request failed." : nil)
+            if turnRequests.remove(id) != nil {
+                if let failure {
+                    output.events.append(.turnDone(error: failure, cache: nil))
+                } else if let turn = (message["result"] as? [String: Any])?["turn"] as? [String: Any],
+                          let turnId = turn["id"] as? String, !finishedTurns.contains(turnId) {
+                    runningTurn = turnId
+                }
+            } else {
+                output.response = (id, message["result"] as? [String: Any], failure)
+            }
+            return output
+        }
+        let params = message["params"] as? [String: Any] ?? [:]
+        switch method {
+        case "turn/started":
+            if let turn = params["turn"] as? [String: Any], let id = turn["id"] as? String { runningTurn = id }
+            joiner.turnStarts()
+            error = nil
+        case "item/started":
+            guard let item = params["item"] as? [String: Any] else { break }
+            switch item["type"] as? String {
+            case "agentMessage":
+                joiner.blockStarts()
+            case "mcpToolCall":
+                guard item["server"] as? String == VoiceMindLaunch.serverName, let tool = item["tool"] as? String else { break }
+                nextKey += 1
+                joiner.blockStarts()
+                output.events.append(.toolStarted(key: nextKey, id: item["id"] as? String, name: tool))
+                output.events.append(.toolInput(key: nextKey, input: item["arguments"] as? [String: Any] ?? [:]))
+            default:
+                break
+            }
+        case "item/agentMessage/delta":
+            if let delta = params["delta"] as? String {
+                let text = joiner.join(delta)
+                if !text.isEmpty { output.events.append(.text(text)) }
+            }
+        case "error":
+            // One it will retry is not the turn's end.
+            if params["willRetry"] as? Bool != true {
+                error = ((params["error"] as? [String: Any])?["message"] as? String) ?? error
+            }
+        case "turn/completed":
+            let turn = params["turn"] as? [String: Any]
+            let status = turn?["status"] as? String
+            var failure: String?
+            if status == "failed" {
+                failure = ((turn?["error"] as? [String: Any])?["message"] as? String) ?? error ?? "The reply stopped."
+            }
+            if let id = turn?["id"] as? String {
+                // Its start's answer may still come, and must not make it
+                // the running turn again.
+                finishedTurns.append(id)
+                if finishedTurns.count > 8 { finishedTurns.removeFirst() }
+            }
+            runningTurn = nil
+            error = nil
+            output.events.append(.turnDone(error: failure, cache: nil))
+        default:
+            break
+        }
+        return output
+    }
+}
+
+/// The turns of an engine that takes one at a time (Pi, Codex), held in
+/// the order they were sent, so the call sees each end once and in order,
+/// as `claude`, which queues them itself, has them.
+struct VoiceMindQueue {
+    private(set) var waiting: [String] = []
+    private(set) var running = false
+    /// A stop asked for before the running turn could be stopped (Codex's
+    /// turn id not yet known).
+    var stopWanted = false
+
+    /// The text to start now, or nil when it waits behind the running one.
+    mutating func send(_ text: String) -> String? {
+        guard !running else {
+            waiting.append(text)
+            return nil
+        }
+        running = true
+        return text
+    }
+
+    /// Whether there is a running turn to stop.
+    mutating func interrupt() -> Bool {
+        guard running else { return false }
+        stopWanted = true
+        return true
+    }
+
+    /// The running turn ended: the next to start, if one waits.
+    mutating func finished() -> String? {
+        stopWanted = false
+        guard !waiting.isEmpty else {
+            running = false
+            return nil
+        }
+        return waiting.removeFirst()
+    }
+}

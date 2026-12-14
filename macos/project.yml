@@ -824,6 +824,13 @@ targets:
       # and opt-outs, never a session's markers. A wrong rule is a work
       # user's words sent to another service. Foundation only.
       - path: Wortel/Voice/VoiceMindEnvironment.swift
+      # Which agent a call's mind runs on, the models Settings offers for
+      # each, the command line each starts with, and what each writes read
+      # as one stream of events. A wrong rule is a call that can't start,
+      # a project's instructions read, or a reply heard as another turn's.
+      # Foundation only.
+      - path: Wortel/Voice/VoiceMindEngine.swift
+      - path: Wortel/Voice/VoiceMindEvents.swift
       # A session's ten ports. A block handed out twice, or one that moves
       # between launches, is two dev servers fighting over a port with nothing
       # on screen saying why. Foundation and Darwin only.

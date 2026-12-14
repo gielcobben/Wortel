@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
         // The call's mind takes the user's routing from the session's
-        // running agent (`VoiceCall.agentRouting`), found by the process scan.
+        // running agent (`VoiceCall.agentEnvironment`), found by the process scan.
         if #available(macOS 26.0, *) {
             VoiceCall.agentProcess = { [weak self] session in
                 self?.processes.recentScan().jobs(for: session.id).first(where: \.isAgent)?.rootPID

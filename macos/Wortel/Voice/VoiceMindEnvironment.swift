@@ -1,7 +1,19 @@
 import Foundation
 
-/// The environment the call's mind (`VoiceBrain`, a `claude -p`) starts
-/// with. Foundation only, so `VoiceMindEnvironmentTests` can hold it.
+/// The environment the call's mind (`VoiceBrain`, through a `VoiceMind`)
+/// starts with. Foundation only, so `VoiceMindEnvironmentTests` can hold it.
+///
+/// Since 2026-12-14 the mind runs on Claude Code, Pi or Codex
+/// (`VoiceMindEngine`). Every engine starts from `base`: Wortel's own
+/// environment with every agent's session markers dropped. Claude Code's
+/// is `make`, described below. Pi's (`pi`) and Codex's (`codex`) add only
+/// that engine's routing (`isPiRouting`, `isCodexRouting`), and only from
+/// the session's agent when it is that same engine: another agent's keys
+/// are its own, and one engine is never handed another's. Codex gets a
+/// `CODEX_HOME` of the call's own (`CodexMind.makeHome`), so none of the
+/// user's MCP servers, plugins, hooks or projects load.
+///
+/// What follows is Claude Code's.
 ///
 /// Two things it must do at once (the privacy audit of 2026-12-14):
 ///
@@ -76,8 +88,24 @@ enum VoiceMindEnvironment {
 
     /// Names that tie a process to a session, whatever their prefix.
     private static let sessionNames: Set<String> = [
-        "CLAUDECODE", "CLAUDE_PID", "AI_AGENT", "WORTEL_SESSION_ID",
+        "CLAUDECODE", "CLAUDE_PID", "AI_AGENT", "WORTEL_SESSION_ID", "OSC7577_TOKEN",
+        VoiceMindLaunch.urlVariable, VoiceMindLaunch.tokenVariable,
     ]
+
+    /// `own` without what ties it to a session of any agent the mind can
+    /// be: every `CLAUDE_CODE_`, `PI_` and `CODEX_` name but the routing of
+    /// each (a Pi session's `PI_SESSION_FILE`, a Codex tool shell's
+    /// `CODEX_THREAD_ID`, and whatever marker comes next), and the names
+    /// of `sessionNames`. The base of every engine's environment.
+    static func base(own: [String: String]) -> [String: String] {
+        own.filter { name, _ in
+            if sessionNames.contains(name) { return false }
+            if name.hasPrefix("CLAUDE_CODE_") { return isRouting(name) }
+            if name.hasPrefix("PI_") { return isPiRouting(name) }
+            if name.hasPrefix("CODEX_") { return isCodexRouting(name) }
+            return true
+        }
+    }
 
     /// `own` without what ties it to a session, with the routing of the
     /// session's agent (`agent`) laid over it, and that of Claude Code's
@@ -85,11 +113,7 @@ enum VoiceMindEnvironment {
     /// settings win.
     static func make(own: [String: String], agent: [String: String]? = nil,
                      settings: [String: String]) -> [String: String] {
-        var environment = own.filter { name, _ in
-            if sessionNames.contains(name) { return false }
-            if name.hasPrefix("CLAUDE_CODE_") { return isRouting(name) }
-            return true
-        }
+        var environment = base(own: own)
         for (name, value) in agent ?? [:] where isRouting(name) {
             environment[name] = value
         }
@@ -168,6 +192,95 @@ enum VoiceMindEnvironment {
     }
 
     static let settingsLimit = 1 << 20
+
+    // MARK: Pi and Codex (2026-12-14)
+
+    /// What Pi reads to reach a model, from its own `--help`: every
+    /// provider's `_API_KEY`, Anthropic's, OpenAI's and Azure's other names,
+    /// Bedrock's AWS ones, Cloudflare's account and gateway, Google's
+    /// project and credentials, where its login lives
+    /// (`PI_CODING_AGENT_DIR`), and the proxies and certificates any agent
+    /// goes through.
+    static func isPiRouting(_ name: String) -> Bool {
+        if name.hasSuffix("_API_KEY") { return true }
+        if ["ANTHROPIC_", "OPENAI_", "AZURE_OPENAI_", "AWS_", "CLOUDFLARE_", "GOOGLE_"].contains(where: name.hasPrefix) {
+            return true
+        }
+        return piNames.contains(name) || proxyNames.contains(name)
+    }
+
+    private static let piNames: Set<String> = [
+        "PI_CODING_AGENT_DIR", "PI_PACKAGE_DIR", "PI_OFFLINE", "PI_CACHE_RETENTION",
+    ]
+
+    /// What Codex reads to reach a model: OpenAI's names, Azure's, its own
+    /// key and certificate, where its login lives (`CODEX_HOME`, read for
+    /// the user's own and replaced by the call's), and the proxies and
+    /// certificates any agent goes through.
+    static func isCodexRouting(_ name: String) -> Bool {
+        if ["OPENAI_", "AZURE_"].contains(where: name.hasPrefix) { return true }
+        return codexNames.contains(name) || proxyNames.contains(name)
+    }
+
+    private static let codexNames: Set<String> = [
+        "CODEX_HOME", "CODEX_API_KEY", "CODEX_CA_CERTIFICATE", "SSL_CERT_FILE",
+    ]
+
+    private static let proxyNames: Set<String> = [
+        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+        "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+        "NODE_EXTRA_CA_CERTS",
+    ]
+
+    /// Pi's environment: the base (`base`), with the routing of the Pi
+    /// running in the session (`agent`, nil unless the session's agent is
+    /// Pi: another agent's keys are its own, never billed for the call),
+    /// the tool server's URL and token for the extension
+    /// (`VoiceMindLaunch.piExtension`), and Pi's folder first on `PATH`,
+    /// as Pi is a Node script that finds `node` there.
+    static func pi(own: [String: String], agent: [String: String]?, folder: String,
+                   url: String, token: String) -> [String: String] {
+        var environment = base(own: own)
+        for (name, value) in agent ?? [:] where isPiRouting(name) {
+            environment[name] = value
+        }
+        environment["PI_OFFLINE"] = "1"
+        environment["PI_SKIP_VERSION_CHECK"] = "1"
+        environment[VoiceMindLaunch.urlVariable] = url
+        environment[VoiceMindLaunch.tokenVariable] = token
+        environment["PATH"] = withFolder(folder, environment["PATH"])
+        return environment
+    }
+
+    /// Codex's environment: the base, the routing of the Codex running in
+    /// the session (nil unless it is Codex), the variables its providers
+    /// read their keys from (`variables`, `VoiceMindLaunch.codexRouting`),
+    /// the call's own `CODEX_HOME` (`home`), the tool server's token, and
+    /// Codex's folder first on `PATH`.
+    static func codex(own: [String: String], agent: [String: String]?, variables: [String], home: String,
+                      folder: String, token: String) -> [String: String] {
+        var environment = base(own: own)
+        let named = Set(variables)
+        for (name, value) in agent ?? [:] where isCodexRouting(name) || named.contains(name) {
+            environment[name] = value
+        }
+        environment["CODEX_HOME"] = home
+        environment[VoiceMindLaunch.tokenVariable] = token
+        environment["PATH"] = withFolder(folder, environment["PATH"])
+        return environment
+    }
+
+    /// The user's own `CODEX_HOME`, where their login and `config.toml`
+    /// are: the session's Codex's, else Wortel's, else `~/.codex`.
+    static func userCodexHome(own: [String: String], agent: [String: String]?, home: URL) -> URL {
+        let set = (agent?["CODEX_HOME"] ?? own["CODEX_HOME"]).flatMap { $0.isEmpty ? nil : $0 }
+        return set.map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".codex")
+    }
+
+    private static func withFolder(_ folder: String, _ path: String?) -> String {
+        let rest = (path ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init).filter { $0 != folder }
+        return ([folder] + rest).joined(separator: ":")
+    }
 
     /// `settingsRouting` on the file's bytes.
     static func routing(inSettings data: Data) -> [String: String] {

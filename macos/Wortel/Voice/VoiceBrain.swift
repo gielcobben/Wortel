@@ -1,32 +1,31 @@
 import Foundation
 
-/// The mind of a call (`VoiceCall`), on the user's own Claude subscription:
-/// Claude Sonnet (`model`) through the `claude` command on this Mac, signed in as Claude Code is. One
-/// headless process for the whole call, streaming both ways: each turn is a
-/// line of JSON on its stdin, and the reply comes back as it is written
-/// (`--input-format stream-json --output-format stream-json
-/// --include-partial-messages`). The call's tools (`tools`) are served to
-/// it by Wortel (`VoiceToolServer`).
+/// The mind of a call (`VoiceCall`): the agent the session runs, or the
+/// first of Claude Code, Pi and Codex on this Mac, signed in as the user
+/// has it (`VoiceMinds.choose`, since 2026-12-14; until then always
+/// `claude -p`). One headless process for the whole call, streaming both
+/// ways (`VoiceMind`): each turn is a message, and the reply comes back as
+/// it is written. The call's tools (`tools`) are served to it by Wortel
+/// (`VoiceToolServer`). What follows is the same for every engine: the
+/// turns, what is wanted of them, and which tool call is whose.
 ///
 /// Measured 2026-12-11 (`claude` 2.1.345, on Haiku 5.5, before Sonnet
 /// became the default): first words 0.8 s
 /// after the first turn was sent, process start included, and 0.3 s on the
-/// next; with a tool call in the turn, about 1 s.
+/// next; with a tool call in the turn, about 1 s. Pi and Codex: `PiMind`,
+/// `CodexMind`.
 ///
-/// `claude` keeps the conversation, so an interrupted reply can't be
+/// The engine keeps the conversation, so an interrupted reply can't be
 /// rewritten to what was heard. It is
-/// stopped (a `control_request` of subtype `interrupt`), `claude` keeps the
+/// stopped (`VoiceMind.interrupt`), the engine keeps the
 /// text it had written, and the next message opens with what was heard
 /// (`VoiceText.interruptionNote`). And a turn can't be taken back: words the
 /// user carried on with go in the next message.
 ///
-/// The process gets no built-in tools, none of the user's settings, plugins,
-/// MCP servers or CLAUDE.md (an empty folder of its own), and saves no
-/// session. It keeps the user's routing and opt-outs (a provider, a proxy,
-/// a key, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`), from Wortel's
-/// environment and the `env` block of Claude Code's settings, and nothing
-/// that ties it to a session (`VoiceMindEnvironment`, 2026-12-14). Not
-/// `--bare`: that mode only takes an API key.
+/// The process gets no tools of its own, none of the user's settings,
+/// plugins, MCP servers or instruction files (an empty folder of its own),
+/// and saves no session. It keeps the user's routing and opt-outs, and
+/// nothing that ties it to a session (`VoiceMindEnvironment`, 2026-12-14).
 @available(macOS 26.0, *)
 @MainActor
 final class VoiceBrain {
@@ -46,15 +45,21 @@ final class VoiceBrain {
 
     private let system: String
     private let server = VoiceToolServer()
-    private var process: Process?
-    private var input: FileHandle?
+    private var mind: VoiceMind?
     private var folder: URL?
-    /// The routing of the agent running in the call's session, when one
-    /// runs and the kernel says (`VoiceCall.agentRouting`): set before
-    /// `start`.
+    /// The agent running in the call's session (its command, as
+    /// `Session.runningAgent` names it), and its environment when the
+    /// kernel says (`VoiceCall.agentEnvironment`): set before `start`.
+    var agentCommand: String?
     var agentEnvironment: [String: String]?
-    private var pending = Data()
     private var ending = false
+    /// The engine it runs on and the model it asked for (nil: the agent's
+    /// own default), once started.
+    private(set) var engine: VoiceMindEngine?
+    private(set) var model: String?
+    /// The parser's tool blocks of the turn being read, by its key, to
+    /// their place in `streamBlocks`.
+    private var blockKeys: [Int: Int] = [:]
 
     /// Turns written to the process, and turns it has finished (`result`).
     /// It takes them in order, so the one it is working on is `finished + 1`.
@@ -94,20 +99,17 @@ final class VoiceBrain {
     /// or not, and how many of them a call without an id has claimed
     /// (`turnOf(toolCall:name:input:)`).
     private var streamTools = (turn: 0, started: 0, claimed: 0)
-    /// The `tool_use` blocks of the turn whose stream is being read: its
-    /// tool's name, its input as streamed (`input_json_delta`) and, once the
-    /// block is complete, parsed, and whether an acting call without an id
-    /// has claimed it (`turnOf(toolCall:name:input:)`). `openBlocks` maps a
-    /// block's index in its message to it while it streams.
+    /// The tool blocks of the turn whose stream is being read: its tool's
+    /// name and, once the block is complete, its input, and whether an
+    /// acting call without an id has claimed it
+    /// (`turnOf(toolCall:name:input:)`).
     private struct StreamBlock {
         let turn: Int
         let name: String
-        var json = ""
         var input: [String: Any]?
         var claimed = false
     }
     private var streamBlocks: [StreamBlock] = []
-    private var openBlocks: [Int: Int] = [:]
 
     /// The answers given to tool calls by their id, the latest 64, and the
     /// ids being answered now: a call that comes again with an id already
@@ -163,7 +165,7 @@ final class VoiceBrain {
                 let wanted = wantedTurn
                 guard wanted > 0 else { return nil }
                 return streamBlocks.firstIndex { block in
-                    block.turn == wanted && !block.claimed && Self.sameTool(block.name, name)
+                    block.turn == wanted && !block.claimed && block.name == voiceToolName(name)
                         && block.input.map { NSDictionary(dictionary: $0).isEqual(to: input) } == true
                 }
             }
@@ -273,12 +275,6 @@ final class VoiceBrain {
         return answer
     }
 
-    /// Whether a block's tool, as the stream names it
-    /// (`mcp__wortel__ask_agent`), is the tool a call names.
-    private static func sameTool(_ streamed: String, _ called: String) -> Bool {
-        streamed == called || streamed == "mcp__\(VoiceToolServer.name)__\(called)"
-    }
-
     /// How many of `turn`'s tool calls its stream has said are starting.
     /// A call over the tool server can come before its own start in the
     /// stream (`VoiceCall.mayAct` waits for it).
@@ -292,12 +288,12 @@ final class VoiceBrain {
     /// Whether the reply to `turn` is still wanted: not interrupted, taken
     /// back, cancelled or replaced by a newer turn.
     func isWanted(_ turn: Int) -> Bool { turn > 0 && turn == wantedTurn }
-    /// The turn `claude` is working on: it takes them in order, so the one
+    /// The turn the mind is working on: it takes them in order, so the one
     /// after the last it finished; 0 when it has none. A tool call that
     /// comes in belongs to it.
     var runningTurn: Int { finished < sent ? finished + 1 : 0 }
     /// The process is still there to talk to.
-    var isAlive: Bool { process?.isRunning == true && input != nil }
+    var isAlive: Bool { mind?.isAlive == true }
     /// Something has been said to it: a mind worth carrying on with. The
     /// warm-up doesn't count.
     var hasTalked: Bool { sent > (warmUpTurn > 0 ? 1 : 0) }
@@ -308,11 +304,12 @@ final class VoiceBrain {
 
     // MARK: Start and end
 
-    /// Starts the tool server and the process. Fails with words to say when
-    /// `claude` isn't there; a sign-in problem comes back on the first turn.
+    /// Starts the tool server and the process, on the engine the session's
+    /// agent picks (`VoiceMinds.choose`). Fails with words to say when no
+    /// engine can run here; a sign-in problem comes back on the first turn.
     func start() async throws {
-        guard let claude = Self.findClaude() else {
-            throw VoiceCallError("The claude command wasn't found, and the call runs on it. Install Claude Code, then call again.")
+        guard let (engine, executable) = await VoiceMinds.choose(agent: agentCommand, environment: agentEnvironment) else {
+            throw VoiceCallError(VoiceMindEngine.noneMessage)
         }
         server.onTool = { [weak self] name, input, id in
             guard let self else { return "The call has ended." }
@@ -321,85 +318,33 @@ final class VoiceBrain {
         try await server.start()
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("work"), withIntermediateDirectories: true)
         self.folder = folder
 
-        let process = Process()
-        process.executableURL = claude
-        process.currentDirectoryURL = folder
-        process.arguments = [
-            "-p",
-            "--input-format", "stream-json",
-            "--output-format", "stream-json",
-            "--include-partial-messages",
-            "--verbose",
-            "--model", Self.model,
-            "--effort", "low",
-            "--tools", "",
-            "--setting-sources", "",
-            "--strict-mcp-config",
-            "--mcp-config", server.mcpConfig,
-            "--allowedTools", Self.joinedTools,
-            "--no-session-persistence",
-            "--system-prompt", system,
-        ]
-        process.environment = Self.environment(agent: agentEnvironment)
-        let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
-        process.standardInput = stdin
-        process.standardOutput = stdout
-        process.standardError = stderr
-        // At the end of the output (the process exited or was ended) a
-        // handler left set is called again at once, for ever: measured
-        // 2026-12-12 in a scratch program, about 760,000 calls a second on
-        // each pipe once the child had exited, the stdout one each sending
-        // an empty block to the main queue, a core busy until the app quit.
-        // Empty data is only ever the end, so the handler clears itself.
-        stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else {
-                handle.readabilityHandler = nil
-                return
-            }
-            // Its own capture: the outer closure's `self` is a captured var,
-            // which a closure run elsewhere may not read (Swift 6).
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.received(data) }
-            }
-        }
-        stderr.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            guard !data.isEmpty else {
-                handle.readabilityHandler = nil
-                return
-            }
-            VoiceAudio.log.notice("mind: claude said on stderr: \(String(decoding: data, as: UTF8.self), privacy: .private)")
-        }
-        process.terminationHandler = { [weak self] process in
-            let status = process.terminationStatus
-            DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.exited(status: status) }
-            }
-        }
+        let model = VoiceSettings.model(for: engine)
+        let mind = VoiceMinds.make(engine)
+        mind.onEvent = { [weak self] event in self?.handle(event) }
+        mind.onExit = { [weak self] status in self?.exited(status: status) }
         let began = Date()
-        try process.run()
-        self.process = process
-        self.input = stdin.fileHandleForWriting
+        // Kept from here, so `end` stops it whatever happens next.
+        self.mind = mind
+        self.engine = engine
+        self.model = model
+        try await mind.start(VoiceMindSetup(
+            executable: executable, system: system, url: server.url, token: server.token,
+            mcpConfig: server.mcpConfig, tools: Self.toolNames, model: model, folder: folder,
+            own: ProcessInfo.processInfo.environment, agent: agentEnvironment,
+            agentIsThis: agentCommand == engine.command))
         // Found, and nothing more: its path holds the user's name.
-        VoiceAudio.log.notice("mind: local claude found and started in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public) (\(Self.model, privacy: .public))")
+        VoiceAudio.log.notice("mind: local \(engine.command, privacy: .public) found and started in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public) (\(model ?? "its default model", privacy: .public))")
     }
 
     func end() {
         ending = true
         wanted = 0
         server.stop()
-        try? input?.close()
-        input = nil
-        let process = self.process
-        self.process = nil
-        // Closing stdin ends it; a moment later, it is made to.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            if process?.isRunning == true { process?.terminate() }
-        }
+        mind?.stop()
+        mind = nil
         if let folder { try? FileManager.default.removeItem(at: folder) }
         folder = nil
     }
@@ -433,7 +378,7 @@ final class VoiceBrain {
         sent += 1
         warmUpTurn = sent
         warmUpSentAt = Date()
-        write(["type": "user", "message": ["role": "user", "content": Self.warmUpMessage]])
+        mind?.send(Self.warmUpMessage)
     }
 
     /// What the warm-up says; the system prompt tells the mind what it is.
@@ -541,7 +486,7 @@ final class VoiceBrain {
         // call was wired to hear it) would take nothing, and the turn would
         // wait for ever.
         guard isAlive else {
-            VoiceAudio.log.error("mind: a turn for a claude process that has stopped")
+            VoiceAudio.log.error("mind: a turn for a mind whose process has stopped")
             wanted = 0
             onError?(Self.stoppedMessage)
             return
@@ -553,188 +498,106 @@ final class VoiceBrain {
         sent += 1
         wanted = sent
         replyText = ""
-        write(["type": "user", "message": ["role": "user", "content": text]])
+        mind?.send(text)
     }
 
     private func stopRunningTurn() {
         // Never the warm-up: a message after an interrupted warm-up was
         // answered as one (`warm`). What is sent waits behind it instead.
         guard finished < sent, finished + 1 != warmUpTurn else { return }
-        write(["type": "control_request", "request_id": UUID().uuidString, "request": ["subtype": "interrupt"]])
-    }
-
-    private func write(_ object: [String: Any]) {
-        guard let input, var data = try? JSONSerialization.data(withJSONObject: object) else { return }
-        data.append(UInt8(ascii: "\n"))
-        do {
-            try input.write(contentsOf: data)
-        } catch {
-            VoiceAudio.log.error("mind: couldn't write to claude: \(error.localizedDescription, privacy: .private)")
-        }
+        mind?.interrupt()
     }
 
     // MARK: Output
 
-    private func received(_ data: Data) {
-        guard !data.isEmpty else { return }
-        pending.append(data)
-        while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
-            let line = pending[pending.startIndex..<newline]
-            pending.removeSubrange(pending.startIndex...newline)
-            guard let event = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
-            handle(event)
-        }
-    }
-
-    private func handle(_ event: [String: Any]) {
-        switch event["type"] as? String {
-        case "stream_event":
-            guard let inner = event["event"] as? [String: Any] else { return }
-            // Whose stream this is, and whose tool calls, wanted or not: it
-            // is the running turn's, as events and results come in order.
-            let streamTurn = finished + 1
-            let block = inner["content_block"] as? [String: Any]
-            noteBlock(inner, turn: streamTurn)
-            if inner["type"] as? String == "content_block_start", block?["type"] as? String == "tool_use" {
-                if streamTools.turn != streamTurn { streamTools = (streamTurn, 0, 0) }
-                streamTools.started += 1
-                if let id = block?["id"] as? String {
-                    toolUseTurns[id] = streamTurn
-                    // A call comes within its turn; older entries are kept a while.
-                    if toolUseTurns.count > 64 { toolUseTurns = toolUseTurns.filter { $0.value + 8 >= streamTurn } }
-                }
-            }
+    private func handle(_ event: VoiceMindEvent) {
+        // Whose stream this is, and whose tool calls, wanted or not: it is
+        // the running turn's, as events and turn ends come in order.
+        let streamTurn = finished + 1
+        switch event {
+        case .text(let text):
+            noteTurn(streamTurn)
             guard finished + 1 == wanted else { return }
-            if inner["type"] as? String == "content_block_start", block?["type"] as? String == "tool_use" {
-                // Measured 2026-12-11: this comes 37 to 430 ms before the
-                // tool call reaches `VoiceToolServer`, the words before it
-                // already streamed.
-                toolStarts = (wanted, toolStarts.turn == wanted ? toolStarts.count + 1 : 1)
-                onToolStarting?()
-                return
-            }
-            guard inner["type"] as? String == "content_block_delta",
-                  let delta = inner["delta"] as? [String: Any],
-                  delta["type"] as? String == "text_delta",
-                  let text = delta["text"] as? String else { return }
             replyText += text
             onText?(text)
-        case "result":
-            // More results than turns sent can't be right: one is a turn's.
-            // Counted, it would put every later reply one turn off and drop
-            // them all, so it is left out. Never seen; a guard, not a fix.
-            guard finished < sent else {
-                VoiceAudio.log.notice("mind: a result with no turn waiting for it, ignored")
-                return
+        case .toolStarted(let key, let id, let name):
+            noteTurn(streamTurn)
+            streamBlocks.append(StreamBlock(turn: streamTurn, name: name))
+            blockKeys[key] = streamBlocks.count - 1
+            if streamTools.turn != streamTurn { streamTools = (streamTurn, 0, 0) }
+            streamTools.started += 1
+            if let id {
+                toolUseTurns[id] = streamTurn
+                // A call comes within its turn; older entries are kept a while.
+                if toolUseTurns.count > 64 { toolUseTurns = toolUseTurns.filter { $0.value + 8 >= streamTurn } }
             }
-            finished += 1
-            // Last, after the reply's own callbacks below.
-            defer { if finished == sent { onIdle?() } }
-            if finished == warmUpTurn, let at = warmUpSentAt {
-                // Times and token counts only: whether the cache was filled.
-                let usage = event["usage"] as? [String: Any]
-                let written = usage?["cache_creation_input_tokens"] as? Int ?? -1
-                let read = usage?["cache_read_input_tokens"] as? Int ?? -1
-                VoiceAudio.log.notice("mind: warm-up done in \(VoiceListener.ms(Date().timeIntervalSince(at)), privacy: .public) (\(event["subtype"] as? String ?? "-", privacy: .public), cache written \(written, privacy: .public), read \(read, privacy: .public))")
-            }
-            guard finished == wanted else { return }
-            wanted = 0
-            if event["is_error"] as? Bool == true {
-                let message = (event["result"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                    ?? "The reply stopped (\(event["subtype"] as? String ?? "error"))."
-                onError?(message)
-            } else {
-                onReplyDone?()
-            }
-        default:
-            break
+            guard finished + 1 == wanted else { return }
+            // Measured 2026-12-11: this comes 37 to 430 ms before the
+            // tool call reaches `VoiceToolServer`, the words before it
+            // already streamed.
+            toolStarts = (wanted, toolStarts.turn == wanted ? toolStarts.count + 1 : 1)
+            onToolStarting?()
+        case .toolInput(let key, let input):
+            noteTurn(streamTurn)
+            guard let at = blockKeys.removeValue(forKey: key), at < streamBlocks.count else { return }
+            streamBlocks[at].input = input
+        case .turnDone(let error, let cache):
+            turnDone(error: error, cache: cache)
         }
     }
 
-    /// Keeps each `tool_use` block of the stream's turn with its input,
-    /// for an acting call without an id (`turnOf(toolCall:name:input:)`).
-    /// Only the turn being read: a call is its turn's or refused.
-    private func noteBlock(_ event: [String: Any], turn: Int) {
+    private func turnDone(error: String?, cache: (written: Int, read: Int)?) {
+        // More turn ends than turns sent can't be right: one is a turn's.
+        // Counted, it would put every later reply one turn off and drop
+        // them all, so it is left out. Never seen; a guard, not a fix.
+        guard finished < sent else {
+            VoiceAudio.log.notice("mind: a turn's end with no turn waiting for it, ignored")
+            return
+        }
+        finished += 1
+        // Last, after the reply's own callbacks below.
+        defer { if finished == sent { onIdle?() } }
+        if finished == warmUpTurn, let at = warmUpSentAt {
+            // Times and token counts only: whether the cache was filled.
+            VoiceAudio.log.notice("mind: warm-up done in \(VoiceListener.ms(Date().timeIntervalSince(at)), privacy: .public) (\(error == nil ? "done" : "error", privacy: .public), cache written \(cache?.written ?? -1, privacy: .public), read \(cache?.read ?? -1, privacy: .public))")
+        }
+        guard finished == wanted else { return }
+        wanted = 0
+        if let error {
+            onError?(error)
+        } else {
+            onReplyDone?()
+        }
+    }
+
+    /// Keeps the tool blocks of the stream's turn only: a call is its
+    /// turn's or refused (`turnOf(toolCall:name:input:)`).
+    private func noteTurn(_ turn: Int) {
         if streamBlocks.first.map({ $0.turn != turn }) ?? false {
             streamBlocks = []
-            openBlocks = [:]
-        }
-        guard let index = event["index"] as? Int else { return }
-        switch event["type"] as? String {
-        case "content_block_start":
-            openBlocks[index] = nil
-            guard let block = event["content_block"] as? [String: Any], block["type"] as? String == "tool_use",
-                  let name = block["name"] as? String else { return }
-            streamBlocks.append(StreamBlock(turn: turn, name: name))
-            openBlocks[index] = streamBlocks.count - 1
-        case "content_block_delta":
-            guard let at = openBlocks[index], let delta = event["delta"] as? [String: Any],
-                  delta["type"] as? String == "input_json_delta",
-                  let piece = delta["partial_json"] as? String else { return }
-            streamBlocks[at].json += piece
-        case "content_block_stop":
-            guard let at = openBlocks.removeValue(forKey: index) else { return }
-            // No pieces is no input: `{}`.
-            let json = streamBlocks[at].json.isEmpty ? "{}" : streamBlocks[at].json
-            streamBlocks[at].input = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
-        default:
-            break
+            blockKeys = [:]
         }
     }
 
     private func exited(status: Int32) {
         guard !ending else { return }
-        VoiceAudio.log.error("mind: claude exited with status \(status, privacy: .public)")
-        process = nil
-        input = nil
+        VoiceAudio.log.error("mind: its process exited with status \(status, privacy: .public)")
+        mind = nil
         wanted = 0
         onError?(Self.stoppedMessage)
     }
 
-    static let stoppedMessage = "The claude process behind the call stopped. End the call and start it again."
+    static let stoppedMessage = "The agent behind the call stopped. End the call and start it again."
 
 
-    /// The model the voice runs on: Claude Sonnet 5.5 unless the Voice
-    /// tab in Settings says otherwise (`VoiceSettings.model`). Sonnet since
-    /// 2026-12-11, asked for once the call ran on the user's subscription:
-    /// stronger than Haiku, and quicker than Opus, whose thinking can't be
-    /// turned off. Timed against Haiku 5.5 (three turns each, 2026-12-11,
-    /// `docs/decisions.md`), Haiku was not quicker to its first words; not
-    /// yet in a call.
-    static var model: String { VoiceSettings.model }
-    static var modelName: String { VoiceSettings.modelName(model) }
-
-    // MARK: Finding claude
-
-    private static var joinedTools: String {
-        VoiceToolServer.allowedTools.joined(separator: ",")
+    /// How the ready line names it: "Sonnet, through Claude Code", "Pi's
+    /// default model".
+    var mindName: String {
+        engine.map { VoiceMindModels.describe(engine: $0, model: model) } ?? "the session\u{2019}s agent"
     }
 
-    /// `claude` on the PATH Wortel inherited from the login shell, then where
-    /// its installers put it.
-    static func findClaude() -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let path = ProcessInfo.processInfo.environment["PATH"]?.split(separator: ":").map(String.init) ?? []
-        let places = path + ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"]
-        for place in places {
-            let candidate = URL(fileURLWithPath: place).appendingPathComponent("claude")
-            if FileManager.default.isExecutableFile(atPath: candidate.path) { return candidate }
-        }
-        return nil
-    }
-
-    /// Wortel's environment without anything that ties `claude` to a
-    /// Claude Code session or a Wortel session, with the user's routing
-    /// and opt-outs kept, from it and from Claude Code's own settings
-    /// (`VoiceMindEnvironment`): the call's words go where their Claude
-    /// Code's go.
-    static func environment(agent: [String: String]?) -> [String: String] {
-        let own = ProcessInfo.processInfo.environment
-        let files = VoiceMindEnvironment.settingsFiles(environment: own,
-                                                       home: FileManager.default.homeDirectoryForCurrentUser)
-        return VoiceMindEnvironment.make(own: own, agent: agent,
-                                         settings: VoiceMindEnvironment.settingsRouting(files: files))
-    }
+    /// The tools' names, as Wortel serves them.
+    static var toolNames: [String] { tools.compactMap { $0["name"] as? String } }
 }
 
 @available(macOS 26.0, *)

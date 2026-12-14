@@ -7,9 +7,11 @@ import SwiftUI
 /// recogniser, the language, the pause before it answers), how it speaks
 /// (the engine, the voice, and whether it speaks up when the agent
 /// finishes), what it thinks with, and On this Mac: the models it has
-/// downloaded, what each takes, and Move to Trash. It always thinks on the
-/// user's Claude subscription (`VoiceBrain`). Interrupting it has no
-/// setting: it is meant to just work.
+/// downloaded, what each takes, and Move to Trash. It thinks with the
+/// session's agent, or the first of Claude Code, Pi and Codex here
+/// (`VoiceMinds.choose`), on the user's own login; the one Model row holds
+/// a model for each, the agent's own default unless one is chosen.
+/// Interrupting it has no setting: it is meant to just work.
 ///
 /// The language here is every session's default: a session keeps its own,
 /// chosen on the call card's language (`VoiceCall.chooseLanguage`), and
@@ -22,7 +24,10 @@ import SwiftUI
 /// Once it is here it moves to On this Mac (`VoiceModelText`).
 @available(macOS 26.0, *)
 struct VoiceRows: View {
-    @AppStorage(VoiceSettings.Key.model) private var model = VoiceSettings.defaultModel
+    /// The engines that can think here, once looked for, and a bump when a
+    /// model is chosen: the choices are one key per engine.
+    @State private var mindEngines: [VoiceMindEngine]?
+    @State private var modelsChanged = 0
     @AppStorage(VoiceSettings.Key.recogniser) private var recogniser = VoiceRecogniserKind.speech.rawValue
     @AppStorage(VoiceSettings.Key.locale) private var locale = ""
     @AppStorage(VoiceSettings.Key.pause) private var pause = VoiceSettings.Pause.normal.rawValue
@@ -127,11 +132,7 @@ struct VoiceRows: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle(text: "Thinking")
             SettingsBox {
-                MenuRow(title: "Model", note: modelNote, value: modelValue) {
-                    VoiceSettings.models.map { option in
-                        MenuRow.Choice(title: option.name, isOn: option.id == model) { model = option.id }
-                    }
-                }
+                MenuRow(title: "Model", note: modelNote, value: modelValue) { modelChoices }
             }
             Text("These are the defaults. To give one session a language of its own, press the language on its call\u{2019}s card. Changes here apply from the next call.")
                 .font(.system(size: 12))
@@ -154,6 +155,9 @@ struct VoiceRows: View {
         }
         Color.clear
             .frame(height: 0)
+            .task {
+                mindEngines = await VoiceMinds.refreshModels()
+            }
             .task {
                 storage.measure()
                 for option in VoiceRecogniserKind.allCases {
@@ -212,7 +216,7 @@ struct VoiceRows: View {
     }
 
     /// Where the words of a call go, said once on the page.
-    static let whereWordsGo = "Speech is recognised on your Mac. What you say and what the call reads from the agent go to Claude through your own Claude Code."
+    static let whereWordsGo = "Speech is recognised on your Mac. What you say and what the call reads from the agent go to the model of the agent the call thinks with, through your own Claude Code, Pi or Codex."
 
     /// The recogniser's line, and while its model isn't here, what a call
     /// hears with instead: the first of Apple's two that hears the default
@@ -397,10 +401,43 @@ struct VoiceRows: View {
 
     // MARK: Model
 
-    private var modelValue: String { VoiceSettings.modelName(model) }
+    private var modelValue: String {
+        _ = modelsChanged
+        guard let engines = mindEngines else { return "Each agent\u{2019}s default" }
+        guard !engines.isEmpty else { return "None installed" }
+        return VoiceMindModels.summary(engines: engines, stored: VoiceSettings.models)
+    }
 
     private var modelNote: String {
-        VoiceSettings.models.first { $0.id == model }?.note ?? "What the voice thinks with."
+        "The session\u{2019}s agent, or the first of Claude Code, Pi and Codex here."
+    }
+
+    /// A group for each agent that can think here: its default, then its
+    /// models (`VoiceMindModels.menu`).
+    private var modelChoices: [MenuRow.Choice] {
+        _ = modelsChanged
+        let engines = mindEngines ?? []
+        guard !engines.isEmpty else {
+            return [.header(mindEngines == nil ? "Looking for agents\u{2026}" : "Install Claude Code, Pi or Codex")]
+        }
+        let groups = VoiceMindModels.menu(engines: engines, lists: VoiceMinds.models, stored: VoiceSettings.models)
+        var choices: [MenuRow.Choice] = []
+        for group in groups {
+            if !choices.isEmpty { choices.append(.separator) }
+            for entry in group {
+                switch entry.kind {
+                case .header:
+                    choices.append(.header(entry.title))
+                case .choice:
+                    choices.append(MenuRow.Choice(title: entry.title, isOn: entry.isOn) {
+                        guard let engine = entry.engine else { return }
+                        VoiceSettings.setModel(entry.id, for: engine)
+                        modelsChanged += 1
+                    })
+                }
+            }
+        }
+        return choices
     }
 
     // MARK: Pause

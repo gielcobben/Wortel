@@ -317,7 +317,7 @@ export const SECTIONS: Section[] = [
     { p: 'The font, the colours, the keys and the scrollback were chosen once. The terminal’s whole configuration is a read-only file inside the app, and there are no themes, no plugins and no dotfile. Font size, and light or dark, are all you can change about the look. A terminal you can spend an afternoon tuning is a terminal you will.' },
     { p: 'Settings `⌘,` is a small window with a sidebar of six pages, for what differs per person: what a new session starts with and in which folder, light or dark and which rows top the sidebar, whether the commit box shows, whether a local server opens in your browser, automatic updates, beta updates, and anonymous usage data.' },
     { h: 'What leaves your Mac' },
-    { p: 'Wortel sends nothing about your work: no session names, paths, commands, file names or repository names. A voice call you start goes through your own Claude Code. The app reports which of its features are used, anonymously, and Share anonymous usage data in Settings turns that off. It also checks for updates. wortel.sh/privacy lists every event.' },
+    { p: 'Wortel sends nothing about your work: no session names, paths, commands, file names or repository names. A voice call you start goes through your own agent: Claude Code, Pi or Codex. The app reports which of its features are used, anonymously, and Share anonymous usage data in Settings turns that off. It also checks for updates. wortel.sh/privacy lists every event.' },
   ]),
 ];
 
@@ -746,7 +746,7 @@ export const VOICE_MODELS = {
   nodes: [
     { id: 'hear', title: 'Hearing', where: 'on this Mac', model: 'Apple speech', or: 'Parakeet, Nemotron', speed: 'as you talk' },
     { id: 'turn', title: 'Turn taking', where: 'on this Mac', model: 'Smart Turn v3.2', or: 'the pause alone', speed: 'answers in 15 ms' },
-    { id: 'think', title: 'Thinking', where: 'your Claude', model: 'Claude Sonnet 5.5', or: 'Haiku, Opus', speed: 'starts as you pause' },
+    { id: 'think', title: 'Thinking', where: 'your agent', model: 'its own default', or: 'any model it has', speed: 'starts as you pause' },
     { id: 'speak', title: 'Speaking', where: 'on this Mac', model: 'Apple’s voices', or: 'Supertonic 3', speed: 'a sentence at a time' },
   ],
   /** One turn on its way through. */
@@ -812,9 +812,9 @@ export const VOICE_PAGE: FeaturePage = {
       id: 'models',
       title: 'The models in between',
       tone: 'Three on your Mac, and Claude',
-      body: 'A call is four models handing a turn along. One writes down your words as you say them, one hears from the sound of your voice whether you have finished, Claude answers, starting while you pause, and a voice speaks the answer a sentence at a time. Hearing and speaking each come in a better model to download.',
+      body: 'A call is four models handing a turn along. One writes down your words as you say them, one hears from the sound of your voice whether you have finished, your agent’s model answers, starting while you pause, and a voice speaks the answer a sentence at a time. Hearing and speaking each come in a better model to download.',
       facts: [
-        ['Private where it can be', 'Hearing, turn taking and the voice run on your Mac. Claude gets your words as text, through `claude` on your own subscription.'],
+        ['Private where it can be', 'Hearing, turn taking and the voice run on your Mac. Your agent’s model gets your words as text, through your own Claude Code, Pi or Codex.'],
         ['Hear it your way', 'Apple’s recognisers are already on your Mac. NVIDIA’s Parakeet and Nemotron are a download, and hear 25 languages.'],
         ['A voice that sounds like one', 'Apple’s voices come with the Mac. Supertonic 3 is a download, and far more natural.'],
       ],
@@ -849,14 +849,14 @@ export const VOICE_PAGE: FeaturePage = {
             ],
           },
         },
-        { p: 'A call also starts from the phone in the window’s titlebar, and from Wortel in the menu bar. Settings has a Voice tab of its own: how it hears, how it speaks, and which Claude thinks.' },
+        { p: 'A call also starts from the phone in the window’s titlebar, and from Wortel in the menu bar. Settings has a Voice tab of its own: how it hears, how it speaks, and which model thinks.' },
       ],
     },
     {
       id: 'beta',
       title: 'In beta',
       blocks: [
-        { p: 'Voice is new, and changes from one build to the next. It needs macOS 26 or later, and Claude Code installed and signed in, as the voice thinks through it. The agent in the session can be any: Claude Code, Codex and Pi tell the call when they finish or need you.' },
+        { p: 'Voice is new, and changes from one build to the next. It needs macOS 26 or later, and Claude Code, Pi or Codex installed and signed in, as the voice thinks through it. The agent in the session can be any: Claude Code, Codex and Pi tell the call when they finish or need you.' },
         { p: 'Nothing of a call is written down. The conversation is kept in memory for half an hour, so the next call can carry on, and is gone when Wortel quits.' },
       ],
     },
@@ -1515,7 +1515,7 @@ const FAQ_AUTHORED: (Beta & { q: string; a: string })[] = [
   },
   {
     q: 'Does Wortel collect telemetry?',
-    a: 'It reports which of its features are used, anonymously, and one switch turns that off: Share anonymous usage data in Settings. Wortel never sends anything about your work: no session names, paths, commands, file names or repository names. A voice call you start goes through your own Claude Code, under your account. Wortel also checks for updates. There is no account, and wortel.sh/privacy lists every event.',
+    a: 'It reports which of its features are used, anonymously, and one switch turns that off: Share anonymous usage data in Settings. Wortel never sends anything about your work: no session names, paths, commands, file names or repository names. A voice call you start goes through your own agent (Claude Code, Pi or Codex), under its login. Wortel also checks for updates. There is no account, and wortel.sh/privacy lists every event.',
   },
 ];
 

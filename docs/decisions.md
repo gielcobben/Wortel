@@ -5900,3 +5900,24 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   version itself when the watch hasn't. `macos/docs/agent-signals.md`, "An
   agent too old to report"; `macos/docs/voice-call.md`, "An agent too old
   for the call".
+- **2026-12-14. A call's mind is the session's own agent, on its own
+  default model (owner, 2026-12-14).** The mind was always `claude -p` on
+  Sonnet 5.5, so a person with Pi or Codex and no Claude Code couldn't
+  call. Now it is the session's agent when that is Claude Code, Pi or Codex
+  and runs here, else the first of those three that does, and the call
+  says what to install when none does. Every engine works the same way
+  ("consistency and simplicity", the owner's words): one adapter each
+  behind `VoiceMind`, one stream of events, no `--model` passed so each
+  thinks on its agent's own default (Claude Code too, which loses the
+  Sonnet default; a model chosen before stays), and one Model row in
+  Settings, Voice, a menu grouped by agent with each one's default first,
+  stored per agent, rather than a row per agent. Each runs in an empty
+  folder with none of its own coding tools, settings, skills, context
+  files or the user's MCP servers; Pi and Codex take only their own
+  routing, and only from a session whose agent is the same engine; Codex
+  gets a home of the call's own with the user's `auth.json` linked, not
+  copied. What the user says goes to the provider of the agent the call
+  thinks with, under that agent's login. A setting to pick the engine was
+  not added: the session's agent is the answer, and the fallback is a
+  fixed order. `macos/docs/voice-call.md`, "The mind runs on the session's
+  agent".

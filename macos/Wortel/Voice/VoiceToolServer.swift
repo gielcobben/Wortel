@@ -1,10 +1,11 @@
 import Foundation
 import Network
 
-/// The call's tools (`VoiceBrain.tools`: asking Claude Code, checking on it,
+/// The call's tools (`VoiceBrain.tools`: asking the agent, checking on it,
 /// searching the call, hanging up and the like), served to
-/// the `claude` process that is the voice (`VoiceBrain`) as an MCP server
-/// over HTTP on 127.0.0.1, for the length of a call. The tools themselves
+/// the process that is the voice (`VoiceBrain`, `VoiceMind`: Claude Code,
+/// Pi or Codex) as an MCP server over HTTP on 127.0.0.1, for the length of
+/// a call. The tools themselves
 /// stay the call's (`onTool`): this only carries the calls in and the
 /// results out.
 ///
@@ -15,8 +16,10 @@ import Network
 /// Plain JSON answers, one per request, the connection closed after each:
 /// MCP's streamable HTTP allows that, and nothing here needs a stream. A GET
 /// (the optional server-to-client stream) is refused with 405, which the
-/// spec also allows. Verified with `claude` 2.1.345 (2026-12-11): it
-/// connects, lists the tools and calls them.
+/// spec also allows. Verified with `claude` 2.1.345 (2026-12-11), Pi
+/// 1.10.0 and Codex 0.174.0 (2026-12-14): each connects, lists the tools
+/// and calls them. Codex probes with `server/discover` before
+/// `initialize`, and opens the GET stream once (refused, it carries on).
 ///
 /// Main thread: the listener and its connections run on the main queue.
 /// Requests are a few hundred bytes, a handful a turn.
@@ -64,22 +67,21 @@ final class VoiceToolServer {
         listener = nil
     }
 
-    /// The `--mcp-config` the process is started with.
+    /// Where the server is.
+    var url: String { "http://127.0.0.1:\(port)/mcp" }
+
+    /// The `--mcp-config` Claude Code is started with.
     var mcpConfig: String {
         let config: [String: Any] = ["mcpServers": [Self.name: [
             "type": "http",
-            "url": "http://127.0.0.1:\(port)/mcp",
+            "url": url,
             "headers": ["Authorization": "Bearer \(token)"],
         ]]]
         let data = (try? JSONSerialization.data(withJSONObject: config)) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
 
-    static let name = "wortel"
-    /// The names the tools have inside `claude`, for `--allowedTools`.
-    static var allowedTools: [String] {
-        VoiceBrain.tools.compactMap { $0["name"] as? String }.map { "mcp__\(name)__\($0)" }
-    }
+    static let name = VoiceMindLaunch.serverName
 
     // MARK: HTTP
 
@@ -160,9 +162,13 @@ final class VoiceToolServer {
     /// The id of the stream's `tool_use` block a `tools/call` comes from:
     /// `claude` sends it as `_meta["claudecode/toolUseId"]`, the same id
     /// as the block's in its stream (seen 2026-12-11, `claude` 2.1.346:
-    /// "toolu_01Sf…" in both). Nil when it isn't there.
+    /// "toolu_01Sf…" in both); Codex as `_meta["callId"]`, its
+    /// `mcpToolCall` item's id (seen 2026-12-14, Codex 0.174.0: "exec-…" in
+    /// both). Pi sends none (1.10.0: only a `progressToken`). Nil when it
+    /// isn't there.
     static func toolUseId(_ params: [String: Any]) -> String? {
-        let id = (params["_meta"] as? [String: Any])?["claudecode/toolUseId"] as? String
+        let meta = params["_meta"] as? [String: Any]
+        let id = (meta?["claudecode/toolUseId"] as? String) ?? (meta?["callId"] as? String)
         return id.flatMap { $0.isEmpty ? nil : $0 }
     }
 

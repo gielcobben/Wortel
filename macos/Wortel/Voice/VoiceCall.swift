@@ -502,7 +502,7 @@ final class VoiceCall {
             VoiceAudio.log.notice("mind: carried on from a call that ended \(ago, privacy: .public) ago")
         } else {
             // The kept mind ran out or stopped while recognition prepared.
-            panel.status("Starting Claude\u{2026}", detail: "On your Claude subscription.")
+            panel.status("Starting the call\u{2026}", detail: "It thinks with your own agent, signed in as you are.")
             brain = try await startMind(warm: warms)
             guard state != .ended else {
                 brain.end()
@@ -514,7 +514,7 @@ final class VoiceCall {
         // nothing was wired to hear it (`VoiceBrain.exited`): reported now,
         // or the first turn would wait on it for ever.
         guard brain.isAlive else {
-            VoiceAudio.log.error("mind: claude stopped before the call began")
+            VoiceAudio.log.error("mind: its process stopped before the call began")
             brain.end()
             throw VoiceCallError(VoiceBrain.stoppedMessage)
         }
@@ -525,7 +525,7 @@ final class VoiceCall {
         // The voice as it comes out: ducked, it is a fifth as loud.
         panel.levels = { (audio.micLevel.withLock { $0 }, audio.voiceLevelHeard) }
         panel.spoken = { [weak speaker] in speaker?.spokenSoFar() ?? "" }
-        let mind = "\(VoiceBrain.modelName) on your Claude subscription"
+        let mind = brain.mindName
         readyVoice = speaker.voiceName
         let voiceDetail = chosenVoice == nil ? "\(readyVoice) (\(Self.qualityName(speaker.voice)))"
             : "\(readyVoice) once it has loaded, \(speaker.voice?.name ?? "Apple's voice") until then"
@@ -542,13 +542,15 @@ final class VoiceCall {
     /// scan (`ProcessMonitor`).
     static var agentProcess: ((Session) -> pid_t?)?
 
-    /// The routing and opt-outs of the agent running in `session`, read
-    /// from the kernel (`VoiceMindEnvironment`): what a `.zshrc` exported
-    /// for it, which Wortel's own environment never has. Nil with no agent
-    /// running or none the kernel answers for.
-    static func agentRouting(of session: Session) -> [String: String]? {
+    /// The environment of the agent running in `session`, read from the
+    /// kernel: what a `.zshrc` exported for it, which Wortel's own
+    /// environment never has, and the shell's `PATH`. Each engine takes
+    /// only what it may of it (`VoiceMindEnvironment`: the routing and
+    /// opt-outs, and credentials only when the agent is that engine). Nil
+    /// with no agent running or none the kernel answers for.
+    static func agentEnvironment(of session: Session) -> [String: String]? {
         guard let pid = agentProcess?(session) else { return nil }
-        return VoiceMindEnvironment.agentRouting(ProcessTable.environment(of: pid))
+        return ProcessTable.environment(of: pid)
     }
 
     /// A new mind for this call, started and warming up (`warm`); ended
@@ -556,7 +558,10 @@ final class VoiceCall {
     /// listening.
     private func startMind(warm: Bool) async throws -> VoiceBrain {
         let brain = VoiceBrain(system: systemPrompt())
-        if let session { brain.agentEnvironment = Self.agentRouting(of: session) }
+        if let session {
+            brain.agentCommand = session.runningAgent
+            brain.agentEnvironment = Self.agentEnvironment(of: session)
+        }
         do {
             try await brain.start()
         } catch {

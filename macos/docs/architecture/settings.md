@@ -50,7 +50,11 @@ would go. Voice's rows are in three groups, Hearing, Speaking and Thinking,
 with a row at the foot to Speech Models and what the models take; they are
 defaults: a session's language is chosen on the call's card and kept in the
 app's defaults by session id, never in the session file
-(`docs/decisions.md` at the root, 2026-12-12).
+(`docs/decisions.md` at the root, 2026-12-12). Thinking is one row, Model:
+one menu grouped by the agents that can think for a call here (Claude
+Code, Pi, Codex), each group its agent's default first and then its
+models, the choice stored per agent (`VoiceSettings.model(for:)`, the
+menu `VoiceMindModels.menu`; 2026-12-14).
 
 ### The voice call's models
 

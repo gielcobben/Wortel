@@ -273,4 +273,58 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertEqual(VoiceMindEnvironment.userCodexHome(own: ["CODEX_HOME": "/w"], agent: nil, home: home).path, "/w")
         XCTAssertEqual(VoiceMindEnvironment.userCodexHome(own: ["CODEX_HOME": "/w"], agent: ["CODEX_HOME": "/a"], home: home).path, "/a")
     }
+
+    // MARK: OpenCode (2026-12-14)
+
+    /// OpenCode's: a home of the call's own, the user's database where it
+    /// is, the call's config, nothing of a project's, the routing of the
+    /// OpenCode in the session and nothing else of it, and no session of
+    /// its own carried over.
+    func testOpenCodeEnvironment() {
+        let own = ["PATH": "/usr/bin", "HOME": "/h", "OPENCODE_SESSION_ID": "ses_x", "OPENCODE_SERVER_PASSWORD": "theirs",
+                   "XDG_CONFIG_HOME": "/h/.cfg", "OPENCODE_CONFIG": "/h/mine.json", "OPENCODE_API_KEY": "own-key"]
+        let agent = ["ANTHROPIC_API_KEY": "oc-key", "OPENCODE_DB": "/h/other.db", "GITHUB_TOKEN": "gh",
+                     "OPENCODE_SESSION_ID": "ses_y", "HTTPS_PROXY": "http://proxy:1"]
+        let env = VoiceMindEnvironment.openCode(own: own, agent: agent, home: "/tmp/call/opencode", database: "/h/.local/share/opencode/opencode.db",
+                                                config: "/tmp/call/opencode/opencode.json", password: "pw", folder: "/b", token: "tok")
+        XCTAssertEqual(env["XDG_CONFIG_HOME"], "/tmp/call/opencode/config")
+        XCTAssertEqual(env["XDG_DATA_HOME"], "/tmp/call/opencode/data")
+        XCTAssertEqual(env["XDG_STATE_HOME"], "/tmp/call/opencode/state")
+        XCTAssertEqual(env["XDG_CACHE_HOME"], "/tmp/call/opencode/cache")
+        XCTAssertEqual(env["OPENCODE_DB"], "/h/.local/share/opencode/opencode.db")
+        XCTAssertEqual(env["OPENCODE_CONFIG"], "/tmp/call/opencode/opencode.json")
+        XCTAssertEqual(env["OPENCODE_DISABLE_PROJECT_CONFIG"], "1")
+        XCTAssertEqual(env["OPENCODE_DISABLE_CLAUDE_CODE"], "1")
+        XCTAssertEqual(env["OPENCODE_SERVER_PASSWORD"], "pw")
+        XCTAssertEqual(env["WORTEL_VOICE_MCP_TOKEN"], "tok")
+        XCTAssertEqual(env["ANTHROPIC_API_KEY"], "oc-key")
+        XCTAssertEqual(env["OPENCODE_API_KEY"], "own-key")
+        XCTAssertEqual(env["HTTPS_PROXY"], "http://proxy:1")
+        XCTAssertNil(env["GITHUB_TOKEN"])
+        XCTAssertNil(env["OPENCODE_SESSION_ID"])
+        XCTAssertEqual(env["PATH"], "/b:/usr/bin")
+        // Another agent's environment never reaches it.
+        let alone = VoiceMindEnvironment.openCode(own: ["PATH": "/usr/bin"], agent: nil, home: "/c", database: "/d", config: nil,
+                                                  password: "pw", folder: "/b", token: "t")
+        XCTAssertNil(alone["ANTHROPIC_API_KEY"])
+        XCTAssertNil(alone["OPENCODE_CONFIG"])
+    }
+
+    /// Where the user's login is, as OpenCode 2.4.3 finds its database.
+    func testUserOpenCodeDatabase() {
+        let home = URL(fileURLWithPath: "/h")
+        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeDatabase(own: [:], agent: nil, home: home)?.path,
+                       "/h/.local/share/opencode/opencode.db")
+        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeDatabase(own: ["XDG_DATA_HOME": "/d"], agent: nil, home: home)?.path,
+                       "/d/opencode/opencode.db")
+        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeDatabase(own: ["XDG_DATA_HOME": "/d"], agent: ["OPENCODE_DB": "/x.db"],
+                                                                 home: home)?.path, "/x.db")
+        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeDatabase(own: [:], agent: ["OPENCODE_DB": "beta.db"], home: home)?.path,
+                       "/h/.local/share/opencode/beta.db")
+        XCTAssertNil(VoiceMindEnvironment.userOpenCodeDatabase(own: ["OPENCODE_DB": ":memory:"], agent: nil, home: home))
+        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeConfigs(own: [:], agent: nil, home: home).map(\.path),
+                       ["/h/.config/opencode/config.json", "/h/.config/opencode/opencode.json", "/h/.config/opencode/opencode.jsonc"])
+        // Never a file a session's environment names, which a project can.
+        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeConfigs(own: [:], agent: ["OPENCODE_CONFIG": "/p/x.json"], home: home).count, 3)
+    }
 }

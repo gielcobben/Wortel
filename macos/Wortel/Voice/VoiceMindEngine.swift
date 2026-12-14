@@ -1,6 +1,6 @@
 import Foundation
 
-/// The agent a voice call's mind runs on: Claude Code, Pi or Codex, each
+/// The agent a voice call's mind runs on: Claude Code, Pi, Codex or OpenCode, each
 /// headless, with Wortel's tools and nothing of the user's work set up
 /// (`VoiceMind`, `docs/voice-call.md`, "The mind runs on the session's
 /// agent"). Foundation only, so `VoiceMindEngineTests` can hold it: which
@@ -14,17 +14,19 @@ import Foundation
 /// model for each agent in one menu.
 enum VoiceMindEngine: String, CaseIterable, Sendable {
     // The agent's command, as `Session.runningAgent` names it.
-    case claude, pi, codex
+    case claude, pi, codex, opencode
 
     /// Tried in this order when the session's own agent can't be the mind
-    /// (another agent, none, or one not installed here).
-    static let order: [VoiceMindEngine] = [.claude, .pi, .codex]
+    /// (another agent, none, or one not installed here). OpenCode, added
+    /// last (2026-12-14), comes last, so no one's call moved.
+    static let order: [VoiceMindEngine] = [.claude, .pi, .codex, .opencode]
 
     var name: String {
         switch self {
         case .claude: "Claude Code"
         case .pi: "Pi"
         case .codex: "Codex"
+        case .opencode: "OpenCode"
         }
     }
 
@@ -33,12 +35,15 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     /// The oldest version that can be a mind, nil for any. Pi before 1.10
     /// has no built-in MCP (`-e builtin:mcp`), so no way to reach Wortel's
     /// tools; Codex is held to the version the app-server's protocol was
-    /// read from and tried with (0.174.0, 2026-12-14).
+    /// read from and tried with (0.174.0, 2026-12-14), OpenCode to the V2
+    /// whose server (`opencode serve --stdio`) and API were read and tried
+    /// (2.4.3, 2026-12-14); the 1.x line has neither.
     var minimumVersion: [Int]? {
         switch self {
         case .claude: nil
         case .pi: [1, 10, 0]
         case .codex: [0, 174, 0]
+        case .opencode: [2, 4, 3]
         }
     }
 
@@ -62,16 +67,20 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         case .claude: "Claude Code isn\u{2019}t installed here"
         case .pi: "Pi isn\u{2019}t here, or is older than 1.10"
         case .codex: "Codex isn\u{2019}t here, is older than 0.174, or keeps its sign-in in the keychain"
+        case .opencode: "OpenCode isn\u{2019}t here, is older than 2.4.3, or isn\u{2019}t signed in"
         }
     }
 
     /// What the card says when no engine can run.
-    static let noneMessage = "A call needs Claude Code, Pi or Codex installed. Install one, then call again."
+    static let noneMessage = "A call needs Claude Code, Pi, Codex or OpenCode installed. Install one, then call again."
 
-    /// What the card says when none can run and Codex, here, couldn't sign
-    /// in: why first (`VoiceMindLaunch.codexSignIn`).
-    static func noneMessage(codexCant reason: String) -> String {
-        "\(reason) A call needs Claude Code or Pi then. Install one, then call again."
+    /// What the card says when none can run and one that is here couldn't
+    /// sign in (Codex, `VoiceMindLaunch.codexSignIn`; OpenCode,
+    /// `openCodeSignedOutMessage`): why first, then the others.
+    static func noneMessage(cant engine: VoiceMindEngine, because reason: String) -> String {
+        let others = order.filter { $0 != engine }.map(\.name)
+        let list = others.dropLast().joined(separator: ", ") + " or " + (others.last ?? "")
+        return "\(reason) A call needs \(list) then. Install one, then call again."
     }
 
     /// The package a script-run agent's file lives in, once its links are
@@ -81,6 +90,7 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         case .claude: "@anthropic-ai/claude-code"
         case .pi: "pi-coding-agent"
         case .codex: "@openai/codex"
+        case .opencode: "@opencode/cli"
         }
     }
 
@@ -88,7 +98,8 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     /// kernel says its process runs (`executable`, `proc_pidpath`) and its
     /// arguments (`ProcessTable.arguments`: that path, then argv). A native
     /// agent is its executable (Claude Code's is named for its version,
-    /// in `claude/versions`); a script one (Pi, Codex's `codex.js`) runs
+    /// in `claude/versions`; OpenCode's is `opencode.exe` in its package's
+    /// `bin`, named by the package); a script one (Pi, Codex's `codex.js`) runs
     /// under node or bun, and is the script argv names. Only an absolute
     /// path that is this engine's, by its name or its package: nil
     /// otherwise, and the command is looked for in the fixed places
@@ -235,6 +246,21 @@ enum VoiceMindModels {
         return models
     }
 
+    /// OpenCode's models from `opencode models`, run as a call's would be
+    /// (`VoiceMindLaunch.openCodeEnvironment`): a line each, `provider/model`,
+    /// as a call's session takes it (`VoiceMindLaunch.openCodeModel`).
+    /// Anything else it prints (an error, a notice) is no model.
+    static func opencode(fromList output: String) -> [VoiceMindModel] {
+        var models: [VoiceMindModel] = []
+        var seen = Set<String>()
+        for line in output.split(whereSeparator: \.isNewline) {
+            let id = line.trimmingCharacters(in: .whitespaces)
+            guard VoiceMindLaunch.openCodeModel(id) != nil, isModelID(id), seen.insert(id).inserted else { continue }
+            models.append(VoiceMindModel(id: id, name: id))
+        }
+        return models
+    }
+
     /// Codex's models from the app-server's `model/list` result: those it
     /// doesn't hide from its own picker, by their display name.
     static func codex(fromList result: [String: Any]) -> [VoiceMindModel] {
@@ -281,11 +307,11 @@ enum VoiceMindModels {
     /// for the agents here.
     static func agentNote(engines: [VoiceMindEngine]?, chosen: VoiceMindEngine?) -> String {
         guard let engines else { return "Which agent thinks for a call." }
-        if engines.isEmpty { return "No agent here can think for a call. Install Claude Code, Pi or Codex." }
+        if engines.isEmpty { return "No agent here can think for a call. Install Claude Code, Pi, Codex or OpenCode." }
         if let chosen, !engines.contains(chosen) {
             return "\(chosen.unavailableReason), so a call follows the session\u{2019}s agent."
         }
-        return "With Same as the session, a call uses the session\u{2019}s agent, else the first of Claude Code, Pi and Codex here."
+        return "With Same as the session, a call uses the session\u{2019}s agent, else the first of Claude Code, Pi, Codex and OpenCode here."
     }
 
     /// The Model menu: the chosen agent's models, its default first. With
@@ -380,7 +406,6 @@ enum VoiceMindStore {
     static let oldModelKey = "VoiceCallModel"
     /// The per-agent keys of the step before this one, dropped unread.
     static let oldAgentModelKeys = ["VoiceCallModel.claude", "VoiceCallModel.pi", "VoiceCallModel.codex"]
-
     /// An explicit model chosen before agents were (a Claude id, the key
     /// it had), becomes Claude Code with that model; nothing else moves.
     /// The old keys go either way, so "Same as the session" is never
@@ -569,6 +594,137 @@ enum VoiceMindLaunch {
         let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         let kept = object.filter { piSettingsKeys.contains($0.key) }
         return (try? JSONSerialization.data(withJSONObject: kept, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    // MARK: OpenCode (2026-12-14)
+
+    /// `opencode serve --stdio`: OpenCode's own server, private to the call,
+    /// on 127.0.0.1 and a port of its choosing, which it prints as one line
+    /// (`{"url": …}`) and which ends when its stdin closes (measured with
+    /// 2.4.3: 0.04 s). Its API wants the password the environment gives it
+    /// (`OPENCODE_SERVER_PASSWORD`, basic auth as `openCodeUser`), never one
+    /// on the command line. `opencode run` gives a reply only whole, and
+    /// without `--standalone` it hands the run to the user's background
+    /// service, which takes none of a call's settings.
+    static let openCodeArguments = ["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"]
+    static let openCodeUser = "opencode"
+    /// The agent the call's config defines, and the session's title.
+    static let openCodeAgent = "wortel-voice"
+    static let openCodeTitle = "Wortel voice call"
+    static let openCodeConfigName = "opencode.json"
+    static let openCodePromptName = "system.md"
+
+    /// What the call's OpenCode may do: nothing but Wortel's tools
+    /// (`wortel_*`), and its `read`, held to the call's empty folder
+    /// (`work`). Every one of its own tools off was the plan, but then
+    /// OpenCode's hosted free models refused every turn
+    /// ("Free usage limit reached", 429) while the same request with `read`
+    /// in it was answered (measured 2026-12-14, 2.4.3), so it stays, as
+    /// Codex's `apply_patch` stays, held by its read-only sandbox. A read
+    /// outside the folder is refused as `external_directory`.
+    static func openCodePermission(work: String) -> [String: Any] {
+        ["*": "deny", "read": ["*": "deny", "\(work)/*": "allow"], "\(serverName)_*": "allow"]
+    }
+
+    /// The call's config (`OPENCODE_CONFIG`, a file readable by the user
+    /// alone): the user's routing (`openCodeRouting`), Wortel's tool server
+    /// as its one MCP server, its token by name (`{env:…}`, OpenCode's own
+    /// substitution), the permission above, sharing off, and an agent whose
+    /// prompt is the file at `promptFile`. The prompt goes by file, not
+    /// inline: OpenCode fills `{env:…}` and `{file:…}` in the config's
+    /// text, and a session's name in the prompt could have read a file
+    /// into it; a file's text is taken as it is (both measured 2026-12-14).
+    static func openCodeConfig(promptFile: String, url: String, work: String, routing: [String: Any]) -> Data {
+        var config = routing
+        let permission = openCodePermission(work: work)
+        config["$schema"] = "https://opencode.ai/config.json"
+        config["share"] = "disabled"
+        config["mcp"] = [serverName: [
+            "type": "remote", "url": url, "enabled": true,
+            "headers": ["Authorization": "Bearer {env:\(tokenVariable)}"],
+        ] as [String: Any]]
+        config["permission"] = permission
+        config["agent"] = [openCodeAgent: ["mode": "primary", "prompt": "{file:\(promptFile)}", "permission": permission] as [String: Any]]
+        // Slashes as they are: `{file:/a/b}` is read from the text.
+        return (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data("{}".utf8)
+    }
+
+    /// A model as OpenCode names it, `provider/model` (the model's own part
+    /// may hold more slashes), as a session takes it. Nil for anything else.
+    static func openCodeModel(_ id: String) -> (provider: String, model: String)? {
+        guard let slash = id.firstIndex(of: "/") else { return nil }
+        let provider = String(id[..<slash]), model = String(id[id.index(after: slash)...])
+        guard !provider.isEmpty, !model.isEmpty, !provider.contains(where: \.isWhitespace),
+              !model.contains(where: \.isWhitespace) else { return nil }
+        return (provider, model)
+    }
+
+    /// What a call's OpenCode keeps of the user's own config files, each
+    /// over the one before: which model, and how it reaches its providers.
+    /// Not their MCP servers, plugins, agents, commands, instructions or
+    /// permissions.
+    static let openCodeRoutingKeys: Set<String> = [
+        "model", "small_model", "provider", "enabled_providers", "disabled_providers",
+    ]
+
+    static func openCodeRouting(configs: [Data]) -> [String: Any] {
+        var routing: [String: Any] = [:]
+        for data in configs {
+            guard let object = jsonc(data) else { continue }
+            for (key, value) in object where openCodeRoutingKeys.contains(key) { routing[key] = value }
+        }
+        return routing
+    }
+
+    /// JSON with comments (`//`, `/* */`) and trailing commas, as OpenCode
+    /// writes its `opencode.jsonc`: an object, or nil.
+    static func jsonc(_ data: Data) -> [String: Any]? {
+        if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
+        let text = Array(String(decoding: data, as: UTF8.self).unicodeScalars)
+        var out = String.UnicodeScalarView()
+        var index = 0
+        var inString = false
+        while index < text.count {
+            let scalar = text[index]
+            let next = index + 1 < text.count ? text[index + 1] : nil
+            if inString {
+                out.append(scalar)
+                if scalar == "\\", let next { out.append(next); index += 2; continue }
+                if scalar == "\"" { inString = false }
+                index += 1
+            } else if scalar == "\"" {
+                inString = true
+                out.append(scalar)
+                index += 1
+            } else if scalar == "/", next == "/" {
+                while index < text.count, text[index] != "\n" { index += 1 }
+            } else if scalar == "/", next == "*" {
+                index += 2
+                while index + 1 < text.count, !(text[index] == "*" && text[index + 1] == "/") { index += 1 }
+                index += 2
+            } else if scalar == "," {
+                // A comma with only space before the next `}` or `]` goes.
+                var ahead = index + 1
+                while ahead < text.count, CharacterSet.whitespacesAndNewlines.contains(text[ahead]) { ahead += 1 }
+                if ahead < text.count, text[ahead] == "}" || text[ahead] == "]" { index += 1; continue }
+                out.append(scalar)
+                index += 1
+            } else {
+                out.append(scalar)
+                index += 1
+            }
+        }
+        return try? JSONSerialization.jsonObject(with: Data(String(out).utf8)) as? [String: Any]
+    }
+
+    static let openCodeSignedOutMessage = "OpenCode isn\u{2019}t signed in."
+
+    /// Whether `opencode auth list --format json` names a login: a list
+    /// with at least one integration. "[]" is none, as is anything else.
+    static func openCodeSignedIn(authList output: String) -> Bool {
+        guard let start = output.firstIndex(of: "["),
+              let list = try? JSONSerialization.jsonObject(with: Data(output[start...].utf8)) as? [Any] else { return false }
+        return !list.isEmpty
     }
 
     // MARK: Files

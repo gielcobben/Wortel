@@ -170,6 +170,12 @@ pay."), "pa" (Dutch for dad), "code" and "co", and two-word spellings
 ("code X", "called X"). Generated voices are not people: a real call that
 misses is the next measurement.
 
+In an OpenCode session (2026-12-14) "Hey OpenCode" resumes it too, its
+name written as one word or two ("opencode", "open code", matched word for
+word), after a one-word greeting as the others. Not measured: a spelling
+a recogniser makes of it ("open coat", say) wakes nothing until it is, and
+"Hey Claude" still does. "Open the code" and "hey there open code" don't.
+
 Resumed by a press, or by "Hey Claude" alone, the held reply plays on from
 the start of the sentence it was cut in (`VoiceSpeaker.unsuspend`), then
 the rest, what the mind wrote while paused included. With nothing held,
@@ -3120,7 +3126,8 @@ conversation, which Pi appends to in that project's folder.
 start comes with its report (`raiseReported`, `turnSince`, kept on a
 callback's `VoiceIncoming`), and the call reads the agent's answer only
 from what was written since (`VoiceText.tail(_:since:)`, every line of
-Claude Code's, Codex's and Pi's files being stamped). An older answer is
+Claude Code's, Codex's and Pi's files being stamped, and OpenCode's lines
+made with one). An older answer is
 nothing, and the banner's words are told instead. This is the one turn-end
 read for every agent, so Claude Code and Codex have the rule too: a Codex
 session moved by `/new` hears the banner's start of the answer, found by
@@ -3139,7 +3146,25 @@ answer" is not limited: it is the latest, whenever.
   asked for it, and a reply being written only once it is done. A turn
   runs from the user's last message. A failed turn with no words is told
   as Pi's error. A branch Pi left (`/tree`) is read as part of the line.
-- **Another agent** (OpenCode, Gemini CLI, and the rest): its state is
+- **OpenCode** (2026-12-14) keeps its conversations in its database, not
+  a file. Which one is the session's is what OpenCode itself reports: each
+  status record names its conversation (`ses_…`), and the one it last
+  reported working or waiting in is `Session.liveConversationID`
+  (`noteReportedConversation`), exact as Pi's turn-written file is. The
+  call reads its latest messages from the database, read-only, as lines
+  stamped like the others' (`OpenCodeStore.conversation`: 200 for a turn,
+  4,000 for `read_agent_session`), so the turn-end rule below is the same
+  read. A step is written as it happens, so its progress is as live as
+  Claude Code's: a step's last tool call is said by OpenCode's tool names
+  (read, edit, write, shell, glob, grep, webfetch, question and the rest).
+  A turn is one `assistant` message a step, and ends with an `idle` one;
+  its notes (`synthetic`) are not the user's. A turn that failed with no
+  words is told as its error. Typing and its guard were already right:
+  OpenCode reports working, blocked and idle (`ReportedStatus`). Not
+  covered: a session whose OpenCode hasn't reported since Wortel started
+  (no conversation known yet), which reads as "couldn't be found" until
+  its next turn.
+- **Another agent** (Gemini CLI, and the rest): its state is
   what it reports, and `check_agent` says "its progress can't be read",
   or that its messages can't, rather than guessing; `read_agent_session`
   says its conversation can't be read.
@@ -3184,11 +3209,14 @@ user's own agent, and every engine works the same way
 - **Which.** The agent chosen in Settings, Voice, Agent, when it runs
   here, whatever the session runs. With "Same as the session" (the
   default), or when the one chosen can't run any more: the session's own
-  agent when it is Claude Code, Pi or Codex and runs here; otherwise the first of those three that does
+  agent when it is Claude Code, Pi, Codex or OpenCode and runs here;
+  otherwise the first of those four that does, in that order (OpenCode,
+  added last, is last, so no one's call moved)
   (`VoiceMindEngine.choose`, tested with a chosen agent and with one that can't run). None: the call doesn't start, and says "A
-  call needs Claude Code, Pi or Codex installed. Install one, then call
-  again." "Runs here" is the command found and its `--version`
-  answering, at least Pi 1.10.0 (built-in MCP) and Codex 0.174.0
+  call needs Claude Code, Pi, Codex or OpenCode installed. Install one,
+  then call again." "Runs here" is the command found and its `--version`
+  answering, at least Pi 1.10.0 (built-in MCP), Codex 0.174.0 and
+  OpenCode 2.4.3 (the V2 server; the 1.x line has none)
   (`VoiceMinds.runnable`; a version good enough is kept by the file, its
   links followed, and its date, one too old is asked again). The command
   of the session's own agent is the file its process runs
@@ -3200,20 +3228,20 @@ user's own agent, and every engine works the same way
   folders or their repositories (`VoiceMindEngine.searchPlaces`). Until
   the security review of 1d8df1b2 the session agent's `PATH` came first,
   so a project could have its own `pi` run with the user's login. Codex
-  whose login can't be used (below) is passed over, and when nothing else
-  runs the card says why. An OpenCode session's call thinks with Claude
-  Code, or Pi, or Codex.
+  whose login can't be used, and OpenCode not signed in (below), are
+  passed over, and when nothing else runs the card says why.
 - **Which model.** The agent's own default: no `--model` is passed, for
   Claude Code too, which was held to Sonnet 5.5. Settings, Voice has two
   rows (the owner, 2026-12-14: simplicity and consistency). **Agent**:
-  "Same as the session" (default), then Claude Code, Pi and Codex, only
+  "Same as the session" (default), then Claude Code, Pi, Codex and OpenCode, only
   those that run here; a stored one that doesn't is still shown, with a line
   saying why ("Pi isn't here, or is older than 1.10, so a call follows the
   session's agent."), and the call follows "Same as the session". **Model**:
   the chosen agent's models, "<Agent>'s default" first: Claude Code's are
   the aliases haiku, sonnet and opus; Pi's are `pi --list-models` on an
   agent folder and flags as a call's (below), so a model only an extension
-  of the user's offers isn't there; Codex's the app-server's `model/list`.
+  of the user's offers isn't there; Codex's the app-server's `model/list`;
+  OpenCode's `opencode models`, run as a call's would be (below).
   With "Same as the session" the Model row holds only "The agent's
   default". A list that can't be read leaves the agent its default
   (`VoiceMindModels.modelMenu`, tested). Stored as one agent and one model
@@ -3233,7 +3261,8 @@ user's own agent, and every engine works the same way
   `VoiceMindEvent` (text, a tool started, its input, the turn's end), and
   `VoiceBrain` keeps its turn accounting on those alone: every message
   sent gets exactly one turn's end, in order. Claude Code queues messages
-  itself; Pi and Codex take one turn at a time, so their adapters queue
+  itself; Pi, Codex and OpenCode take one turn at a time (OpenCode steers
+  a message sent mid-turn into the running one), so their adapters queue
   (`VoiceMindQueue`). The parsers are tested on recorded output
   (`VoiceMindEventsTests`).
 - **What it is told it is.** The prompt opens with what the mind is
@@ -3241,7 +3270,8 @@ user's own agent, and every engine works the same way
   wake by the wake phrase, thinking with that engine on that model (the one
   chosen, else its default when its settings say: Claude Code's
   `ANTHROPIC_MODEL` or `model`, Pi's `defaultProvider`/`defaultModel`,
-  Codex's `model`), and never claiming a model it isn't. So the engine is
+  Codex's `model`, OpenCode's global config's `model`), and never claiming
+  a model it isn't. So the engine is
   chosen before the prompt is made. Until the review of 1d8df1b2 it was
   "You are Claude" on every engine, and a mind on GPT said it was Claude.
   An error shows as "The call ran into a problem".
@@ -3302,23 +3332,81 @@ user's own agent, and every engine works the same way
   signed in. `features.code_mode_host` stays on: off,
   Wortel's tools were gone. Codex sends `server/discover` and a GET before
   `initialize`; the tool server answers `{}` and 405, and it carries on.
+- **OpenCode** (2026-12-14) is `opencode serve --stdio --hostname
+  127.0.0.1 --port 0`: a server of the call's own, which prints where it
+  listens and ends when its stdin closes, spoken to over HTTP with a
+  random password of the call's (`OPENCODE_SERVER_PASSWORD`, basic auth,
+  never on a command line), one session made with an agent of the call's
+  config (`wortel-voice`, its prompt read from a file in the call's
+  folder: OpenCode fills `{env:…}` and `{file:…}` in a config's text, so
+  a prompt written inline could have read a file into itself), a prompt
+  per turn, `/interrupt` to stop one, and the reply read from its event
+  stream (`OpenCodeEventParser`, tested on recorded output). A stop asked
+  for before the execution has started waits for its start, and one
+  OpenCode answers "nothing to stop" is asked again, a tenth of a second
+  apart, while that execution runs (one stop in two runs was lost without
+  it). Its config (`OPENCODE_CONFIG`, a file, 0600) has Wortel's tool
+  server as its one MCP server, the token by name (`{env:…}`), sharing off,
+  and of the user's own config files only `model`, `small_model`,
+  `provider`, `enabled_providers` and `disabled_providers`
+  (`openCodeRouting`, comments and trailing commas read); never a file a
+  session's `OPENCODE_CONFIG` names, which a project's `.envrc` can, and a
+  provider there can name a package OpenCode installs. Its config, data,
+  state and cache folders are the call's own (`XDG_*`), so none of the
+  user's MCP servers, plugins, agents or commands load, and
+  `OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_DISABLE_CLAUDE_CODE`
+  keep out the folder's and Claude Code's files. **The permission:**
+  everything denied but `wortel_*`, and OpenCode's `read` in the call's
+  empty folder only. All of its own tools denied was the plan: then
+  OpenCode's hosted free models refused every turn ("Free usage limit
+  reached", 429), and the same request with `read` allowed was answered;
+  bisected on 2026-12-14 (2.4.3), `read` limited to the folder is enough,
+  and a read of `/etc/hosts` is refused (`external_directory`). It stays,
+  as Codex's `apply_patch` does, held by its sandbox. **The login:**
+  OpenCode 2.4.3 keeps it in its database, beside the conversations
+  (`credential`, no `auth.json`), so the call opens the user's database
+  where it is (`OPENCODE_DB`), never a copy: a refreshed token is written
+  to their own row by OpenCode itself. What that costs: the call's
+  conversation is written there for the call's length, so it is deleted
+  through OpenCode's API when the call ends, and one a crash left is
+  deleted by the next OpenCode call (`sweep`, not one a kept mind still
+  uses). They are held in one folder (`wortel-voice-opencode-<bundle>` in
+  the temporary folder), so they are one project in OpenCode, apart from
+  the user's, and ⌘Y leaves its prompts out. OpenCode keeps a project for
+  every folder it is run in, `auth list` too, so the model list and the
+  sign-in check run there as well. Archiving the conversation at its start
+  was tried and found undone after a turn. Not offered without a login:
+  `opencode auth list --format json` naming none ("OpenCode isn't signed
+  in."), since without one it still lists anonymous free models. Every
+  command runs `--standalone`: without it OpenCode asks the user's
+  background service, which takes none of the call's settings.
 - **The tool's id.** Claude Code's tools/call carries
   `_meta["claudecode/toolUseId"]`, Codex's `_meta.callId` (the item's id),
-  Pi's nothing, so a Pi tool call is matched by its name, as before.
+  Pi's and OpenCode's nothing, so their tool calls are matched by name, as
+  before. OpenCode names Wortel's tools `wortel_<tool>`.
 
 Measured on 2026-12-14 with a harness outside the app (the real adapters,
 the real `VoiceToolServer`, a stand-in `check_agent`), on this Mac's own
 logins: Claude Code 2.1.346 on its default, Pi 1.10.0 on its default
 (claude-opus-4-8), Codex 0.174.0 on its default (gpt-6-luna):
 
-| | Claude Code | Pi | Codex |
-| --- | --- | --- | --- |
-| Warm-up turn, first text | 0.72 s | 0.95 to 1.65 s | 2.49 s |
-| "Say hello in five words.", first text | 0.57 s | 0.70 to 1.68 s | 1.14 s |
-| A `check_agent` turn, first text / done | 0.54 / 1.51 s | 0.68 / 2.12 s | 1.40 / 5.01 s |
-| Stopped after its first words, the next at once | two turn ends | two turn ends | two turn ends |
-| Sent, stopped and sent again at once | two ends, the first stopped | two ends, the first stopped (after the `agent_start` fix) | two ends |
-| Processes left after the end | 0 | 0 | 0 |
+| | Claude Code | Pi | Codex | OpenCode |
+| --- | --- | --- | --- | --- |
+| Warm-up turn, first text | 0.72 s | 0.95 to 1.65 s | 2.49 s | 3.82 to 5.46 s |
+| "Say hello in five words.", first text | 0.57 s | 0.70 to 1.68 s | 1.14 s | 2.59 to 5.87 s |
+| A `check_agent` turn, first text / done | 0.54 / 1.51 s | 0.68 / 2.12 s | 1.40 / 5.01 s | 4.54 / 8.12 s to 5.10 / 9.50 s |
+| Stopped after its first words, the next at once | two turn ends | two turn ends | two turn ends | two turn ends |
+| Sent, stopped and sent again at once | two ends, the first stopped | two ends, the first stopped (after the `agent_start` fix) | two ends | two ends, the first stopped (4 of 4, after the retry) |
+| Processes left after the end | 0 | 0 | 0 | 0 |
+
+OpenCode 2.4.3 is on its default, `opencode/big-pickle`, OpenCode's own
+hosted model (the only login here), which thinks before every reply and
+often sends a reply's words in one piece at its end: the slowest of the
+four by far, and its first words are its whole sentence. Its server
+starts in 0.5 s. A model of the user's own provider was not tried. The
+call's conversation was gone from the user's database after each run,
+and one left by a run that quit without stopping was deleted by the
+next.
 
 Codex is slow on a tool turn: it says what it will do and looks the tool
 up before calling it ("I'll look up the check_agent tool…"). Turning off
@@ -3326,7 +3414,8 @@ up before calling it ("I'll look up the check_agent tool…"). Turning off
 and the server's tools have no exposure setting in 0.174.0 (`exposure`
 and `tool_exposure` are refused as unknown). Left as it is.
 
-Not tried: a call in the app with Pi or Codex, a Codex whose credentials
+Not tried: a call in the app with Pi, Codex or OpenCode, an OpenCode
+reading of a session in the app, a Codex whose credentials
 are in the keychain (the rule above is read from Codex's code), a Codex or
 Pi on a provider of the user's own, a token refresh through the links
 (read from each one's code, not seen).

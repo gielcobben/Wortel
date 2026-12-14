@@ -3,8 +3,9 @@ import SQLite3
 
 /// What OpenCode keeps of its conversations, read from its own database,
 /// never written: which folder a conversation belongs to (for resume), the
-/// start of its last answer (for the finished-turn banner) and the prompts
-/// typed to it (for ⌘Y).
+/// start of its last answer (for the finished-turn banner), the prompts
+/// typed to it (for ⌘Y) and a conversation's latest messages (for a voice
+/// call, `conversation`).
 ///
 /// OpenCode V2 keeps everything in one SQLite file,
 /// `$XDG_DATA_HOME/opencode/opencode.db` (`~/.local/share/opencode`), served
@@ -24,11 +25,13 @@ import SQLite3
 /// more. The 1.x line (`opencode-ai`) kept another layout and reports no
 /// status, so Wortel has nothing of its to read.
 enum OpenCodeStore {
-    /// The database, as OpenCode resolves it: under `XDG_DATA_HOME` if Wortel
-    /// was started with one, else under home. (Wortel is started by launchd
-    /// and sees no shell's exports, so in practice the default.)
+    /// The database, as OpenCode resolves it: `OPENCODE_DB` when it is a
+    /// path, else under `XDG_DATA_HOME` if Wortel was started with one, else
+    /// under home. (Wortel is started by launchd and sees no shell's
+    /// exports, so in practice the default.)
     static func database(environment: [String: String] = ProcessInfo.processInfo.environment,
                          home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        if let value = environment["OPENCODE_DB"], value.hasPrefix("/") { return URL(fileURLWithPath: value) }
         let data: URL
         if let value = environment["XDG_DATA_HOME"], value.hasPrefix("/") {
             data = URL(fileURLWithPath: value, isDirectory: true)
@@ -112,20 +115,71 @@ enum OpenCodeStore {
 
     /// The newest `limit` prompts typed to OpenCode, in every folder, newest
     /// first. Not a subagent's conversation (`parent_id`): those prompts are
-    /// OpenCode's own words. Bounded by the query, so a year of use costs the same.
+    /// OpenCode's own words. Nor a voice call's (`voiceFolderPrefix`): those
+    /// are the call's notes to its mind, and deleted when it ends. Bounded by
+    /// the query, so a year of use costs the same.
     static func prompts(limit: Int, database: URL = database()) -> [Prompt] {
         guard let db = Database(database) else { return [] }
         let sql = """
             SELECT m.data, m.time_created, s.directory FROM session_message m
             JOIN session_v2 s ON s.id = m.session_id
-            WHERE m.type = 'user' AND s.parent_id IS NULL
+            WHERE m.type = 'user' AND s.parent_id IS NULL AND s.directory NOT LIKE ?2
             ORDER BY m.time_created DESC LIMIT ?1
             """
-        return (db.rows(sql, [Int64(limit)]) ?? []).compactMap { row in
+        let voice = "%/" + voiceFolderPrefix + "%"
+        return (db.rows(sql, [Int64(limit), voice]) ?? []).compactMap { row in
             guard row.count == 3, let data = row[0], let text = text(ofJSON: data),
                   let millis = row[1].flatMap(Double.init), let directory = row[2] else { return nil }
             return Prompt(text: text, date: Date(timeIntervalSince1970: millis / 1000), directory: directory)
         }
+    }
+
+    /// The start of the folder a voice call's OpenCode is held in
+    /// (`OpenCodeMind.workFolder`).
+    static let voiceFolderPrefix = "wortel-voice-opencode-"
+
+    /// The newest `limit` messages of conversation `id`, oldest first, as
+    /// lines of JSON as Claude Code's, Codex's and Pi's files are, for a
+    /// voice call to read the same way (`VoiceText.openCodeActivity` and
+    /// the rest): a message each, `timestamp` (when it began, ISO 8601),
+    /// `type` (`user`, `assistant`, `idle`, `synthetic`), `message` (its
+    /// `data`) and `parts` (an assistant message's, in order, each its
+    /// `data`). Nil when the database can't be read.
+    static func conversation(_ id: String, limit: Int, database: URL = database()) -> Data? {
+        guard let db = Database(database) else { return nil }
+        let messagesSQL = """
+            SELECT id, type, time_created, data FROM (
+                SELECT id, type, time_created, data, seq FROM session_message
+                WHERE session_id = ?1 ORDER BY seq DESC LIMIT ?2)
+            ORDER BY seq
+            """
+        guard let messages = db.rows(messagesSQL, [id, Int64(limit)]) else { return nil }
+        let oldest = messages.first?[2].flatMap { Int64($0) } ?? 0
+        let partsSQL = """
+            SELECT message_id, data FROM session_part
+            WHERE session_id = ?1 AND time_created >= ?2 ORDER BY message_id, ordinal
+            """
+        var parts: [String: [Any]] = [:]
+        for row in db.rows(partsSQL, [id, oldest]) ?? [] {
+            guard row.count == 2, let message = row[0], let json = row[1],
+                  let part = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { continue }
+            parts[message, default: []].append(part)
+        }
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var lines: [Data] = []
+        for row in messages {
+            guard row.count == 4, let messageID = row[0], let type = row[1],
+                  let millis = row[2].flatMap(Double.init), let json = row[3] else { continue }
+            var line: [String: Any] = [
+                "timestamp": format.string(from: Date(timeIntervalSince1970: millis / 1000)),
+                "type": type,
+                "message": (try? JSONSerialization.jsonObject(with: Data(json.utf8))) ?? [:],
+            ]
+            if let found = parts[messageID] { line["parts"] = found }
+            if let data = try? JSONSerialization.data(withJSONObject: line) { lines.append(data) }
+        }
+        return Data(lines.joined(separator: [UInt8(ascii: "\n")]))
     }
 
     /// The `text` of a JSON object, if it has any.

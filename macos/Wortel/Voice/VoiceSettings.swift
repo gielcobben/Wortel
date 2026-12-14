@@ -26,7 +26,7 @@ enum VoiceSettings {
     // MARK: The mind
 
     /// The agent every call thinks with, or nil for "Same as the session":
-    /// the session's own agent, else the first of Claude Code, Pi and Codex
+    /// the session's own agent, else the first of Claude Code, Pi, Codex and OpenCode
     /// that runs here (`VoiceMindEngine.choose`). Stored with its model in
     /// `VoiceMindStore`; the one explicit model of before agents were
     /// chosen becomes Claude Code with that model (2026-12-14).

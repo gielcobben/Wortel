@@ -476,6 +476,389 @@ final class CodexMind: VoiceMind {
     }
 }
 
+// MARK: OpenCode
+
+/// `opencode serve --stdio` (`VoiceMindLaunch.openCodeArguments`): a server
+/// of the call's own, spoken to over HTTP on 127.0.0.1 with a password of
+/// the call's, one session (`POST /api/session`) whose agent the call's
+/// config defines, a prompt per turn (`/prompt`), `/interrupt` to stop one,
+/// and the reply read from its event stream (`OpenCodeEventParser`).
+/// OpenCode steers a prompt sent while one runs into the running turn, so
+/// turns wait here (`VoiceMindQueue`). Asked to stop before the run has
+/// started, it stops it as soon as it has, as Pi's does.
+///
+/// Its home is the call's own (`VoiceMindEnvironment.openCode`), with one
+/// thing of the user's: their database, opened where it is, because
+/// OpenCode keeps its login there, beside its conversations, and a copy
+/// would have kept a refreshed token from them. So the call's conversation
+/// is written there while the call lasts, and deleted when the call ends
+/// (`stop`), or, if Wortel didn't get to, by the next OpenCode call
+/// (`sweep`). It is held in one folder of Wortel's (`workFolder`), empty,
+/// so all of them are one project in OpenCode, away from the user's own,
+/// rather than one per call. (Archived at its start, it was found not
+/// archived after a turn, 2026-12-14, so it no longer is.)
+@available(macOS 26.0, *)
+@MainActor
+final class OpenCodeMind: VoiceMind {
+    var onEvent: ((VoiceMindEvent) -> Void)?
+    var onExit: ((Int32) -> Void)?
+    private let process = VoiceMindProcess(label: "opencode")
+    private var parser = OpenCodeEventParser()
+    private var queue = VoiceMindQueue()
+    private var base: URL?
+    private var password = ""
+    private var session: String?
+    private var events: Task<Void, Never>?
+    /// The requests, one after the other, in the order they were made: a
+    /// prompt and the interrupt after it must reach OpenCode in that order.
+    private var chain: Task<Void, Never>?
+    private var announced: CheckedContinuation<URL, Error>?
+    private var ending = false
+
+    /// The sessions of the OpenCode minds running in this run of Wortel,
+    /// which `sweep` leaves alone: a mind kept for a session's next call
+    /// may still be using its own.
+    private static var live: Set<String> = []
+
+    var isAlive: Bool { process.isAlive }
+
+    func start(_ setup: VoiceMindSetup) async throws {
+        process.onObject = { [weak self] object in self?.announce(object) }
+        process.onExit = { [weak self] status in
+            guard let self else { return }
+            announced?.resume(throwing: VoiceCallError("OpenCode stopped."))
+            announced = nil
+            onExit?(status)
+        }
+        let agent = setup.agentIsThis ? setup.agent : nil
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        guard let database = VoiceMindEnvironment.userOpenCodeDatabase(own: setup.own, agent: agent, home: home) else {
+            throw VoiceCallError(VoiceMindLaunch.openCodeSignedOutMessage)
+        }
+        let work = try Self.workFolder()
+        let folder = setup.folder.appendingPathComponent("opencode")
+        try Self.makeHome(folder)
+        let prompt = folder.appendingPathComponent(VoiceMindLaunch.openCodePromptName)
+        try VoiceMindLaunch.writePrivate(Data(setup.system.utf8), to: prompt)
+        let config = folder.appendingPathComponent(VoiceMindLaunch.openCodeConfigName)
+        let routing = Self.routing(own: setup.own, agent: agent)
+        try VoiceMindLaunch.writePrivate(VoiceMindLaunch.openCodeConfig(promptFile: prompt.path, url: setup.url,
+                                                                       work: work.path, routing: routing), to: config)
+        password = Self.newPassword()
+        let environment = VoiceMindEnvironment.openCode(own: setup.own, agent: agent, home: folder.path, database: database.path,
+                                                        config: config.path, password: password,
+                                                        folder: setup.executable.deletingLastPathComponent().path,
+                                                        token: setup.token)
+        try process.run(setup.executable, arguments: VoiceMindLaunch.openCodeArguments, environment: environment, in: work)
+        let base = try await withCheckedThrowingContinuation { continuation in
+            announced = continuation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.announced?.resume(throwing: VoiceCallError("OpenCode didn\u{2019}t start in time."))
+                    self?.announced = nil
+                }
+            }
+        }
+        self.base = base
+        try await listen()
+        await sweep(work: work.path)
+        try await waitForAgent()
+        var body: [String: Any] = ["agent": VoiceMindLaunch.openCodeAgent, "title": VoiceMindLaunch.openCodeTitle]
+        if let model = setup.model.flatMap(VoiceMindLaunch.openCodeModel) {
+            body["model"] = ["providerID": model.provider, "id": model.model]
+        }
+        let created = try object(await call("POST", "/api/session", body))
+        guard let info = created["data"] as? [String: Any], let id = info["id"] as? String else {
+            throw VoiceCallError("OpenCode didn\u{2019}t start the call\u{2019}s conversation.")
+        }
+        Self.live.insert(id)
+        session = id
+        parser.session = id
+        guard info["agent"] as? String == VoiceMindLaunch.openCodeAgent else {
+            throw VoiceCallError("OpenCode didn\u{2019}t start the call\u{2019}s conversation with its instructions.")
+        }
+    }
+
+    func send(_ text: String) {
+        if let now = queue.send(text) { prompt(now) }
+    }
+
+    func interrupt() {
+        guard queue.interrupt() else { return }
+        if parser.running { stopRunning() }
+    }
+
+    /// The conversation is deleted, then the server's stdin closed, which
+    /// ends it (`VoiceMindProcess.end` makes sure).
+    func stop() {
+        ending = true
+        events?.cancel()
+        events = nil
+        announced?.resume(throwing: VoiceCallError("The call ended."))
+        announced = nil
+        guard let id = session else { return process.end() }
+        session = nil
+        parser.session = nil
+        Self.live.remove(id)
+        let process = self.process
+        Task { @MainActor in
+            _ = try? await self.call("DELETE", "/api/session/\(id)", nil, timeout: 2)
+            process.end()
+        }
+    }
+
+    // MARK: Turns
+
+    private func prompt(_ text: String) {
+        guard let id = session else {
+            onEvent?(.turnDone(error: "OpenCode isn\u{2019}t ready.", cache: nil))
+            if let next = queue.finished() { prompt(next) }
+            return
+        }
+        inOrder { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try await call("POST", "/api/session/\(id)/prompt", ["text": text])
+            } catch {
+                // Never taken, so no execution will end it: end it here.
+                guard !ending else { return }
+                onEvent?(.turnDone(error: "OpenCode didn\u{2019}t take the message.", cache: nil))
+                if let next = queue.finished() { prompt(next) }
+            }
+        }
+    }
+
+    /// Stops the running execution. OpenCode can answer that nothing was
+    /// running (`interrupted: false`) just as one starts or ends: asked
+    /// again, a tenth of a second apart, while that execution still runs
+    /// (measured 2026-12-14: one stop in two runs was lost without this).
+    private func stopRunning() {
+        guard queue.stopWanted, let id = session else { return }
+        queue.stopWanted = false
+        let execution = parser.executions
+        inOrder { [weak self] in
+            for attempt in 0..<20 {
+                guard let self, self.parser.running, self.parser.executions == execution else { return }
+                let answer = try? self.object(await self.call("POST", "/api/session/\(id)/interrupt", [:]))
+                if answer?["interrupted"] as? Bool != false { return }
+                VoiceAudio.log.notice("mind: opencode had nothing to stop yet (try \(attempt + 1, privacy: .public))")
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
+        }
+    }
+
+    private func received(_ event: [String: Any]) {
+        let events = parser.parse(event)
+        if parser.running, queue.stopWanted { stopRunning() }
+        for event in events {
+            onEvent?(event)
+            if case .turnDone = event, let next = queue.finished() { prompt(next) }
+        }
+    }
+
+    // MARK: The server
+
+    /// The server's one line on stdout: where it listens.
+    private func announce(_ object: [String: Any]) {
+        guard let text = object["url"] as? String, let url = URL(string: text),
+              url.host == "127.0.0.1" || url.host == "localhost" else { return }
+        announced?.resume(returning: url)
+        announced = nil
+    }
+
+    /// The event stream, open before anything is asked of the session, so
+    /// nothing of its first turn is missed.
+    private func listen() async throws {
+        guard let base else { return }
+        var request = URLRequest(url: base.appendingPathComponent("api/event"))
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 7 * 24 * 3600
+        let (bytes, response) = try await Self.urlSession.bytes(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw VoiceCallError("OpenCode didn\u{2019}t open its event stream.")
+        }
+        events = Task { [weak self] in
+            do {
+                for try await line in bytes.lines {
+                    guard let event = OpenCodeEventParser.event(inLine: line) else { continue }
+                    self?.received(event)
+                }
+            } catch {}
+        }
+    }
+
+    /// The call's agent is in OpenCode's list once its config has loaded,
+    /// which takes a moment after the server is up: a session made before
+    /// it would start on OpenCode's own agent (measured 2026-12-14).
+    private func waitForAgent() async throws {
+        for _ in 0..<100 {
+            if let list = try? object(await call("GET", "/api/agent", nil))["data"] as? [[String: Any]],
+               list.contains(where: { $0["id"] as? String == VoiceMindLaunch.openCodeAgent }) { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw VoiceCallError("OpenCode didn\u{2019}t take the call\u{2019}s instructions.")
+    }
+
+    /// Conversations a call left in the user's database (Wortel quit or
+    /// crashed before `stop` deleted it), deleted: every one in the call's
+    /// folder but those of a mind still running here.
+    private func sweep(work: String) async {
+        var components = URLComponents()
+        components.queryItems = [URLQueryItem(name: "directory", value: work), URLQueryItem(name: "limit", value: "100")]
+        guard let query = components.percentEncodedQuery,
+              let list = try? object(await call("GET", "/api/session?" + query, nil))["data"] as? [[String: Any]] else { return }
+        for case let id as String in list.map({ $0["id"] }) where !Self.live.contains(id) && OpenCodeStore.isConversation(id) {
+            _ = try? await call("DELETE", "/api/session/\(id)", nil)
+            VoiceAudio.log.notice("mind: deleted a conversation an OpenCode call left behind")
+        }
+    }
+
+    private var authorization: String {
+        "Basic " + Data("\(VoiceMindLaunch.openCodeUser):\(password)".utf8).base64EncodedString()
+    }
+
+    /// Only 127.0.0.1, so no proxy and nothing kept.
+    private static let urlSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    /// One request to the server, its body JSON, its answer's bytes.
+    private func call(_ method: String, _ path: String, _ body: [String: Any]?, timeout: TimeInterval = 20) async throws -> Data {
+        guard let base, let url = URL(string: base.absoluteString.trimmingSuffix("/") + path) else {
+            throw VoiceCallError("OpenCode isn\u{2019}t ready.")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = timeout
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await Self.urlSession.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            throw VoiceCallError("OpenCode answered \(status).")
+        }
+        return data
+    }
+
+    private func object(_ data: Data) throws -> [String: Any] {
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw VoiceCallError("OpenCode answered something unexpected.")
+        }
+        return object
+    }
+
+    private func inOrder(_ work: @escaping @MainActor () async -> Void) {
+        let previous = chain
+        chain = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+    }
+
+    // MARK: Files
+
+    /// The folder every OpenCode call is held in: empty, the user's alone,
+    /// and Wortel's (its bundle in the name, so a development build's calls
+    /// are its own). Its links followed (`/var` is `/private/var`), as
+    /// OpenCode names it: the sweep and the permission go by that name.
+    static func workFolder() throws -> URL {
+        let name = OpenCodeStore.voiceFolderPrefix + (Bundle.main.bundleIdentifier ?? "wortel")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // `realpath`, not `resolvingSymlinksInPath`, which takes `/private`
+        // off again.
+        guard let real = realpath(folder.path, nil) else { return folder }
+        defer { free(real) }
+        return URL(fileURLWithPath: String(cString: real), isDirectory: true)
+    }
+
+    /// The call's OpenCode home: its four folders, the user's alone.
+    private static func makeHome(_ folder: URL) throws {
+        for name in ["", "config", "data", "state", "cache"] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        }
+    }
+
+    /// The user's routing, from their own config files.
+    static func routing(own: [String: String], agent: [String: String]?) -> [String: Any] {
+        let files = VoiceMindEnvironment.userOpenCodeConfigs(own: own, agent: agent, home: FileManager.default.homeDirectoryForCurrentUser)
+        return VoiceMindLaunch.openCodeRouting(configs: files.compactMap(VoiceMindEnvironment.readSettings))
+    }
+
+    private static func newPassword() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            return UUID().uuidString + UUID().uuidString
+        }
+        return Data(bytes).base64EncodedString()
+    }
+
+    // MARK: Asked of OpenCode, not of a call
+
+    /// `opencode <arguments> --standalone`, as a call's OpenCode would run:
+    /// a home made as a call's is, the user's database and routing, and a
+    /// private server of its own for the one command (without
+    /// `--standalone` it asks the user's background service, or starts one).
+    /// Run in the call's folder (`workFolder`): OpenCode keeps a project
+    /// for every folder it is run in, even for `auth list`, and a folder of
+    /// its own each time left one behind each time (measured 2026-12-14).
+    private static func run(_ arguments: [String], executable: URL, own: [String: String],
+                            agent: [String: String]?) async -> GitService.CommandResult? {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-home-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        guard let database = VoiceMindEnvironment.userOpenCodeDatabase(own: own, agent: agent,
+                                                                       home: FileManager.default.homeDirectoryForCurrentUser),
+              let work = try? workFolder(), (try? makeHome(folder)) != nil else { return nil }
+        let config = folder.appendingPathComponent(VoiceMindLaunch.openCodeConfigName)
+        let routing = (try? JSONSerialization.data(withJSONObject: routing(own: own, agent: agent))) ?? Data("{}".utf8)
+        guard (try? VoiceMindLaunch.writePrivate(routing, to: config)) != nil else { return nil }
+        let environment = VoiceMindEnvironment.openCode(own: own, agent: agent, home: folder.path, database: database.path,
+                                                        config: config.path, password: newPassword(),
+                                                        folder: executable.deletingLastPathComponent().path, token: "")
+        return await GitService.runTool([executable.path] + arguments + ["--standalone"], environment: environment,
+                                        in: work.path, timeout: 15)
+    }
+
+    /// Whether OpenCode here has a login (`opencode auth list`): a mind
+    /// only on the user's own. Kept for ten minutes once it says yes.
+    static func isSignedIn(executable: URL, own: [String: String], agent: [String: String]?) async -> Bool {
+        let key = executable.resolvingSymlinksInPath().path
+        if let at = signedIn[key], Date().timeIntervalSince(at) < 600 { return true }
+        guard let result = await run(["auth", "list", "--format", "json"], executable: executable, own: own, agent: agent),
+              VoiceMindLaunch.openCodeSignedIn(authList: result.stdout) else {
+            VoiceAudio.log.notice("mind: opencode is here but not signed in")
+            return false
+        }
+        signedIn[key] = Date()
+        return true
+    }
+
+    private static var signedIn: [String: Date] = [:]
+
+    /// OpenCode's models, as a call's would list them. Empty when it
+    /// couldn't say.
+    static func models(executable: URL, own: [String: String]) async -> [VoiceMindModel] {
+        guard let result = await run(["models"], executable: executable, own: own, agent: nil) else { return [] }
+        return VoiceMindModels.opencode(fromList: result.stdout)
+    }
+}
+
+private extension String {
+    func trimmingSuffix(_ suffix: String) -> String {
+        hasSuffix(suffix) ? String(dropLast(suffix.count)) : self
+    }
+}
+
 // MARK: Which, where, and with what
 
 /// What a call looks for its engine with: the session's agent (its
@@ -500,9 +883,9 @@ enum VoiceMinds {
     /// The engine a call thinks with, and its command
     /// (`VoiceMindEngine.choose`): the one chosen in Settings when it can be
     /// a mind, else the session's own agent when it can, else Claude Code,
-    /// Pi, Codex, the first that can. The words to
-    /// say when none can: what to install, or why Codex, here, can't sign
-    /// in (`CodexMind.signInProblem`).
+    /// Pi, Codex, OpenCode, the first that can. The words to
+    /// say when none can: what to install, or why Codex or OpenCode, here,
+    /// can't sign in (`CodexMind.signInProblem`, `OpenCodeMind.isSignedIn`).
     ///
     /// The session's agent's command is the file its process runs
     /// (`search.agentCommand`); any other is looked for only where a
@@ -513,7 +896,7 @@ enum VoiceMinds {
         let own = search.own
         let first = search.agent.flatMap(VoiceMindEngine.init(rawValue:))
         var found: [VoiceMindEngine: URL] = [:]
-        var codexProblem: String?
+        var signInProblem: (engine: VoiceMindEngine, reason: String)?
         // The one chosen, then the rule of "Same as the session" for when
         // it can't run: the session's agent, then the fixed order.
         var candidates: [VoiceMindEngine] = []
@@ -528,7 +911,12 @@ enum VoiceMinds {
             guard let url else { continue }
             if engine == .codex, let problem = CodexMind.signInProblem(own: own, agent: isAgents ? search.agentEnvironment : nil) {
                 VoiceAudio.log.notice("mind: codex is here but can't sign in for a call (\(problem, privacy: .public))")
-                codexProblem = problem
+                signInProblem = signInProblem ?? (.codex, problem)
+                continue
+            }
+            if engine == .opencode,
+               await !OpenCodeMind.isSignedIn(executable: url, own: own, agent: isAgents ? search.agentEnvironment : nil) {
+                signInProblem = signInProblem ?? (.opencode, VoiceMindLaunch.openCodeSignedOutMessage)
                 continue
             }
             found[engine] = url
@@ -536,7 +924,8 @@ enum VoiceMinds {
         }
         guard let engine = VoiceMindEngine.choose(agent: search.agent, chosen: search.chosen, canRun: { found[$0] != nil }),
               let url = found[engine] else {
-            return .failure(VoiceCallError(codexProblem.map(VoiceMindEngine.noneMessage(codexCant:)) ?? VoiceMindEngine.noneMessage))
+            let message = signInProblem.map { VoiceMindEngine.noneMessage(cant: $0.engine, because: $0.reason) }
+            return .failure(VoiceCallError(message ?? VoiceMindEngine.noneMessage))
         }
         return .success((engine, url))
     }
@@ -548,6 +937,8 @@ enum VoiceMinds {
         for engine in VoiceMindEngine.order {
             guard let url = await runnable(engine, excluding: []) else { continue }
             if engine == .codex, CodexMind.signInProblem(own: ProcessInfo.processInfo.environment, agent: nil) != nil { continue }
+            if engine == .opencode,
+               await !OpenCodeMind.isSignedIn(executable: url, own: ProcessInfo.processInfo.environment, agent: nil) { continue }
             found[engine] = url
         }
         return found
@@ -558,6 +949,7 @@ enum VoiceMinds {
         case .claude: ClaudeMind()
         case .pi: PiMind()
         case .codex: CodexMind()
+        case .opencode: OpenCodeMind()
         }
     }
 
@@ -683,8 +1075,9 @@ enum VoiceMinds {
     /// settings say (the system prompt names it, `VoiceMindModels.
     /// identity`): Claude Code's `ANTHROPIC_MODEL` or settings' `model`,
     /// Pi's `defaultProvider`/`defaultModel`, Codex's `model` (a profile's
-    /// first). `agent` is the session agent's environment, nil unless it
-    /// runs this engine (Claude Code takes only its route, as its mind does).
+    /// first), OpenCode's config's `model`. `agent` is the session agent's
+    /// environment, nil unless it runs this engine (Claude Code takes only
+    /// its route, as its mind does).
     static func defaultModel(_ engine: VoiceMindEngine, own: [String: String], agent: [String: String]?) -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch engine {
@@ -702,6 +1095,8 @@ enum VoiceMinds {
             let config = VoiceMindEnvironment.readSettings(user.appendingPathComponent("config.toml"))
                 .map { String(decoding: $0, as: UTF8.self) } ?? ""
             return VoiceMindLaunch.codexRouting(userConfig: config).model
+        case .opencode:
+            return OpenCodeMind.routing(own: own, agent: agent)["model"] as? String
         }
     }
 
@@ -712,7 +1107,7 @@ enum VoiceMinds {
     private(set) static var models: [VoiceMindEngine: [VoiceMindModel]] = [:]
     private static var modelsRead: (key: String, at: Date)?
 
-    /// Reads Pi's and Codex's models again, off main, and the engines that
+    /// Reads Pi's, Codex's and OpenCode's models again, off main, and the engines that
     /// can run here. Settings asks when its Voice page is shown.
     static func refreshModels() async -> [VoiceMindEngine] {
         let found = await available()
@@ -732,6 +1127,8 @@ enum VoiceMinds {
                 models[.pi] = await piModels(executable: url, own: own)
             case .codex:
                 models[.codex] = await CodexMind.models(executable: url, own: own, agent: nil)
+            case .opencode:
+                models[.opencode] = await OpenCodeMind.models(executable: url, own: own)
             }
         }
         return VoiceMindEngine.order.filter { found[$0] != nil }

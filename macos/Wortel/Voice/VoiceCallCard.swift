@@ -1596,7 +1596,7 @@ final class VoiceLevels {
 final class VoiceCallModel {
     var title = ""
     /// The session's agent, read where the hint is drawn (`VoiceCall.wakeAgent`):
-    /// the wake phrase is its name in a Pi or Codex session
+    /// the wake phrase is its name in a Pi, Codex or OpenCode session
     /// (`VoiceText.wakeCall`), and Claude's once it is gone.
     @ObservationIgnored var agent: () -> String? = { nil }
     var state: VoiceCall.State = .starting

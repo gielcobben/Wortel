@@ -13,12 +13,17 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", canRun: all), .pi)
         XCTAssertEqual(VoiceMindEngine.choose(agent: "codex", canRun: all), .codex)
         XCTAssertEqual(VoiceMindEngine.choose(agent: "claude", canRun: all), .claude)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", canRun: all), .opencode)
     }
 
     /// Another agent, none, or the session's own not here: Claude Code,
-    /// then Pi, then Codex.
+    /// then Pi, then Codex, then OpenCode.
     func testFallbackOrder() {
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", canRun: { _ in true }), .claude)
+        XCTAssertEqual(VoiceMindEngine.order, [.claude, .pi, .codex, .opencode])
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "crush", canRun: { _ in true }), .claude)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", canRun: { $0 != .opencode }), .claude)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: nil, canRun: { $0 == .opencode }), .opencode)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", canRun: { $0 == .codex || $0 == .opencode }), .codex)
         XCTAssertEqual(VoiceMindEngine.choose(agent: nil, canRun: { _ in true }), .claude)
         XCTAssertEqual(VoiceMindEngine.choose(agent: "crush", canRun: { $0 != .claude }), .pi)
         XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", canRun: { $0 == .codex }), .codex)
@@ -38,7 +43,8 @@ final class VoiceMindEngineTests: XCTestCase {
     /// on the keychain): the rule of "Same as the session".
     func testChosenAgentThatCantRunFallsBack() {
         XCTAssertEqual(VoiceMindEngine.choose(agent: "codex", chosen: .pi, canRun: { $0 != .pi }), .codex)
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", chosen: .pi, canRun: { $0 != .pi }), .claude)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", chosen: .pi, canRun: { $0 != .pi }), .opencode)
+        XCTAssertEqual(VoiceMindEngine.choose(agent: "crush", chosen: .opencode, canRun: { $0 != .opencode }), .claude)
         XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", chosen: .pi, canRun: { $0 == .codex }), .codex)
         XCTAssertNil(VoiceMindEngine.choose(agent: "pi", chosen: .pi, canRun: { _ in false }))
     }
@@ -60,6 +66,10 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertFalse(VoiceMindEngine.isNewEnough([1, 9, 9], minimum: [1, 10, 0]))
         XCTAssertFalse(VoiceMindEngine.isNewEnough([0, 82, 1], minimum: [1, 10, 0]))
         XCTAssertFalse(VoiceMindEngine.isNewEnough([0, 173, 9], minimum: [0, 174, 0]))
+        // OpenCode 1.x has neither `serve --stdio` nor the V2 API.
+        XCTAssertEqual(VoiceMindEngine.version(in: "2.4.3\n"), [2, 4, 3])
+        XCTAssertTrue(VoiceMindEngine.isNewEnough([2, 4, 3], minimum: VoiceMindEngine.opencode.minimumVersion ?? []))
+        XCTAssertFalse(VoiceMindEngine.isNewEnough([1, 19, 6], minimum: VoiceMindEngine.opencode.minimumVersion ?? []))
     }
 
     // MARK: Models
@@ -481,7 +491,7 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertEqual(VoiceMindLaunch.codexSignIn(routing: needsLogin, hasLoginFile: false, environment: [:]),
                        VoiceMindLaunch.codexSignedOutMessage)
         for message in [VoiceMindLaunch.codexKeychainMessage, VoiceMindLaunch.codexSignedOutMessage,
-                        VoiceMindEngine.noneMessage(codexCant: VoiceMindLaunch.codexKeychainMessage)] {
+                        VoiceMindEngine.noneMessage(cant: .codex, because: VoiceMindLaunch.codexKeychainMessage)] {
             XCTAssertFalse(message.contains("\u{2014}") || message.contains("\u{2013}"), message)
         }
     }
@@ -657,6 +667,105 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertNil(VoiceMindModels.claudeDefault(settings: [Data("{\"model\":\"\"}".utf8)]))
         XCTAssertEqual(VoiceMindModels.piDefault(settings: Data("{\"defaultModel\":\"m\"}".utf8)), "m")
         XCTAssertNil(VoiceMindModels.piDefault(settings: nil))
+    }
+
+    // MARK: OpenCode (2026-12-14)
+
+    /// `opencode models`, as OpenCode 2.4.3 printed it signed in to its own
+    /// provider (2026-12-14), with a line of something else.
+    func testOpenCodeModelList() {
+        let output = """
+            opencode/big-pickle
+            opencode/deepseek-v4.1-flash-free
+            openrouter/meta/llama-5
+            Warning: something
+            opencode/big-pickle
+
+            """
+        XCTAssertEqual(VoiceMindModels.opencode(fromList: output).map(\.id),
+                       ["opencode/big-pickle", "opencode/deepseek-v4.1-flash-free", "openrouter/meta/llama-5"])
+        XCTAssertEqual(VoiceMindModels.opencode(fromList: "").count, 0)
+        XCTAssertEqual(VoiceMindLaunch.openCodeModel("openrouter/meta/llama-5")?.provider, "openrouter")
+        XCTAssertEqual(VoiceMindLaunch.openCodeModel("openrouter/meta/llama-5")?.model, "meta/llama-5")
+        XCTAssertNil(VoiceMindLaunch.openCodeModel("big-pickle"))
+        XCTAssertNil(VoiceMindLaunch.openCodeModel("/x"))
+        XCTAssertNil(VoiceMindLaunch.openCodeModel("a/b c"))
+    }
+
+    /// The server on 127.0.0.1, its port its own choice, and no password
+    /// or token on the command line.
+    func testOpenCodeArguments() {
+        XCTAssertEqual(VoiceMindLaunch.openCodeArguments, ["serve", "--stdio", "--hostname", "127.0.0.1", "--port", "0"])
+        XCTAssertEqual(VoiceMindEngine.agentCommand(.opencode, executable: "/p/lib/node_modules/@opencode/cli/bin/opencode.exe",
+                                                    arguments: ["/p/lib/node_modules/@opencode/cli/bin/opencode.exe", "opencode"]),
+                       "/p/lib/node_modules/@opencode/cli/bin/opencode.exe")
+    }
+
+    /// The call's config: Wortel's tools its only MCP server, the token by
+    /// name, nothing of OpenCode's own but `read` in the call's folder, the
+    /// prompt from its file, and of the user's only their routing.
+    func testOpenCodeConfig() throws {
+        let data = VoiceMindLaunch.openCodeConfig(promptFile: "/call/opencode/system.md", url: "http://127.0.0.1:5000/mcp",
+                                                  work: "/private/tmp/work", routing: ["model": "opencode/big-pickle"])
+        let config = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let mcp = try XCTUnwrap(config["mcp"] as? [String: [String: Any]])
+        XCTAssertEqual(Array(mcp.keys), ["wortel"])
+        XCTAssertEqual(mcp["wortel"]?["url"] as? String, "http://127.0.0.1:5000/mcp")
+        XCTAssertEqual((mcp["wortel"]?["headers"] as? [String: String])?["Authorization"], "Bearer {env:WORTEL_VOICE_MCP_TOKEN}")
+        let permission = try XCTUnwrap(config["permission"] as? [String: Any])
+        XCTAssertEqual(permission["*"] as? String, "deny")
+        XCTAssertEqual(permission["wortel_*"] as? String, "allow")
+        XCTAssertEqual(permission["read"] as? [String: String], ["*": "deny", "/private/tmp/work/*": "allow"])
+        XCTAssertEqual(permission.count, 3)
+        let agent = try XCTUnwrap((config["agent"] as? [String: [String: Any]])?["wortel-voice"])
+        XCTAssertEqual(agent["prompt"] as? String, "{file:/call/opencode/system.md}")
+        XCTAssertEqual(agent["mode"] as? String, "primary")
+        XCTAssertEqual(config["model"] as? String, "opencode/big-pickle")
+        XCTAssertEqual(config["share"] as? String, "disabled")
+        XCTAssertNil(config["plugin"])
+        XCTAssertNil(config["instructions"])
+        // The file's text as written: a slash is not escaped, or `{file:…}` misses.
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("{file:/call/opencode/system.md}"))
+    }
+
+    /// Of the user's own config files, only which model and how it is
+    /// reached; their comments and trailing commas read.
+    func testOpenCodeRoutingTakesOnlyRouting() {
+        let global = Data("""
+            {
+              // The user's own.
+              "$schema": "https://opencode.ai/config.json",
+              "model": "anthropic/claude-sonnet-5-5", /* inline */
+              "provider": {"anthropic": {"options": {"baseURL": "https://proxy.example/v1"}}},
+              "mcp": {"github": {"type": "local", "command": ["gh-mcp"]}},
+              "plugin": ["opencode-plugin-x"],
+              "instructions": ["AGENTS.md"],
+              "permission": {"*": "allow"},
+              "agent": {"build": {"prompt": "x"}},
+              "url": "http://a//b",
+            }
+            """.utf8)
+        let later = Data(#"{"small_model": "opencode/big-pickle", "disabled_providers": ["openai"]}"#.utf8)
+        let routing = VoiceMindLaunch.openCodeRouting(configs: [global, later, Data("not json".utf8)])
+        XCTAssertEqual(Set(routing.keys), ["model", "provider", "small_model", "disabled_providers"])
+        XCTAssertEqual(routing["model"] as? String, "anthropic/claude-sonnet-5-5")
+        XCTAssertNotNil(VoiceMindLaunch.jsonc(Data(#"{"a": "// not a comment", "b": [1, 2,],}"#.utf8)))
+        XCTAssertEqual(VoiceMindLaunch.jsonc(Data(#"{"a": "// not a comment"}"#.utf8))?["a"] as? String, "// not a comment")
+    }
+
+    /// `opencode auth list --format json`, signed in and not (2.4.3).
+    func testOpenCodeSignedIn() {
+        XCTAssertTrue(VoiceMindLaunch.openCodeSignedIn(authList: #"[{"id":"opencode","name":"OpenCode","connections":[{"label":"Personal"}]}]"#))
+        XCTAssertFalse(VoiceMindLaunch.openCodeSignedIn(authList: "[]\n"))
+        XCTAssertFalse(VoiceMindLaunch.openCodeSignedIn(authList: "No authenticated integrations\n"))
+        XCTAssertFalse(VoiceMindLaunch.openCodeSignedIn(authList: ""))
+        let message = VoiceMindEngine.noneMessage(cant: .opencode, because: VoiceMindLaunch.openCodeSignedOutMessage)
+        XCTAssertEqual(message, "OpenCode isn\u{2019}t signed in. A call needs Claude Code, Pi or Codex then. Install one, then call again.")
+        for text in [message, VoiceMindEngine.noneMessage, VoiceMindEngine.opencode.unavailableReason,
+                     VoiceMindModels.agentNote(engines: [.claude], chosen: .opencode)] {
+            XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)
+        }
+        XCTAssertTrue(VoiceMindEngine.noneMessage.contains("OpenCode"))
     }
 
     private func temporaryFolder() throws -> URL {

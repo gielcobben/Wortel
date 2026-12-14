@@ -5953,3 +5953,20 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the session's own agent, so a chosen agent that differs takes only its
   own login and config. The privacy page says so. `macos/docs/voice-call.md`,
   "The mind runs on the session's agent".
+- **2026-12-14. OpenCode is a fourth mind, and a call reads an OpenCode
+  session.** A call in an OpenCode session reads its answers, progress
+  and conversation from OpenCode's database, read-only, in the
+  conversation OpenCode itself reports (its status records name it), and
+  "Hey OpenCode" resumes it after a greeting (its written name only, not
+  measured). As a mind, OpenCode is last in the fallback order (Claude
+  Code, Pi, Codex, OpenCode), so no one's call moved, and is offered only
+  with a login of its own. It runs as `opencode serve --stdio` with a home
+  of the call's own, as the others do. Two things differ, both measured:
+  its `read` stays allowed, in the call's empty folder only, because with
+  every one of its own tools off OpenCode's hosted free models refused
+  every turn; and its login lives in its database beside the
+  conversations, so the call uses the user's database where it is (a copy
+  would have kept a refreshed token from them), which means the call's
+  conversation is written there and deleted when the call ends, or by the
+  next call after a crash. The privacy page says so.
+  `macos/docs/voice-call.md`, "The mind runs on the session's agent".

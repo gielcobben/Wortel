@@ -1,7 +1,7 @@
 import Foundation
 
 /// The mind of a call (`VoiceCall`): the agent the session runs, or the
-/// first of Claude Code, Pi and Codex on this Mac, signed in as the user
+/// first of Claude Code, Pi, Codex and OpenCode on this Mac, signed in as the user
 /// has it (`VoiceMinds.choose`, since 2026-12-14; until then always
 /// `claude -p`). One headless process for the whole call, streaming both
 /// ways (`VoiceMind`): each turn is a message, and the reply comes back as
@@ -12,8 +12,8 @@ import Foundation
 /// Measured 2026-12-11 (`claude` 2.1.345, on Haiku 5.5, before Sonnet
 /// became the default): first words 0.8 s
 /// after the first turn was sent, process start included, and 0.3 s on the
-/// next; with a tool call in the turn, about 1 s. Pi and Codex: `PiMind`,
-/// `CodexMind`.
+/// next; with a tool call in the turn, about 1 s. Pi, Codex and OpenCode:
+/// `PiMind`, `CodexMind`, `OpenCodeMind`.
 ///
 /// The engine keeps the conversation, so an interrupted reply can't be
 /// rewritten to what was heard. It is

@@ -1,6 +1,7 @@
 import Foundation
 
-/// What a voice call reads of Codex's and Pi's own files, as it reads
+/// What a voice call reads of Codex's and Pi's own files and OpenCode's
+/// database, as it reads
 /// Claude Code's transcript (`lastClaudeMessage`, `claudeActivity`,
 /// `sessionMessages`): the whole last answer, what the agent is doing in
 /// its turn, and the conversation. Pure, over a file's tail (newest last,
@@ -269,6 +270,125 @@ extension VoiceText {
         }
     }
 
+    // MARK: - OpenCode
+
+    // OpenCode keeps its conversations in its database, not a file: the
+    // call reads them as lines of JSON made from it (`OpenCodeStore.
+    // conversation`). A turn is a `user` message, an `assistant` message a
+    // step (each with its `parts`: `text`, `reasoning`, `tool`), and an
+    // `idle` message when it ends, whose `outcome` says how. `synthetic`
+    // messages are OpenCode's own notes. Read from OpenCode 2.4.3's
+    // database on 2026-12-14.
+
+    /// OpenCode's last answer, whole (cut to `updateLimit`): the newest
+    /// assistant step with words in the last turn. A turn that failed with
+    /// none says why; one with neither has no answer, and an older turn's
+    /// isn't taken for its.
+    static func lastOpenCodeMessage(_ data: Data) -> String? {
+        var error: String?
+        for entry in AgentAnswer.entries(data) {
+            switch entry["type"] as? String {
+            case "assistant":
+                let text = openCodeText(entry["parts"])
+                if !text.isEmpty { return cut(text) }
+                error = error ?? openCodeError(entry["message"])
+            case "idle":
+                error = error ?? openCodeError(entry["message"])
+            case "user":
+                return error.map { cut("OpenCode stopped with an error: " + $0) }
+            default:
+                continue
+            }
+        }
+        return error.map { cut("OpenCode stopped with an error: " + $0) }
+    }
+
+    /// What OpenCode is doing in its current turn: its latest step (a step's
+    /// last tool call), when its conversation last moved, and what it has
+    /// said since the user's last message. A step is in the database as it
+    /// is written, so this is as live as Claude Code's.
+    static func openCodeActivity(_ data: Data) -> ClaudeActivity {
+        var activity = ClaudeActivity()
+        for entry in AgentAnswer.entries(data) {
+            if activity.lastEntryAt == nil, let at = AgentFiles.date(entry["timestamp"]) {
+                activity.lastEntryAt = at
+            }
+            switch entry["type"] as? String {
+            case "user":
+                return activity
+            case "assistant":
+                let parts = entry["parts"] as? [[String: Any]] ?? []
+                if activity.lastStep == nil, let call = parts.last(where: { $0["type"] as? String == "tool" }) {
+                    activity.lastStep = openCodeStep(call)
+                }
+                if activity.messageThisTurn == nil {
+                    let text = openCodeText(parts)
+                    if !text.isEmpty { activity.messageThisTurn = cut(text) }
+                }
+            default:
+                continue
+            }
+        }
+        return activity
+    }
+
+    /// The conversation, oldest first: the user's messages and OpenCode's
+    /// words, a turn's steps joined, without its tools, reasoning or notes.
+    static func openCodeMessages(_ data: Data) -> [SessionMessage] {
+        var messages: [SessionMessage] = []
+        for entry in Array(AgentAnswer.entries(data)).reversed() {
+            let at = AgentFiles.date(entry["timestamp"])
+            switch entry["type"] as? String {
+            case "user":
+                let text = ((entry["message"] as? [String: Any])?["text"] as? String ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { messages.append(SessionMessage(at: at, fromUser: true, text: text)) }
+            case "assistant":
+                let text = openCodeText(entry["parts"])
+                if !text.isEmpty { appendReply(text, at: at, to: &messages) }
+            default:
+                continue
+            }
+        }
+        return messages
+    }
+
+    /// A step's words: its `text` parts.
+    private static func openCodeText(_ parts: Any?) -> String {
+        (parts as? [[String: Any]] ?? [])
+            .filter { $0["type"] as? String == "text" }
+            .compactMap { $0["text"] as? String }
+            .joined(separator: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Why a step failed, from its message's `error`.
+    private static func openCodeError(_ message: Any?) -> String? {
+        let error = (message as? [String: Any])?["error"] as? [String: Any]
+        let text = (error?["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text?.isEmpty == false ? text : nil
+    }
+
+    /// A tool call said the way a person would, by OpenCode's own tools.
+    private static func openCodeStep(_ part: [String: Any]) -> String {
+        let input = (part["state"] as? [String: Any])?["input"] as? [String: Any] ?? [:]
+        let path = (input["path"] as? String) ?? (input["filePath"] as? String)
+        let file = path.map { ($0 as NSString).lastPathComponent }
+        switch part["name"] as? String {
+        case "read": return "reading " + (file ?? "a file")
+        case "edit", "write", "patch", "apply_patch", "multiedit": return "editing " + (file ?? "a file")
+        case "shell", "bash": return "running a command"
+        case "grep", "glob", "codesearch": return "searching the files"
+        case "list", "ls": return "listing files"
+        case "webfetch": return "reading a web page"
+        case "websearch": return "searching the web"
+        case "question": return "asking you a question"
+        case "task": return "running a subagent"
+        case let name?: return "using " + name
+        case nil: return "using a tool"
+        }
+    }
+
     // MARK: - An agent too old for the call
 
     /// The call card's line for an agent too old to say what it is doing,
@@ -301,7 +421,8 @@ extension VoiceText {
     /// so an answer older than the turn, the previous conversation's after
     /// a `/new` the call missed, is never read out: nothing is, and the
     /// banner's words are used instead. The same for Claude Code, Codex and
-    /// Pi, each of which stamps every line `timestamp`.
+    /// Pi, each of which stamps every line `timestamp`, and OpenCode, whose
+    /// lines are made with one (`OpenCodeStore.conversation`).
     static func tail(_ data: Data, since: Date) -> Data {
         var kept: [Data.SubSequence] = []
         for line in data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true).reversed() {

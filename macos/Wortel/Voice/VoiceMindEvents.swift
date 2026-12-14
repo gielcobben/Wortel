@@ -346,7 +346,84 @@ struct CodexAppServerParser {
     }
 }
 
-/// The turns of an engine that takes one at a time (Pi, Codex), held in
+// MARK: OpenCode
+
+/// `opencode serve`'s event stream (`GET /api/event`, server-sent events,
+/// one JSON object a `data:` line), for the call's one session: its
+/// executions (one per prompt: `session.execution.started`, then
+/// `succeeded`, `failed` or `interrupted`), the reply's words as they come
+/// (`session.text.delta`), and its tool calls (`session.tool.input.started`
+/// names one, `session.tool.called` carries its input). Wortel's tools come
+/// as `wortel_<tool>`; OpenCode's own `read` (`VoiceMindLaunch.
+/// openCodePermission`) is no tool of the call's and is left out. Every
+/// other session's events, and every other kind, are nothing. Read from
+/// OpenCode 2.4.3's own API description (`/openapi.json`) and its output
+/// (2026-12-14).
+struct OpenCodeEventParser {
+    /// The call's session; nil until it is made, and nothing counts.
+    var session: String?
+    private var nextKey = 0
+    /// Wortel's tool calls of this turn, by OpenCode's id for them.
+    private var tools: [String: Int] = [:]
+    private var joiner = VoiceMindJoiner()
+    /// A prompt's execution has started and not ended: what `interrupt`
+    /// can stop (one asked for before is lost).
+    private(set) var running = false
+    /// Executions started so far: which one a stop was meant for.
+    private(set) var executions = 0
+
+    static let toolPrefix = "\(VoiceMindLaunch.serverName)_"
+
+    mutating func parse(_ event: [String: Any]) -> [VoiceMindEvent] {
+        guard let session, let type = event["type"] as? String, let data = event["data"] as? [String: Any],
+              data["sessionID"] as? String == session else { return [] }
+        switch type {
+        case "session.execution.started":
+            running = true
+            executions += 1
+            joiner.turnStarts()
+            tools = [:]
+            return []
+        case "session.text.started":
+            joiner.blockStarts()
+            return []
+        case "session.text.delta":
+            guard let delta = data["delta"] as? String else { return [] }
+            let text = joiner.join(delta)
+            return text.isEmpty ? [] : [.text(text)]
+        case "session.tool.input.started":
+            guard let name = data["name"] as? String, name.hasPrefix(Self.toolPrefix), let id = data["id"] as? String else { return [] }
+            nextKey += 1
+            tools[id] = nextKey
+            joiner.blockStarts()
+            return [.toolStarted(key: nextKey, id: id, name: String(name.dropFirst(Self.toolPrefix.count)))]
+        case "session.tool.called":
+            guard let id = data["id"] as? String, let key = tools.removeValue(forKey: id) else { return [] }
+            return [.toolInput(key: key, input: data["input"] as? [String: Any])]
+        case "session.execution.succeeded", "session.execution.interrupted":
+            running = false
+            tools = [:]
+            return [.turnDone(error: nil, cache: nil)]
+        case "session.execution.failed":
+            running = false
+            tools = [:]
+            let message = ((data["error"] as? [String: Any])?["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return [.turnDone(error: message ?? "The reply stopped.", cache: nil)]
+        default:
+            return []
+        }
+    }
+
+    /// One line of the event stream: its event, or nil for anything else
+    /// (a comment, a blank, an `event:` or `id:` line).
+    static func event(inLine line: String) -> [String: Any]? {
+        guard line.hasPrefix("data:") else { return nil }
+        let json = line.dropFirst(5).drop { $0 == " " }
+        return try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+    }
+}
+
+/// The turns of an engine that takes one at a time (Pi, Codex, OpenCode), held in
 /// the order they were sent, so the call sees each end once and in order,
 /// as `claude`, which queues them itself, has them.
 struct VoiceMindQueue {

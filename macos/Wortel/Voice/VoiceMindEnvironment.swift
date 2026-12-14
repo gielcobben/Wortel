@@ -3,11 +3,12 @@ import Foundation
 /// The environment the call's mind (`VoiceBrain`, through a `VoiceMind`)
 /// starts with. Foundation only, so `VoiceMindEnvironmentTests` can hold it.
 ///
-/// Since 2026-12-14 the mind runs on Claude Code, Pi or Codex
+/// Since 2026-12-14 the mind runs on Claude Code, Pi, Codex or OpenCode
 /// (`VoiceMindEngine`). Every engine starts from `base`: Wortel's own
 /// environment with every agent's session markers dropped. Claude Code's
-/// is `make`, described below. Pi's (`pi`) and Codex's (`codex`) add only
-/// that engine's routing (`isPiRouting`, `isCodexRouting`), and only from
+/// is `make`, described below. Pi's (`pi`), Codex's (`codex`) and
+/// OpenCode's (`openCode`) add only that engine's routing (`isPiRouting`,
+/// `isCodexRouting`, `isOpenCodeRouting`), and only from
 /// the session's agent when it is that same engine: another agent's keys
 /// are its own, and one engine is never handed another's. Codex gets a
 /// `CODEX_HOME` of the call's own (`VoiceMindLaunch.makeCodexHome`), so none of the
@@ -93,9 +94,10 @@ enum VoiceMindEnvironment {
     ]
 
     /// `own` without what ties it to a session of any agent the mind can
-    /// be: every `CLAUDE_CODE_`, `PI_` and `CODEX_` name but the routing of
-    /// each (a Pi session's `PI_SESSION_FILE`, a Codex tool shell's
-    /// `CODEX_THREAD_ID`, and whatever marker comes next), and the names
+    /// be: every `CLAUDE_CODE_`, `PI_`, `CODEX_` and `OPENCODE_` name but
+    /// the routing of each (a Pi session's `PI_SESSION_FILE`, a Codex tool
+    /// shell's `CODEX_THREAD_ID`, OpenCode's `OPENCODE_SESSION_ID` and
+    /// server password, and whatever marker comes next), and the names
     /// of `sessionNames`. The base of every engine's environment.
     static func base(own: [String: String]) -> [String: String] {
         own.filter { name, _ in
@@ -103,6 +105,7 @@ enum VoiceMindEnvironment {
             if name.hasPrefix("CLAUDE_CODE_") { return isRouting(name) }
             if name.hasPrefix("PI_") { return isPiRouting(name) }
             if name.hasPrefix("CODEX_") { return isCodexRouting(name) }
+            if name.hasPrefix("OPENCODE_") { return isOpenCodeRouting(name) }
             return true
         }
     }
@@ -291,6 +294,88 @@ enum VoiceMindEnvironment {
         if set == "~" { return home }
         if set.hasPrefix("~/") { return home.appendingPathComponent(String(set.dropFirst(2))) }
         return URL(fileURLWithPath: set)
+    }
+
+    // MARK: OpenCode (2026-12-14)
+
+    /// What OpenCode reads to reach a model: every provider's `_API_KEY`
+    /// (`OPENCODE_API_KEY` among them), the big providers' other names,
+    /// and the proxies and certificates any agent goes through. Not where
+    /// its files are (`XDG_*`, `OPENCODE_DB`): those are read to find the
+    /// user's login (`userOpenCodeDatabase`) and replaced by the call's.
+    static func isOpenCodeRouting(_ name: String) -> Bool {
+        if name.hasSuffix("_API_KEY") { return true }
+        if ["ANTHROPIC_", "OPENAI_", "AZURE_", "AWS_", "GOOGLE_", "VERTEX_", "OPENROUTER_"].contains(where: name.hasPrefix) {
+            return true
+        }
+        return proxyNames.contains(name) || name == "SSL_CERT_FILE"
+    }
+
+    /// OpenCode's environment: the base, the routing of the OpenCode
+    /// running in the session (nil unless it is OpenCode), and a home of
+    /// the call's own (`home`: its config, data, state and cache folders,
+    /// so none of the user's config, plugins, MCP servers or the background
+    /// service's address is found), with the user's own database
+    /// (`database`, where OpenCode keeps its login, beside its
+    /// conversations: opened where it is, never copied), the call's config
+    /// file (`config`), no project config and none of Claude Code's files
+    /// (OpenCode reads `CLAUDE.md` and Claude Code's skills unless told
+    /// not to), no update check or file watcher, the server's password, the
+    /// tool server's token, and OpenCode's folder first on `PATH`.
+    static func openCode(own: [String: String], agent: [String: String]?, home: String, database: String,
+                         config: String?, password: String, folder: String, token: String) -> [String: String] {
+        var environment = base(own: own)
+        for (name, value) in agent ?? [:] where isOpenCodeRouting(name) {
+            environment[name] = value
+        }
+        environment["XDG_CONFIG_HOME"] = home + "/config"
+        environment["XDG_DATA_HOME"] = home + "/data"
+        environment["XDG_STATE_HOME"] = home + "/state"
+        environment["XDG_CACHE_HOME"] = home + "/cache"
+        environment["OPENCODE_DB"] = database
+        if let config { environment["OPENCODE_CONFIG"] = config }
+        for name in ["OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_AUTOUPDATE",
+                     "OPENCODE_DISABLE_FILEWATCHER"] {
+            environment[name] = "1"
+        }
+        environment["OPENCODE_SERVER_PASSWORD"] = password
+        environment[VoiceMindLaunch.tokenVariable] = token
+        environment["PATH"] = withFolder(folder, environment["PATH"])
+        return environment
+    }
+
+    /// The user's own OpenCode database, where their login is: the
+    /// session's OpenCode's `OPENCODE_DB` or `XDG_DATA_HOME`, else
+    /// Wortel's, else `~/.local/share/opencode/opencode.db`, as OpenCode
+    /// 2.4.3 resolves it. Nil for one in memory (no login to use there).
+    static func userOpenCodeDatabase(own: [String: String], agent: [String: String]?, home: URL) -> URL? {
+        func value(_ name: String) -> String? {
+            (agent?[name] ?? own[name]).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        if let set = value("OPENCODE_DB") {
+            guard set != ":memory:" else { return nil }
+            if set.hasPrefix("/") { return URL(fileURLWithPath: set) }
+            return userOpenCodeFolder(value("XDG_DATA_HOME"), home: home, fallback: ".local/share").appendingPathComponent(set)
+        }
+        return userOpenCodeFolder(value("XDG_DATA_HOME"), home: home, fallback: ".local/share").appendingPathComponent("opencode.db")
+    }
+
+    /// The user's own OpenCode config files, weakest first: `config.json`,
+    /// `opencode.json` and `opencode.jsonc` of their config folder
+    /// (`XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`). Not a file
+    /// `OPENCODE_CONFIG` names: in a session's environment that can be a
+    /// project's (a `.envrc`), and a provider in it can name a package
+    /// OpenCode installs and runs.
+    static func userOpenCodeConfigs(own: [String: String], agent: [String: String]?, home: URL) -> [URL] {
+        let set = (agent?["XDG_CONFIG_HOME"] ?? own["XDG_CONFIG_HOME"]).flatMap { $0.isEmpty ? nil : $0 }
+        let folder = userOpenCodeFolder(set, home: home, fallback: ".config")
+        return ["config.json", "opencode.json", "opencode.jsonc"].map { folder.appendingPathComponent($0) }
+    }
+
+    /// `<xdg>/opencode`, the XDG folder only when absolute.
+    private static func userOpenCodeFolder(_ xdg: String?, home: URL, fallback: String) -> URL {
+        let base = xdg.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : nil } ?? home.appendingPathComponent(fallback)
+        return base.appendingPathComponent("opencode")
     }
 
     private static func withFolder(_ folder: String, _ path: String?) -> String {

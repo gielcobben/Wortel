@@ -51,7 +51,7 @@ put into even by mistake. A terminal sees everything you do, which is exactly
 why the reporting was built this way.
 
 The one time some of it leaves your Mac is a voice call you start, and then it
-is your own agent (Claude Code, Pi or Codex) that sends it, not Wortel: see
+is your own agent (Claude Code, Pi, Codex or OpenCode) that sends it, not Wortel: see
 [The voice call](#the-voice-call).
 
 ### What is sent
@@ -175,7 +175,7 @@ the agent running in that session, so the call goes the same way (see
 ### The voice call
 
 The voice call is optional, and on macOS 26 and later. Speech is recognised on
-your Mac. The call thinks with your own Claude Code, Pi or Codex: the one
+your Mac. The call thinks with your own Claude Code, Pi, Codex or OpenCode: the one
 you chose in Settings, or, if you chose none, the session's agent when it is
 one of them, otherwise the first of them on your Mac. What you say, and what the call reads from your agent (its
 conversation, the session's name and folder), is sent by that agent to the
@@ -186,14 +186,17 @@ your organisation's managed settings or in Wortel's own environment, or
 named in the shell of the agent running in that session, the call goes that
 way too, with that route's own credentials, region and proxy. A key or proxy
 exported in that shell without naming a route, and a project's own Claude
-Code settings, are not used for the call. Pi and Codex take their own
+Code settings, are not used for the call. Pi, Codex and OpenCode take their own
 keys, provider and proxy, from the shell of the agent running in that
 session only when that agent is the same one, and each its login and the
 lines of its own settings that say which model and provider it uses and how
 it reaches them. An agent you chose in Settings that is not the session's
 takes nothing from that session's shell, only its own login and settings.
 None of your MCP servers, extensions, plugins, hooks,
-skills or projects are loaded for the call. Wortel sends
+skills or projects are loaded for the call. OpenCode keeps its login in its
+own database, so a call that thinks with OpenCode writes its conversation
+there while it lasts and deletes it when it ends (or, if Wortel quit first,
+at the next such call). Wortel sends
 none of it itself and reports nothing about calls. Optional speech models
 download from Hugging Face only when you click Download, with no account of
 yours attached. The first call in a language may have macOS download Apple's

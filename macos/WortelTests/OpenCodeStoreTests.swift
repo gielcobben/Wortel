@@ -119,8 +119,104 @@ final class OpenCodeStoreTests: XCTestCase {
                        conversation)
     }
 
+    // MARK: A voice call's reading (2026-12-14)
+
+    /// A second conversation, in the shapes OpenCode 2.4.3 wrote on
+    /// 2026-12-14 (read from its database, words and paths made up): a turn
+    /// that read and wrote a file and answered, a note of OpenCode's own,
+    /// and a turn that failed before a word.
+    private let voiceRead = "ses_d89ec025cffel90ypQXSNJlP4M"
+
+    private func addVoiceRead() throws {
+        let c = voiceRead
+        try execute("""
+            INSERT INTO session_v2 VALUES ('\(c)', '/Users/me/shop', 'Shop page', NULL);
+            INSERT INTO session_message VALUES ('v1', '\(c)', 'user', 1, 5000000, 5000000,
+                '{"time":{"created":5000000},"text":"Add a README","files":[],"agents":[]}');
+            INSERT INTO session_message VALUES ('v2', '\(c)', 'assistant', 2, 5001000, 5002000,
+                '{"time":{"created":5001000,"completed":5002000},"agent":"build","model":{"id":"big-pickle","providerID":"opencode"},"content":[],"finish":"tool-calls"}');
+            INSERT INTO session_part VALUES ('v2', '\(c)', 0, 'reasoning', NULL, 5001000, 5001000,
+                '{"type":"reasoning","text":"Look first."}');
+            INSERT INTO session_part VALUES ('v2', '\(c)', 1, 'text', NULL, 5001000, 5001000,
+                '{"type":"text","text":"Let me look at the page first."}');
+            INSERT INTO session_part VALUES ('v2', '\(c)', 2, 'tool', 'call_1', 5001000, 5001000,
+                '{"type":"tool","id":"call_1","name":"read","executed":false,"state":{"status":"completed","input":{"path":"/Users/me/shop/index.html"}}}');
+            INSERT INTO session_part VALUES ('v2', '\(c)', 3, 'tool', 'call_2', 5001500, 5001500,
+                '{"type":"tool","id":"call_2","name":"write","executed":false,"state":{"status":"running","input":{"path":"/Users/me/shop/README.md","content":"# Shop"}}}');
+            INSERT INTO session_message VALUES ('v3', '\(c)', 'synthetic', 3, 5002500, 5002500,
+                '{"metadata":{"notice":"x"},"time":{"created":5002500},"text":"A note of its own.","description":"note"}');
+            INSERT INTO session_message VALUES ('v4', '\(c)', 'assistant', 4, 5003000, 5004000,
+                '{"time":{"created":5003000},"agent":"build","content":[],"finish":"stop"}');
+            INSERT INTO session_part VALUES ('v4', '\(c)', 0, 'text', NULL, 5003000, 5003000,
+                '{"type":"text","text":"I added a README with how to run it."}');
+            INSERT INTO session_message VALUES ('v5', '\(c)', 'idle', 5, 5004000, 5004000,
+                '{"time":{"created":5004000},"outcome":"succeeded"}');
+            INSERT INTO session_message VALUES ('v6', '\(c)', 'user', 6, 6000000, 6000000,
+                '{"time":{"created":6000000},"text":"Now deploy it","files":[],"agents":[]}');
+            INSERT INTO session_message VALUES ('v7', '\(c)', 'assistant', 7, 6001000, 6001000,
+                '{"time":{"created":6001000,"completed":6001100},"agent":"build","content":[],"finish":"error","error":{"type":"provider.free-limit","message":"Free usage limit reached.","status":429}}');
+            INSERT INTO session_message VALUES ('v8', '\(c)', 'idle', 8, 6001100, 6001100,
+                '{"time":{"created":6001100},"outcome":"failed","error":{"type":"provider.free-limit","message":"Free usage limit reached.","status":429}}');
+            """)
+    }
+
+    /// The conversation as lines a call reads, oldest first, each stamped,
+    /// with its parts; the latest `limit` only.
+    func testAConversationAsLines() throws {
+        try addVoiceRead()
+        let data = try XCTUnwrap(OpenCodeStore.conversation(voiceRead, limit: 100, database: database))
+        let lines = data.split(separator: UInt8(ascii: "\n")).compactMap {
+            try? JSONSerialization.jsonObject(with: Data($0)) as? [String: Any]
+        }
+        XCTAssertEqual(lines.compactMap { $0["type"] as? String },
+                       ["user", "assistant", "synthetic", "assistant", "idle", "user", "assistant", "idle"])
+        XCTAssertEqual(lines.first?["timestamp"] as? String, "1970-01-01T01:23:20.000Z")
+        XCTAssertEqual((lines[1]["parts"] as? [[String: Any]])?.count, 4)
+        let tail = try XCTUnwrap(OpenCodeStore.conversation(voiceRead, limit: 3, database: database))
+        XCTAssertEqual(tail.split(separator: UInt8(ascii: "\n")).count, 3)
+        XCTAssertNil(OpenCodeStore.conversation(voiceRead, limit: 3, database: root.appendingPathComponent("none.db")))
+    }
+
+    /// What a call says of it: the turn's answer, the failure of a turn
+    /// with none (never the turn before's answer), its step while it
+    /// works, and the conversation without tools, thinking or notes.
+    func testACallReadsOpenCode() throws {
+        try addVoiceRead()
+        let data = try XCTUnwrap(OpenCodeStore.conversation(voiceRead, limit: 100, database: database))
+        XCTAssertEqual(VoiceText.lastOpenCodeMessage(data), "OpenCode stopped with an error: Free usage limit reached.")
+        // The turn before, read from its start.
+        let first = VoiceText.tail(data, since: Date(timeIntervalSince1970: 5000))
+        let answered = Data(first.split(separator: UInt8(ascii: "\n")).prefix(5).joined(separator: [UInt8(ascii: "\n")]))
+        XCTAssertEqual(VoiceText.lastOpenCodeMessage(answered), "I added a README with how to run it.")
+        // A turn begun after the last line has no answer yet.
+        XCTAssertNil(VoiceText.lastOpenCodeMessage(VoiceText.tail(data, since: Date(timeIntervalSince1970: 7000))))
+        // Mid-turn: the step it is on and what it has said.
+        let working = Data(first.split(separator: UInt8(ascii: "\n")).prefix(2).joined(separator: [UInt8(ascii: "\n")]))
+        let activity = VoiceText.openCodeActivity(working)
+        XCTAssertEqual(activity.lastStep, "editing README.md")
+        XCTAssertEqual(activity.messageThisTurn, "Let me look at the page first.")
+        XCTAssertEqual(activity.lastEntryAt, Date(timeIntervalSince1970: 5001))
+        let messages = VoiceText.openCodeMessages(data)
+        XCTAssertEqual(messages.map(\.fromUser), [true, false, true])
+        XCTAssertEqual(messages.map(\.text), [
+            "Add a README", "Let me look at the page first.\n\nI added a README with how to run it.", "Now deploy it",
+        ])
+    }
+
+    /// ⌘Y never offers what a voice call wrote to its OpenCode.
+    func testAVoiceCallsPromptsAreNotHistory() throws {
+        try execute("""
+            INSERT INTO session_v2 VALUES ('ses_voice000000000000000000000', '/private/var/folders/x/T/wortel-voice-opencode-sh.wortel', 'Wortel voice call', NULL);
+            INSERT INTO session_message VALUES ('w1', 'ses_voice000000000000000000000', 'user', 1, 9000000, 9000000,
+                '{"text":"<session_state>idle</session_state>"}');
+            """)
+        XCTAssertEqual(OpenCodeStore.prompts(limit: 10, database: database).map(\.text), ["Run the tests", "What does calc.py do?"])
+    }
+
     func testTheDatabaseFollowsXDG() {
         let home = URL(fileURLWithPath: "/Users/x")
+        XCTAssertEqual(OpenCodeStore.database(environment: ["OPENCODE_DB": "/db/oc.db", "XDG_DATA_HOME": "/data"], home: home).path,
+                       "/db/oc.db")
         XCTAssertEqual(OpenCodeStore.database(environment: [:], home: home).path,
                        "/Users/x/.local/share/opencode/opencode.db")
         XCTAssertEqual(OpenCodeStore.database(environment: ["XDG_DATA_HOME": "/data"], home: home).path,

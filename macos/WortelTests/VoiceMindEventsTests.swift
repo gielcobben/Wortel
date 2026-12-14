@@ -97,6 +97,57 @@ final class VoiceMindEventsTests: XCTestCase {
 {"method":"turn/completed","params":{"threadId":"01a275b6-171a-7603-a7b7-af17b8788a0e","turn":{"id":"01a275b6-2f0d-7ff2-bb26-425d76a2b271","status":"interrupted","error":null}}}
 """#
 
+    /// `opencode serve`'s event stream, recorded from OpenCode 2.4.3 on
+    /// 2026-12-14 (only `location` and long results taken out): a turn that
+    /// called `check_agent`, then a failure recorded the same day.
+    static let openCodeTurn = #"""
+    data: {"type":"session.execution.started","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW"}}
+    data: {"type":"session.inbox.delivered","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","inboxID":"msg_27615536d001YTB23lPQFI9naS"}}
+    data: {"type":"session.reasoning.started","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_276155378001f9iEztFE1CR0gK","ordinal":0,"native":{"reasoningField":"reasoning_content"}}}
+    data: {"type":"session.text.started","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_276155378001f9iEztFE1CR0gK","ordinal":0}}
+    data: {"type":"session.text.delta","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_276155378001f9iEztFE1CR0gK","ordinal":0,"delta":"Let me check the agent now.\n"}}
+    data: {"type":"session.tool.input.started","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_276155378001f9iEztFE1CR0gK","id":"5627ad3f-ca16-455a-ab4a-0ceb94a98937","name":"wortel_check_agent"}}
+    data: {"type":"session.tool.called","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_276155378001f9iEztFE1CR0gK","id":"5627ad3f-ca16-455a-ab4a-0ceb94a98937","input":{},"executed":false}}
+    data: {"type":"session.text.ended","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_276155378001f9iEztFE1CR0gK","ordinal":0,"text":"Let me check the agent now.\n"}}
+    data: {"type":"session.tool.success","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_276155378001f9iEztFE1CR0gK","id":"5627ad3f-ca16-455a-ab4a-0ceb94a98937","content":[{"type":"text","text":"Pi is idle. Its last answer: all 212 tests pass."}],"executed":false}}
+    data: {"type":"session.reasoning.started","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_2761565eb001G3en5YCq33rf1A","ordinal":0,"native":{"reasoningField":"reasoning_content"}}}
+    data: {"type":"session.text.started","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_2761565eb001G3en5YCq33rf1A","ordinal":0}}
+    data: {"type":"session.text.delta","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_2761565eb001G3en5YCq33rf1A","ordinal":0,"delta":"The agent is idle and says all 212 tests passed."}}
+    data: {"type":"session.text.ended","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","assistantMessageID":"msg_2761565eb001G3en5YCq33rf1A","ordinal":0,"text":"The agent is idle and says all 212 tests passed."}}
+    data: {"type":"session.execution.succeeded","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW"}}
+    data: {"type":"session.text.delta","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","assistantMessageID":"msg_x","ordinal":0,"delta":"Another conversation's words."}}
+    data: {"type":"session.execution.started","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW"}}
+    data: {"type":"session.execution.failed","data":{"sessionID":"ses_d89eab7dfffedh62LQK3jNhjJW","error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.","status":429}}}
+    """#
+
+    /// A reply, then two turns stopped before a word.
+    static let openCodeStopped = #"""
+    data: {"type":"session.text.delta","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","assistantMessageID":"msg_2761604ee001BcnjwXxU8taoy7","ordinal":0,"delta":"Rivers carve paths through the earth, nourish life along their banks, and carry stories to the sea."}}
+    data: {"type":"session.text.ended","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","assistantMessageID":"msg_2761604ee001BcnjwXxU8taoy7","ordinal":0,"text":"Rivers carve paths through the earth, nourish life along their banks, and carry stories to the sea."}}
+    data: {"type":"session.execution.succeeded","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm"}}
+    data: {"type":"session.execution.started","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm"}}
+    data: {"type":"session.inbox.delivered","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","inboxID":"msg_2761618d20017wg2y64410jLIz"}}
+    data: {"type":"session.step.failed","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","assistantMessageID":"msg_2761618df001fYSFUkH5Yi2PAD","error":{"type":"aborted","message":"Step interrupted"}}}
+    data: {"type":"session.execution.interrupted","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","reason":"user"}}
+    data: {"type":"session.execution.started","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm"}}
+    data: {"type":"session.inbox.delivered","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","inboxID":"msg_276161a61001NpqJH31BAgBCv8"}}
+    data: {"type":"session.step.failed","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","assistantMessageID":"msg_276161a6e0016EoxN4nnnvJ5IW","error":{"type":"aborted","message":"Step interrupted"}}}
+    data: {"type":"session.execution.interrupted","data":{"sessionID":"ses_d89e9fb34ffeYLvOsqG9E11zEm","reason":"user"}}
+    """#
+
+    /// OpenCode's own `read`, allowed in the call's folder only.
+    static let openCodeOwnTool = #"""
+    data: {"type":"session.text.started","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","ordinal":0}}
+    data: {"type":"session.text.delta","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","ordinal":0,"delta":"Let me read that file for you now.\n"}}
+    data: {"type":"session.tool.input.started","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","id":"566ef5e1-b531-4392-a1ef-fc18ad34eb75","name":"read"}}
+    data: {"type":"session.tool.input.started","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","id":"1c72d991-5082-4d42-bea0-5737947cceb2","name":"read"}}
+    data: {"type":"session.tool.called","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","id":"566ef5e1-b531-4392-a1ef-fc18ad34eb75","input":{"path":"/etc/hosts"},"executed":false}}
+    data: {"type":"session.tool.called","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","id":"1c72d991-5082-4d42-bea0-5737947cceb2","input":{"limit":1},"executed":false}}
+    data: {"type":"session.text.ended","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","ordinal":0,"text":"Let me read that file for you now.\n"}}
+    data: {"type":"session.tool.failed","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","id":"1c72d991-5082-4d42-bea0-5737947cceb2","error":{"type":"tool.execution","message":"Invalid arguments for tool \"read\":\n- path: Missing key\n\nArguments provided:\n{\n  \"limit\": 1\n}\n\nUpdate the arguments and call the tool again."},"executed":false}}
+    data: {"type":"session.tool.failed","data":{"sessionID":"ses_d89e81fd7ffes9cHBtbiHw1mtv","assistantMessageID":"msg_27617e0450017ltwCog72tBKLa","id":"566ef5e1-b531-4392-a1ef-fc18ad34eb75","error":{"type":"permission.rejected","message":"Permission denied: external_directory"},"executed":false}}
+    """#
+
     private func objects(_ text: String) -> [[String: Any]] {
         var lines = VoiceMindLines()
         return lines.append(Data((text + "\n").utf8))
@@ -325,5 +376,70 @@ final class VoiceMindEventsTests: XCTestCase {
         XCTAssertEqual(voiceToolName("mcp__wortel__ask_agent"), "ask_agent")
         XCTAssertEqual(voiceToolName("ask_agent"), "ask_agent")
         XCTAssertEqual(voiceToolName("mcp__other__ask_agent"), "mcp__other__ask_agent")
+    }
+
+    // MARK: OpenCode
+
+    private static let openCodeSession = "ses_d89eab7dfffedh62LQK3jNhjJW"
+
+    private func openCodeEvents(_ text: String, session: String, parser: inout OpenCodeEventParser) -> [VoiceMindEvent] {
+        parser.session = session
+        return text.split(separator: "\n").compactMap { OpenCodeEventParser.event(inLine: String($0.drop { $0 == " " })) }
+            .flatMap { parser.parse($0) }
+    }
+
+    /// The words as they come, Wortel's tool by its own name with
+    /// OpenCode's id for it, its input, the turn's end, and a failure's
+    /// reason; another conversation's events are nothing.
+    func testOpenCodeTurnsFromRecordedOutput() {
+        var parser = OpenCodeEventParser()
+        let events = openCodeEvents(Self.openCodeTurn, session: Self.openCodeSession, parser: &parser)
+        XCTAssertEqual(summary(events), [
+            "text: Let me check the agent now.\n",
+            "tool 1 check_agent 5627ad3f-ca16-455a-ab4a-0ceb94a98937",
+            "input 1 0",
+            // The first block ended in a line break: no space added.
+            "text: The agent is idle and says all 212 tests passed.",
+            "done ok",
+            "done Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+        ])
+        XCTAssertFalse(parser.running)
+        XCTAssertEqual(parser.executions, 2)
+    }
+
+    /// A turn stopped (`/interrupt`) ends with no error; a stop is only
+    /// for a running execution.
+    func testOpenCodeStoppedTurns() {
+        var parser = OpenCodeEventParser()
+        var running: [Bool] = []
+        parser.session = "ses_d89e9fb34ffeYLvOsqG9E11zEm"
+        for line in Self.openCodeStopped.split(separator: "\n") {
+            guard let event = OpenCodeEventParser.event(inLine: String(line.drop { $0 == " " })) else { continue }
+            _ = parser.parse(event)
+            running.append(parser.running)
+        }
+        XCTAssertEqual(running, [false, false, false, true, true, true, false, true, true, true, false])
+        let events = openCodeEvents(Self.openCodeStopped, session: "ses_d89e9fb34ffeYLvOsqG9E11zEm", parser: &parser)
+        XCTAssertEqual(summary(events).filter { $0.hasPrefix("done") }, ["done ok", "done ok", "done ok"])
+    }
+
+    /// OpenCode's own `read` is no tool of the call's: its words come,
+    /// its calls don't.
+    func testOpenCodeOwnToolIsLeftOut() {
+        var parser = OpenCodeEventParser()
+        let events = openCodeEvents(Self.openCodeOwnTool, session: "ses_d89e81fd7ffes9cHBtbiHw1mtv", parser: &parser)
+        XCTAssertEqual(summary(events), ["text: Let me read that file for you now.\n"])
+    }
+
+    /// Nothing counts before the call's conversation is known, and only a
+    /// `data:` line is an event.
+    func testOpenCodeEventLines() {
+        var parser = OpenCodeEventParser()
+        let line = #"data: {"type":"session.text.delta","data":{"sessionID":"ses_a","delta":"Hi"}}"#
+        guard let event = OpenCodeEventParser.event(inLine: line) else { return XCTFail("no event") }
+        XCTAssertTrue(parser.parse(event).isEmpty)
+        XCTAssertNil(OpenCodeEventParser.event(inLine: ": heartbeat"))
+        XCTAssertNil(OpenCodeEventParser.event(inLine: "event: message"))
+        XCTAssertNil(OpenCodeEventParser.event(inLine: "data: not json"))
     }
 }

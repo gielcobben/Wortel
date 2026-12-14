@@ -1668,12 +1668,21 @@ final class VoiceTextTests: XCTestCase {
             "Hooi codex.": "", "Okay code. Okay codecs.": "", "Hey, Cordex, when you climb?": "when you climb",
         ]
         for (turn, rest) in codex { XCTAssertEqual(VoiceText.afterWake(turn, agent: "codex"), rest, turn) }
+        // OpenCode's name as written, one word or two (not measured).
+        let openCode = [
+            "Hey OpenCode": "", "Hey, open code.": "", "Okay open code, are you done?": "are you done",
+            "Hi OpenCode. Wake up": "", "uh, hey open code what's the status": "what's the status",
+        ]
+        for (turn, rest) in openCode { XCTAssertEqual(VoiceText.afterWake(turn, agent: "opencode"), rest, turn) }
+        for turn in ["open code", "Open the code", "hey open", "hey there open code", "I'll open code review", "Hey, open the code."] {
+            XCTAssertNil(VoiceText.afterWake(turn, agent: "opencode"), turn)
+        }
         // Deliberate, and known: a greeting and the name's spelling wake
         // the agent's session whatever follows.
         XCTAssertEqual(VoiceText.afterWake("okay pie chart", agent: "pi"), "chart")
         XCTAssertEqual(VoiceText.afterWake("hey, codec", agent: "codex"), "")
         // "Hey Claude" still wakes either session.
-        for agent in ["pi", "codex"] {
+        for agent in ["pi", "codex", "opencode"] {
             XCTAssertEqual(VoiceText.afterWake("Hey Claude.", agent: agent), "", agent)
             XCTAssertEqual(VoiceText.afterWake("Hey Klaw. Hey Claude.", agent: agent), "Hey Claude", agent)
             XCTAssertEqual(VoiceText.afterWake("Claude, what's the status?", agent: agent), "what's the status", agent)
@@ -1711,7 +1720,10 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "pi"), "Paused. \u{201C}Hey Pi\u{201D} resumes")
         XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "codex"), "Paused. \u{201C}Hey Codex\u{201D} resumes")
         XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "claude"), "Paused. \u{201C}Hey Claude\u{201D} resumes")
-        XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "opencode"), "Paused. \u{201C}Hey Claude\u{201D} resumes")
+        XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "opencode"), "Paused. \u{201C}Hey OpenCode\u{201D} resumes")
+        XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "crush"), "Paused. \u{201C}Hey Claude\u{201D} resumes")
+        XCTAssertEqual(VoiceText.wakeSaid(agent: "opencode"), "hey OpenCode or hey Claude")
+        XCTAssertEqual(VoiceText.wakeShape("hey open code what's up", agent: "opencode").nameSecond, true)
         XCTAssertEqual(VoiceText.quietStatus(.paused, muted: true, agent: "pi"), "Paused and muted. Press play to resume")
         XCTAssertEqual(VoiceText.pausedHint(agent: "pi"), "Say \u{201C}Hey Pi\u{201D} or press play")
         XCTAssertEqual(VoiceText.pausedHint(agent: nil), "Say \u{201C}Hey Claude\u{201D} or press play")

@@ -1000,7 +1000,7 @@ enum VoiceText {
     /// session, "Hey Codex" in a Codex one. "Hey Claude" wakes it in every
     /// session: the voice is Claude. Each name with what the recognisers a
     /// call uses wrote for it, measured, not guessed (`wakeAgentSpellings`).
-    static let wakeAgents: [String: String] = ["pi": "Pi", "codex": "Codex"]
+    static let wakeAgents: [String: String] = ["pi": "Pi", "codex": "Codex", "opencode": "OpenCode"]
 
     /// The agent's name as the recognisers wrote it after "hey", "hi",
     /// "okay", "hé", "hoi" and "oké": generated speech (`say`, six English
@@ -1017,9 +1017,15 @@ enum VoiceText {
     /// "pay" (said alone, it came back "okay. pay."), "pa" (Dutch for dad),
     /// "party", "paris", "code" and "co" ("okay, code looks fine"), and the
     /// two-word ones ("code x", "called x").
+    ///
+    /// OpenCode's are its name as it is written, one word or two
+    /// ("opencode", "open code"), not measured (2026-12-14): a spelling a
+    /// recogniser makes of it wakes nothing until it is, and "Hey Claude"
+    /// still does. A spelling of two words is matched word for word.
     static let wakeAgentSpellings: [String: Set<String>] = [
         "pi": ["pi", "pie", "p", "pai", "pae"],
         "codex": ["codex", "kodex", "codix", "codics", "cordex", "codec", "codecs", "kodak", "dex"],
+        "opencode": ["opencode", "open code"],
     ]
 
     /// The greetings an agent's name may follow: `wakeGreetings` without
@@ -1039,7 +1045,7 @@ enum VoiceText {
         }
     }
 
-    /// The agent's name as the card says it, for a Pi or Codex session; nil
+    /// The agent's name as the card says it, for a Pi, Codex or OpenCode session; nil
     /// for any other, whose wake phrase is Claude's alone.
     static func wakeAgentName(_ agent: String?) -> String? {
         agent.flatMap { wakeAgents[$0] }
@@ -1093,8 +1099,8 @@ enum VoiceText {
     /// side: "Claude what's the status" said in one breath, with no comma
     /// from recognition, stays paused.
     ///
-    /// `agent`: the session's (`Session.runningAgent`). In a Pi or Codex
-    /// session its name after a greeting wakes the call too
+    /// `agent`: the session's (`Session.runningAgent`). In a Pi, Codex or
+    /// OpenCode session its name after a greeting wakes the call too
     /// (`wakeAgentSpellings`), never alone.
     static func afterWake(_ turn: String, stretches: [String] = [], agent: String? = nil) -> String? {
         // The name alone with a pause after it: its stretch has nothing
@@ -1170,12 +1176,17 @@ enum VoiceText {
             let named = greeted ? soundsLikeTheName(word) : bareNames.contains(word)
             return named && (index + 1 >= spoken.count || spoken[index + 1] != "code")
         }
-        /// The session's agent by name, after a one-word greeting that
-        /// isn't an ordinary word before it (`wakeAgentGreetings`): not
-        /// after "hey there" or "excuse me", which a sentence goes on from.
-        func agentName(at index: Int, greetingAt start: Int) -> Bool {
-            guard index < spoken.count, agent.contains(spoken[index]) else { return false }
-            return index - start == 1 && wakeAgentGreetings.contains(spoken[start])
+        /// The session's agent by name at `index`, its words counted (a
+        /// spelling may be two, "open code"), after a one-word greeting
+        /// that isn't an ordinary word before it (`wakeAgentGreetings`):
+        /// not after "hey there" or "excuse me", which a sentence goes on
+        /// from.
+        let agentWords = agent.map { $0.split(separator: " ").map(String.init) }.sorted { $0.count > $1.count }
+        func agentName(at index: Int, greetingAt start: Int) -> Int? {
+            guard index - start == 1, start < spoken.count, wakeAgentGreetings.contains(spoken[start]),
+                  let words = agentWords.first(where: { index + $0.count <= spoken.count && Array(spoken[index..<index + $0.count]) == $0 })
+            else { return nil }
+            return words.count
         }
         /// A greeting only the agent's name may follow (`wakeAgentGreetings`).
         func agentGreeting(at index: Int) -> Bool {
@@ -1190,12 +1201,16 @@ enum VoiceText {
         for start in 0...min(2, spoken.count) {
             if start > 0, !wakeLeadIns.contains(spoken[start - 1]) { break }
             var length: Int?
-            if let greeted = greeting(at: start),
-               name(at: start + greeted, greeted: true) || agentName(at: start + greeted, greetingAt: start) {
+            var agentNamed = false
+            if let greeted = greeting(at: start), name(at: start + greeted, greeted: true) {
                 length = greeted + 1
-            } else if agentGreeting(at: start), agentName(at: start + 1, greetingAt: start) {
+            } else if let greeted = greeting(at: start), let named = agentName(at: start + greeted, greetingAt: start) {
+                length = greeted + named
+                agentNamed = true
+            } else if agentGreeting(at: start), let named = agentName(at: start + 1, greetingAt: start) {
                 // "High codex": a greeting for the agent's name alone.
-                length = 2
+                length = 1 + named
+                agentNamed = true
             } else if start < spoken.count, greetsAgent(spoken[start], agent) {
                 length = 1
             } else if let words = phrase(at: start) {
@@ -1217,7 +1232,7 @@ enum VoiceText {
             guard var length else { continue }
             // "Claude, wake up": the phrase after the name is the wake too.
             if let more = phrase(at: start + length), start + length > 0,
-               soundsLikeTheName(spoken[start + length - 1]) || bareNames.contains(spoken[start + length - 1])
+               agentNamed || soundsLikeTheName(spoken[start + length - 1]) || bareNames.contains(spoken[start + length - 1])
                 || agent.contains(spoken[start + length - 1]) {
                 length += more
             }
@@ -1279,7 +1294,8 @@ enum VoiceText {
     /// (`wakeGreetings`, after at most two lead-ins), and whether the word
     /// after it sounds like the name (`soundsLikeTheName`). No words of it.
     static func wakeShape(_ turn: String, agent: String? = nil) -> (words: Int, greeting: Bool, nameSecond: Bool) {
-        let spellings = agent.flatMap { wakeAgentSpellings[$0] } ?? []
+        // A spelling of two words ("open code") by its first.
+        let spellings = Set((agent.flatMap { wakeAgentSpellings[$0] } ?? []).compactMap { $0.split(separator: " ").first.map(String.init) })
         let spoken = wakeWords(turn)
         var start = 0
         while start < min(2, spoken.count), wakeLeadIns.contains(spoken[start]), !wakeGreetings.contains(spoken[start]) {

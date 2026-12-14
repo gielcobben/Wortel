@@ -97,7 +97,7 @@ final class VoiceCall {
     /// Paused, muted, or neither: the word the card and the menu bar show.
     var quiet: VoiceText.Quiet? { state == .ended ? nil : VoiceText.quietLook(muted: muted, paused: paused) }
     /// The wake phrase, as the title bar's tooltip names it: the agent's
-    /// in a Pi or Codex session (`VoiceText.wakeCall`).
+    /// in a Pi, Codex or OpenCode session (`VoiceText.wakeCall`).
     var wakeCall: String { VoiceText.wakeCall(agent: wakeAgent) }
     /// The agent whose name wakes the call besides Claude's: the session's,
     /// running or asleep. Read each time it is needed, so a paused card
@@ -2998,7 +2998,8 @@ final class VoiceCall {
         let status = sessionState()
         let held = manager.answeredWhileHeld(session)
         VoiceAudio.log.notice("status: check_agent called (busy \(session.isBusy, privacy: .public), last step \(self.activityAge(), privacy: .public) ago, background agents holding \(held?.pieces ?? 0, privacy: .public), transcript ended with \(self.activity?.ended.map { String($0.agents) } ?? "none", privacy: .public) left)")
-        // Codex's and Pi's own files are read as Claude Code's are; another
+        // Codex's and Pi's own files, and OpenCode's database, are read as
+        // Claude Code's transcript is; another
         // agent's progress and words are not known, and the answer says so.
         guard let agent = session.runningAgent, Self.readableAgents.contains(agent) else {
             guard session.runningAgent != nil, session.sleep.agent == nil else { return status }
@@ -3155,6 +3156,7 @@ final class VoiceCall {
             switch agent {
             case "codex": VoiceText.codexActivity(data)
             case "pi": VoiceText.piActivity(data)
+            case "opencode": VoiceText.openCodeActivity(data)
             default: VoiceText.claudeActivity(data)
             }
         }.value
@@ -3170,28 +3172,46 @@ final class VoiceCall {
             return switch agent {
             case "codex": VoiceText.lastCodexMessage(data)
             case "pi": VoiceText.lastPiMessage(data)
+            case "opencode": VoiceText.lastOpenCodeMessage(data)
             default: VoiceText.lastClaudeMessage(data)
             }
         }.value
     }
 
     /// The agents whose own files the call reads: their answers, their
-    /// progress, their conversation. Another agent's state is only what it
+    /// progress, their conversation (OpenCode's in its database,
+    /// `OpenCodeStore.conversation`). Another agent's state is only what it
     /// reports, and its words only the terminal's.
-    static let readableAgents: Set<String> = ["claude", "codex", "pi"]
+    static let readableAgents: Set<String> = ["claude", "codex", "pi", "opencode"]
+
+    /// How many of an OpenCode conversation's latest messages are read: for
+    /// a turn's progress and answer, and for `read_agent_session` (a
+    /// message is a step, so a long turn is many).
+    private static let openCodeTail = 200
+    private static let openCodeWhole = 4000
 
     /// `read_agent_session`: the whole conversation in this session's
-    /// Claude Code, Codex or Pi (up to its last 32 MB), searched or its
-    /// latest messages.
+    /// Claude Code, Codex, Pi (up to its last 32 MB) or OpenCode (its last
+    /// `openCodeWhole` messages), searched or its latest messages.
     private func readSession(query: String, last: Int) async -> String {
         guard let session, session.sleep.agent == nil, let agent = session.runningAgent else {
             return "No agent is running in this session, so there is no conversation to read."
         }
         let name = agentName
         guard Self.readableAgents.contains(agent) else {
-            return "\(VoiceText.capitalised(name))'s conversation can't be read: only Claude Code's, Codex's and Pi's can. What it shows is in the terminal."
+            return "\(VoiceText.capitalised(name))'s conversation can't be read: only Claude Code's, Codex's, Pi's and OpenCode's can. What it shows is in the terminal."
         }
         let now = Date()
+        if agent == "opencode" {
+            guard let id = session.liveConversationID else { return "\(VoiceText.capitalised(name))'s conversation couldn't be found." }
+            let limit = Self.openCodeWhole
+            return await Task.detached(priority: .userInitiated) {
+                guard let data = OpenCodeStore.conversation(id, limit: limit) else {
+                    return "\(VoiceText.capitalised(name))'s conversation couldn't be read."
+                }
+                return VoiceText.readSession(VoiceText.openCodeMessages(data), query: query, last: last, now: now, agent: name)
+            }.value
+        }
         guard let url = await conversationFile() else { return "\(VoiceText.capitalised(name))'s conversation couldn't be found." }
         return await Task.detached(priority: .userInitiated) {
             guard let data = AgentFiles.tail(of: url, maxBytes: 32 << 20)?.data else {
@@ -3207,10 +3227,19 @@ final class VoiceCall {
     }
 
     /// The tail of the agent's own file in this session, read off main,
-    /// with which agent it is: Claude Code's transcript, Codex's rollout or
-    /// Pi's session file.
+    /// with which agent it is: Claude Code's transcript, Codex's rollout,
+    /// Pi's session file, or OpenCode's latest messages, of the conversation
+    /// it last reported working in (`SessionManager.noteReportedConversation`).
     private func conversationTail() async -> (String, Data)? {
-        guard let agent = session?.runningAgent, let url = await conversationFile() else { return nil }
+        guard let session, let agent = session.runningAgent else { return nil }
+        if agent == "opencode" {
+            guard session.sleep.agent == nil, let id = session.liveConversationID else { return nil }
+            let limit = Self.openCodeTail
+            return await Task.detached(priority: .userInitiated) {
+                OpenCodeStore.conversation(id, limit: limit).map { (agent, $0) }
+            }.value
+        }
+        guard let url = await conversationFile() else { return nil }
         return await Task.detached(priority: .userInitiated) {
             ClaudeTranscriptTail.readTail(of: url).map { (agent, $0) }
         }.value

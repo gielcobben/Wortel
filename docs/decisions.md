@@ -5676,3 +5676,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   into the goodbye; news still untold at the hang-up rings with the
   call-back.
   `macos/docs/voice-call.md`, "Hung up: Wortel rings".
+- **2026-12-13. The wake phrase follows the session's agent.** In a Pi
+  session "Hey Pi" also resumes a paused call, in a Codex session "Hey
+  Codex"; "Hey Claude" keeps working everywhere, as the voice is Claude.
+  The agent's name counts only after a greeting and only in its own
+  session, and its spellings are what Apple's speech and dictation,
+  Nemotron and Parakeet wrote for generated speech, with near-misses run
+  to decide what is left out ("bye", "pay", "code"). The card names the
+  agent's phrase. `macos/docs/voice-call.md`, "Muted and paused".

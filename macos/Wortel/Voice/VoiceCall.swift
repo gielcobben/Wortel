@@ -97,6 +97,9 @@ final class VoiceCall {
 
     /// Paused, muted, or neither: the word the card and the menu bar show.
     var quiet: VoiceText.Quiet? { state == .ended ? nil : VoiceText.quietLook(muted: muted, paused: paused) }
+    /// The wake phrase, as the title bar's tooltip names it: the agent's
+    /// in a Pi or Codex session (`VoiceText.wakeCall`).
+    var wakeCall: String { VoiceText.wakeCall(agent: session?.runningAgent) }
 
     /// The state in a word, for the menu bar: "Muted" for a mute.
     var stateWord: String { quiet?.rawValue ?? state.rawValue }
@@ -1302,7 +1305,7 @@ final class VoiceCall {
         // The user's words, without the voice's before them in the same
         // stretch (`VoiceListener.withoutEcho`).
         let clean = listener.withoutEcho(turn)
-        let rest = VoiceText.afterWake(clean, stretches: stretches) ?? clean
+        let rest = VoiceText.afterWake(clean, stretches: stretches, agent: session?.runningAgent) ?? clean
         var judged = VoiceCallCore.Turn(words: VoiceText.words(clean).count, late: end.late, trailedOff: end.trailedOff)
         judged.echo = echo
         judged.fillersOnly = VoiceText.onlyFillers(clean)
@@ -1374,7 +1377,7 @@ final class VoiceCall {
             guard wakeTurn else {
                 // Its shape, never its words: whether a misheard wake
                 // phrase is what keeps the call paused.
-                let shape = VoiceText.wakeShape(turn)
+                let shape = VoiceText.wakeShape(turn, agent: session?.runningAgent)
                 let greeting = shape.greeting ? "yes" : "no", name = shape.nameSecond ? "yes" : "no"
                 VoiceAudio.log.notice("pause: a turn without a wake phrase, ignored (\(shape.words, privacy: .public) words, opens with a greeting: \(greeting, privacy: .public), a name-like word second: \(name, privacy: .public))")
                 listener.mark("pause ignored words=\(shape.words) greeting=\(greeting) name=\(name)")
@@ -2283,7 +2286,7 @@ final class VoiceCall {
         case VoiceBrain.pauseTool:
             // The core owes the pause (`perform`, `owe`).
             guard afterSpeaking == .pause else { return Self.notThisReply }
-            return "The call pauses once this reply has been spoken: you hear nothing until the user says hey Claude, or presses play on the card. What \(agentName) reports meanwhile is told to you when they are back."
+            return "The call pauses once this reply has been spoken: you hear nothing until the user says \(VoiceText.wakeSaid(agent: session?.runningAgent)), or presses play on the card. What \(agentName) reports meanwhile is told to you when they are back."
         case VoiceBrain.quietTool:
             // Nothing to do: the reply ends with nothing said, the voice
             // finishes at once, and the call listens (`onFinished`). Only
@@ -2760,7 +2763,8 @@ final class VoiceCall {
     /// paused, whether Claude Code has news waiting.
     private func showQuiet() {
         guard let quiet else { return }
-        panel.status(VoiceText.quietStatus(quiet, muted: muted),
+        panel.model.agent = session?.runningAgent
+        panel.status(VoiceText.quietStatus(quiet, muted: muted, agent: session?.runningAgent),
                      detail: VoiceText.quietDetail(quiet, recording: listener.isRecording,
                                                    updateHeld: !pendingUpdates.isEmpty))
         panel.model.newsWaiting = newsWaiting
@@ -2776,7 +2780,7 @@ final class VoiceCall {
     /// (`VoiceText.wakeIsThePauseLine`), which goes by where in the audio
     /// the latest result's sound began against where the voice went quiet.
     private func wakes(_ words: String, stretches: [String]) -> Bool {
-        guard VoiceText.afterWake(words, stretches: stretches) != nil else { return false }
+        guard VoiceText.afterWake(words, stretches: stretches, agent: session?.runningAgent) != nil else { return false }
         if let pausedAt, VoiceText.wakeIsThePauseLine(words, line: pauseLine, wordsStart: listener.latestWordsStart,
                                                       voiceQuietAt: listener.voiceWentQuietAt,
                                                       after: Date().timeIntervalSince(pausedAt)) {
@@ -3149,6 +3153,8 @@ final class VoiceCall {
 
     private func hints() -> [String] {
         var hints = ["Claude Code", "Claude", "Codex", "Wortel"]
+        // The wake phrase's other name, in a Pi session.
+        if let wake = VoiceText.wakeAgentName(session?.runningAgent), !hints.contains(wake) { hints.append(wake) }
         if let session { hints.append(session.name) }
         if let cwd = session?.runningCwd ?? session?.cwd { hints.append((cwd as NSString).lastPathComponent) }
         return hints
@@ -3213,7 +3219,7 @@ final class VoiceCall {
 
         When the user asks you to hang up or says they are done (hang up, goodbye, that's it for now), call \(VoiceBrain.endTool) \
         at once and say nothing: no goodbye, no word that you are hanging up. The call ends the moment you call it. \
-        When they want a break but to keep the call (give me a minute, hold on, pause), tell them briefly that they can say hey Claude \
+        When they want a break but to keep the call (give me a minute, hold on, pause), tell them briefly that they can say \(VoiceText.wakeSaid(agent: session?.runningAgent)) \
         or press play on the card to carry on, and call \(VoiceBrain.pauseTool): the call pauses once you have said it, until they come back. \
         If it isn't clear which, ask. What the agent reports while the call is paused is told to you once they are back. \
         The user can also mute their microphone from the card: you still talk, and they hear your reply and what the agent \

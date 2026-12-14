@@ -1149,7 +1149,7 @@ final class VoiceCallCard {
     func you(_ turn: String) { model.youSaid(turn, final: true) }
     /// Talked to while paused: a soft pulse, and how to resume.
     func hintPaused() {
-        status(VoiceText.pausedHint, for: 4)
+        status(VoiceText.pausedHint(agent: model.agent), for: 4)
         model.pulse += 1
     }
 
@@ -1582,6 +1582,9 @@ final class VoiceLevels {
 @Observable
 final class VoiceCallModel {
     var title = ""
+    /// The session's agent (`Session.runningAgent`): the wake phrase is
+    /// its name in a Pi or Codex session (`VoiceText.wakeCall`).
+    var agent: String?
     var state: VoiceCall.State = .starting
     var shown = false
     /// In the row's label in place of the state (`VoiceCallCard.status`).
@@ -2454,7 +2457,7 @@ struct VoiceCallCardView: View {
             // call" in its place (review of 2026-12-13). The recording has
             // its red dot either way.
             if let quiet = model.quietLook {
-                return (VoiceText.quietStatus(quiet, muted: model.muted),
+                return (VoiceText.quietStatus(quiet, muted: model.muted, agent: model.agent),
                         VoiceText.quietDetail(quiet, recording: model.recording, updateHeld: model.newsWaiting))
             }
             if model.recording, model.state == .listening {

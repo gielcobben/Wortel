@@ -68,6 +68,30 @@ pause line, `wakeIsThePauseLine`): a turn without it is nobody's, and the
 card hints how to resume. News while paused waits (`newsWaiting` on the
 card's model) and is told on the resume, after the held reply.
 
+**The wake phrase follows the session's agent** (decided 2026-12-13). In a
+Pi session "Hey Pi" also resumes a paused call, in a Codex session "Hey
+Codex"; "Hey Claude" works in every session, as the voice is Claude. The
+agent's name counts only after a greeting, never alone, and only in its
+own session (`VoiceText.afterWake`'s `agent`, `wakeAgentSpellings`): "pie"
+or "codex" said in another session is no wake. The card's label and hint,
+the title bar's tooltip and what the mind is told name the agent's phrase
+(`VoiceText.wakeCall`, `wakeSaid`), and a Pi session's recognition hints
+add "Pi". The spellings were measured, not guessed: generated speech
+(`say`, six English and two Dutch voices, "hey/hi/okay Pi", "hey/hi/okay
+Codex", the Dutch "hé/hoi/oké", and in a sentence) through Apple's speech
+and dictation, Nemotron and Parakeet (`scripts/replay-voice-turns.sh
+--results`). Pi came back "pie", "pi", "p", "pai", and from the Dutch
+voices "Piet" and "Pete"; Codex "codex", "kodex", "kodak", "kobe" (dictation),
+"codix", "codecs", "dex"; "hi" now and then as "high", and the greeting
+and the name as one word ("Okepi", "Heekodex"), all accepted. Near-misses
+("okay bye", "hey, by the way", "happy", "pie chart", "pay", "code",
+"codecs are fine", "the codex") were run too, and what they came back as
+decided what is left out: "bye", "by" and "buddy" (dictation wrote "okay
+Pi" as "OK bye"), "b" ("hey, B" for "hey, by the way"), "pay" ("okay.
+pay."), "pa" (Dutch for dad), "code" and "co", and two-word spellings
+("code X", "called X"). Generated voices are not people: a real call that
+misses is the next measurement.
+
 Resumed by a press, or by "Hey Claude" alone, the held reply plays on from
 the start of the sentence it was cut in (`VoiceSpeaker.unsuspend`), then
 the rest, what the mind wrote while paused included. With nothing held,

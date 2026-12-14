@@ -652,7 +652,7 @@ final class VoiceCallButton: BadgedGlyphButton {
     private enum Look: Equatable {
         case idle, ringing(String), missed(String)
         /// In a call, muted, paused: and whether the card is hidden.
-        case inCall(hidden: Bool), muted(hidden: Bool), paused(muted: Bool, hidden: Bool)
+        case inCall(hidden: Bool), muted(hidden: Bool), paused(muted: Bool, hidden: Bool, wake: String)
     }
     private var look: Look?
     private var observer: NSObjectProtocol?
@@ -682,7 +682,7 @@ final class VoiceCallButton: BadgedGlyphButton {
                 let card = VoiceCallCard.onScreen
                 let hidden = card.map { $0.hidden || !$0.hidable } ?? false
                 now = switch call.state {
-                case .paused: .paused(muted: call.muted, hidden: hidden)
+                case .paused: .paused(muted: call.muted, hidden: hidden, wake: call.wakeCall)
                 case .ringing: .ringing(call.incoming?.sessionName ?? "a session")
                 default: call.muted ? .muted(hidden: hidden) : .inCall(hidden: hidden)
                 }
@@ -700,9 +700,9 @@ final class VoiceCallButton: BadgedGlyphButton {
         case .muted(let hidden): ("microphone.slash.fill", .systemOrange, "Muted, Claude can't hear you. \(click(hidden))")
         // Paused, the mic hears only the wake phrase; paused and muted, it
         // hears nothing, and only play or ⌃⌘P resumes.
-        case .paused(let muted, let hidden): ("pause.fill", .systemOrange, muted
+        case .paused(let muted, let hidden, let wake): ("pause.fill", .systemOrange, muted
                                               ? "Paused and muted, the mic hears nothing. \(click(hidden))"
-                                              : "Paused, the mic is on and listening for \u{201C}Hey Claude\u{201D}. \(click(hidden))")
+                                              : "Paused, the mic is on and listening for \u{201C}\(wake)\u{201D}. \(click(hidden))")
         case .ringing(let name): ("phone.arrow.down.left", .systemGreen, "Incoming call about \(name). Click to answer")
         case .missed(let name): ("phone.arrow.down.left", .systemRed, "Missed call about \(name). Click to call back")
         }

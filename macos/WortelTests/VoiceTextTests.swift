@@ -1628,6 +1628,94 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.soundsLikeTheName("code"))
     }
 
+    // MARK: The wake phrase follows the session's agent (2026-12-13)
+
+    /// Each spelling the recognisers wrote for the agent's name, after a
+    /// greeting, wakes a call in that agent's session, and only there:
+    /// "pie" or "codex" heard in another session is no wake.
+    func testTheAgentsNameAfterAGreetingWakesItsOwnSession() {
+        for (agent, spellings) in VoiceText.wakeAgentSpellings {
+            let other = agent == "pi" ? "codex" : "pi"
+            for spelling in spellings {
+                for greeting in ["hey", "hi", "okay", "he", "hoi", "oke", "high"] {
+                    let turn = "\(greeting) \(spelling)"
+                    XCTAssertEqual(VoiceText.afterWake(turn, agent: agent), "", turn)
+                    XCTAssertNil(VoiceText.afterWake(turn, agent: other), "\(turn) in a \(other) session")
+                    XCTAssertNil(VoiceText.afterWake(turn, agent: "claude"), "\(turn) in a Claude session")
+                    XCTAssertNil(VoiceText.afterWake(turn), turn)
+                }
+                // Never the name alone, nor after "a".
+                XCTAssertNil(VoiceText.afterWake(spelling, agent: agent), spelling)
+                XCTAssertNil(VoiceText.afterWake("\(spelling), what's the status?", agent: agent), spelling)
+                XCTAssertNil(VoiceText.afterWake("a \(spelling)", agent: agent), "a \(spelling)")
+            }
+        }
+    }
+
+    /// What the recognisers wrote for the phrases, as they wrote it
+    /// (generated speech, 2026-12-13): each wakes the agent's session, with
+    /// the rest of the turn after it.
+    func testWhatTheRecognisersWroteWakes() {
+        let pi = [
+            "Hey Pie": "", "Okay, Pi": "", "Hi P.": "", "Hey Pi. Hey Pi": "Hey Pi", "Okay P Okay, P.": "Okay, P",
+            "hey pie, what is the status?": "what is the status", "Hey Pai.": "", "Hé Piet": "", "Hey Pete.": "",
+            "Okepi": "", "Hipi, hoe staat het?": "hoe staat het", "Voy P": "",
+        ]
+        for (turn, rest) in pi { XCTAssertEqual(VoiceText.afterWake(turn, agent: "pi"), rest, turn) }
+        let codex = [
+            "hey Kodex": "", "High Codex": "", "Okay, codics": "", "hey Kobe": "", "hi Kodak": "", "Hé Dex": "",
+            "Hey Kodex, are you done?": "are you done", "Heekodex, ben je klaar?": "ben je klaar",
+            "Hooi codex.": "", "Okay code. Okay codecs.": "", "Hey, Cordex, when you climb?": "when you climb",
+        ]
+        for (turn, rest) in codex { XCTAssertEqual(VoiceText.afterWake(turn, agent: "codex"), rest, turn) }
+        // "Hey Claude" still wakes either session.
+        for agent in ["pi", "codex"] {
+            XCTAssertEqual(VoiceText.afterWake("Hey Claude.", agent: agent), "", agent)
+            XCTAssertEqual(VoiceText.afterWake("Hey Klaw. Hey Claude.", agent: agent), "Hey Claude", agent)
+            XCTAssertEqual(VoiceText.afterWake("Claude, what's the status?", agent: agent), "what's the status", agent)
+        }
+    }
+
+    /// The near-misses, as the recognisers wrote them (2026-12-13): none
+    /// wakes a Pi or a Codex session.
+    func testTheNearMissesWakeNoAgentsSession() {
+        let heard = [
+            // "okay bye", "hey, by the way"
+            "OK bye", "Okay, by", "Okay, boy", "Okay, buddy", "OK, Bobby", "Okay, Bah", "Hey, by the way", "Hey, B",
+            "Hey, bam tv?", "Hey, Bay T", "hey by the way",
+            // "happy", "pie chart", "pay"
+            "Happy.", "Haby", "Pie chart.", "P chart.", "hi Chad", "hi John", "Hi chocolate. Pie chart.", "Okay. Pay. Hey.",
+            "Pay.", "Hey. Hey,", "pie pie", "pie, chopped", "By charge",
+            // "code", "codecs are fine", "the codex"
+            "Code.", "Code? Could be. Code?", "Codecs are fine.", "Codex Arafin", "Codex of Codecs are fine.",
+            "The Codex", "the code X", "De Kodex", "The codec The Codex", "Called the colour. Code.",
+            // Said to the room.
+            "hip replacement is booked", "okay, code looks fine", "a pie for dessert", "hey pa, look", "Hey Kai.",
+        ]
+        for turn in heard {
+            for agent in ["pi", "codex"] { XCTAssertNil(VoiceText.afterWake(turn, agent: agent), "\(turn) in a \(agent) session") }
+        }
+    }
+
+    /// The card names the agent's wake phrase in a Pi or Codex session, and
+    /// the mind is told both.
+    func testTheWakePhraseIsNamedForTheAgent() {
+        XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "pi"), "Paused. \u{201C}Hey Pi\u{201D} resumes")
+        XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "codex"), "Paused. \u{201C}Hey Codex\u{201D} resumes")
+        XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "claude"), "Paused. \u{201C}Hey Claude\u{201D} resumes")
+        XCTAssertEqual(VoiceText.quietStatus(.paused, agent: "opencode"), "Paused. \u{201C}Hey Claude\u{201D} resumes")
+        XCTAssertEqual(VoiceText.quietStatus(.paused, muted: true, agent: "pi"), "Paused and muted. Press play to resume")
+        XCTAssertEqual(VoiceText.pausedHint(agent: "pi"), "Say \u{201C}Hey Pi\u{201D} or press play")
+        XCTAssertEqual(VoiceText.pausedHint(agent: nil), "Say \u{201C}Hey Claude\u{201D} or press play")
+        XCTAssertEqual(VoiceText.wakeCall(agent: "codex"), "Hey Codex")
+        XCTAssertEqual(VoiceText.wakeSaid(agent: "pi"), "hey Pi or hey Claude")
+        XCTAssertEqual(VoiceText.wakeSaid(agent: "claude"), "hey Claude")
+        // The paused label's short forms still fit as before.
+        XCTAssertEqual(VoiceText.labelForms(VoiceText.quietStatus(.paused, agent: "codex"))[1], "Paused")
+        XCTAssertEqual(VoiceText.wakeShape("hey kodex what's up", agent: "codex").nameSecond, true)
+        XCTAssertEqual(VoiceText.wakeShape("hey kodex what's up", agent: "pi").nameSecond, false)
+    }
+
     /// The shape a turn heard paused is logged with: counts and yes or no.
     func testTheShapeOfATurnHeardPaused() {
         func shape(_ turn: String) -> [Int] {
@@ -1732,7 +1820,11 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.quietDetail(.muted, recording: true, updateHeld: false).hasPrefix("Recording this call. "))
         XCTAssertNotEqual(VoiceText.quietDetail(.paused, recording: false, updateHeld: true),
                           VoiceText.quietDetail(.paused, recording: false, updateHeld: false))
-        var said: [String] = [VoiceText.resumedNote, VoiceText.quietStatus(.paused, muted: true), VoiceText.pausedHint]
+        var said: [String] = [VoiceText.resumedNote, VoiceText.quietStatus(.paused, muted: true), VoiceText.pausedHint()]
+        for agent in ["pi", "codex", "claude"] {
+            said += [VoiceText.quietStatus(.paused, agent: agent), VoiceText.pausedHint(agent: agent),
+                     VoiceText.wakeSaid(agent: agent)]
+        }
         for quiet in [VoiceText.Quiet.muted, .paused] {
             said += [VoiceText.quietStatus(quiet), VoiceText.backStatus(from: quiet), VoiceText.quietAnnouncement(quiet)]
             for recording in [false, true] {

@@ -28,6 +28,20 @@ enum AgentVersion {
                        read: { FileManager.default.contents(atPath: $0) })
     }
 
+    /// The version of the `agent` the user's login shell runs, from where it
+    /// is installed (nothing is run), nil when the shell gives none, no
+    /// absolute path (an alias) or a path that doesn't say.
+    static func installed(agent: String) async -> String? {
+        let shell = ShellSpawn.loginShell()
+        guard ShellSpawn.Shell(path: shell) != .other,
+              let output = await LoginShell.ask([shell, "-l", "-i", "-c", "command -v \(agent)"]),
+              let path = output.split(whereSeparator: \.isNewline).map(String.init)
+                  .last(where: { $0.hasPrefix("/") }) else { return nil }
+        return version(agent: agent, executable: URL(fileURLWithPath: path).resolvingSymlinksInPath().path, arguments: [],
+                       resolve: { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path },
+                       read: { FileManager.default.contents(atPath: $0) })
+    }
+
     /// The version of `agent`, running as `executable` with `arguments`
     /// (`ProcessTable.arguments`: the executable as started, then argv). For
     /// an interpreter (`node cli.js`), the script it runs is what says, never

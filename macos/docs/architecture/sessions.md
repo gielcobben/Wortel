@@ -138,7 +138,13 @@ one the session was seen in, then the agent's own "continue the latest".
 Wortel pins one: a new `gemini` line is typed as `gemini --session-id <uuid>`
 (`AgentCommandLine.pinningGeminiSession`, applied where a launch is typed,
 in `SessionManager`), never when the line names a conversation or is not a
-plain launch. The id then comes from the command line
+plain launch, and only when the `gemini` the login shell runs is 0.41.0 or
+newer (`SessionManager.geminiVersion`, read from its package, asked at
+launch and again at most every five minutes when a Gemini starts): older
+ones don't have the option and, parsing strictly, refuse the line with
+"Unknown argument". 0.41.0 is the first that defines it (the packages of
+0.30 to 0.45 unpacked, 2026-12-14; only 0.73.0 was run). Not known yet:
+not pinned. The id then comes from the command line
 (`AgentConversation.Gemini.target`), and for a Gemini started by hand from the
 newest chat file of the folder made within 10 s of the process's start
 (`started(near:)`; the file appears about 1.7 s after launch, measured, and

@@ -154,7 +154,7 @@ final class AgentCommandLineTests: XCTestCase {
     private let pinned = "f8f7aed0-7362-4264-a53a-a5f09d61abcc"
 
     private func pin(_ line: String) -> String {
-        AgentCommandLine.pinningGeminiSession(line, id: pinned)
+        AgentCommandLine.pinningGeminiSession(line, version: "0.73.0", id: pinned)
     }
 
     /// A new Gemini CLI started by Wortel is given its conversation's id, so
@@ -178,6 +178,31 @@ final class AgentCommandLineTests: XCTestCase {
                      "claude\n", "\n"] {
             XCTAssertEqual(pin(line), line, line)
         }
+    }
+
+    /// A Gemini CLI without `--session-id` refuses it (yargs strict), so the
+    /// line is left as typed unless the version is known to have it.
+    func testGeminiIsPinnedOnlyWhenItsVersionTakesTheFlag() {
+        func pin(_ version: String?) -> String {
+            AgentCommandLine.pinningGeminiSession("gemini\n", version: version, id: pinned)
+        }
+        XCTAssertEqual(pin("0.41.0"), "gemini --session-id \(pinned)\n")
+        XCTAssertEqual(pin("0.73.0"), "gemini --session-id \(pinned)\n")
+        XCTAssertEqual(pin("0.75.0-nightly.20261214"), "gemini --session-id \(pinned)\n")
+        XCTAssertEqual(pin("1.0.0"), "gemini --session-id \(pinned)\n")
+        for old in ["0.40.1", "0.30.0", "0.9.0", nil, "latest"] {
+            XCTAssertEqual(pin(old), "gemini\n", old ?? "nil")
+        }
+    }
+
+    /// The version comes from the package the shell's `gemini` is in, the way
+    /// a running one's does.
+    func testTheVersionOfAnInstalledGeminiIsReadFromItsPackage() {
+        let files = ["/n/lib/node_modules/@google/gemini-cli/package.json": #"{"name":"@google/gemini-cli","version":"0.73.0"}"#]
+        XCTAssertEqual(
+            AgentVersion.version(agent: "gemini", executable: "/n/lib/node_modules/@google/gemini-cli/bundle/gemini.js",
+                                 arguments: [], resolve: { $0 }, read: { files[$0]?.data(using: .utf8) }),
+            "0.73.0")
     }
 
     /// What was typed with the id on it resumes as it was started, without it.

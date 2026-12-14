@@ -166,5 +166,6 @@ the row to have a good name; both would make it the agent's own.
 to `Ready (<folder>)` and `Working… (<folder>)` while it has nothing better,
 and an unnamed session was renamed after them. `AgentTitle.isState` now
 reads a state word with a trailing bracketed folder (and a trailing `…`) as the
-state it is, and ignores it (`testGeminiStateTitlesWithTheirFolderAreIgnored`).
-A title that is really a name with brackets is kept.
+state it is, and ignores it (`testGeminiStateTitlesWithTheirFolderAreIgnored`),
+but only when the bracket holds the session's folder name: "Ready (to ship)"
+is a name and is kept.

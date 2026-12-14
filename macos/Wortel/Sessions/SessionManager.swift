@@ -812,6 +812,25 @@ final class SessionManager {
         scheduleSave()
     }
 
+    /// The version of the `gemini` the login shell runs, nil until it has
+    /// answered (or when it can't be told). A Gemini CLI without
+    /// `--session-id` refuses it, so a new one is pinned only when this says
+    /// it can take it (`AgentCommandLine.pinningGeminiSession`).
+    @ObservationIgnored private(set) var geminiVersion: String?
+    @ObservationIgnored private var geminiVersionAsked: Date?
+
+    /// Asks the login shell which `gemini` it runs, off main, at launch and
+    /// again (at most every five minutes) when a Gemini is started, so an
+    /// upgrade is seen by the next one.
+    func lookForGeminiVersion() {
+        if let asked = geminiVersionAsked, Date().timeIntervalSince(asked) < 300 { return }
+        geminiVersionAsked = Date()
+        Task { [weak self] in
+            let version = await AgentVersion.installed(agent: "gemini")
+            self?.geminiVersion = version
+        }
+    }
+
     init(runtime: GhosttyRuntime) {
         self.runtime = runtime
         collapsedFolders = Set(UserDefaults.standard.stringArray(forKey: Self.collapsedFoldersKey) ?? [])
@@ -2017,8 +2036,10 @@ final class SessionManager {
         // was waiting for arrived too late to move it.
         // A Gemini CLI started here is given its conversation's id, so a
         // resume can name it (`AgentCommandLine.pinningGeminiSession`).
-        session.startupInput = start.input(preferred: preferred).map {
-            AgentCommands.agent(in: $0) == "gemini" ? AgentCommandLine.pinningGeminiSession($0) : $0
+        session.startupInput = start.input(preferred: preferred).map { input in
+            guard AgentCommands.agent(in: input) == "gemini" else { return input }
+            lookForGeminiVersion()
+            return AgentCommandLine.pinningGeminiSession(input, version: geminiVersion)
         }
         session.startedWithSettingsCommand = usesCommand
         session.createdAt = Date()
@@ -6155,7 +6176,8 @@ final class SessionManager {
     private func adoptAgentTitle(_ session: Session, title: String) {
         guard session.nameSource != .user else { return }
         guard let name = AgentTitle.sessionName(
-            fromTitle: title, placeholder: Self.defaultTitle(forCwd: session.cwd))
+            fromTitle: title, placeholder: Self.defaultTitle(forCwd: session.cwd),
+            folder: session.cwd.map { ($0 as NSString).lastPathComponent })
         else { return }
         guard name != session.leafName else { return }
         applyAutoName(session, to: name, source: .agent)

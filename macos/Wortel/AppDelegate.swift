@@ -144,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         let manager = SessionManager(runtime: runtime)
         self.manager = manager
+        manager.lookForGeminiVersion()
         if #available(macOS 26.0, *), AgentHooks.installed {
             AgentHookInbox.shared.start(manager: manager)
             // The hook writes only while a call or a call-back is on

@@ -27,7 +27,11 @@ enum AgentTitle {
     ///
     /// `placeholder` is the name the session would have anyway (its directory);
     /// an agent that echoes that back has not said anything worth renaming for.
-    static func sessionName(fromTitle title: String, placeholder: String? = nil) -> String? {
+    ///
+    /// `folder` is the session's folder name, which Gemini CLI puts in
+    /// brackets after its state word; it defaults to the placeholder (they
+    /// differ for a session at home, whose placeholder is `~`).
+    static func sessionName(fromTitle title: String, placeholder: String? = nil, folder: String? = nil) -> String? {
         var scalars = title.unicodeScalars[...]
         var markers = 0
         while let first = scalars.first {
@@ -44,7 +48,7 @@ enum AgentTitle {
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
         guard !name.isEmpty else { return nil }
-        guard !isState(name) else { return nil }
+        guard !isState(name, folder: folder ?? placeholder) else { return nil }
         if let placeholder, name == placeholder { return nil }
         return name
     }
@@ -77,9 +81,11 @@ enum AgentTitle {
         "claude", "claude code", "codex", "gemini", "gemini cli", "aider",
     ]
 
-    private static func isState(_ name: String) -> Bool {
+    private static func isState(_ name: String, folder: String?) -> Bool {
         let lowered = name.lowercased()
-        if stateWords.contains(lowered) || stateWords.contains(withoutContext(lowered)) { return true }
+        if stateWords.contains(lowered) || stateWords.contains(withoutContext(lowered, folder: folder?.lowercased())) {
+            return true
+        }
         // Codex prefixes "[ ! ] Action Required"; a name that *contains* the
         // phrase is a status line whatever surrounds it.
         return lowered.contains("action required")
@@ -91,8 +97,10 @@ enum AgentTitle {
     /// `⏲  Working… (wortel)`, measured in its source 2026-12-14). Taken
     /// off, so the state word is what is compared: with `(wortel)` on, an
     /// unnamed Gemini session was named "Ready (wortel)". Only a bracket at
-    /// the very end, and an ellipsis on the word before it.
-    private static func withoutContext(_ name: String) -> String {
+    /// the very end, and only when it holds the session's folder (a title
+    /// like "Ready (to ship)" is a name), and an ellipsis on the word
+    /// before it.
+    private static func withoutContext(_ name: String, folder: String?) -> String {
         var name = Substring(name)
         if name.hasSuffix(")") {
             // The bracket that closes the last one, folder names holding brackets too.
@@ -103,7 +111,8 @@ enum AgentTitle {
                 if name[index] == "(" { depth -= 1 }
                 if depth == 0 { open = index; break }
             }
-            if let open, open != name.startIndex, name[name.index(before: open)] == " " {
+            if let open, open != name.startIndex, name[name.index(before: open)] == " ",
+               let folder, name[name.index(after: open)..<name.index(before: name.endIndex)] == folder {
                 name = name[..<open].dropLast()
             }
         }

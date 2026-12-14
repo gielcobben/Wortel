@@ -64,11 +64,15 @@ final class AgentTitleTests: XCTestCase {
     /// (`CLI_TITLE` when set), so "Ready" arrived as "Ready (wortel)" and an
     /// unnamed session was named that. A state with its context is a state.
     func testGeminiStateTitlesWithTheirFolderAreIgnored() {
-        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (wortel)"))
-        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{23F2}  Working\u{2026} (wortel)"))
-        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{2726}  Working... (my project)"))
-        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{270B}  Action Required (wortel)"))
-        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (a (b))"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (wortel)", placeholder: "wortel"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{23F2}  Working\u{2026} (wortel)", placeholder: "wortel"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{2726}  Working... (my project)", placeholder: "my project"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{270B}  Action Required (wortel)", placeholder: "wortel"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (a (b))", placeholder: "a (b)"))
+        // At home the placeholder is "~", and Gemini says the folder's own name.
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (giel)", placeholder: "~", folder: "giel"))
+        // Folder names compare without case.
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (Wortel)", placeholder: "wortel"))
     }
 
     /// A name with brackets after it, or that only begins with a state word,
@@ -76,6 +80,9 @@ final class AgentTitleTests: XCTestCase {
     func testNamesWithBracketsAreKept() {
         XCTAssertEqual(AgentTitle.sessionName(fromTitle: "\u{2733} Fix the parser (again)"), "Fix the parser (again)")
         XCTAssertEqual(AgentTitle.sessionName(fromTitle: "\u{2733} Ready to merge (wortel)"), "Ready to merge (wortel)")
+        // A bracket that is not the session's folder is part of a name.
+        XCTAssertEqual(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (to ship)", placeholder: "wortel"), "Ready (to ship)")
+        XCTAssertEqual(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready (to ship)"), "Ready (to ship)")
         XCTAssertEqual(AgentTitle.sessionName(fromTitle: "\u{25C7}  Ready(wortel)"), "Ready(wortel)")
     }
 

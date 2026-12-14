@@ -169,7 +169,16 @@ enum AgentCommandLine {
     /// `--version`, a list), is a subcommand (`gemini mcp`), or has a flag
     /// bunched with others (`-yd`), where what is meant can't be told.
     /// Gemini CLI 0.73's `--help` is where the flags are from (2026-12-14).
-    static func pinningGeminiSession(_ line: String, id: String = UUID().uuidString.lowercased()) -> String {
+    ///
+    /// Only for a Gemini CLI that has the flag: it parses with yargs'
+    /// `.strict()`, so one without it exits with "Unknown argument:
+    /// session-id" and the session never starts. `version` is the one the
+    /// login shell runs (`SessionManager.geminiVersion`); not known, not
+    /// pinned (a session still comes back in its own conversation when it
+    /// can be told from the folder's files, `AgentConversation.Gemini.started`).
+    static func pinningGeminiSession(_ line: String, version: String?,
+                                     id: String = UUID().uuidString.lowercased()) -> String {
+        guard takesGeminiSessionID(version: version) else { return line }
         let body = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isSimple(body) else { return line }
         let words = body.split(separator: " ").map(String.init)
@@ -185,6 +194,17 @@ enum AgentCommandLine {
         var pinned = words
         pinned.insert(contentsOf: ["--session-id", id], at: at + 1)
         return pinned.joined(separator: " ") + (line.hasSuffix("\n") ? "\n" : "")
+    }
+
+    /// The first Gemini CLI with `--session-id`: 0.41.0, found by unpacking
+    /// the published packages of 0.30 to 0.45 (2026-12-14): the option is
+    /// defined from 0.41.0 and in none before, 0.40.1 included. Only 0.73.0
+    /// was run; the ones between are taken on the flag's description.
+    static let geminiSessionIDSince = "0.41.0"
+
+    static func takesGeminiSessionID(version: String?) -> Bool {
+        guard let version, AgentVersion.isVersion(version) else { return false }
+        return !AgentVersion.isOlder(version, than: geminiSessionIDSince)
     }
 
     private static let geminiNotNew: Set<String> = [

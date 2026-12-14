@@ -548,10 +548,7 @@ final class VoiceCall {
     /// listening.
     private func startMind(warm: Bool) async throws -> VoiceBrain {
         let brain = VoiceBrain(system: systemPrompt())
-        if let session {
-            brain.agentEnvironment = Self.agentRouting(of: session)
-            brain.sessionFolder = session.folderPath
-        }
+        if let session { brain.agentEnvironment = Self.agentRouting(of: session) }
         do {
             try await brain.start()
         } catch {

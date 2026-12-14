@@ -53,11 +53,15 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   environment (launchd's), the environment of the agent running in the
   session, read from the kernel (`ProcessTable.environment(of:)`,
   `KERN_PROCARGS2`: a `.zshrc` export, the usual Bedrock setup, is there),
-  then the `env` blocks of Claude Code's settings, user, project (the
-  session's folder, shared then local) and managed, read for those names
-  alone, as `--setting-sources ""` keeps the mind from loading them. What
-  ties the mind to a session is still dropped. Not covered: a `.zshrc`
-  export when no agent runs in the session (nothing to read it from), and
+  then the `env` blocks of Claude Code's user and managed settings, read
+  for those names alone, as `--setting-sources ""` keeps the mind from
+  loading them. Never a project's `.claude/settings.json` or
+  `settings.local.json`: a cloned repository could point the user's words
+  and credentials at its own server there, with none of Claude Code's
+  folder-trust prompt (a security review the same day; the first version
+  read them). What ties the mind to a session is still dropped. Not
+  covered: a `.zshrc` export when no agent runs in the session (nothing to
+  read it from), routing a person put in a project's settings, and
   whatever else of the managed settings than `env` Claude Code would apply.
 - **No typing into a prompt.** `ask_agent` and `draft_for_agent` type
   nothing while the agent waits on the user, judged by the program's own

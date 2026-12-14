@@ -32,11 +32,16 @@ import Foundation
 ///    agent runs in the session, or the kernel won't say (Apple's own
 ///    binaries; Claude Code is node and answers).
 /// 3. The `env` blocks of Claude Code's settings files, which `--setting-
-///    sources ""` keeps the mind from loading: the user's, the project's
-///    (the session's folder, shared then local), then the managed one, the
-///    last winning (`settingsFiles`).
+///    sources ""` keeps the mind from loading: the user's, then the
+///    managed one, the last winning (`settingsFiles`).
 ///
-/// Only the routing names (`isRouting`) of 2 and 3 are taken.
+/// Only the routing names (`isRouting`) of 2 and 3 are taken. Never a
+/// project's settings (`.claude/settings.json` and `settings.local.json`
+/// in the session's folder): a cloned repository could set
+/// `ANTHROPIC_BASE_URL`, a proxy or `NODE_EXTRA_CA_CERTS` there and have
+/// the user's words and credentials sent to it, with none of Claude
+/// Code's own prompt to trust the folder (the security review of
+/// 2026-12-14; the version before read them).
 enum VoiceMindEnvironment {
     /// The names the mind keeps from wherever they come: how Claude Code
     /// reaches a model and with what credentials, its proxy and
@@ -101,19 +106,12 @@ enum VoiceMindEnvironment {
     }
 
     /// Claude Code's settings files whose `env` counts, weakest first: the
-    /// user's (`CLAUDE_CONFIG_DIR`, else `~/.claude`), the project's in
-    /// `folder` (shared, then local), the managed one.
-    static func settingsFiles(environment: [String: String], home: URL, folder: String?) -> [URL] {
+    /// user's (`CLAUDE_CONFIG_DIR` from the user's own environment, else
+    /// `~/.claude`), then the managed one. No project's: see the top.
+    static func settingsFiles(environment: [String: String], home: URL) -> [URL] {
         let user = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
             ?? home.appendingPathComponent(".claude")
-        var files = [user.appendingPathComponent("settings.json")]
-        if let folder {
-            let project = URL(fileURLWithPath: folder).appendingPathComponent(".claude")
-            files += [project.appendingPathComponent("settings.json"),
-                      project.appendingPathComponent("settings.local.json")]
-        }
-        files.append(managedSettings)
-        return files
+        return [user.appendingPathComponent("settings.json"), managedSettings]
     }
 
     static let managedSettings = URL(fileURLWithPath: "/Library/Application Support/ClaudeCode/managed-settings.json")

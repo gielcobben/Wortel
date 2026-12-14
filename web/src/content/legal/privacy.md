@@ -174,8 +174,10 @@ The voice call is optional, and on macOS 26 and later. Speech is recognised on
 your Mac. What you say, and what the call reads from your agent (its messages,
 the session's name and folder), is sent to Anthropic by your own Claude Code,
 under your account and its terms. If your Claude Code goes through another
-provider or a proxy, set in its settings files or in the shell of the agent
-running in that session, the call goes that way too. Wortel sends
+provider or a proxy, and that is set in your own Claude Code settings, in
+your organisation's managed settings, in the shell of the agent running in
+that session, or in Wortel's own environment, the call goes that way too.
+A project's own Claude Code settings are not used for the call. Wortel sends
 none of it itself and reports nothing about calls. Optional speech models
 download from Hugging Face only when you click Download, with no account of
 yours attached.

@@ -882,6 +882,11 @@ private final class SideTabView: NSControl, TabTitleProviding {
         let menu = NSMenu()
         menu.addItem(ClosureMenuItem(title: "Close Tab") { [weak self] in self?.onClose() })
         menu.addItem(ClosureMenuItem(title: "Close Other Tabs") { [weak self] in self?.onCloseOthers() })
+        // A file's tab: the file's own actions, as a file row has them.
+        if case .file(let path) = tab {
+            menu.addItem(.separator())
+            menu.addPreviewFileItems(for: URL(fileURLWithPath: path))
+        }
         // Into a pane of its own, beside the one it is in. Other panes are
         // reached by dragging: a menu would have to name them. Not for a
         // split's only tab, which would be split from itself: the side

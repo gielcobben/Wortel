@@ -38,7 +38,12 @@ preview tab, whose italic title says it will (see Behaviour). A tab's header has
 the mode control, "Open in <the file's app>" (at the selected line, else the
 top of the view; editing stays out of the preview, so this is the way to it)
 and "Open in Window" for when a file deserves a window of its
-own, and the tab can be dragged out of the main window to the same end: past
+own. The tab's right-click menu (and the file's name in its header) carries
+what a file row's menu does, in the same words and order: Edit, Edit With,
+Show in Finder, Copy Path (2026-12-14, `NSMenu.addPreviewFileItems`). No Open,
+the preview being what is open, and no shortcut: ⌥⌘R is Rename session. A file
+that is gone from disk keeps the tab and greys the first three. The tab can
+also be dragged out of the main window into a window of its own: past
 the window's edge it turns into a small window that follows the pointer, and
 the preview window opens where it was let go. Dragged by its row back onto a
 tab row, a preview window becomes a tab again. A tab restored after a relaunch

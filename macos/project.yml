@@ -572,6 +572,8 @@ targets:
       # share one.
       - path: Wortel/UI/RecentFoldersMenu.swift
       - path: Wortel/UI/Chrome.swift
+      # A file tab's right-click menu is built by it.
+      - path: Wortel/UI/FileMenuItems.swift
       - path: Wortel/UI/SideTabStrip.swift
       - path: Wortel/UI/TabHoverCard.swift
       # Whether a press on a titlebar tab drags the tab or the whole window.

@@ -43,4 +43,25 @@ extension NSMenu {
         }
         addItem(editWith)
     }
+
+    /// What a file open in a preview offers, in the words and the order of the
+    /// file rows' menus: Edit, Edit With, Show in Finder, Copy Path. No Open,
+    /// because the preview is what is open. The file tab's right-click menu
+    /// and its header's file name both carry it. A file that is no longer on
+    /// disk (an agent deleted it, the tab and its last content remain) has the
+    /// first three greyed, and its path still copies.
+    func addPreviewFileItems(for url: URL) {
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        addEditItems(for: url, exists: exists)
+        let show = ClosureMenuItem(title: "Show in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+        show.isEnabled = exists
+        addItem(show)
+        addItem(.separator())
+        addItem(ClosureMenuItem(title: "Copy Path") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.path, forType: .string)
+        })
+    }
 }

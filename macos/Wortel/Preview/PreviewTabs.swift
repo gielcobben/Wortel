@@ -218,6 +218,13 @@ private struct PreviewTabHeader: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(document.requestedURL.path)
+                // The tab's menu, from the name as well: the file's actions
+                // where the file is named.
+                .overlay(RightClickCatcher(onRightClick: {}, makeMenu: {
+                    let menu = NSMenu()
+                    menu.addPreviewFileItems(for: document.url)
+                    return menu
+                }))
             Spacer(minLength: 8)
             // A binary file draws the same picture in every mode, so there is
             // no choice to offer (the window's row hides its switch likewise).

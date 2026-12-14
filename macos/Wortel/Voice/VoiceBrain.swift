@@ -21,9 +21,12 @@ import Foundation
 /// user carried on with go in the next message.
 ///
 /// The process gets no built-in tools, none of the user's settings, plugins,
-/// MCP servers or CLAUDE.md (an empty folder of its own), saves no session,
-/// and never sees an API key from the environment, so it is the
-/// subscription that answers. Not `--bare`: that mode only takes an API key.
+/// MCP servers or CLAUDE.md (an empty folder of its own), and saves no
+/// session. It keeps the user's routing and opt-outs (a provider, a proxy,
+/// a key, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`), from Wortel's
+/// environment and the `env` block of Claude Code's settings, and nothing
+/// that ties it to a session (`VoiceMindEnvironment`, 2026-12-14). Not
+/// `--bare`: that mode only takes an API key.
 @available(macOS 26.0, *)
 @MainActor
 final class VoiceBrain {
@@ -716,17 +719,14 @@ final class VoiceBrain {
         return nil
     }
 
-    /// Wortel's environment without anything that would point `claude` at
-    /// an API key, another provider, or a Claude Code session it runs in:
-    /// the subscription it is signed in with answers.
+    /// Wortel's environment without anything that ties `claude` to a
+    /// Claude Code session or a Wortel session, with the user's routing
+    /// and opt-outs kept, from it and from Claude Code's own settings
+    /// (`VoiceMindEnvironment`): the call's words go where their Claude
+    /// Code's go.
     static func environment() -> [String: String] {
-        ProcessInfo.processInfo.environment.filter { name, _ in
-            // Also never a Wortel session's: the mind is no session's agent,
-            // and its Claude Code must never leave a Stop hook record
-            // (`AgentHooks`; the plugin's variable is a CLAUDE_CODE_ one).
-            !(name.hasPrefix("ANTHROPIC_") || name.hasPrefix("CLAUDE_CODE_") || name == "CLAUDECODE"
-              || name == "WORTEL_SESSION_ID")
-        }
+        VoiceMindEnvironment.make(own: ProcessInfo.processInfo.environment,
+                                  settings: VoiceMindEnvironment.settingsRouting())
     }
 }
 

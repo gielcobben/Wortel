@@ -1279,6 +1279,8 @@ final class VoiceCall {
         judged.takesTurn = VoiceText.takesTurn(clean)
         judged.wakes = wakes
         judged.restAfterWake = !rest.isEmpty
+        // The call's own fact, which its kept turn's answer and a nod go by.
+        judged.overReply = speaker.isInReply || speaker.isGivingWay
         if case .commit? = step {
             judged.matchesSpeculation = true
             judged.words = VoiceText.words(turn).count
@@ -1287,6 +1289,7 @@ final class VoiceCall {
         // Woken mid-turn by a phrase in its words, or by this turn: what
         // came after the phrase is the turn (`wokeThisTurn`).
         let wakeTurn = !echo && (wokeThisTurn || wakes)
+        let begunBefore = shadow.mindRepliesBegun
         tell(judged)
 
         // Muted for a reply: only the turn in hand at the mute (or its late
@@ -1377,6 +1380,12 @@ final class VoiceCall {
         // nothing; the core has muted the call, as any mute.
         if answersMute, state == .sleeping {
             listener.mark("muted not answered words=\(VoiceText.words(turn).count)")
+            // Or answered, by a mind already gone: the core muted at once,
+            // and the card says why, as the mind's error did when the call
+            // sent it the turn itself.
+            if shadow.mindRepliesBegun > begunBefore, !shadow.mindAlive {
+                panel.status("Claude ran into a problem", detail: VoiceBrain.stoppedMessage, for: 6)
+            }
             return
         }
         // No words: never an answer, a nod or a turn of its own.
@@ -1551,19 +1560,29 @@ final class VoiceCall {
             // hang-up or sleep it was owed goes, as over the goodbye (the
             // core, `perform`).
             speaker.stop()
+            tellVoiceStopped(talkedOver: true)
             panel.model.endClaudeLine()
             state = .listening
             return
         }
         logReply("interrupted")
         cutInThisTurn = true
-        // What the reply asked for after it is called off by the core.
         let (heard, unsaid) = speaker.stop()
+        // What the reply asked for after it is called off by the core.
+        tellVoiceStopped(talkedOver: true)
         noteHeard(heard)
         panel.model.endClaudeLine()
         brain.interrupt(heard: heard, unsaid: [unsaid, unspoken].filter { !$0.isEmpty }.joined(separator: " "))
         unspoken = ""
         state = .listening
+    }
+
+    /// The call stopped the voice it was playing, not at the reply's end:
+    /// the core's one fact for calling off a hang-up or mute owed
+    /// (`VoiceCallCore.Event.voiceStopped`). The core never calls one off
+    /// on its own judgement of a barge-in: the voice is the call's.
+    private func tellVoiceStopped(talkedOver: Bool) {
+        shadow.feed(.voiceStopped(talkedOver: talkedOver), from: .voiceStopped)
     }
 
     /// The record keeps what the user heard of a cut-off reply: the entry of
@@ -1595,6 +1614,7 @@ final class VoiceCall {
         // A goodbye or a sleep line the user never heard doesn't hang up
         // (the core calls it off, `perform`).
         speaker?.stop()
+        tellVoiceStopped(talkedOver: true)
         // Nothing of the reply was heard.
         noteHeard("")
         brain.dropReply()
@@ -1740,6 +1760,9 @@ final class VoiceCall {
     /// or a session update), `end` when the turn ended, for the timing line.
     private func beginReply(_ kind: String, end: VoiceListener.TurnEnd?) {
         listener.mark("reply kind=\(kind)")
+        // A reply still playing gives way to this one: what it asked for
+        // after it goes (the core, told).
+        if speaker?.isInReply == true || speaker?.isGivingWay == true { tellVoiceStopped(talkedOver: false) }
         logReply("replaced")
         clock = VoiceText.ReplyTiming(kind: kind, gateClosedAt: end?.gateClosedAt, quietBeforeGate: end?.quietBeforeGate,
                                       turnEndedAt: end?.endedAt, sentAt: Date())

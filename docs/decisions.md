@@ -5568,3 +5568,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   set by one of many paths, which a single owner makes impossible rather
   than fixed again. `macos/docs/voice-call.md`, "The core decides the
   quiet".
+- **2026-12-13. Until a fact is handed over, the call's version is the
+  truth for the core.** Where a decision of the quiet reads the reply
+  (finished, stopped, over a reply, the tool's turn, its error), the call
+  tells the core what it did and the core takes it, logging where its own
+  model differed; it never acts on its own inference there. The reply's
+  30 s watchdog went back to counting only: the call never had one, and
+  acting on it stopped muted replies and disarmed call-backs in review.
+  The owner chooses its behaviour from real numbers. `macos/docs/voice-call.md`,
+  "The core decides the quiet".

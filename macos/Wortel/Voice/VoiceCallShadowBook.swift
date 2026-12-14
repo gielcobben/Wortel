@@ -114,6 +114,7 @@ extension VoiceCallCore {
         case mindText = "mind-text", mindToolStarting = "mind-tool-starting", mindTool = "mind-tool"
         case mindDone = "mind-done", mindError = "mind-error", mindGone = "mind-gone"
         case voiceAudible = "voice-audible", voicePlayed = "voice-played", voiceFinished = "voice-finished"
+        case voiceStopped = "voice-stopped"
         case breakPoint = "break-point", device, update, connected, startFailed = "start-failed", deadline
 
         /// Events that end the call: one coming to a core that has ended
@@ -123,7 +124,7 @@ extension VoiceCallCore {
             case .hangUp, .cardReplaced, .ringRanOut, .startFailed: true
             case .press, .toggle, .answer, .gate, .words, .turn, .keptTurnEnded, .speculate, .mindText,
                  .mindToolStarting, .mindTool, .mindDone, .mindError, .mindGone, .voiceAudible, .voicePlayed,
-                 .voiceFinished, .breakPoint, .device, .update, .connected, .deadline: false
+                 .voiceFinished, .voiceStopped, .breakPoint, .device, .update, .connected, .deadline: false
             }
         }
     }
@@ -160,6 +161,7 @@ extension VoiceCallCore {
         case voiceAudible = "wire (speaker.onFirstAudio)"
         case voicePlayed = "wire (speaker.onPlayed)"
         case voiceFinished = "wire (speaker.onFinished)"
+        case voiceStopped = "tellVoiceStopped"
         case breakPoint = "wire (speaker.onBreakPoint)"
         case update = "queueUpdate"
         case press = "press"
@@ -190,6 +192,7 @@ extension VoiceCallCore {
             case .voiceAudible: [.voiceAudible]
             case .voicePlayed: [.voicePlayed]
             case .voiceFinished: [.voiceFinished]
+            case .voiceStopped: [.voiceStopped]
             case .breakPoint: [.breakPoint]
             case .update: [.update]
             case .press: [.press]
@@ -265,6 +268,7 @@ extension VoiceCallCore.Event {
         case .voiceAudible: .voiceAudible
         case .voicePlayed: .voicePlayed
         case .voiceFinished: .voiceFinished
+        case .voiceStopped: .voiceStopped
         case .breakPoint: .breakPoint
         case .device: .device
         case .update: .update
@@ -308,7 +312,7 @@ extension VoiceCallCore.Event {
             }
         case .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .speculate, .mindText,
              .mindToolStarting, .mindDone, .mindError, .mindGone, .voiceAudible, .voicePlayed, .voiceFinished,
-             .breakPoint, .update, .connected, .startFailed:
+             .voiceStopped, .breakPoint, .update, .connected, .startFailed:
             kind.rawValue
         }
     }
@@ -355,6 +359,21 @@ struct VoiceCallShadowBook {
         let kind = invariant.rawValue
         breaks[kind, default: 0] += 1
         return breaks[kind] == 1 ? "core: breaks \(kind) after=\(event)" : nil
+    }
+
+    /// The core taking the call's fact where its own model said otherwise
+    /// (`VoiceCallCore.Effect.Fact`): a difference, said the first time,
+    /// counted. The watchdog's look, which does nothing, every time.
+    mutating func counted(_ counter: VoiceCallCore.Effect.Counter, after event: String) -> String? {
+        switch counter {
+        case .adopted(let fact):
+            odd["adopted-" + fact.rawValue, default: 0] += 1
+            return odd["adopted-" + fact.rawValue] == 1 ? "core: differs adopted=\(fact.rawValue) after=\(event)" : nil
+        case .replyWatchdog:
+            return "core: watchdog, no word of the reply for 30 s, not acted on, after=\(event)"
+        case .keptTurnLost:
+            return nil
+        }
     }
 
     mutating func met(_ what: Odd, after event: String) -> String? {

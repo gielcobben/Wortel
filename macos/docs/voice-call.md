@@ -4246,14 +4246,17 @@ was built (a694232c, d14fce27, 9023e38e), and each is pinned by a test named
 for it:
 
 - Muted for a reply, no sound, word or device touches the reply, and any end
-  of it (its finish, an error, the watchdog) leaves the call muted (S1, and
-  two of the five). The turn being kept at a mute has 1.5 s to be handed on
-  (`VoiceText.mutedTurnDeadline`), then the call is muted without it; one
+  of it (its finish, an error; the watchdog, where it acts) leaves the call
+  muted (S1, and two of the five). The turn being kept at a mute has a
+  second past the listener's own backstop to be handed on
+  (`VoiceText.mutedTurnDeadline` plus one), then the call is muted without
+  it; one
   that isn't a turn to answer (no words, fillers, a nod over the reply)
   starts no reply; an error while the turn is ending mutes at once.
 - The hang-up or mute a reply asked for belongs to that reply: taken back,
   talked over (its own error line too), or stopped any way but its finish,
-  it goes, and a call-back is disarmed with it (S7). Unmuting during a muted
+  it goes, and a call-back is disarmed with it (S7), once the call says it
+  stopped its voice (`voice-stopped`). Unmuting during a muted
   reply calls off only the mute, not a call-back the reply asked for. A mute
   or the moon while a call-back's goodbye is owed hangs up at once, the
   call-back kept armed (`VoiceText.pressHangsUpForCallBack`), words in hand
@@ -4354,21 +4357,58 @@ once: a press, the toggle, a turn's end (judged first, then acted on: a
 turn said while muted for a reply is ignored by `keptTurn(late:)`, the
 core's one rule; the wake turn follows the core's wake), the kept turn's
 end, the voice finishing, the mind's error, a tool, an update. Driven
-inside another site's handler it is handled at once, out of order, and
-the log says `core: odd driven-inside` the first time.
+inside another site's handler, inside a batch, or between another event's
+calls (whose later calls were decided before it), it is handled at once,
+out of order, and the log says `core: odd driven-inside` the first time.
+The kept turn ending inside `muteForReply`, that step's last call, is in
+order.
+
+**The call's facts, not the core's guesses (review, 2026-12-13).** A
+decision handed over must not rest on something the core only shadows.
+The reply (open or not, finished, held or ducked, sent or not) is still
+`VoiceCall`'s, so wherever the quiet's decisions read it, the call tells
+the core what it did, the core takes that, and where its own model had
+said otherwise it counts it (`.count(.adopted)`) and the shadow logs
+`core: differs adopted=…` the first time. The reads, and how each is fed:
+
+| The quiet reads | Fed by the call's fact |
+| --- | --- |
+| the voice finished the reply (an owed hang-up or mute carried out, a muted reply's end muting) | `voice-finished` from `speaker.onFinished`, taken whatever the core believes: still held or ducked (the call resumed it on its own timer a moment before the core's confirm deadline), its mind not done, or the reply already over by the core's own barge-in |
+| the reply was stopped, not finished (the owed action called off, the call-back disarmed) | `voice-stopped` from `tellVoiceStopped`: `interrupt`, `takeBack`, an error line talked over, another reply begun over it. The core's own barge-in or take-back stops its model of the reply and calls nothing off |
+| a kept turn is over a reply (answered, or muted as a nod) | the turn's `overReply`: the call's speaker in a reply or giving way, read where the call decides |
+| the tool armed for this reply (owed) | `mind-tool` with the reply last sent while its turn is wanted (`mayAct`), taken when the core's reply is another or none, outside a quiet |
+| the reply failed (a muted reply's error mutes, or hangs up for its call-back) | `mind-error`: taken whenever a hang-up or mute is owed or the call is muted for a reply, as the call's error handler acts on every error |
+| the reply went 30 s without a word | not read: the watchdog only counts (below) |
+
+The random run plays a world that disagrees with the core: its voice
+plays on through a hold or duck about a third of the time and finishes
+while the core still believes it held, half the goodbyes talked over
+play through the core's barge-in, and a tenth of turns carry an
+`overReply` the core's model would not. Each such run must still reach
+rest with the owed hang-up or mute carried out and the call-back armed
+(100,000 sequences, 2026-12-13: 2,026 finishes while the core gave way,
+69 goodbyes and sleeps played through, 8,163 turns whose fact differed).
 
 For this part the comparison runs the other way: the call's side is what
 it shows and does (the card's look and lit mic, the record's line for a
 hang-up or mute owed, the call-back armed), and a `core: differs` line is
 the call not matching what the core's phase implies.
 
-What changes for the person: little, by design. Two things the core
-decides differently from the call before it. The call's record says
+What changes for the person: little, by design. The call's record says
 "(the user muted the call)" once the kept turn's reply is over, not when
-the turn was sent; and the reply's 30 s watchdog, still only shadowed for a reply's own life,
-now acts on the quiet: a muted reply that hears nothing from the mind or
-the voice for 30 s mutes the call, and a goodbye that does calls its
-call-back off.
+the turn was sent. The reply's 30 s watchdog does not act: the call never
+had one, and a slow first token, a retry or a tool's long answer passes
+30 s, which stopped a muted reply's answer and disarmed call-backs in
+review. It counts, and the shadow logs `core: watchdog … not acted on`,
+until the owner chooses its behaviour from real numbers
+(`VoiceCallCore.watchdogActs`, off in the call; its own tests turn it on).
+A silent goodbye never loses its call-back: only talking over it does.
+
+The core's kept-turn deadline is `mutedTurnDeadline` plus a second, after
+the listener's own backstop (which hands the turn on as it is at
+`mutedTurnDeadline`, measured a moment after the press): equal, the core's
+fired first, its mute's forget cancelled the backstop's hand-on, and the
+kept words were dropped in the slow-recognition case the backstop is for.
 
 The past bugs of this family each had their own fix in `VoiceCall`; now
 their code paths are gone:
@@ -4377,7 +4417,7 @@ their code paths are gone:
   call-back), and the call's error handler only shows the problem.
 - Unmuting during a muted reply disarming a call-back: an unmute clears
   only `mutedForReply`; the random run fails on a disarm by anything but
-  being talked over or taken back, another tool, or the reply's watchdog.
+  the call's `voice-stopped` or another tool.
 - `end()` or `fail()` leaving the mute: there is no flag to leave; the
   core ends with the call, and the reads say nothing while the call is
   over.

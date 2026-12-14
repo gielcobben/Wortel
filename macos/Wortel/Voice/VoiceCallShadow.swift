@@ -43,6 +43,9 @@ final class VoiceCallShadow {
     /// one the voice is saying (the last begun or announced): the ids a
     /// mind or voice event of the call's is fed with.
     private var mindReply: Int?
+    /// How many mind replies the core has begun (to a gone mind too, which
+    /// fails at once): whether an event's handling answered a turn.
+    private(set) var mindRepliesBegun = 0
     private var voiceReply: Int?
     /// Armed by the core's effects, which say when the call-back is.
     private var armed = false
@@ -57,6 +60,8 @@ final class VoiceCallShadow {
     /// Events of a batch are being handled: an event a call's work causes
     /// is handled after the batch, in order.
     private var resolving = false
+    /// Calls of the event being handled still to be done after this one.
+    private var callsLeft = 0
     private var deadlineWork: DispatchWorkItem?
     private var deadlineAt: Double?
     private var compareQueued = false
@@ -108,7 +113,11 @@ final class VoiceCallShadow {
     /// calls done before this returns. Inside another site's handler that
     /// is out of order, and said once.
     func drive(_ event: Core.Event, from site: Core.Site) {
-        if depth > 0 || resolving {
+        // Out of order: inside a site still open, inside a batch, or
+        // between an event's calls, whose later calls were decided before
+        // it. After the last (the kept turn ending inside `muteForReply`)
+        // it is in order.
+        if depth > 0 || resolving || callsLeft > 0 {
             say(book.met(.drivenInside, after: event.code))
             handle(event, from: site)
             return
@@ -184,9 +193,13 @@ final class VoiceCallShadow {
         for effect in effects {
             switch effect {
             case .send(_, let id): mindReply = id
-            case .voice(.beginReply(let id)), .voice(.announce(_, let id)): voiceReply = id
+            case .voice(.beginReply(let id)):
+                voiceReply = id
+                mindRepliesBegun += 1
+            case .voice(.announce(_, let id)): voiceReply = id
             case .callback(let on): armed = on
-            case .voice, .mind, .ears, .end, .count: break
+            case .count(let counter): say(book.counted(counter, after: event.code))
+            case .voice, .mind, .ears, .end: break
             }
         }
         var broken = core.violations() + Core.violations(before: before, event: event, effects: effects)
@@ -194,7 +207,13 @@ final class VoiceCallShadow {
             if case .ended = core.phase {} else { broken.append(.callBackArmedWithoutGoodbye) }
         }
         for invariant in broken { say(book.broke(invariant, after: event.code)) }
-        for call in Core.step(before: before, event: event, effects: effects, after: core).calls { perform?(call) }
+        let calls = Core.step(before: before, event: event, effects: effects, after: core).calls
+        let outer = callsLeft
+        for (index, call) in calls.enumerated() {
+            callsLeft = outer + calls.count - 1 - index
+            perform?(call)
+        }
+        callsLeft = outer
     }
 
     /// After a batch: the core's next deadline armed, and a comparison

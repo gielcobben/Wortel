@@ -246,7 +246,7 @@ final class VoiceCallCoreTests: XCTestCase {
         }
         if effects.contains(.callback(armed: false)) {
             switch event {
-            case .words, .turn, .mindTool, .deadline(.reply): break
+            case .voiceStopped, .mindTool: break
             default: return "the call-back disarmed by \(Sim.describe(event))"
             }
         }
@@ -303,9 +303,12 @@ final class VoiceCallCoreTests: XCTestCase {
         check("the mute asked for", thinking, .mindTool(.sleep, reply: thinking.id), [.owe(.sleep)], shadowed: [])
         var goodbye = Self.speaking()
         goodbye.on(.mindTool(.callBack, reply: goodbye.id))
-        check("the goodbye talked over", goodbye.with { $0.on(.gate(open: true)) },
-              .words(Words(inHand: 3, takesTurn: true)),
-              [.callOff(.callBack, talkedOver: true), .disarmCallBack], shadowed: [.voice(.stop), .mind(.interrupt)])
+        // The core's own barge-in calls nothing off: the voice is the call's.
+        let talked = goodbye.with { $0.on(.gate(open: true)) }
+        check("the goodbye talked over, as the core judges", talked, .words(Words(inHand: 3, takesTurn: true)), [],
+              shadowed: [.voice(.stop), .mind(.interrupt)])
+        check("the goodbye talked over, as the call says", talked.with { $0.on(.words(Words(inHand: 3, takesTurn: true))) },
+              .voiceStopped(talkedOver: true), [.callOff(.callBack, talkedOver: true), .disarmCallBack], shadowed: [])
         check("a press during the goodbye", goodbye, .press(.mic), [.hangUpForCallBack(by: .pressForCallBack)],
               shadowed: [.voice(.stop)])
         check("the goodbye spoken", goodbye.with { $0.on(.mindDone(reply: $0.id)) },
@@ -524,7 +527,12 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("a stale tool is refused", thinking, .mindTool(.endCall, reply: id - 1), phase: .thinking)
         var late = thinking
         late.now += Core.replyLimit
-        cell("the watchdog gives up", late, .deadline(.reply), phase: .listening) {
+        cell("the call's watchdog only counts", late, .deadline(.reply), phase: .thinking) {
+            XCTAssertEqual($0.effects, [.count(.replyWatchdog)])
+            XCTAssertEqual($0.core.deadlines[.reply] ?? 0, $0.now + Core.replyLimit, accuracy: 0.001)
+        }
+        late.core.watchdogActs = true
+        cell("the watchdog, acting, gives up", late, .deadline(.reply), phase: .listening) {
             XCTAssertEqual($0.announced, .tooSlow)
             XCTAssertTrue($0.did(.mind(.cancel)))
             XCTAssertTrue($0.did(.count(.replyWatchdog)))
@@ -557,8 +565,13 @@ final class VoiceCallCoreTests: XCTestCase {
             XCTAssertEqual($0.core.reply?.nod, true)
             XCTAssertTrue($0.did(.voice(.resume)))
         }
-        cell("the voice can't finish before the mind", speaking, .voiceFinished(reply: id, nodAnswers: false),
-             phase: .speaking)
+        // The speaker finishes only after the mind's done (`replyDone`
+        // tells it to): a finish the core sees first is the call's fact,
+        // its mind's done missed, and taken.
+        cell("the voice finishing before the mind's done is taken", speaking,
+             .voiceFinished(reply: id, nodAnswers: false), phase: .listening) {
+            XCTAssertTrue($0.did(.count(.adopted(.voiceFinished))))
+        }
         var done = speaking
         // Past the time a last sound's words could still come.
         done.now += 2
@@ -728,6 +741,8 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.mindTool(.callBack, reply: call.id))
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 2)))
+        // Taken back by the call (`takeBack`), which says so.
+        call.on(.voiceStopped(talkedOver: true))
         XCTAssertTrue(call.did(.callback(armed: false)))
         XCTAssertNil(call.core.afterSpeaking)
         XCTAssertEqual(call.phase, .listening)
@@ -758,25 +773,104 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.mindDone(reply: call.id))
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 3, takesTurn: true)))
+        call.on(.voiceStopped(talkedOver: true))
         XCTAssertTrue(call.did(.callback(armed: false)))
         XCTAssertFalse(call.armed)
         XCTAssertEqual(call.problems, [])
     }
 
     /// 8a7a538b: a held reply with nothing to play ended its hold and hung
-    /// up in the middle of the user's sound.
+    /// up in the middle of the user's sound. The speaker never finishes
+    /// while it gives way (`VoiceSpeaker.finishIfDone`): it finishes once
+    /// released, and the core hangs up then.
     func testHeldReplyDoesNotHangUpMidSound_8a7a538b() {
         var call = Self.thinking()
         let id = call.id
         call.on(.mindTool(.callBack, reply: id))
         call.on(.mindDone(reply: id))
         call.on(.gate(open: true))
-        call.on(.voiceFinished(reply: id, nodAnswers: false))
         XCTAssertEqual(call.phase, .thinking, "nothing is carried out while held")
         call.on(.gate(open: false))
         call.fire(.confirm)
+        XCTAssertTrue(call.did(.voice(.release)))
+        XCTAssertEqual(call.phase, .thinking)
         call.on(.voiceFinished(reply: id, nodAnswers: false))
         XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Review of 9256af3c, finding 1: "okay, bye" over a call-back's
+    /// goodbye. The voice ducks, the goodbye finishes while ducked, the
+    /// call resumes it on its own timer a moment before the core's confirm
+    /// deadline, and its finish comes first: a finish proves the reply
+    /// played on, so the call hangs up, the call-back armed.
+    func testAGoodbyeFinishedWhileTheCoreStillDucksHangsUp() {
+        var call = Self.speaking()
+        let id = call.id
+        call.on(.mindTool(.callBack, reply: id))
+        call.on(.mindDone(reply: id))
+        call.on(.gate(open: true))
+        XCTAssertTrue(call.did(.voice(.duck)))
+        XCTAssertNotNil(call.core.reply?.givingWay)
+        call.on(.gate(open: false))
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed, "the call-back rings as promised")
+        XCTAssertTrue(call.did(.count(.adopted(.voiceFinished))))
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// The same race over a sleep's line and a muted reply's end: the mute
+    /// comes at the finish, not 30 s on.
+    func testASleepOrMutedReplyFinishedWhileTheCoreStillDucksMutes() {
+        var sleep = Self.speaking()
+        sleep.on(.mindTool(.sleep, reply: sleep.id))
+        sleep.on(.mindDone(reply: sleep.id))
+        sleep.on(.gate(open: true))
+        sleep.on(.voiceFinished(reply: sleep.id, nodAnswers: false))
+        XCTAssertEqual(sleep.phase, .quiet(.muted))
+        XCTAssertEqual(sleep.problems, [])
+
+        var muted = Self.mutedReply()
+        muted.on(.mindText(reply: muted.id))
+        muted.on(.voiceAudible(reply: muted.id))
+        muted.on(.mindDone(reply: muted.id))
+        muted.on(.voiceFinished(reply: muted.id, nodAnswers: false))
+        XCTAssertEqual(muted.phase, .quiet(.muted))
+        XCTAssertNil(muted.core.mutedForReply)
+        XCTAssertEqual(muted.problems, [])
+    }
+
+    /// Finding 4: the core judges a barge-in over the goodbye that the
+    /// call lets play. Nothing is called off until the call says it
+    /// stopped its voice; its finish hangs up, the call-back intact.
+    func testAGoodbyeTheCallLetsPlayThroughTheCoresBargeInHangsUp() {
+        var call = Self.speaking()
+        let id = call.id
+        call.on(.mindTool(.callBack, reply: id))
+        call.on(.mindDone(reply: id))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 3, takesTurn: true)))
+        XCTAssertNil(call.core.reply, "the core took it back")
+        XCTAssertTrue(call.armed, "nothing called off on the core's own judgement")
+        XCTAssertEqual(call.core.afterSpeaking?.action, .callBack)
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Finding 4: a kept turn the call does not send (its voice was not in
+    /// a reply) is muted at its end, whatever the core's reply says.
+    func testAKeptTurnGoesByTheCallsOwnOverReply() {
+        var call = Self.speaking()
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 2, takesTurn: false)))
+        call.on(.press(.mic))
+        XCTAssertEqual(call.core.mutedForReply, .awaitingTurn)
+        call.on(.turn(Turn(words: 2, takesTurn: false, overReply: false)))
+        guard case .replying = call.core.mutedForReply else { return XCTFail("answered, as the call sends it") }
+        XCTAssertTrue(call.did(.count(.adopted(.overReply))))
         XCTAssertEqual(call.problems, [])
     }
 
@@ -1059,6 +1153,7 @@ final class VoiceCallCoreTests: XCTestCase {
     /// S4: a mind turn had no deadline.
     func testS4_StalledMindIsGivenUp() {
         var call = Self.thinking()
+        call.core.watchdogActs = true
         call.fire(.reply)
         XCTAssertEqual(call.phase, .listening)
         XCTAssertEqual(call.announced, .tooSlow)
@@ -1066,14 +1161,39 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
         // Muted for a reply, it was a trap: only a press got out.
         var muted = Self.mutedReply()
+        muted.core.watchdogActs = true
         muted.fire(.reply)
         XCTAssertEqual(muted.phase, .quiet(.muted))
+        XCTAssertEqual(muted.problems, [])
+    }
+
+    /// Review of 9256af3c, finding 2: the call never had a watchdog, and a
+    /// slow first token, a retry or a tool's long answer passes 30 s. In
+    /// the call it only counts (and the shadow logs it): a muted reply's
+    /// kept question is still answered, and a call-back it armed still
+    /// hangs up after its goodbye.
+    func testTheWatchdogOnlyCountsInTheCall() {
+        var muted = Self.mutedReply()
+        XCTAssertFalse(muted.core.watchdogActs)
+        let id = muted.id
+        muted.on(.mindTool(.callBack, reply: id))
+        muted.fire(.reply)
+        XCTAssertEqual(muted.effects, [.count(.replyWatchdog)])
+        XCTAssertNotNil(muted.core.mutedForReply)
+        XCTAssertTrue(muted.armed)
+        muted.on(.mindText(reply: id))
+        muted.on(.voiceAudible(reply: id))
+        muted.on(.mindDone(reply: id))
+        muted.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(muted.phase, .ended(.callBack))
+        XCTAssertTrue(muted.armed)
         XCTAssertEqual(muted.problems, [])
     }
 
     /// S5: a piece the engine never ended kept the reply in progress.
     func testS5_VoiceThatNeverFinishesIsGivenUp() {
         var call = Self.speaking()
+        call.core.watchdogActs = true
         call.on(.mindDone(reply: call.id))
         call.fire(.reply)
         XCTAssertEqual(call.phase, .listening)
@@ -1115,6 +1235,7 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.announced, .error)
         call.on(.voiceAudible(reply: call.id))
         call.hear(3)
+        call.on(.voiceStopped(talkedOver: true))
         call.on(.turn(Turn(words: 3)))
         XCTAssertNil(call.core.afterSpeaking)
         call.on(.mindText(reply: call.id))
@@ -1166,6 +1287,7 @@ final class VoiceCallCoreTests: XCTestCase {
         over.on(.mindTool(.callBack, reply: over.id))
         over.on(.gate(open: true))
         over.on(.words(Words(inHand: 4, takesTurn: true)))
+        over.on(.voiceStopped(talkedOver: true))
         XCTAssertFalse(over.armed)
         over.on(.press(.mic))
         XCTAssertEqual(over.core.mutedForReply, .awaitingTurn)
@@ -1208,12 +1330,31 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
     }
 
-    /// a694232c: the kept turn has 1.5 s to be handed on, so the call
-    /// always hears back about it.
+    /// a694232c: the kept turn has its own deadline, so the call always
+    /// hears back about it; a second after the listener's own backstop
+    /// (review of 9256af3c, finding 3).
     func testKeptTurnHasItsOwnDeadline_a694232c() {
         let call = Self.awaitingTurn()
-        XCTAssertEqual(Core.keptTurnLimit, VoiceText.mutedTurnDeadline)
-        XCTAssertEqual(call.core.deadlines[.keptTurn] ?? 0, call.now + 1.5, accuracy: 0.001)
+        XCTAssertEqual(Core.keptTurnLimit, VoiceText.mutedTurnDeadline + 1)
+        XCTAssertEqual(call.core.deadlines[.keptTurn] ?? 0, call.now + VoiceText.mutedTurnDeadline + 1, accuracy: 0.001)
+    }
+
+    /// Finding 3: slow recognition. The listener's backstop hands the kept
+    /// turn on as it is at `mutedTurnDeadline`, measured a moment after
+    /// the press; the core's own deadline comes after it, so the kept
+    /// words are answered, not dropped by a mute that forgets them.
+    func testTheListenersBackstopComesBeforeTheCoresKeptTurnDeadline() {
+        var call = Self.awaitingTurn()
+        XCTAssertTrue(call.did(.ears(.endTurnNow)))
+        let handedOn = call.now + 0.05 + VoiceText.mutedTurnDeadline
+        XCTAssertLessThan(handedOn, call.core.deadlines[.keptTurn] ?? 0)
+        call.now = handedOn
+        call.on(.turn(Turn(words: 5)))
+        call.on(.keptTurnEnded)
+        guard case .replying = call.core.mutedForReply else { return XCTFail("the kept words are answered") }
+        XCTAssertNil(call.core.deadlines[.keptTurn])
+        XCTAssertFalse(call.did(.count(.keptTurnLost)))
+        XCTAssertEqual(call.problems, [])
     }
 
     // MARK: - Random sequences
@@ -1291,6 +1432,7 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.mindDone(reply: call.id))
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 3, takesTurn: true)))
+        call.on(.voiceStopped(talkedOver: true))
         XCTAssertTrue(call.did(.callback(armed: false)))
         XCTAssertTrue(call.core.callBackFromBefore)
         XCTAssertFalse(call.core.callBackSetAside)
@@ -1314,6 +1456,7 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertNil(call.sent, "held over the goodbye")
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 3, takesTurn: true)))
+        call.on(.voiceStopped(talkedOver: true))
         XCTAssertTrue(call.core.callBackFromBefore, "put back")
         call.on(.gate(open: false))
         call.on(.turn(Turn(words: 3)))
@@ -1337,6 +1480,7 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.mindDone(reply: call.id))
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 3, takesTurn: true)))
+        call.on(.voiceStopped(talkedOver: true))
         XCTAssertFalse(call.core.callBackFromBefore)
         XCTAssertFalse(call.core.view(callBackArmed: call.armed).callBackArmed)
     }
@@ -1609,7 +1753,16 @@ final class VoiceCallCoreTests: XCTestCase {
                 var audibleScheduled = false
                 var finishScheduled = false
                 var stuck = false
+                /// Played on through a barge-in the core honoured (the call
+                /// let it play), with a call-back owed.
+                var playedThrough = false
             }
+            /// The call lets the voice play through the core's stop in this
+            /// event (a barge-in it judges otherwise).
+            var ignoringStop = false
+            /// The mind's turn the call still wants (`VoiceBrain.wantedTurn`):
+            /// a tool of another goes to the core as of none (0).
+            var wanted: Int?
             var voice: Voice?
             var run = Run()
             var tracing = false
@@ -1618,7 +1771,10 @@ final class VoiceCallCoreTests: XCTestCase {
             init(_ script: Script) {
                 // A third of the calls the owner starts are on a session
                 // whose call-back is still armed.
-                core = Core(ringing: script.ringing, callBackArmed: !script.ringing && script.seed % 3 == 0)
+                // Half the calls with the watchdog acting, as the core can;
+                // half as the call has it, counting only.
+                core = Core(ringing: script.ringing, callBackArmed: !script.ringing && script.seed % 3 == 0,
+                            watchdogActs: script.seed % 2 == 0)
                 seed = script.seed
             }
 
@@ -1652,6 +1808,7 @@ final class VoiceCallCoreTests: XCTestCase {
                     guard let inHand else { return nil }
                     turn.words = inHand
                     if inHand == 0 { turn.fillersOnly = false }
+                    turn.overReply = overReply()
                     return .turn(turn)
                 case .speculate:
                     guard (inHand ?? 0) > 0 else { return nil }
@@ -1685,6 +1842,8 @@ final class VoiceCallCoreTests: XCTestCase {
                     return voice.map { $0.id == id && !$0.held && !$0.ducked } ?? false
                 case .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError:
                     return mindAlive
+                case .voiceStopped:
+                    return true
                 case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate, .words, .turn,
                      .keptTurnEnded, .speculate, .mindGone, .device, .update, .connected, .startFailed, .deadline:
                     return true
@@ -1702,6 +1861,12 @@ final class VoiceCallCoreTests: XCTestCase {
             }
 
             mutating func deliver(_ event: Event) {
+                var event = event
+                if case .turn(var turn) = event, turn.overReply == nil {
+                    turn.overReply = overReply()
+                    event = .turn(turn)
+                }
+                if case .mindTool(let tool, let id) = event, id != wanted { event = .mindTool(tool, reply: 0) }
                 switch event {
                 case .gate(let open): gateOpen = open
                 case .words(let words): inHand = words.inHand
@@ -1718,6 +1883,14 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .voiceFinished(let id, _):
                     if voice?.id == id { voice?.finishScheduled = false }
                 default: break
+                }
+                var playedThrough = false
+                if case .voiceFinished(let id, _) = event, voice?.id == id {
+                    playedThrough = voice?.playedThrough == true
+                    if voice?.held == true || voice?.ducked == true || core.reply?.givingWay != nil {
+                        run.reached["finished while the core gave way", default: 0] += 1
+                    }
+                    voice = nil
                 }
                 let before = core
                 let effects = core.handle(event, at: now)
@@ -1766,7 +1939,37 @@ final class VoiceCallCoreTests: XCTestCase {
                     scheduleAudible()
                 }
                 if before.phase == .ringing, core.phase == .starting { connect() }
+                // The goodbye the call let play through a barge-in the core
+                // would honour: its end hangs up, the call-back intact.
+                if playedThrough, let owed = before.afterSpeaking?.action, run.failure == nil {
+                    let carried = owed == .callBack ? core.phase == .ended(.callBack) && armed : core.phase == .quiet(.muted)
+                    if carried {
+                        run.reached["\(owed) played through a barge-in", default: 0] += 1
+                    } else {
+                        run.failure = .forbidden("\(owed) played through, not carried out", after: Sim.describe(event))
+                    }
+                }
+                for case .count(.adopted(let fact)) in effects { run.reached["adopted \(fact.rawValue)", default: 0] += 1 }
+                // The call's own speaker: its mind done, it finishes, whatever
+                // the core's reply (`VoiceCall.replyDone`).
+                if case .mindDone(let id) = event, voice?.id == id {
+                    voice?.textCame = true
+                    voice?.finishRequested = true
+                    scheduleFinish()
+                }
+                var rng = rng(10, run.events)
+                ignoringStop = before.afterSpeaking != nil && rng.chance(0.5)
+                    && { if case .words = event { true } else if case .turn = event { true } else { false } }()
+                    && !effects.contains { if case .voice(.beginReply) = $0 { true } else if case .voice(.announce) = $0 { true } else { false } }
                 for effect in effects { react(effect) }
+                ignoringStop = false
+            }
+
+            /// The call's own fact for a turn: its voice in a reply, now and
+            /// then judged otherwise than the core's (a turn it doesn't send).
+            func overReply() -> Bool {
+                var rng = rng(11, run.events)
+                return (voice != nil) != rng.chance(0.1)
             }
 
             var ended: Bool { if case .ended = core.phase { true } else { false } }
@@ -1804,12 +2007,20 @@ final class VoiceCallCoreTests: XCTestCase {
             mutating func react(_ effect: Effect) {
                 switch effect {
                 case .send(_, let id):
+                    wanted = id
                     guard mindAlive else { return }
                     answer(id)
-                case .mind:
+                case .mind(let order):
                     // A turn stopped still sends what was on its way: late
-                    // events of an interrupted turn reach the core.
-                    break
+                    // events of an interrupted turn reach the core, its
+                    // tools as of no turn. A goodbye played through is
+                    // not stopped at all.
+                    switch order {
+                    case .interrupt, .dropReply, .withdraw, .cancel, .turnDropped:
+                        if !ignoringStop { wanted = nil }
+                    case .brokeIn:
+                        break
+                    }
                 case .voice(let order):
                     react(order)
                 case .ears(.endTurnNow):
@@ -1850,8 +2061,11 @@ final class VoiceCallCoreTests: XCTestCase {
             /// its result or an error; now and then nothing at all.
             mutating func answer(_ id: Int) {
                 var rng = rng(1, id)
-                guard !rng.chance(0.02) else { return }
-                var at = rng.between(0.2, 1.5)
+                // Now and then nothing at all; with the watchdog only
+                // counting, a long silence instead, which the call waits out.
+                let silent = rng.chance(0.02)
+                if silent, core.watchdogActs { return }
+                var at = silent ? rng.between(35, 80) : rng.between(0.2, 1.5)
                 if !rng.chance(0.1) { schedule(.mindText(reply: id), in: at) }
                 let pick = rng.unit()
                 let tool: Core.Tool? = pick < 0.04 ? .sleep : pick < 0.08 ? .callBack : pick < 0.10 ? .endCall
@@ -1872,8 +2086,10 @@ final class VoiceCallCoreTests: XCTestCase {
             mutating func react(_ order: Effect.VoiceOrder) {
                 switch order {
                 case .beginReply(let id):
+                    if voice != nil { schedule(.voiceStopped(talkedOver: false), in: 0) }
                     voice = Voice(id: id, stuck: stuck(id))
                 case .announce(_, let id):
+                    if voice != nil { schedule(.voiceStopped(talkedOver: false), in: 0) }
                     voice = Voice(id: id, textCame: true, finishRequested: true, stuck: stuck(id))
                     scheduleAudible()
                     scheduleFinish()
@@ -1882,17 +2098,35 @@ final class VoiceCallCoreTests: XCTestCase {
                     voice?.finishRequested = true
                     scheduleFinish()
                 case .hold:
-                    voice?.held = true
+                    // Now and then the call plays on before the core's
+                    // judgement (its own timer): not for a speculation.
+                    var rng = rng(12, run.events)
+                    if core.reply?.speculative == true || !rng.chance(0.3) { voice?.held = true }
                 case .release:
                     voice?.held = false
                     scheduleAudible()
                     scheduleFinish()
                 case .duck:
-                    voice?.ducked = true
+                    var rng = rng(13, run.events)
+                    if !rng.chance(0.3) { voice?.ducked = true }
                 case .resume:
                     voice?.ducked = false
                     scheduleFinish()
-                case .stop, .stopQuietly, .discard:
+                case .stop:
+                    guard voice != nil else { return }
+                    if ignoringStop {
+                        // Played on: the call resumes or releases it on its
+                        // own timer.
+                        voice?.playedThrough = true
+                        voice?.held = false
+                        voice?.ducked = false
+                        scheduleAudible()
+                        scheduleFinish()
+                        return
+                    }
+                    voice = nil
+                    schedule(.voiceStopped(talkedOver: true), in: 0)
+                case .stopQuietly, .discard:
                     voice = nil
                 case .cut, .carryOn:
                     break
@@ -1906,7 +2140,7 @@ final class VoiceCallCoreTests: XCTestCase {
             /// A voice that never finishes this reply (S5).
             func stuck(_ id: Int) -> Bool {
                 var rng = rng(2, id)
-                return rng.chance(0.02)
+                return rng.chance(0.02) && core.watchdogActs
             }
 
             mutating func scheduleAudible() {
@@ -1921,7 +2155,11 @@ final class VoiceCallCoreTests: XCTestCase {
                       !voice.finishScheduled else { return }
                 self.voice?.finishScheduled = true
                 var rng = rng(8, voice.id &+ run.events)
-                let length = voice.textCame ? rng.between(0.5, 6) : 0.05
+                var length = voice.textCame ? rng.between(0.5, 6) : 0.05
+                // A voice that stalls, with the watchdog only counting: it
+                // comes back late, and the call waits.
+                var stall = self.rng(2, voice.id)
+                if !core.watchdogActs, stall.chance(0.02) { length += stall.between(35, 80) }
                 schedule(.voicePlayed(reply: voice.id), in: length / 2)
                 schedule(.voiceFinished(reply: voice.id, nodAnswers: rng.chance(0.3)), in: length)
             }

@@ -130,6 +130,7 @@ final class VoiceCallShadowTests: XCTestCase {
             .mindToolStarting(reply: 1), .mindTool(.callBack, reply: 1), .mindDone(reply: 1), .mindError(reply: 1),
             .mindGone, .voiceAudible(reply: 1), .voicePlayed(reply: 1), .voiceFinished(reply: 1, nodAnswers: false),
             .breakPoint(reply: 1), .device(.done), .update(news: true), .connected, .startFailed, .deadline(.keptTurn),
+            .voiceStopped(talkedOver: true),
         ]
         XCTAssertEqual(Set(events.map(\.kind)), Set(Core.EventKind.allCases))
         for event in events {
@@ -272,6 +273,43 @@ final class VoiceCallShadowTests: XCTestCase {
         XCTAssertEqual(lines, ["core: odd driven-inside after=press-mic"])
     }
 
+    /// Review of 9256af3c, nit 5: a drive between another event's calls
+    /// is out of order (the later calls were decided before it) and said.
+    func testADriveBetweenAnEventsCallsIsOdd() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        shadow.feed(.words(.init(inHand: 3)), from: .wordsArrived)
+        shadow.feed(.turn(.init(words: 3)), from: .turnEnded)
+        shadow.feed(.mindTool(.callBack, reply: shadow.mindID), from: .mindTool)
+        var calls: [Core.Call] = []
+        shadow.perform = { [unowned shadow] call in
+            calls.append(call)
+            if case .callOff = call { shadow.drive(.update(news: false), from: .update) }
+        }
+        shadow.drive(.voiceStopped(talkedOver: true), from: .voiceStopped)
+        XCTAssertEqual(calls, [.callOff(.callBack, talkedOver: true), .disarmCallBack])
+        XCTAssertEqual(lines.filter { $0.contains("odd") }, ["core: odd driven-inside after=update"])
+    }
+
+    /// Review of 9256af3c, nit 5: a kept turn answered into a mind known
+    /// gone begins a reply that fails at once, and the call is muted; the
+    /// call reads that it was answered (`mindRepliesBegun`) to show why.
+    func testAKeptTurnAnsweredIntoAGoneMindIsSeen() {
+        let shadow = shadow()
+        shadow.feed(.connected, from: .connect)
+        shadow.feed(.mindGone, from: .mindError)
+        shadow.feed(.words(.init(inHand: 3)), from: .wordsArrived)
+        shadow.drive(.press(.mic), from: .press)
+        XCTAssertEqual(shadow.core.mutedForReply, .awaitingTurn)
+        let begun = shadow.mindRepliesBegun
+        shadow.drive(.turn(.init(words: 3)), from: .turnEnded)
+        XCTAssertEqual(shadow.mindRepliesBegun, begun + 1)
+        XCTAssertEqual(shadow.core.phase, .quiet(.muted))
+        let unanswered = shadow.mindRepliesBegun
+        shadow.drive(.words(.init(inHand: 0)), from: .wordsArrived)
+        XCTAssertEqual(shadow.mindRepliesBegun, unanswered)
+    }
+
     func testAnEventFromTheWrongSiteIsOdd() {
         let shadow = shadow()
         shadow.feed(.update(news: true), from: .press)
@@ -308,7 +346,7 @@ final class VoiceCallShadowTests: XCTestCase {
         shadow.feed(.press(.mic), from: .press)
         XCTAssertEqual(shadow.core.mutedForReply, .awaitingTurn)
         // The call, say, never took the turn in hand.
-        spin(VoiceText.mutedTurnDeadline + 0.3)
+        spin(Core.keptTurnLimit + 0.3)
         XCTAssertEqual(shadow.core.phase, .quiet(.muted))
         XCTAssertTrue(lines.contains("core: differs muted-for-reply core=awaiting-turn call=none after=press-mic"), "\(lines)")
         callView.phase = .ended

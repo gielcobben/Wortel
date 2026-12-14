@@ -112,18 +112,6 @@ enum VoiceRecogniserKind: String, CaseIterable, Sendable {
         isDownloaded ? await installedLocales() : await supportedLocales()
     }
 
-    /// The language it hears that is `locale` ("nl" is "nl_NL"), if any.
-    /// A downloaded one's model knows no regions: `locale` itself, when it
-    /// has the language.
-    @available(macOS 26.0, *)
-    func supportedLocale(equivalentTo locale: Locale) async -> Locale? {
-        switch self {
-        case .speech: await SpeechTranscriber.supportedLocale(equivalentTo: locale)
-        case .dictation: await DictationTranscriber.supportedLocale(equivalentTo: locale)
-        case .nemotron, .parakeet: hearsLanguage(of: locale) ? locale : nil
-        }
-    }
-
     /// Whether a downloaded one's model has `locale`'s language, in any
     /// region.
     func hearsLanguage(of locale: Locale) -> Bool {

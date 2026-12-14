@@ -314,7 +314,6 @@ enum VoiceNemotronModel: VoiceDownloadedModel {
     /// commit of it this code was written and measured against
     /// (2026-12-12; its last change 2026-10-28), pinned with Supertonic's
     /// in one place (`VoiceModels`).
-    static let repository = VoiceModels.nemotron.repository
     static let revision = VoiceModels.nemotron.revision
     static let licence = URL(string: "https://huggingface.co/FluidInference/nemotron-labs-unified-asr-0.6b-coreml/blob/bd13ddde81d3134719c520845346b3252daf3175/LICENSE.md")!
 

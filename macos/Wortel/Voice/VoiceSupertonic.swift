@@ -177,7 +177,6 @@ enum VoiceSupertonicModel {
     /// follows `main`; the pin is laid over it (`ModelRegistry`), with
     /// Nemotron's in one place (`VoiceModels`), so a newer conversion is
     /// taken only by changing that.
-    static let repository = VoiceModels.supertonic.repository
     static let revision = VoiceModels.supertonic.revision
     /// The Vector Estimator build FluidAudio defaults to: 6-bit weights,
     /// fixed lengths that run on the Neural Engine, text in chunks of up to

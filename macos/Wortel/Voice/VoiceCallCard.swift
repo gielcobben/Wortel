@@ -944,7 +944,7 @@ final class VoiceCallCard {
 
     /// The card is back at its standard width: the window takes its size,
     /// and a left side that moved is where the card now starts.
-    private func narrowed(from edge: CardEdges.Edge, left: NSPoint) {
+    private func narrowed(from _: CardEdges.Edge, left: NSPoint) {
         guard let panel else { return }
         narrowing = false
         fit()
@@ -1606,14 +1606,6 @@ final class VoiceCallModel {
     /// times a second, and a card that read them itself was drawn again
     /// from the top each time.
     let levels = VoiceLevels()
-    var micLevel: CGFloat {
-        get { levels.mic }
-        set { levels.set(mic: newValue, voice: levels.voice) }
-    }
-    var voiceLevel: CGFloat {
-        get { levels.voice }
-        set { levels.set(mic: levels.mic, voice: newValue) }
-    }
     /// Nothing said for a while and nobody talking: the row's label comes
     /// forward, as the card is about listening (`settle`).
     var quiet = false

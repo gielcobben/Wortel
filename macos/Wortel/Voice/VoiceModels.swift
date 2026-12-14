@@ -70,8 +70,6 @@ enum VoiceModels {
 protocol VoiceDownloadedModel {
     /// Fixed words for the log: "nemotron", "parakeet".
     static var logName: String { get }
-    /// Its pinned commit (`VoiceModels`), for the ready mark.
-    static var revision: String { get }
     /// What the download fetches, measured from the pinned commit's files.
     static var downloadBytes: Int64 { get }
     /// Its licence, for the row's link.

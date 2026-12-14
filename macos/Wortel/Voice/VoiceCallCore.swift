@@ -691,7 +691,7 @@ struct VoiceCallCore: Equatable {
     /// was saying (`.voice(.suspend)`), the mind is left to finish it, and
     /// the turn in hand goes. A speculation is thrown away, a line of the
     /// call's own stopped, a pause the reply owed dropped (this is it).
-    private mutating func pause(_ now: Double, _ out: inout [Effect]) {
+    private mutating func pause(_: Double, _ out: inout [Effect]) {
         callBackNet = nil
         mutedTurn = nil
         hearsAgainAtKeptTurnEnd = false
@@ -1106,7 +1106,7 @@ struct VoiceCallCore: Equatable {
     /// voice stops. What it asked for after it stays owed until the call
     /// says what became of it (`voiceStopped`, `voiceFinished`): the call
     /// owns the voice, and may have let it play (2026-12-13 review).
-    private mutating func stop(_ reply: Reply, _ out: inout [Effect]) {
+    private mutating func stop(_: Reply, _ out: inout [Effect]) {
         self.reply = nil
         out.append(.voice(.stop))
     }

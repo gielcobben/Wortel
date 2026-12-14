@@ -351,7 +351,6 @@ enum VoiceParakeetModel: VoiceDownloadedModel {
     /// commit of it this code was written and measured against
     /// (2026-12-12; its last change 2026-08-19), pinned with the others in
     /// one place (`VoiceModels`).
-    static let repository = VoiceModels.parakeet.repository
     static let revision = VoiceModels.parakeet.revision
     /// NVIDIA's model card says its use is governed by CC BY 4.0, for
     /// commercial and non-commercial use; FluidInference's conversion is

@@ -17,17 +17,10 @@ import Foundation
 protocol VoiceSpeechEngine: AnyObject {
     /// Fixed words for the log and the defaults: "apple", "supertonic-3".
     var id: String { get }
-    /// Whether it can make a piece now: loaded, with a voice for the
-    /// call's language. A piece asked of an engine that isn't is made by
-    /// Apple's instead (`VoiceSpeaker.makeNext`).
-    var isReady: Bool { get }
     /// Start making `text` (already `VoiceText.speakable`), and return at
     /// once. One piece at a time: the speaker asks for the next only after
     /// this one's end, or after `cancel`.
     func make(_ text: String, output: VoicePieceOutput)
-    /// Stop making at once. What was on its way may still arrive; the
-    /// speaker's generation drops it, so this need only stop the work.
-    func cancel()
 }
 
 /// Where one piece's audio goes, as an engine makes it. Called on the
@@ -72,8 +65,6 @@ final class AppleSpeechEngine: VoiceSpeechEngine {
     init(voice: AVSpeechSynthesisVoice?) {
         self.voice = voice
     }
-
-    var isReady: Bool { true }
 
     func make(_ text: String, output: VoicePieceOutput) {
         let utterance = AVSpeechUtterance(string: text)

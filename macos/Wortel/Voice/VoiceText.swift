@@ -159,8 +159,7 @@ enum VoiceText {
         }
         // A version, before a decimal or thousands: three or more numbers
         // with dots, unless it is a Dutch number in thousands ("1.234.567").
-        let version = try! NSRegularExpression(pattern: #"(?<![\d.])\d+(?:\.\d+){2,}(?![\d]|\.\d)"#)
-        for match in version.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+        for match in Spoken.matches(Spoken.version, in: text).reversed() {
             guard let range = Range(match.range, in: text) else { continue }
             let groups = text[range].split(separator: ".")
             if words.thousands == ".", groups.dropFirst().allSatisfy({ $0.count == 3 }) { continue }
@@ -182,8 +181,7 @@ enum VoiceText {
         // Not digits glued to letters, which are a name: "sha256",
         // "ES2022" and a commit "7bfc9098" were spelled in the middle
         // ("shatwo hundred fifty-six", 2026-12-12 review).
-        let long = try! NSRegularExpression(pattern: #"(?<![\p{L}\d.,])\d{3,9}(?![\p{L}\d]|[.,]\d)"#)
-        for match in long.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+        for match in Spoken.matches(Spoken.long, in: text).reversed() {
             guard let range = Range(match.range, in: text), let number = Int(text[range]),
                   let spelled = spell.string(from: NSNumber(value: number)) else { continue }
             text.replaceSubrange(range, with: spelled.replacingOccurrences(of: "\u{00AD}", with: ""))
@@ -195,10 +193,8 @@ enum VoiceText {
         // and a domain's ("wortel.sh"). Not the dots of an abbreviation of
         // one or two letters a part ("U.S.", "a.m.", "Ph.D.", "v.d."),
         // which were read "U dot S" (2026-12-12 review).
-        let abbreviations = try! NSRegularExpression(pattern: #"(?<![\p{L}\d.])\p{L}{1,2}\.(?:\p{L}{1,2}\.)+"#)
-        let kept = abbreviations.matches(in: text, range: NSRange(text.startIndex..., in: text)).map(\.range)
-        let dot = try! NSRegularExpression(pattern: #"(?<=\p{L})\.(?=\p{L}{1,5}\b)"#)
-        for match in dot.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed()
+        let kept = Spoken.matches(Spoken.abbreviations, in: text).map(\.range)
+        for match in Spoken.matches(Spoken.dot, in: text).reversed()
         where !kept.contains(where: { NSLocationInRange(match.range.location, $0) }) {
             guard let range = Range(match.range, in: text) else { continue }
             text.replaceSubrange(range, with: " \(words.dot) ")
@@ -3970,8 +3966,10 @@ enum VoiceText {
     /// do not: with the Mac kept awake, macOS raises the lock screen as
     /// the display sleeps and lets the owner back in without a password
     /// for a while, so neither means away, and two call-backs were missed
-    /// that way. A Mac that is asleep runs nothing to ring.
-    static func mayRing(displayAsleep: Bool, locked: Bool, micInUse: Bool) -> Bool {
+    /// that way. A Mac that is asleep runs nothing to ring. The two are
+    /// still asked for, so a caller says it knows them and a test can show
+    /// they don't count.
+    static func mayRing(displayAsleep _: Bool, locked _: Bool, micInUse: Bool) -> Bool {
         !micInUse
     }
 
@@ -4806,5 +4804,28 @@ final class VoiceCardSlot<Card: AnyObject> {
     func stillShown(_ card: Card?) -> Card? {
         guard let card, shown === card else { return nil }
         return card
+    }
+}
+
+/// The patterns `VoiceText` reads a piece out loud by, made once. Each is a
+/// fixed literal; one that didn't compile would match nothing rather than
+/// crash the call (`force_try` in `.swiftlint.yml`), and
+/// `VoiceTextTests` would see the words it should have changed.
+private enum Spoken {
+    /// A version: three or more numbers with dots.
+    static let version = pattern(#"(?<![\d.])\d+(?:\.\d+){2,}(?![\d]|\.\d)"#)
+    /// A number of three to nine digits, not glued to letters.
+    static let long = pattern(#"(?<![\p{L}\d.,])\d{3,9}(?![\p{L}\d]|[.,]\d)"#)
+    /// An abbreviation of one or two letters a part ("U.S.", "Ph.D.").
+    static let abbreviations = pattern(#"(?<![\p{L}\d.])\p{L}{1,2}\.(?:\p{L}{1,2}\.)+"#)
+    /// A file name's or a domain's dot, between letters.
+    static let dot = pattern(#"(?<=\p{L})\.(?=\p{L}{1,5}\b)"#)
+
+    private static func pattern(_ text: String) -> NSRegularExpression? {
+        try? NSRegularExpression(pattern: text)
+    }
+
+    static func matches(_ pattern: NSRegularExpression?, in text: String) -> [NSTextCheckingResult] {
+        pattern?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
     }
 }

@@ -76,9 +76,7 @@ final class VoiceTurnDetector: @unchecked Sendable {
     private var failed = false
 
     /// How long the model took to load, and its warm-up prediction took, in
-    /// seconds, once loaded. Nil until then. For the log and for tests.
-    var loadSeconds: TimeInterval? { timings.withLock { $0.load } }
-    var warmUpSeconds: TimeInterval? { timings.withLock { $0.warm } }
+    /// seconds, once loaded. Nil until then.
     private struct Timings { var load: TimeInterval?; var warm: TimeInterval? }
     private let timings = OSAllocatedUnfairLock(initialState: Timings())
 
@@ -142,9 +140,6 @@ final class VoiceTurnDetector: @unchecked Sendable {
             }
         }
     }
-
-    /// How many samples have been appended: the next one's number.
-    var appended: Int { state.withLock { $0.total } }
 
     // MARK: Prediction
 

@@ -169,7 +169,8 @@ folder, which is how the next launch knows whether it quit normally. Your shell 
 purpose beyond running your shell, with one exception: when a voice call
 starts, Wortel reads which provider, credentials and proxy the agent it
 thinks with uses, from that agent's own settings and from the environment of
-the agent running in that session, so the call goes the same way (see
+the agent running in that session, so the call goes the same way, and for
+Pi your shell's environment as a whole, as Pi has it in your terminal (see
 [the voice call](#the-voice-call)).
 
 ### The voice call
@@ -186,17 +187,21 @@ your organisation's managed settings or in Wortel's own environment, or
 named in the shell of the agent running in that session, the call goes that
 way too, with that route's own credentials, region and proxy. A key or proxy
 exported in that shell without naming a route, and a project's own Claude
-Code settings, are not used for the call. Pi, Codex and OpenCode take their own
-keys, provider and proxy, from the shell of the agent running in that
+Code settings, are not used for the call. Codex and OpenCode take their own
+keys, provider and proxy from the shell of the agent running in that
 session only when that agent is the same one, and each its login and the
 lines of its own settings that say which model and provider it uses and how
-it reaches them. An agent you chose in Settings that is not the session's
-takes nothing from that session's shell, only its own login and settings.
-None of your MCP servers, extensions, plugins, hooks,
-skills or projects are loaded for the call. OpenCode keeps its login in its
-own database, so a call that thinks with OpenCode writes its conversation
-there while it lasts and deletes it when it ends (or, if Wortel quit first,
-when Wortel next opens). Wortel sends
+it reaches them. Pi is your own Pi setup, as in your terminal: its packages
+and extensions, its settings, and your shell's keys (from the Pi running in
+that session, or else from your login shell), but none of your MCP servers,
+and only the call's own tools. An agent you chose in Settings that is not
+the session's takes nothing from that session's shell, only its own login
+and settings. None of your MCP servers, hooks, skills or projects are
+loaded for the call, nor Claude Code's, Codex's or OpenCode's plugins and
+extensions. OpenCode keeps its login in its own database, so a call that
+thinks with OpenCode writes its conversation there while it lasts and
+deletes it when it ends (or, if Wortel quit first, when Wortel next opens).
+Wortel sends
 none of it itself and reports nothing about calls. Optional speech models
 download from Hugging Face only when you click Download, with no account of
 yours attached. The first call in a language may have macOS download Apple's

@@ -24,7 +24,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Recognisers | `Wortel/Voice/VoiceRecogniser.swift` | What the ears ask of a recogniser (`VoiceRecogniser`: prepare for a language, be fed the call's audio, finalize through a time, hand over results as final or guess, text, start and end in the fed audio, forget what came before a point, stop), and Apple's two through `SpeechAnalyzer` (`AppleRecogniser`): `SpeechTranscriber`, as the call has always used it, and `DictationTranscriber` ("Hearing", below). The third, NVIDIA's Nemotron, is in `Wortel/Voice/VoiceNemotron.swift` ("Nemotron, a third recogniser", below), the fourth, NVIDIA's Parakeet, in `VoiceParakeet.swift` ("Parakeet, a fourth recogniser"), their models' download in `VoiceModelDownload.swift`, and the pinned revisions of the three downloaded models, Nemotron's, Parakeet's and Supertonic 3's, with their ready marks and what Settings needs of a recogniser's model (`VoiceDownloadedModel`), in `VoiceModels.swift`. The feed both downloaded recognisers are given the microphone's samples through (`VoiceSampleFeed`) and their keep-up check (`VoiceKeepUp`) are in `VoiceRecogniser.swift` |
 | Turn model | `Wortel/Voice/VoiceTurnDetector.swift` | Smart Turn v3.2 in Core ML: hears from the sound whether the user has finished. Watches, and logs what it would have done; holds a turn open only where the words sound unfinished too ("Smart Turn, watching") |
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
-| Mind | `Wortel/Voice/VoiceBrain.swift`, `VoiceMind.swift`, `VoiceMindEngine.swift`, `VoiceMindEvents.swift` | The user's own agent, through one adapter per engine (`VoiceMind`): Claude Code (`claude -p`, stream-json in and out with partial messages, `--effort low`), Pi (`pi --mode rpc`, `--thinking low`) or Codex (`codex app-server`, `effort: low`), the agent chosen in Settings when it runs here, else the session's own agent when it is one of them and runs here, else the first of those three that does. The agent's own default model unless Settings, Voice, Model sets one for the agent chosen there. One process for the call, our system prompt, none of the agent's own coding tools, no settings, plugins, skills, context files or project config of the user's, no saved session, an empty folder of its own (`work`), and an environment built for it (`VoiceMindEnvironment`). Every engine's output is read into one stream of events (`VoiceMindEvent`), so the rest of the call doesn't know which runs. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `pause_call` |
+| Mind | `Wortel/Voice/VoiceBrain.swift`, `VoiceMind.swift`, `VoiceMindEngine.swift`, `VoiceMindEvents.swift` | The user's own agent, through one adapter per engine (`VoiceMind`): Claude Code (`claude -p`, stream-json in and out with partial messages, `--effort low`), Pi (`pi --mode rpc`, `--thinking low`) or Codex (`codex app-server`, `effort: low`), the agent chosen in Settings when it runs here, else the session's own agent when it is one of them and runs here, else the first of those three that does. The agent's own default model unless Settings, Voice, Model sets one for the agent chosen there. One process for the call, our system prompt, none of the agent's own coding tools, no settings, plugins, skills, context files or project config of the user's (Pi: their packages, extensions and settings, as in their terminal), no saved session, an empty folder of its own (`work`), and an environment built for it (`VoiceMindEnvironment`). Every engine's output is read into one stream of events (`VoiceMindEvent`), so the rest of the call doesn't know which runs. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `pause_call` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
 | Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | Settings ▸ Voice and Settings ▸ Speech Models, on macOS 26 and later; Voice in three groups and a row to Speech Models (`macos/docs/architecture/settings.md`). Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen and not here (its name, size and licence, then Download, a bar with Cancel, Setting it up; Stopped with the reason, Move to Trash and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the agent ("Same as the session", Claude Code, Pi or Codex, those that run here) and its model (its own default first), two rows ("The mind runs on the session's agent"). Speech Models: every model a call can download, here or not, for hearing or speaking, its state on a tag (In use, Downloaded, Not downloaded, Downloading, Setting up, Stopped), its size or how far, and Download, Cancel, Try Again or Move to Trash, with the total on this Mac. Voice's rows are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
@@ -3239,9 +3239,10 @@ user's own agent, and every engine works the same way
   session's agent."), and the call follows "Same as the session". **Model**:
   the chosen agent's models, "<Agent>'s default" first: Claude Code's are
   the aliases haiku, sonnet and opus; Pi's are `pi --list-models` on an
-  agent folder and flags as a call's (below), so a model only an extension
-  of the user's offers isn't there; Codex's the app-server's `model/list`;
-  OpenCode's `opencode models`, run as a call's would be (below).
+  agent folder, flags and environment as a call's (below), so a model a
+  package of the user's adds is there; Codex's the app-server's
+  `model/list`; OpenCode's `opencode models`, run as a call's would be
+  (below).
   With "Same as the session" the Model row holds only "The agent's
   default". A list that can't be read leaves the agent its default
   (`VoiceMindModels.modelMenu`, tested). Stored as one agent and one model
@@ -3254,7 +3255,8 @@ user's own agent, and every engine works the same way
   **Credentials:** a chosen agent that is not the session's takes nothing
   from the session's shell (`VoiceBrain.start` passes no session
   environment, so no route, key or proxy of it, Claude Code's included);
-  only its own login and config apply. The session's environment is used
+  only its own login and config apply, and Pi's the login shell's
+  environment, as in a terminal. The session's environment is used
   only by the session's own agent, and by Claude Code's route as before
   when a call follows "Same as the session".
 - **One stream of events.** Each engine's output is read into
@@ -3279,30 +3281,34 @@ user's own agent, and every engine works the same way
   is a file in the call's folder readable by the user alone
   (`VoiceMindLaunch.writePrivate`): it was the JSON itself, the tool
   server's token on the command line, where `ps` shows it.
-- **Pi** is `pi --mode rpc` with `--no-session --offline --no-extensions
-  --no-skills --no-context-files --no-prompt-templates --no-themes
-  --no-approve --thinking low`, its tools only `mcp__wortel__*`, and
-  Wortel's tool server added by a small extension the call writes into its
-  folder, through Pi's built-in MCP (`-e builtin:mcp`, `exposure:
-  "direct"`). Its environment is Wortel's, markers dropped, with Pi's
-  routing (keys, proxies) from the session's agent only when that agent
-  is Pi. An `abort` written before Pi has started the run is lost (the
-  prompt was answered in full), so it waits for `agent_start`. Its agent
-  folder is the call's own (`--agent-dir` and `PI_CODING_AGENT_DIR`,
-  `VoiceMindLaunch.makePiAgentDir`): Pi connects every server in the
-  agent folder's `mcp.json` when a session starts and `--tools` only hides
-  their tools, so with the user's folder their servers started with the
-  call's environment, the token in it, and a `!command` header ran (the
-  review of 1d8df1b2). The call's folder links the user's `auth.json`,
-  `models.json` and `models-store.json` (the providers' model lists an
-  offline Pi can't fetch) when they have them, and holds a `settings.json`
-  of only the model, thinking and network keys of theirs
-  (`piSettingsKeys`), 0600: no `mcp.json`, packages, extensions, skills,
-  prompts or instructions. A refreshed login lands in the user's own
-  file: Pi 1.10.0 writes `auth.json` with `writeFileSync` on the path,
-  which follows the link, and locks the resolved file ("so symlinked
-  aliases of auth.json share one lock", its own comment), read in its
-  `core/auth-storage.js` on 2026-12-14.
+- **Pi** is the user's Pi as they set it up, the way it runs in their
+  terminal (the owner, 2026-12-14, "Pi on a work setup", below): `pi
+  --mode rpc` with `--no-session --offline --no-skills --no-context-files
+  --no-prompt-templates --no-themes --no-approve --thinking low`, its
+  tools only `mcp__wortel__*`, which hides every extension's tool too,
+  and Wortel's tool server added by a small extension the call writes
+  into its folder (`-e`, the only one on the command line), through Pi's
+  built-in MCP (`exposure: "direct"`). An `abort` written before Pi has
+  started the run is lost (the prompt was answered in full), so it waits
+  for `agent_start`. Its agent folder is the call's own (`--agent-dir`
+  and `PI_CODING_AGENT_DIR`, `VoiceMindLaunch.makePiAgentDir`) and mirrors
+  the user's (`PI_CODING_AGENT_DIR` from their shell, else `~/.pi/agent`):
+  every entry linked (`auth.json`, `models.json`, `models-store.json`,
+  `extensions`, `npm`, `git`, `bin`, `trust.json` and the rest), except
+  their MCP servers and what Pi keeps of them (`mcp.json`, `mcp-*`,
+  `mcp.log`) and `sessions`, and a `settings.json` that is a 0600 copy of
+  theirs without `codemode` (its `only` would hide Wortel's direct tools)
+  and `sessionDir`, the built-in MCP kept on (`+builtin:mcp`, a
+  `-builtin:mcp` of theirs taken out), and a listed path that climbs out
+  of the folder (`../`) made absolute from theirs. Pi connects every
+  server in the agent folder's `mcp.json` when a session starts and
+  `--tools` only hides their tools, so with the user's folder their
+  servers started with the call's environment, the token in it, and a
+  `!command` header ran (the review of 1d8df1b2). A refreshed login
+  lands in the user's own file: Pi 1.10.0 writes `auth.json` with
+  `writeFileSync` on the path, which follows the link, and locks the
+  resolved file ("so symlinked aliases of auth.json share one lock", its
+  own comment), read in its `core/auth-storage.js` on 2026-12-14.
 - **Codex** is `codex app-server` with Wortel's server as its one MCP
   server (`-c mcp_servers.wortel...`, the token by its variable's name,
   `default_tools_approval_mode="approve"`, or every call fails), its shell,
@@ -3460,6 +3466,90 @@ mind that died would have ended Wortel; a line of its output past 4 MB is
 dropped up to its end (`VoiceMindLines`); and at the end, stdin closed,
 SIGTERM a second later, SIGKILL two seconds after that if it is still
 there.
+
+### Pi on a work setup (2026-12-14)
+
+On a work laptop a call whose mind was Pi said Pi was "not logged in, run
+/login", though Pi worked in the terminal there. That Pi reaches its model
+through a company package (one `packages` URL in `settings.json`, about
+30 extensions in `extensions/`, a proxy extension among them) and gateway
+keys exported in the shell (`LLM_GATEWAY_TOKEN` and the like). The call
+ran Pi with `--no-extensions`, a settings file of a dozen keys and an
+environment of Pi's routing names only, so none of that loaded. The owner's
+decision ("consistency and simplicity"): a Pi mind is the user's Pi as
+they set it up, with their packages, extensions, settings and shell
+environment. What still differs from their Pi:
+
+- **No MCP server of theirs.** No `mcp.json` (nor `mcp-auth.json`,
+  `mcp-cache.json`, `mcp-onboarding.json`, `mcp.log`) in the call's
+  folder. A server an extension registers (`pi.registerMcpServer`) is
+  turned off by Wortel's extension: on `session_start` it writes the
+  call folder's own `mcp.json` naming each one with `enabled: false`, and
+  Pi lets an `mcp.json` entry stand over a registered server of the same
+  name and connects none that is off (Pi 1.10.0, `extensions/mcp/
+  index.js`, `registeredServers`, read 2026-12-14). Its handler runs before
+  the built-in MCP's because Wortel's extension is the only `-e` and the
+  built-in MCP comes from the settings, last: `-e builtin:mcp` would put
+  the built-in first (a command line's built-ins are added before its
+  files). A server registered later in the session isn't caught: Pi
+  offers no way to refuse one, and its tools stay hidden by `--tools`.
+- **Only Wortel's tools.** `--tools 'mcp__wortel__*'` keeps every
+  extension's tool from the model.
+- **An empty folder** (`work`), no context files, skills, prompt
+  templates or themes, no session saved, nothing installed (`--offline`:
+  packages already installed load, a missing one is skipped).
+- **The call's token by environment only**, and Wortel's extension takes
+  it out of the environment as it loads (kept on `globalThis`, as Pi may
+  load the file twice), so no extension's process or server Pi starts
+  inherits it.
+- **The environment** is the user's shell's, as Pi has it in a terminal
+  (`VoiceMindEnvironment.pi`): the session's Pi's own when the session
+  runs Pi (`ProcessTable.environment(of:)`), else the login shell's
+  (`VoiceMinds.loginShellEnvironment`: `$SHELL -l -i -c` printing `env
+  -0` between two marker lines, asked at each start, 0.37 s cold and
+  0.05 s warm here, four seconds at most, Wortel's own when it gives
+  nothing). Without session markers (`isSessionMarker`: Wortel's session
+  variables, `GHOSTTY_`, `WORTEL_`, `CONDUCTOR_`, `CLAUDECODE` and the
+  other `CLAUDE_CODE_` and `CODEX_` markers, Pi's own `PI_CODING_AGENT`
+  and `PI_SESSION*`) and the call's internals, with the call's agent
+  folder, URL and token. This replaces Pi's list of routing names only:
+  Claude Code and Codex keep theirs. Pi's model list in Settings is read
+  the same way (extensions loaded, the login shell's environment), so a
+  provider a package adds is offered.
+- **An extension's question** (Pi's RPC extension UI: `select`,
+  `confirm`, `input`, `editor`) is cancelled at once
+  (`VoiceMindLaunch.piUIAnswer`), logged in fixed words; a notice, a
+  status or a widget wants no answer and is dropped. One asked while the
+  session starts can't be answered: Pi reads no input until
+  `session_start` has run, and with nothing else pending its process
+  ended (status 0) on a stand-in that asked there (measured 2026-12-14).
+- A settings file that is a link (a dotfiles folder's) is now read
+  through it, for Claude Code's too (`VoiceMindEnvironment.readSettings`):
+  unresolved, it read as no file.
+
+Measured 2026-12-14 on this Mac, Pi 1.10.0, through the real `PiMind` and
+`VoiceToolServer` outside the app, on a stand-in of the work setup: a
+throwaway agent folder (a copy of this Mac's Pi login, never the real
+`~/.pi`) whose `settings.json` lists a local package as `../pkg` and
+`-builtin:mcp`, with `codemode` `only`; an extension in `extensions/`
+whose requests go out unauthenticated without `LLM_GATEWAY_TOKEN_TEST`,
+that registers a tool and an MCP server (a stand-in HTTP listener) and
+asks a `confirm` before each turn; and an `mcp.json` whose stdio server
+writes a file when started. With the key in a `.zshrc` (`ZDOTDIR`) and
+not in the harness's own environment: the login shell gave 72 variables
+with the key, the extension and the package loaded, the extension saw
+the key and not Wortel's token, first text 1.9 s on the first turn, a
+`check_agent` turn reached the tool server, an interrupt gave two turn
+ends, each request offered only `mcp__wortel__check_agent` and
+`ask_agent` (and Pi's placeholder), each `confirm` came back `false`, the
+call's `mcp.json` named `company-tools` off, neither stand-in server was
+contacted, and no process was left. With the key in the session Pi's
+environment instead: the same, first text 0.9 s. Without the key: "401
+Invalid bearer token", as on the work laptop. A control without Wortel's
+guards (the user's `mcp.json` linked, no override) had both stand-ins
+contacted within a second. Not tried: the real work setup, a call in the
+app, a login refresh through the links on this path, an extension that
+registers its server after the session started.
 
 ## What the session is told about a call (2026-12-12)
 

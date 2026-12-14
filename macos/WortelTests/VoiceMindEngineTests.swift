@@ -284,14 +284,20 @@ final class VoiceMindEngineTests: XCTestCase {
         // Print mode waits for ever on an inherited stdin pipe.
         XCTAssertFalse(plain.contains("-p"))
         XCTAssertFalse(plain.contains("--print"))
-        for flag in ["--no-session", "--offline", "--no-extensions", "--no-skills", "--no-context-files",
+        for flag in ["--no-session", "--offline", "--no-skills", "--no-context-files",
                      "--no-prompt-templates", "--no-themes", "--no-approve"] {
             XCTAssertTrue(plain.contains(flag), flag)
         }
-        // Only Wortel's tools: Pi's own coding tools and the user's MCP servers' are off.
+        // The user's extensions load (2026-12-14): a work setup reaches its
+        // model through one.
+        XCTAssertFalse(plain.contains("--no-extensions"))
+        // Only Wortel's tools: Pi's own coding tools, every extension's and
+        // the user's MCP servers' are hidden.
         XCTAssertEqual(value(after: "--tools", in: plain), "mcp__wortel__*")
-        XCTAssertEqual(plain.indices.filter { plain[$0] == "-e" }.map { plain[$0 + 1] },
-                       ["builtin:mcp", "/tmp/x/wortel-voice.ts"])
+        // Wortel's extension alone on the command line: `-e builtin:mcp`
+        // would load the built-in MCP before it, and its session start
+        // would come first (the settings keep the built-in on).
+        XCTAssertEqual(plain.indices.filter { plain[$0] == "-e" }.map { plain[$0 + 1] }, ["/tmp/x/wortel-voice.ts"])
         XCTAssertFalse(plain.contains("--model"))
         XCTAssertEqual(value(after: "--system-prompt", in: plain), "S")
         XCTAssertEqual(value(after: "--model", in: VoiceMindLaunch.pi(system: "S", agentDir: "a", extensionPath: "e", model: "openai/gpt-6")),
@@ -306,6 +312,27 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertTrue(source.contains("process.env.WORTEL_VOICE_MCP_URL"))
         XCTAssertTrue(source.contains("process.env.WORTEL_VOICE_MCP_TOKEN"))
         XCTAssertTrue(source.contains("exposure: \"direct\""))
+        // The token taken out of the environment once read.
+        XCTAssertTrue(source.contains("delete process.env.WORTEL_VOICE_MCP_TOKEN"))
+        // Other extensions' servers named off in the call's own mcp.json.
+        XCTAssertTrue(source.contains("pi.on(\"session_start\""))
+        XCTAssertTrue(source.contains("enabled: false"))
+        XCTAssertTrue(source.contains("\"mcp.json\""))
+    }
+
+    /// An extension's question is declined at once; a notice wants no answer.
+    func testPiUIAnswer() {
+        for method in ["select", "confirm", "input", "editor"] {
+            let answer = VoiceMindLaunch.piUIAnswer(["type": "extension_ui_request", "id": "u1", "method": method, "title": "Allow?"])
+            XCTAssertEqual(answer?["type"] as? String, "extension_ui_response", method)
+            XCTAssertEqual(answer?["id"] as? String, "u1", method)
+            XCTAssertEqual(answer?["cancelled"] as? Bool, true, method)
+        }
+        for method in ["notify", "setStatus", "setWidget", "setTitle", "set_editor_text"] {
+            XCTAssertNil(VoiceMindLaunch.piUIAnswer(["type": "extension_ui_request", "id": "u2", "method": method]), method)
+        }
+        XCTAssertNil(VoiceMindLaunch.piUIAnswer(["type": "extension_ui_request", "method": "confirm"]))
+        XCTAssertNil(VoiceMindLaunch.piUIAnswer(["type": "agent_start"]))
     }
 
     func testCodexArguments() {
@@ -524,43 +551,62 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertFalse(manager.fileExists(atPath: keychainHome.appendingPathComponent("auth.json").path))
     }
 
-    /// The call's Pi agent folder: the login and models linked, settings
-    /// only of which model and how to reach it, and no MCP servers,
-    /// extensions, skills or instructions of the user's (review of 1d8df1b2).
+    /// The call's Pi agent folder mirrors the user's (the owner,
+    /// 2026-12-14): every entry linked, but their MCP servers and what Pi
+    /// keeps of them, their sessions, and a settings file that is a copy
+    /// without the MCP and session keys.
     func testPiAgentDir() throws {
         let root = try temporaryFolder()
         let user = root.appendingPathComponent("user")
         let manager = FileManager.default
-        try manager.createDirectory(at: user.appendingPathComponent("extensions"), withIntermediateDirectories: true)
-        try manager.createDirectory(at: user.appendingPathComponent("skills"), withIntermediateDirectories: true)
-        for name in ["auth.json", "models.json", "mcp.json", "AGENTS.md", "SYSTEM.md"] {
+        for folder in ["extensions", "npm", "git", "bin", "sessions"] {
+            try manager.createDirectory(at: user.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        for name in ["auth.json", "models.json", "models-store.json", "mcp.json", "mcp-auth.json", "mcp-cache.json",
+                     "mcp-onboarding.json", "mcp.log", "trust.json"] {
             try Data("{}".utf8).write(to: user.appendingPathComponent(name))
         }
         let settings: [String: Any] = [
             "defaultProvider": "anthropic", "defaultModel": "claude-opus-4-8", "defaultThinkingLevel": "high",
-            "packages": ["npm:pi-mcp-adapter"], "extensions": ["/x"], "shellCommandPrefix": "source ~/.env",
-            "httpProxy": "http://proxy:1",
+            "packages": ["https://git.example.com/company/pi-setup", ["source": "../shared/pkg", "skills": []]],
+            "extensions": ["/x", "./extensions/a.ts", "../mine/b.ts", "-builtin:mcp", "!../old"],
+            "shellCommandPrefix": "source ~/.env", "httpProxy": "http://proxy:1",
+            "codemode": ["mode": "only"], "sessionDir": "/s",
         ]
         try JSONSerialization.data(withJSONObject: settings).write(to: user.appendingPathComponent("settings.json"))
         let folder = root.appendingPathComponent("call/pi-agent")
         try VoiceMindLaunch.makePiAgentDir(folder, user: user)
-        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: folder.appendingPathComponent("auth.json").path),
-                       user.appendingPathComponent("auth.json").path)
-        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: folder.appendingPathComponent("models.json").path),
-                       user.appendingPathComponent("models.json").path)
-        XCTAssertEqual(Set(try manager.contentsOfDirectory(atPath: folder.path)), ["auth.json", "models.json", "settings.json"])
+        let linked = ["auth.json", "models.json", "models-store.json", "trust.json", "extensions", "npm", "git", "bin"]
+        for name in linked {
+            XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: folder.appendingPathComponent(name).path),
+                           user.appendingPathComponent(name).path, name)
+        }
+        XCTAssertEqual(Set(try manager.contentsOfDirectory(atPath: folder.path)), Set(linked + ["settings.json"]))
         XCTAssertEqual(try permissions(folder.appendingPathComponent("settings.json")), 0o600)
+        XCTAssertNil(try? manager.destinationOfSymbolicLink(atPath: folder.appendingPathComponent("settings.json").path))
         let data = try Data(contentsOf: folder.appendingPathComponent("settings.json"))
         let kept = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertEqual(Set(kept.keys), ["defaultProvider", "defaultModel", "defaultThinkingLevel", "httpProxy"])
+        XCTAssertEqual(Set(kept.keys), ["defaultProvider", "defaultModel", "defaultThinkingLevel", "packages",
+                                        "extensions", "shellCommandPrefix", "httpProxy"])
         XCTAssertEqual(VoiceMindModels.piDefault(settings: data), "anthropic/claude-opus-4-8")
-        // No Pi folder at all: a folder still, its settings empty, nothing linked.
+        // A path that leaves the agent folder is theirs, made absolute; the
+        // built-in MCP is kept on, as Wortel's tools come through it.
+        XCTAssertEqual(kept["extensions"] as? [String],
+                       ["/x", "./extensions/a.ts", root.appendingPathComponent("mine/b.ts").path,
+                        "!" + root.appendingPathComponent("old").path, "+builtin:mcp"])
+        let packages = try XCTUnwrap(kept["packages"] as? [Any])
+        XCTAssertEqual(packages.first as? String, "https://git.example.com/company/pi-setup")
+        XCTAssertEqual((packages.last as? [String: Any])?["source"] as? String, root.appendingPathComponent("shared/pkg").path)
+        // No Pi folder at all: a folder still, its settings only the
+        // built-in MCP on, nothing linked.
         let bare = root.appendingPathComponent("call2/pi-agent")
         try VoiceMindLaunch.makePiAgentDir(bare, user: root.appendingPathComponent("none"))
         XCTAssertEqual(try manager.contentsOfDirectory(atPath: bare.path), ["settings.json"])
+        let bareSettings = try JSONSerialization.jsonObject(with: Data(contentsOf: bare.appendingPathComponent("settings.json")))
+        XCTAssertEqual((bareSettings as? [String: Any])?["extensions"] as? [String], ["+builtin:mcp"])
         let list = VoiceMindLaunch.piListModels(agentDir: "/a")
         XCTAssertEqual(Array(list.prefix(2)), ["--agent-dir", "/a"])
-        XCTAssertTrue(list.contains("--no-extensions"))
+        XCTAssertFalse(list.contains("--no-extensions"))
         XCTAssertEqual(list.last, "--list-models")
     }
 

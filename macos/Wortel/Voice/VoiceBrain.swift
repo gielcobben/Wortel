@@ -337,7 +337,8 @@ final class VoiceBrain {
         let agentIsThis = agentCommand == engine.command
         // An agent chosen in Settings that isn't the session's uses only
         // its own login and config: the session's environment, its keys and
-        // routing included, is the session agent's own (2026-12-14).
+        // routing included, is the session agent's own (2026-12-14). Pi
+        // then has the login shell's, as in a terminal (`PiMind`).
         let sessionEnvironment = chosen == engine && !agentIsThis ? nil : agentEnvironment
         let system = system(engine, model ?? VoiceMinds.defaultModel(engine, own: own, agent: agentIsThis || engine == .claude ? sessionEnvironment : nil))
         let mind = VoiceMinds.make(engine)

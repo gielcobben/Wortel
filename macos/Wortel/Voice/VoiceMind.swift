@@ -492,8 +492,11 @@ final class CodexMind: VoiceMind {
 /// OpenCode keeps its login there, beside its conversations, and a copy
 /// would have kept a refreshed token from them. So the call's conversation
 /// is written there while the call lasts, and deleted when the call ends
-/// (`stop`), or, if Wortel didn't get to, by the next OpenCode call
-/// (`sweep`). It is held in one folder of Wortel's (`workFolder`), empty,
+/// (`stop`), or, if Wortel didn't get to, at its next launch
+/// (`sweepLeftovers`, when a trace says one may be there) or by the next
+/// OpenCode call (`sweep`), each deleting only what is surely a call's own
+/// (`VoiceMindLaunch.openCodeLeftovers`). It is held in one folder of
+/// Wortel's (`workFolder`), empty,
 /// so all of them are one project in OpenCode, away from the user's own,
 /// rather than one per call. (Archived at its start, it was found not
 /// archived after a turn, 2026-12-14, so it no longer is.)
@@ -516,20 +519,16 @@ final class OpenCodeMind: VoiceMind {
     private var ending = false
 
     /// The sessions of the OpenCode minds running in this run of Wortel,
-    /// which `sweep` leaves alone: a mind kept for a session's next call
-    /// may still be using its own.
-    private static var live: Set<String> = []
+    /// which `sweep` leaves alone (a mind kept for a session's next call
+    /// may still be using its own), each with its database.
+    private static var live: [String: String] = [:]
+    /// Minds between writing their trace and adding their session to
+    /// `live`: no trace is forgotten while one is.
+    private static var starting = 0
 
     var isAlive: Bool { process.isAlive }
 
     func start(_ setup: VoiceMindSetup) async throws {
-        process.onObject = { [weak self] object in self?.announce(object) }
-        process.onExit = { [weak self] status in
-            guard let self else { return }
-            announced?.resume(throwing: VoiceCallError("OpenCode stopped."))
-            announced = nil
-            onExit?(status)
-        }
         let agent = setup.agentIsThis ? setup.agent : nil
         let home = FileManager.default.homeDirectoryForCurrentUser
         guard let database = VoiceMindEnvironment.userOpenCodeDatabase(own: setup.own, agent: agent, home: home) else {
@@ -541,7 +540,7 @@ final class OpenCodeMind: VoiceMind {
         let prompt = folder.appendingPathComponent(VoiceMindLaunch.openCodePromptName)
         try VoiceMindLaunch.writePrivate(Data(setup.system.utf8), to: prompt)
         let config = folder.appendingPathComponent(VoiceMindLaunch.openCodeConfigName)
-        let routing = Self.routing(own: setup.own, agent: agent)
+        let routing = Self.routing(own: setup.own)
         try VoiceMindLaunch.writePrivate(VoiceMindLaunch.openCodeConfig(promptFile: prompt.path, url: setup.url,
                                                                        work: work.path, routing: routing), to: config)
         password = Self.newPassword()
@@ -549,18 +548,13 @@ final class OpenCodeMind: VoiceMind {
                                                         config: config.path, password: password,
                                                         folder: setup.executable.deletingLastPathComponent().path,
                                                         token: setup.token)
-        try process.run(setup.executable, arguments: VoiceMindLaunch.openCodeArguments, environment: environment, in: work)
-        let base = try await withCheckedThrowingContinuation { continuation in
-            announced = continuation
-            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
-                MainActor.assumeIsolated {
-                    self?.announced?.resume(throwing: VoiceCallError("OpenCode didn\u{2019}t start in time."))
-                    self?.announced = nil
-                }
-            }
-        }
-        self.base = base
+        try await launch(setup.executable, environment: environment, in: work)
         try await listen()
+        // The trace is written before the conversation is made, so a quit
+        // or a crash from here on is swept at the next launch.
+        Self.starting += 1
+        defer { Self.starting -= 1 }
+        Self.remember(VoiceMindLaunch.OpenCodeTrace(database: database.path, executable: setup.executable.path))
         await sweep(work: work.path)
         try await waitForAgent()
         var body: [String: Any] = ["agent": VoiceMindLaunch.openCodeAgent, "title": VoiceMindLaunch.openCodeTitle]
@@ -571,7 +565,7 @@ final class OpenCodeMind: VoiceMind {
         guard let info = created["data"] as? [String: Any], let id = info["id"] as? String else {
             throw VoiceCallError("OpenCode didn\u{2019}t start the call\u{2019}s conversation.")
         }
-        Self.live.insert(id)
+        Self.live[id] = database.path
         session = id
         parser.session = id
         guard info["agent"] as? String == VoiceMindLaunch.openCodeAgent else {
@@ -599,11 +593,13 @@ final class OpenCodeMind: VoiceMind {
         guard let id = session else { return process.end() }
         session = nil
         parser.session = nil
-        Self.live.remove(id)
+        let database = Self.live.removeValue(forKey: id)
         let process = self.process
         Task { @MainActor in
-            _ = try? await self.call("DELETE", "/api/session/\(id)", nil, timeout: 2)
+            let deleted = (try? await self.call("DELETE", "/api/session/\(id)", nil, timeout: 2)) != nil
             process.end()
+            // Not deleted, the trace stays for the next launch's sweep.
+            if deleted, let database { Self.forgetIfIdle(database) }
         }
     }
 
@@ -658,6 +654,28 @@ final class OpenCodeMind: VoiceMind {
 
     // MARK: The server
 
+    /// `opencode serve` started in `work`, and where it listens once it
+    /// says (`base`).
+    private func launch(_ executable: URL, environment: [String: String], in work: URL) async throws {
+        process.onObject = { [weak self] object in self?.announce(object) }
+        process.onExit = { [weak self] status in
+            guard let self else { return }
+            announced?.resume(throwing: VoiceCallError("OpenCode stopped."))
+            announced = nil
+            onExit?(status)
+        }
+        try process.run(executable, arguments: VoiceMindLaunch.openCodeArguments, environment: environment, in: work)
+        base = try await withCheckedThrowingContinuation { continuation in
+            announced = continuation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.announced?.resume(throwing: VoiceCallError("OpenCode didn\u{2019}t start in time."))
+                    self?.announced = nil
+                }
+            }
+        }
+    }
+
     /// The server's one line on stdout: where it listens.
     private func announce(_ object: [String: Any]) {
         guard let text = object["url"] as? String, let url = URL(string: text),
@@ -701,16 +719,113 @@ final class OpenCodeMind: VoiceMind {
     }
 
     /// Conversations a call left in the user's database (Wortel quit or
-    /// crashed before `stop` deleted it), deleted: every one in the call's
-    /// folder but those of a mind still running here.
-    private func sweep(work: String) async {
+    /// crashed before `stop` deleted it), deleted: only those that are
+    /// surely a call's own and no mind's still running here
+    /// (`VoiceMindLaunch.openCodeLeftovers`). Whether nothing of a call's
+    /// is left: the list was read, every one found was deleted, and none
+    /// was too new to be.
+    @discardableResult
+    private func sweep(work: String) async -> Bool {
         var components = URLComponents()
         components.queryItems = [URLQueryItem(name: "directory", value: work), URLQueryItem(name: "limit", value: "100")]
         guard let query = components.percentEncodedQuery,
-              let list = try? object(await call("GET", "/api/session?" + query, nil))["data"] as? [[String: Any]] else { return }
-        for case let id as String in list.map({ $0["id"] }) where !Self.live.contains(id) && OpenCodeStore.isConversation(id) {
-            _ = try? await call("DELETE", "/api/session/\(id)", nil)
-            VoiceAudio.log.notice("mind: deleted a conversation an OpenCode call left behind")
+              let list = try? object(await call("GET", "/api/session?" + query, nil))["data"] as? [[String: Any]] else { return false }
+        let found = VoiceMindLaunch.openCodeLeftovers(list, work: work, live: Set(Self.live.keys), now: Date())
+        var clean = found.waiting == 0
+        for id in found.delete {
+            if (try? await call("DELETE", "/api/session/\(id)", nil)) != nil {
+                VoiceAudio.log.notice("mind: deleted a conversation an OpenCode call left behind")
+            } else {
+                clean = false
+            }
+        }
+        return clean
+    }
+
+    // MARK: Leftovers at launch
+
+    /// A conversation Wortel quit or crashed before deleting, swept at its
+    /// next launch rather than at the next OpenCode call, which may be
+    /// never: for each trace (`VoiceMindLaunch.OpenCodeTrace`), a server of
+    /// its own on that database with the OpenCode that wrote it, the same
+    /// strict sweep, and the trace forgotten once nothing is left. Without
+    /// a trace nothing runs, so a Mac that never called with OpenCode, or
+    /// whose calls ended well, pays one missing file. Run off the launch
+    /// path (`AppDelegate`): every wait here is a process's or a request's.
+    /// The project OpenCode keeps for the call's folder stays: 2.4.3's API
+    /// deletes conversations, not projects, and the row holds only the
+    /// folder's path.
+    static func sweepLeftovers() async {
+        for trace in traces() {
+            guard FileManager.default.fileExists(atPath: trace.database) else {
+                // No database, no conversation in it.
+                forgetIfIdle(trace.database)
+                continue
+            }
+            guard let executable = await VoiceMinds.runnable(.opencode, at: URL(fileURLWithPath: trace.executable)) else {
+                VoiceAudio.log.notice("mind: an OpenCode call's leftover waits: its OpenCode can't run now")
+                continue
+            }
+            if await OpenCodeMind().sweepAlone(executable: executable, database: URL(fileURLWithPath: trace.database)) {
+                forgetIfIdle(trace.database)
+            }
+        }
+    }
+
+    /// `sweep` on a server started for it alone: the call's folder, a home
+    /// made as a call's is, the user's database, no tool server and no
+    /// model asked anything.
+    private func sweepAlone(executable: URL, database: URL) async -> Bool {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-home-\(UUID().uuidString)")
+        defer {
+            ending = true
+            process.end()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { try? FileManager.default.removeItem(at: folder) }
+        }
+        do {
+            let work = try Self.workFolder()
+            try Self.makeHome(folder)
+            let config = folder.appendingPathComponent(VoiceMindLaunch.openCodeConfigName)
+            try VoiceMindLaunch.writePrivate(Data(#"{"share":"disabled"}"#.utf8), to: config)
+            password = Self.newPassword()
+            let environment = VoiceMindEnvironment.openCode(own: ProcessInfo.processInfo.environment, agent: nil, home: folder.path,
+                                                            database: database.path, config: config.path, password: password,
+                                                            folder: executable.deletingLastPathComponent().path, token: "")
+            try await launch(executable, environment: environment, in: work)
+            return await sweep(work: work.path)
+        } catch {
+            VoiceAudio.log.notice("mind: an OpenCode call's leftover couldn't be swept: \(error.localizedDescription, privacy: .private)")
+            return false
+        }
+    }
+
+    private static var tracesFile: URL { DataDirectory.file("voice-opencode-leftovers.json") }
+
+    private static func traces() -> [VoiceMindLaunch.OpenCodeTrace] {
+        VoiceMindLaunch.openCodeTraces(in: try? Data(contentsOf: tracesFile))
+    }
+
+    private static func remember(_ trace: VoiceMindLaunch.OpenCodeTrace) {
+        save(VoiceMindLaunch.openCodeTraces(traces(), adding: trace))
+    }
+
+    /// `database`'s trace gone, unless a mind here is still writing to it
+    /// or about to.
+    private static func forgetIfIdle(_ database: String) {
+        guard starting == 0, !live.values.contains(database) else { return }
+        save(traces().filter { $0.database != database })
+    }
+
+    private static func save(_ traces: [VoiceMindLaunch.OpenCodeTrace]) {
+        guard !traces.isEmpty else {
+            try? FileManager.default.removeItem(at: tracesFile)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(traces) else { return }
+        do {
+            try VoiceMindLaunch.writePrivate(data, to: tracesFile)
+        } catch {
+            VoiceAudio.log.error("mind: OpenCode's trace couldn't be written: \(error.localizedDescription, privacy: .private)")
         }
     }
 
@@ -790,8 +905,8 @@ final class OpenCodeMind: VoiceMind {
     }
 
     /// The user's routing, from their own config files.
-    static func routing(own: [String: String], agent: [String: String]?) -> [String: Any] {
-        let files = VoiceMindEnvironment.userOpenCodeConfigs(own: own, agent: agent, home: FileManager.default.homeDirectoryForCurrentUser)
+    static func routing(own: [String: String]) -> [String: Any] {
+        let files = VoiceMindEnvironment.userOpenCodeConfigs(own: own, home: FileManager.default.homeDirectoryForCurrentUser)
         return VoiceMindLaunch.openCodeRouting(configs: files.compactMap(VoiceMindEnvironment.readSettings))
     }
 
@@ -820,7 +935,7 @@ final class OpenCodeMind: VoiceMind {
                                                                        home: FileManager.default.homeDirectoryForCurrentUser),
               let work = try? workFolder(), (try? makeHome(folder)) != nil else { return nil }
         let config = folder.appendingPathComponent(VoiceMindLaunch.openCodeConfigName)
-        let routing = (try? JSONSerialization.data(withJSONObject: routing(own: own, agent: agent))) ?? Data("{}".utf8)
+        let routing = (try? JSONSerialization.data(withJSONObject: routing(own: own))) ?? Data("{}".utf8)
         guard (try? VoiceMindLaunch.writePrivate(routing, to: config)) != nil else { return nil }
         let environment = VoiceMindEnvironment.openCode(own: own, agent: agent, home: folder.path, database: database.path,
                                                         config: config.path, password: newPassword(),
@@ -1106,7 +1221,7 @@ enum VoiceMinds {
                 .map { String(decoding: $0, as: UTF8.self) } ?? ""
             return VoiceMindLaunch.codexRouting(userConfig: config).model
         case .opencode:
-            return OpenCodeMind.routing(own: own, agent: agent)["model"] as? String
+            return OpenCodeMind.routing(own: own)["model"] as? String
         }
     }
 

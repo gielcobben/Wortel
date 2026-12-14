@@ -5967,6 +5967,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   every turn; and its login lives in its database beside the
   conversations, so the call uses the user's database where it is (a copy
   would have kept a refreshed token from them), which means the call's
-  conversation is written there and deleted when the call ends, or by the
-  next call after a crash. The privacy page says so.
+  conversation is written there and deleted when the call ends, or after
+  a crash at Wortel's next launch (only when a trace says one may be left)
+  or the next call. A sweep deletes only a conversation that is surely a
+  call's (the call's folder exactly, its title, no parent, 30 s old):
+  never one listed because the server filtered loosely (review of
+  8a348ba9). The privacy page says so.
   `macos/docs/voice-call.md`, "The mind runs on the session's agent".

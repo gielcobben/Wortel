@@ -3196,6 +3196,26 @@ final class VoiceCall {
     private static let openCodeTail = 200
     private static let openCodeWhole = 4000
 
+    /// The database the session's OpenCode keeps its conversations in, as
+    /// the call's mind finds it (`VoiceMindEnvironment.userOpenCodeDatabase`):
+    /// the session's own `OPENCODE_DB` or `XDG_DATA_HOME` before Wortel's,
+    /// so what the call reads and where an OpenCode mind thinks agree
+    /// (review of 8a348ba9). Asked of the kernel once per run of the agent.
+    /// Nil for a database in memory.
+    private func openCodeDatabase(of session: Session) -> URL? {
+        let pid = Self.agentProcess?(session)
+        if let known = openCodeDatabaseFound, known.pid == pid { return known.database }
+        let agent = pid.flatMap(ProcessTable.environment(of:))
+        let database = VoiceMindEnvironment.userOpenCodeDatabase(own: ProcessInfo.processInfo.environment, agent: agent,
+                                                                 home: FileManager.default.homeDirectoryForCurrentUser)
+        // Kept only when the kernel answered, so a run read too early is
+        // asked again.
+        if pid == nil || agent != nil { openCodeDatabaseFound = (pid, database) }
+        return database
+    }
+
+    private var openCodeDatabaseFound: (pid: pid_t?, database: URL?)?
+
     /// `read_agent_session`: the whole conversation in this session's
     /// Claude Code, Codex, Pi (up to its last 32 MB) or OpenCode (its last
     /// `openCodeWhole` messages), searched or its latest messages.
@@ -3209,10 +3229,12 @@ final class VoiceCall {
         }
         let now = Date()
         if agent == "opencode" {
-            guard let id = session.liveConversationID else { return "\(VoiceText.capitalised(name))'s conversation couldn't be found." }
+            guard let id = session.liveConversationID, let database = openCodeDatabase(of: session) else {
+                return "\(VoiceText.capitalised(name))'s conversation couldn't be found."
+            }
             let limit = Self.openCodeWhole
             return await Task.detached(priority: .userInitiated) {
-                guard let data = OpenCodeStore.conversation(id, limit: limit) else {
+                guard let data = OpenCodeStore.conversation(id, limit: limit, database: database) else {
                     return "\(VoiceText.capitalised(name))'s conversation couldn't be read."
                 }
                 return VoiceText.readSession(VoiceText.openCodeMessages(data), query: query, last: last, now: now, agent: name)
@@ -3239,10 +3261,11 @@ final class VoiceCall {
     private func conversationTail() async -> (String, Data)? {
         guard let session, let agent = session.runningAgent else { return nil }
         if agent == "opencode" {
-            guard session.sleep.agent == nil, let id = session.liveConversationID else { return nil }
+            guard session.sleep.agent == nil, let id = session.liveConversationID,
+                  let database = openCodeDatabase(of: session) else { return nil }
             let limit = Self.openCodeTail
             return await Task.detached(priority: .userInitiated) {
-                OpenCodeStore.conversation(id, limit: limit).map { (agent, $0) }
+                OpenCodeStore.conversation(id, limit: limit, database: database).map { (agent, $0) }
             }.value
         }
         guard let url = await conversationFile() else { return nil }

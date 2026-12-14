@@ -196,7 +196,7 @@ None of your MCP servers, extensions, plugins, hooks,
 skills or projects are loaded for the call. OpenCode keeps its login in its
 own database, so a call that thinks with OpenCode writes its conversation
 there while it lasts and deletes it when it ends (or, if Wortel quit first,
-at the next such call). Wortel sends
+when Wortel next opens). Wortel sends
 none of it itself and reports nothing about calls. Optional speech models
 download from Hugging Face only when you click Download, with no account of
 yours attached. The first call in a language may have macOS download Apple's

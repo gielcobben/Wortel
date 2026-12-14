@@ -3351,11 +3351,21 @@ user's own agent, and every engine works the same way
   `provider`, `enabled_providers` and `disabled_providers`
   (`openCodeRouting`, comments and trailing commas read); never a file a
   session's `OPENCODE_CONFIG` names, which a project's `.envrc` can, and a
-  provider there can name a package OpenCode installs. Its config, data,
-  state and cache folders are the call's own (`XDG_*`), so none of the
-  user's MCP servers, plugins, agents or commands load, and
+  provider there can name a package OpenCode installs. Where those config
+  files are is Wortel's own `XDG_CONFIG_HOME` or `~/.config`, never the
+  session's, which a project can set (review of 8a348ba9). Its config,
+  data, state and cache folders are the call's own (`XDG_*`), so none of
+  the user's MCP servers, plugins, agents or commands load, and
   `OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_DISABLE_CLAUDE_CODE`
-  keep out the folder's and Claude Code's files. **The permission:**
+  keep out the folder's and Claude Code's files. Its home as OpenCode
+  sees it (`OPENCODE_TEST_HOME`) is the call's too: 2.4.3 loads
+  `~/.agents` (skills) whatever the `XDG_*` say, and `~/.claude`, and
+  keeps its Plan agent's files in `~/.opencode/plan`, all through that one
+  value (read from its code). It loads no config from `~/.opencode`, as
+  1.x did: an agent put in a home's `.opencode/agent` was not in
+  `opencode debug agents`, with that home or the real one (measured
+  2026-12-14). `HOME` stays the user's, so a provider's own files
+  (`~/.aws`) are found as the session's OpenCode finds them. **The permission:**
   everything denied but `wortel_*`, and OpenCode's `read` in the call's
   empty folder only. All of its own tools denied was the plan: then
   OpenCode's hosted free models refused every turn ("Free usage limit
@@ -3368,11 +3378,35 @@ user's own agent, and every engine works the same way
   where it is (`OPENCODE_DB`), never a copy: a refreshed token is written
   to their own row by OpenCode itself. What that costs: the call's
   conversation is written there for the call's length, so it is deleted
-  through OpenCode's API when the call ends, and one a crash left is
-  deleted by the next OpenCode call (`sweep`, not one a kept mind still
-  uses). They are held in one folder (`wortel-voice-opencode-<bundle>` in
-  the temporary folder), so they are one project in OpenCode, apart from
-  the user's, and ⌘Y leaves its prompts out. OpenCode keeps a project for
+  through OpenCode's API when the call ends. One Wortel quit or crashed
+  before deleting is deleted at its next launch: a trace
+  (`voice-opencode-leftovers.json` in the data folder: the database and
+  the OpenCode, never a word) is written before the conversation is made
+  and removed once it is gone, and a launch with a trace starts a server
+  of its own on that database five seconds in and sweeps
+  (`OpenCodeMind.sweepLeftovers`); a launch without one runs nothing. Each
+  OpenCode call's start sweeps too. **A sweep deletes only what is surely
+  a call's:** a conversation whose folder is the call's folder exactly,
+  whose title is the call's ("Wortel voice call"), with no parent, no
+  mind's still running here, and made at least 30 s ago, so a call
+  starting at the same moment isn't swept by another
+  (`VoiceMindLaunch.openCodeLeftovers`). The first version deleted every
+  conversation the list returned for the folder, trusting OpenCode to
+  filter by it, and 1.x had kept every folder outside a repository in one
+  project (review of 8a348ba9). Checked on 2.4.3 on 2026-12-14: a
+  conversation titled as a call's in another folder, one in the call's
+  folder with another title, and a child of it with the call's title all
+  survived a launch sweep and a call's, while the crash leftovers went.
+  The project OpenCode keeps for the call's folder stays: 2.4.3's API
+  deletes conversations, not projects (`/api/project` only lists and
+  renames), and Wortel never writes to OpenCode's database itself. It is
+  one row per Wortel (the folder is named for the bundle), holding the
+  folder's path and nothing of a call. They are held in one folder
+  (`wortel-voice-opencode-<bundle>` in the temporary folder), so they are
+  one project in OpenCode, apart from the user's, and ⌘Y leaves its
+  prompts out. The call reads a session's OpenCode conversation from the
+  database the session's OpenCode uses (its `OPENCODE_DB` or
+  `XDG_DATA_HOME`, as the mind finds it), not Wortel's default. OpenCode keeps a project for
   every folder it is run in, `auth list` too, so the model list and the
   sign-in check run there as well. Archiving the conversation at its start
   was tried and found undone after a turn. Not offered without a login:

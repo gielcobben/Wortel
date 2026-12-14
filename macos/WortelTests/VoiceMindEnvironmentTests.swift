@@ -291,6 +291,10 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertEqual(env["XDG_DATA_HOME"], "/tmp/call/opencode/data")
         XCTAssertEqual(env["XDG_STATE_HOME"], "/tmp/call/opencode/state")
         XCTAssertEqual(env["XDG_CACHE_HOME"], "/tmp/call/opencode/cache")
+        // OpenCode's own idea of home (`~/.agents`, `~/.claude`) is the
+        // call's; the process's `HOME` stays the user's.
+        XCTAssertEqual(env["OPENCODE_TEST_HOME"], "/tmp/call/opencode")
+        XCTAssertEqual(env["HOME"], "/h")
         XCTAssertEqual(env["OPENCODE_DB"], "/h/.local/share/opencode/opencode.db")
         XCTAssertEqual(env["OPENCODE_CONFIG"], "/tmp/call/opencode/opencode.json")
         XCTAssertEqual(env["OPENCODE_DISABLE_PROJECT_CONFIG"], "1")
@@ -322,9 +326,13 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertEqual(VoiceMindEnvironment.userOpenCodeDatabase(own: [:], agent: ["OPENCODE_DB": "beta.db"], home: home)?.path,
                        "/h/.local/share/opencode/beta.db")
         XCTAssertNil(VoiceMindEnvironment.userOpenCodeDatabase(own: ["OPENCODE_DB": ":memory:"], agent: nil, home: home))
-        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeConfigs(own: [:], agent: nil, home: home).map(\.path),
+        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeConfigs(own: [:], home: home).map(\.path),
                        ["/h/.config/opencode/config.json", "/h/.config/opencode/opencode.json", "/h/.config/opencode/opencode.jsonc"])
-        // Never a file a session's environment names, which a project can.
-        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeConfigs(own: [:], agent: ["OPENCODE_CONFIG": "/p/x.json"], home: home).count, 3)
+        // Wortel's own XDG_CONFIG_HOME is the user's. A session's is never
+        // asked (the function takes none): its `OPENCODE_CONFIG` or
+        // `XDG_CONFIG_HOME` can be a project's `.envrc`, and a provider
+        // there can name a package OpenCode runs (review of 8a348ba9).
+        XCTAssertEqual(VoiceMindEnvironment.userOpenCodeConfigs(own: ["XDG_CONFIG_HOME": "/c"], home: home).first?.path,
+                       "/c/opencode/config.json")
     }
 }

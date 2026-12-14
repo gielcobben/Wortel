@@ -124,6 +124,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             VoiceRecorder.queue.asyncAfter(deadline: .now() + 5, qos: .utility) {
                 VoiceRecorder.sweep()
             }
+            // An OpenCode call's conversation, in the user's own OpenCode
+            // database, that Wortel quit or crashed before deleting: only
+            // when a call left a trace of one (`OpenCodeMind.sweepLeftovers`).
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                await OpenCodeMind.sweepLeftovers()
+            }
         }
 
         // Claude Code's Stop hook, for the voice call: the plugin is written

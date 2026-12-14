@@ -322,6 +322,15 @@ enum VoiceMindEnvironment {
     /// (OpenCode reads `CLAUDE.md` and Claude Code's skills unless told
     /// not to), no update check or file watcher, the server's password, the
     /// tool server's token, and OpenCode's folder first on `PATH`.
+    ///
+    /// Its home, as OpenCode itself sees it (`OPENCODE_TEST_HOME`, which
+    /// 2.4.3 reads in place of the user's home and for nothing else), is the
+    /// call's too: OpenCode loads `~/.agents` (skills) whatever the `XDG_*`
+    /// say, and `~/.claude` unless told not to, and keeps its Plan agent's
+    /// files in `~/.opencode/plan`. 2.4.3 loads no config from `~/.opencode`
+    /// (1.x did): an agent put there was not in its list, measured
+    /// 2026-12-14. `HOME` stays the user's, so a provider's own files
+    /// (`~/.aws`) are found as they are by the session's OpenCode.
     static func openCode(own: [String: String], agent: [String: String]?, home: String, database: String,
                          config: String?, password: String, folder: String, token: String) -> [String: String] {
         var environment = base(own: own)
@@ -332,6 +341,7 @@ enum VoiceMindEnvironment {
         environment["XDG_DATA_HOME"] = home + "/data"
         environment["XDG_STATE_HOME"] = home + "/state"
         environment["XDG_CACHE_HOME"] = home + "/cache"
+        environment["OPENCODE_TEST_HOME"] = home
         environment["OPENCODE_DB"] = database
         if let config { environment["OPENCODE_CONFIG"] = config }
         for name in ["OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_AUTOUPDATE",
@@ -362,12 +372,13 @@ enum VoiceMindEnvironment {
 
     /// The user's own OpenCode config files, weakest first: `config.json`,
     /// `opencode.json` and `opencode.jsonc` of their config folder
-    /// (`XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`). Not a file
-    /// `OPENCODE_CONFIG` names: in a session's environment that can be a
-    /// project's (a `.envrc`), and a provider in it can name a package
-    /// OpenCode installs and runs.
-    static func userOpenCodeConfigs(own: [String: String], agent: [String: String]?, home: URL) -> [URL] {
-        let set = (agent?["XDG_CONFIG_HOME"] ?? own["XDG_CONFIG_HOME"]).flatMap { $0.isEmpty ? nil : $0 }
+    /// (`XDG_CONFIG_HOME/opencode` as Wortel itself was started with it,
+    /// else `~/.config/opencode`). Nothing of a session's environment,
+    /// neither a file `OPENCODE_CONFIG` names nor its `XDG_CONFIG_HOME`:
+    /// either can be a project's (a `.envrc`), and a provider in that file
+    /// can name a package OpenCode installs and runs (review of 8a348ba9).
+    static func userOpenCodeConfigs(own: [String: String], home: URL) -> [URL] {
+        let set = own["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 }
         let folder = userOpenCodeFolder(set, home: home, fallback: ".config")
         return ["config.json", "opencode.json", "opencode.jsonc"].map { folder.appendingPathComponent($0) }
     }

@@ -740,6 +740,86 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertTrue(String(decoding: data, as: UTF8.self).contains("{file:/call/opencode/system.md}"))
     }
 
+    /// OpenCode takes the last rule that matches, in the file's order, so
+    /// "deny everything" must come first in each permission, or it would
+    /// undo `read` in the folder and Wortel's tools. Read from the file's
+    /// text, not the parsed object, whose order is lost.
+    func testOpenCodePermissionOrder() throws {
+        let data = VoiceMindLaunch.openCodeConfig(promptFile: "/call/opencode/system.md", url: "http://127.0.0.1:5000/mcp",
+                                                  work: "/private/var/folders/x/T/wortel-voice-opencode-a", routing: [:])
+        let text = String(decoding: data, as: UTF8.self)
+        let permissions = text.components(separatedBy: #""permission":{"#).dropFirst()
+        XCTAssertEqual(permissions.count, 2, "the config's and the agent's")
+        for permission in permissions {
+            XCTAssertTrue(permission.hasPrefix(#""*":"deny","#), String(permission.prefix(80)))
+            XCTAssertTrue(permission.contains(#""wortel_*":"allow""#))
+            let read = try XCTUnwrap(permission.range(of: #""read":{"#))
+            XCTAssertTrue(permission[read.upperBound...].hasPrefix(#""*":"deny","/private/var/folders/x/T/wortel-voice-opencode-a/*":"allow"}"#))
+        }
+    }
+
+    /// What a sweep deletes from OpenCode's list: only the call's own
+    /// conversation, in the call's folder exactly, with the call's title,
+    /// no parent, not live, and old enough; never one of the user's, even
+    /// when the server hands back conversations from other folders
+    /// (review of 8a348ba9).
+    func testOpenCodeLeftoversAreOnlyTheCallsOwn() {
+        let work = "/private/var/folders/x/T/wortel-voice-opencode-a"
+        let now = Date(timeIntervalSince1970: 2_000_000)
+        let old = (now.timeIntervalSince1970 - 120) * 1000
+        func item(_ id: String, directory: String? = work, title: String? = VoiceMindLaunch.openCodeTitle,
+                  parent: Any? = nil, created: Double? = old, flat: Bool = false) -> [String: Any] {
+            var item: [String: Any] = ["id": id]
+            if let directory { item[flat ? "directory" : "location"] = flat ? directory : ["directory": directory] }
+            if let title { item["title"] = title }
+            if let parent { item["parentID"] = parent }
+            if let created { item["time"] = ["created": created, "updated": created] }
+            return item
+        }
+        let list: [[String: Any]] = [
+            item("ses_d89f25777ffeUpApcrsMi1gDIQ"),                                        // the call's: deleted
+            item("ses_d89f25777ffeUpApcrsMi1gDIR", directory: work + "/", parent: NSNull()), // the same folder, null parent: deleted
+            item("ses_d89f25777ffeUpApcrsMi1gDIS", flat: true),                             // 1.x's shape: deleted
+            item("ses_aaaaaaaaaaaaaaaaaaaaaaaaaa", directory: "/Users/me/project"),        // the user's, same title
+            item("ses_bbbbbbbbbbbbbbbbbbbbbbbbbb", title: "Fix the login"),                // another title in the folder
+            item("ses_cccccccccccccccccccccccccc", title: nil),                            // no title
+            item("ses_dddddddddddddddddddddddddd", directory: nil),                        // no folder
+            item("ses_eeeeeeeeeeeeeeeeeeeeeeeeee", directory: work + "-other"),            // a folder that only starts the same
+            item("ses_ffffffffffffffffffffffffff", directory: "/private/var/folders/x/T"), // the folder above
+            item("ses_gggggggggggggggggggggggggg", directory: "relative/path"),
+            item("ses_hhhhhhhhhhhhhhhhhhhhhhhhhh", parent: "ses_d89f25777ffeUpApcrsMi1gDIQ"), // a subagent's
+            item("ses_iiiiiiiiiiiiiiiiiiiiiiiiii", created: nil),                          // no time
+            item("ses_jjjjjjjjjjjjjjjjjjjjjjjjjj", created: (now.timeIntervalSince1970 - 5) * 1000), // a call starting now
+            item("ses_kkkkkkkkkkkkkkkkkkkkkkkkkk"),                                        // live
+            item("not-a-conversation"),
+            ["title": VoiceMindLaunch.openCodeTitle],
+        ]
+        let found = VoiceMindLaunch.openCodeLeftovers(list, work: work, live: ["ses_kkkkkkkkkkkkkkkkkkkkkkkkkk"], now: now)
+        XCTAssertEqual(found.delete, ["ses_d89f25777ffeUpApcrsMi1gDIQ", "ses_d89f25777ffeUpApcrsMi1gDIR",
+                                      "ses_d89f25777ffeUpApcrsMi1gDIS"])
+        XCTAssertEqual(found.waiting, 1)
+        // A folder named with `..` or `.` is the same folder.
+        let dotted = VoiceMindLaunch.openCodeLeftovers([item("ses_d89f25777ffeUpApcrsMi1gDIQ", directory: work + "/./x/..")],
+                                                       work: work, live: [], now: now)
+        XCTAssertEqual(dotted.delete, ["ses_d89f25777ffeUpApcrsMi1gDIQ"])
+        XCTAssertTrue(VoiceMindLaunch.openCodeLeftovers([], work: work, live: [], now: now).delete.isEmpty)
+    }
+
+    /// The trace of where a call's conversation may be: one per database,
+    /// the newest OpenCode kept, and nothing read from a file that isn't
+    /// one.
+    func testOpenCodeTraces() throws {
+        let a = VoiceMindLaunch.OpenCodeTrace(database: "/h/a.db", executable: "/bin/opencode")
+        let b = VoiceMindLaunch.OpenCodeTrace(database: "/h/b.db", executable: "/bin/opencode")
+        let a2 = VoiceMindLaunch.OpenCodeTrace(database: "/h/a.db", executable: "/opt/opencode")
+        let traces = VoiceMindLaunch.openCodeTraces(VoiceMindLaunch.openCodeTraces([a], adding: b), adding: a2)
+        XCTAssertEqual(traces, [b, a2])
+        let data = try JSONEncoder().encode(traces)
+        XCTAssertEqual(VoiceMindLaunch.openCodeTraces(in: data), traces)
+        XCTAssertEqual(VoiceMindLaunch.openCodeTraces(in: nil), [])
+        XCTAssertEqual(VoiceMindLaunch.openCodeTraces(in: Data("{".utf8)), [])
+    }
+
     /// Of the user's own config files, only which model and how it is
     /// reached; their comments and trailing commas read.
     func testOpenCodeRoutingTakesOnlyRouting() {

@@ -629,6 +629,11 @@ enum VoiceMindLaunch {
     /// in it was answered (measured 2026-12-14, 2.4.3), so it stays, as
     /// Codex's `apply_patch` stays, held by its read-only sandbox. A read
     /// outside the folder is refused as `external_directory`.
+    ///
+    /// OpenCode takes the last rule that matches, in the order the file
+    /// gives them, so `"*"` must come first in each: `.sortedKeys` puts it
+    /// there (`*` sorts before every letter and before `/`), and a test
+    /// reads the written file's order (`testOpenCodePermissionOrder`).
     static func openCodePermission(work: String) -> [String: Any] {
         ["*": "deny", "read": ["*": "deny", "\(work)/*": "allow"], "\(serverName)_*": "allow"]
     }
@@ -732,6 +737,61 @@ enum VoiceMindLaunch {
         guard let start = output.firstIndex(of: "["),
               let list = try? JSONSerialization.jsonObject(with: Data(output[start...].utf8)) as? [Any] else { return false }
         return !list.isEmpty
+    }
+
+    /// The conversations in OpenCode's list (`GET /api/session`) a sweep
+    /// deletes: only one that is surely a call's own. Its folder is the
+    /// call's folder exactly (`work`, both standardized), its title the
+    /// call's (`openCodeTitle`), it has no parent, it is no mind's still
+    /// running here (`live`), and it was made at least
+    /// `openCodeSweepMinimumAge` ago, so a call starting at the same moment
+    /// hasn't yet added its own to `live`. Anything else, or anything
+    /// missing one of those, is never touched: the list comes from a server
+    /// that may not filter by folder as asked (1.x kept every folder outside
+    /// a repository in one "global" project), and it holds the user's own
+    /// conversations (review of 8a348ba9). `waiting` counts the call's own
+    /// that were too new, so a sweep that met one doesn't say it is done.
+    static func openCodeLeftovers(_ list: [[String: Any]], work: String, live: Set<String>,
+                                  now: Date) -> (delete: [String], waiting: Int) {
+        let work = URL(fileURLWithPath: work).standardizedFileURL.path
+        var delete: [String] = []
+        var waiting = 0
+        for item in list {
+            guard let id = item["id"] as? String, OpenCodeStore.isConversation(id), !live.contains(id),
+                  let directory = ((item["location"] as? [String: Any])?["directory"] ?? item["directory"]) as? String,
+                  directory.hasPrefix("/"), URL(fileURLWithPath: directory).standardizedFileURL.path == work,
+                  item["title"] as? String == openCodeTitle,
+                  item["parentID"] == nil || item["parentID"] is NSNull,
+                  let created = ((item["time"] as? [String: Any])?["created"] as? NSNumber)?.doubleValue else { continue }
+            if now.timeIntervalSince1970 * 1000 - created >= openCodeSweepMinimumAge * 1000 {
+                delete.append(id)
+            } else {
+                waiting += 1
+            }
+        }
+        return (delete, waiting)
+    }
+
+    static let openCodeSweepMinimumAge: TimeInterval = 30
+
+    /// Where an OpenCode call's conversation may still be: the database it
+    /// was written to and the OpenCode that wrote it. Kept in the data
+    /// folder from before the conversation is made until it is deleted, so
+    /// Wortel's next launch sweeps one a crash or a quit left
+    /// (`OpenCodeMind.sweepLeftovers`), and a launch with none runs nothing.
+    struct OpenCodeTrace: Codable, Equatable {
+        var database: String
+        var executable: String
+    }
+
+    /// `traces` with `trace` in it, one per database (the newest OpenCode).
+    static func openCodeTraces(_ traces: [OpenCodeTrace], adding trace: OpenCodeTrace) -> [OpenCodeTrace] {
+        traces.filter { $0.database != trace.database } + [trace]
+    }
+
+    /// The traces in `data`: none when there is no file or it can't be read.
+    static func openCodeTraces(in data: Data?) -> [OpenCodeTrace] {
+        data.flatMap { try? JSONDecoder().decode([OpenCodeTrace].self, from: $0) } ?? []
     }
 
     // MARK: Files

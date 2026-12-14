@@ -62,15 +62,10 @@ InheritedEnvironment.apply()
 // usual folder needs no variable.
 if let custom = DataDirectory.custom { setenv(DataDirectory.variable, custom, 1) }
 
-// The voice call's model downloads go through FluidAudio, whose `HFClient`
-// sends a Hugging Face token from this process's environment as a Bearer
-// header when one is set. The models are public, and a token would tie the
-// download to the person's account: Wortel's own process forgets the three
-// names it reads (2026-12-14). Here, before any thread, as the scrub above.
-// A shell still has a token its rc file exports, since every surface starts
-// a login shell; one set only with `launchctl setenv` is gone from shells
-// started since, the one cost, and no patch to the package is needed.
-for name in ["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACEHUB_API_TOKEN"] { unsetenv(name) }
+// The voice call's model downloads send no Hugging Face token, and every
+// shell still gets the one it inherited (`HuggingFaceToken`). Here, before
+// any thread, as the scrub above.
+HuggingFaceToken.holdOut()
 
 // Programmatic entry point (no storyboard). The shell is SwiftUI hosted in an
 // AppKit window; see AppDelegate.

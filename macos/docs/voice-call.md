@@ -80,8 +80,13 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   character or escape sequence in it (`VoiceText.typeable`), so a newline
   in it can't press Return.
 - **No Hugging Face token** goes with a model download: Wortel's process
-  forgets `HF_TOKEN` and its two other names at launch (`main.swift`),
-  which FluidAudio's `HFClient` would send as a Bearer header.
+  forgets `HF_TOKEN` and its two other names at launch, which FluidAudio's
+  `HFClient` would send as a Bearer header, and hands them back to every
+  new shell (`HuggingFaceToken`, merged as `ClaudeRenderer.forNewShell`
+  is), so a shell has what it inherited, one set with `launchctl setenv`
+  included. Unsetting only around a download was not taken: shells
+  started meanwhile take this process's environment, and FluidAudio has no
+  other way to be given no token.
 - **Recordings** (Debug's Record This Call) are swept at launch as well as
   at a call's start, and a ring's failure is logged as private.
 

@@ -164,3 +164,38 @@ enum InheritedEnvironment {
         return false
     }
 }
+
+/// The Hugging Face tokens Wortel inherited, kept out of its own process and
+/// handed back to every shell.
+///
+/// The voice call's model downloads go through FluidAudio, whose `HFClient`
+/// reads these three names from this process's environment at each request
+/// and sends one as a Bearer header. The models are public, and a token
+/// would tie the download to the person's account (2026-12-14). There is no
+/// way to give its client no token but the environment, and unsetting the
+/// names only around a download would leave them out of every shell started
+/// meanwhile, which take this process's environment. So they are unset at
+/// launch, before any thread, and merged back into each new shell's
+/// environment (`GhosttyRuntime`, as `ClaudeRenderer.forNewShell` is): the
+/// shells keep what they would have had, one set with `launchctl setenv`
+/// included (the first version of this, the same day, took it from them).
+enum HuggingFaceToken {
+    static let names = ["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACEHUB_API_TOKEN"]
+
+    /// What `holdOut` took, for the shells.
+    nonisolated(unsafe) private(set) static var held: [String: String] = [:]
+
+    /// The tokens in `environment`.
+    static func tokens(in environment: [String: String]) -> [String: String] {
+        environment.filter { names.contains($0.key) }
+    }
+
+    /// At launch: keep the tokens for the shells and take them out of this
+    /// process.
+    static func holdOut() {
+        held = tokens(in: ProcessInfo.processInfo.environment)
+        for name in names { unsetenv(name) }
+    }
+
+    static func forNewShell() -> [String: String] { held }
+}

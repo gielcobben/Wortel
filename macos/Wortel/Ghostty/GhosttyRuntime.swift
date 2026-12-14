@@ -390,6 +390,9 @@ final class GhosttyRuntime {
             .merging(OpenCodeTabs.forNewShell()) { session, _ in session }
             // Wortel's Stop hook for Claude Code (`AgentHooks`, Debug builds).
             .merging(AgentHooks.forNewShell()) { session, _ in session }
+            // The Hugging Face token Wortel inherited and keeps out of its
+            // own process (`HuggingFaceToken`): the shell's as before.
+            .merging(HuggingFaceToken.forNewShell()) { session, _ in session }
 
         if let workingDirectory { cfg.working_directory = dup(workingDirectory) }
         // Auto-run a resume command (e.g. "claude --continue") in a restored

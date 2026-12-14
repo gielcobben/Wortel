@@ -158,4 +158,18 @@ final class InheritedEnvironmentTests: XCTestCase {
         let changes = InheritedEnvironment.scrub(onlyShims, temporaryDirectory: temporaryDirectory)
         XCTAssertNil(changes.rewritten["PATH"])
     }
+
+    /// A Hugging Face token leaves Wortel's own process, where FluidAudio
+    /// would send it with a model download, and goes back to every shell.
+    func testAHuggingFaceTokenIsTheShellsAndNotTheApps() {
+        XCTAssertEqual(HuggingFaceToken.tokens(in: ["HF_TOKEN": "a", "HUGGING_FACE_HUB_TOKEN": "b",
+                                                    "HUGGINGFACEHUB_API_TOKEN": "c", "HF_HOME": "/h", "PATH": "/bin"]),
+                       ["HF_TOKEN": "a", "HUGGING_FACE_HUB_TOKEN": "b", "HUGGINGFACEHUB_API_TOKEN": "c"])
+        let before = ProcessInfo.processInfo.environment["HF_TOKEN"]
+        defer { if let before { setenv("HF_TOKEN", before, 1) } else { unsetenv("HF_TOKEN") } }
+        setenv("HF_TOKEN", "placeholder-token", 1)
+        HuggingFaceToken.holdOut()
+        XCTAssertNil(ProcessInfo.processInfo.environment["HF_TOKEN"], "what FluidAudio's client reads")
+        XCTAssertEqual(HuggingFaceToken.forNewShell()["HF_TOKEN"], "placeholder-token")
+    }
 }

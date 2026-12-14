@@ -190,6 +190,50 @@ enum ProcessTable {
         return nil
     }
 
+    /// The environment `pid` was started with, from the same
+    /// `KERN_PROCARGS2` buffer as `sessionTag`: the strings after the
+    /// arguments, each `NAME=value`. Nil when the kernel won't say (Apple's
+    /// platform binaries, another user's process, one gone), never an empty
+    /// answer for a failed read. For the voice call's mind, which takes the
+    /// user's routing from the session's running agent
+    /// (`VoiceMindEnvironment`).
+    static func environment(of pid: pid_t) -> [String: String]? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+        return environment(procArgs: Array(buffer.prefix(size)))
+    }
+
+    /// `environment(of:)` on the buffer: argc, the executable path and its
+    /// padding, argc arguments, then the environment, each NUL-terminated.
+    /// Counted as strings, not NULs, as `sessionTag` does. A string without
+    /// `=` (Apple's `ptr_munge` and the like after the environment) ends it.
+    static func environment(procArgs buffer: [UInt8]) -> [String: String]? {
+        let size = buffer.count
+        guard size > MemoryLayout<Int32>.size else { return nil }
+        let argc = Int(buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+        guard argc >= 0 else { return nil }
+        var environment: [String: String] = [:]
+        var index = MemoryLayout<Int32>.size
+        var strings = 0
+        while index < size {
+            let start = index
+            while index < size, buffer[index] != 0 { index += 1 }
+            let length = index - start
+            while index < size, buffer[index] == 0 { index += 1 }
+            guard length > 0 else { continue }
+            strings += 1
+            guard strings > argc + 1 else { continue }
+            let entry = String(decoding: buffer[start..<(start + length)], as: UTF8.self)
+            guard let equals = entry.firstIndex(of: "="), equals != entry.startIndex else { break }
+            let name = String(entry[..<equals])
+            if environment[name] == nil { environment[name] = String(entry[entry.index(after: equals)...]) }
+        }
+        return environment
+    }
+
     /// The process's terminal session id (`getsid`).
     ///
     /// A session is inherited through every fork and survives the leader's

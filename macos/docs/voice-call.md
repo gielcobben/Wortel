@@ -49,14 +49,16 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   to lose every `ANTHROPIC_` and `CLAUDE_CODE_` variable, so a Bedrock,
   Vertex or proxy user's words went to Anthropic's consumer service, and
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` was dropped. Now routing,
-  credentials and opt-outs pass, from Wortel's environment and from the
-  `env` block of Claude Code's user settings (read for those names alone,
-  as `--setting-sources ""` drops the block), and what ties the mind to a
-  session is still dropped. Open: a variable a `.zshrc` exports never
-  reaches Wortel's own environment, so it isn't seen; reading it from the
-  session's running agent (`KERN_PROCARGS2`, as `ProcessTable.sessionTag`
-  reads `WORTEL_SESSION_ID`) is the next step. Whether `--setting-sources
-  ""` also drops managed (policy) settings was not checked.
+  credentials and opt-outs pass, each over the one before: Wortel's own
+  environment (launchd's), the environment of the agent running in the
+  session, read from the kernel (`ProcessTable.environment(of:)`,
+  `KERN_PROCARGS2`: a `.zshrc` export, the usual Bedrock setup, is there),
+  then the `env` blocks of Claude Code's settings, user, project (the
+  session's folder, shared then local) and managed, read for those names
+  alone, as `--setting-sources ""` keeps the mind from loading them. What
+  ties the mind to a session is still dropped. Not covered: a `.zshrc`
+  export when no agent runs in the session (nothing to read it from), and
+  whatever else of the managed settings than `env` Claude Code would apply.
 - **No typing into a prompt.** `ask_agent` and `draft_for_agent` type
   nothing while the agent waits on the user, judged by the program's own
   state (its OSC 7501 block, how its last turn ended), not the sidebar's

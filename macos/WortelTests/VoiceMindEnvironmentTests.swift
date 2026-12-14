@@ -62,22 +62,67 @@ final class VoiceMindEnvironmentTests: XCTestCase {
                               "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"])
     }
 
-    /// The settings file is found in `CLAUDE_CONFIG_DIR`, else in ~/.claude,
-    /// and a missing or broken one gives nothing.
-    func testSettingsFileIsFoundWhereClaudeCodeKeepsIt() throws {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("mind-env-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: home) }
-        let claude = home.appendingPathComponent(".claude")
-        let work = home.appendingPathComponent("work")
-        try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        XCTAssertEqual(VoiceMindEnvironment.settingsRouting(environment: [:], home: home), [:])
-        try Data(#"{"env": {"ANTHROPIC_BASE_URL": "https://a"}}"#.utf8).write(to: claude.appendingPathComponent("settings.json"))
-        try Data(#"{"env": {"ANTHROPIC_BASE_URL": "https://b"}}"#.utf8).write(to: work.appendingPathComponent("settings.json"))
-        XCTAssertEqual(VoiceMindEnvironment.settingsRouting(environment: [:], home: home), ["ANTHROPIC_BASE_URL": "https://a"])
-        XCTAssertEqual(VoiceMindEnvironment.settingsRouting(environment: ["CLAUDE_CONFIG_DIR": work.path], home: home),
-                       ["ANTHROPIC_BASE_URL": "https://b"])
-        try Data("not json".utf8).write(to: claude.appendingPathComponent("settings.json"))
-        XCTAssertEqual(VoiceMindEnvironment.settingsRouting(environment: [:], home: home), [:])
+    /// The settings files are the user's (`CLAUDE_CONFIG_DIR`, else
+    /// ~/.claude), the project's shared and local, then the managed one,
+    /// each over the one before; a missing, broken, oversized or
+    /// not-regular one gives nothing.
+    func testSettingsFilesAreWeighedAsClaudeCodeWeighsThem() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("mind-env-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let home = root.appendingPathComponent("home"), work = root.appendingPathComponent("work")
+        let project = root.appendingPathComponent("project")
+        for folder in [home.appendingPathComponent(".claude"), work, project.appendingPathComponent(".claude")] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        func write(_ json: String, _ url: URL) throws { try Data(json.utf8).write(to: url) }
+        try write(#"{"env": {"ANTHROPIC_BASE_URL": "https://user", "AWS_REGION": "user"}}"#,
+                  home.appendingPathComponent(".claude/settings.json"))
+        try write(#"{"env": {"ANTHROPIC_BASE_URL": "https://work"}}"#, work.appendingPathComponent("settings.json"))
+        try write(#"{"env": {"AWS_REGION": "project"}}"#, project.appendingPathComponent(".claude/settings.json"))
+        try write(#"{"env": {"AWS_REGION": "local"}}"#, project.appendingPathComponent(".claude/settings.local.json"))
+
+        let files = VoiceMindEnvironment.settingsFiles(environment: [:], home: home, folder: project.path)
+        XCTAssertEqual(files.last, VoiceMindEnvironment.managedSettings)
+        XCTAssertEqual(VoiceMindEnvironment.settingsRouting(files: Array(files.dropLast())),
+                       ["ANTHROPIC_BASE_URL": "https://user", "AWS_REGION": "local"])
+        let other = VoiceMindEnvironment.settingsFiles(environment: ["CLAUDE_CONFIG_DIR": work.path], home: home, folder: nil)
+        XCTAssertEqual(VoiceMindEnvironment.settingsRouting(files: Array(other.dropLast())), ["ANTHROPIC_BASE_URL": "https://work"])
+
+        // Broken, a folder, too large: nothing.
+        try write("not json", work.appendingPathComponent("settings.json"))
+        XCTAssertEqual(VoiceMindEnvironment.settingsRouting(files: [work.appendingPathComponent("settings.json")]), [:])
+        XCTAssertNil(VoiceMindEnvironment.readSettings(work))
+        let big = work.appendingPathComponent("big.json")
+        try Data(count: VoiceMindEnvironment.settingsLimit + 1).write(to: big)
+        XCTAssertNil(VoiceMindEnvironment.readSettings(big))
+    }
+
+    /// The session's agent's routing (a `.zshrc` export Wortel never sees)
+    /// is laid over Wortel's own, and settings over both; what ties the
+    /// agent to its session never comes across.
+    func testTheAgentsRoutingIsKept() {
+        let agentEnvironment = ["CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "work", "WORTEL_SESSION_ID": "x",
+                                "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "TERM": "xterm-ghostty"]
+        let agent = VoiceMindEnvironment.agentRouting([nil, agentEnvironment, ["AWS_PROFILE": "second"]])
+        XCTAssertEqual(agent, ["CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "work"])
+        XCTAssertNil(VoiceMindEnvironment.agentRouting([nil, nil]))
+        let made = VoiceMindEnvironment.make(own: ["HOME": "/h", "AWS_PROFILE": "default"], agent: agent,
+                                             settings: ["AWS_REGION": "eu-west-1"])
+        XCTAssertEqual(made, ["HOME": "/h", "AWS_PROFILE": "work", "CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1"])
+    }
+
+    /// The environment of a process, read out of `KERN_PROCARGS2`'s shape:
+    /// argc, the path and its padding, the arguments, then the environment.
+    func testAProcessEnvironmentIsReadAfterItsArguments() throws {
+        var buffer = withUnsafeBytes(of: Int32(2)) { Array($0) }
+        for part in ["/usr/local/bin/node", "", "", "node", "claude", "AWS_PROFILE=work", "A=b=c", "EMPTY="] {
+            buffer += Array(part.utf8) + [0]
+        }
+        let environment = try XCTUnwrap(ProcessTable.environment(procArgs: buffer))
+        XCTAssertEqual(environment, ["AWS_PROFILE": "work", "A": "b=c", "EMPTY": ""])
+        XCTAssertNil(ProcessTable.environment(procArgs: [1, 0]))
+        // Our own process answers (xctest isn't one of Apple's platform
+        // binaries here, or it says nothing, never something wrong).
+        if let own = ProcessTable.environment(of: getpid()) { XCTAssertEqual(own["HOME"], ProcessInfo.processInfo.environment["HOME"]) }
     }
 }

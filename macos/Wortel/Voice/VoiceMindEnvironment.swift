@@ -21,13 +21,22 @@ import Foundation
 ///   2026-12-11 and 2026-12-12, and it stays: every `CLAUDE_CODE_` name is
 ///   still dropped unless it is routing or an opt-out (`isRouting`).
 ///
-/// Where routing comes from. Wortel's own environment is launchd's, not the
-/// person's shell: what a `.zshrc` exports never reaches it. The mind runs
-/// with `--setting-sources ""` (none of the user's settings, hooks, plugins
-/// or permissions), which drops the `env` block of Claude Code's own
-/// settings too, so the routing names of that block are read here and
-/// passed as variables (`settingsRouting`), over Wortel's own. A `.zshrc`
-/// export is still not seen: the open item, in `docs/voice-call.md`.
+/// Where routing comes from, each laid over the one before, as Claude Code
+/// would weigh them (2026-12-14, the review's finding that a `.zshrc`
+/// export, the usual Bedrock setup, was missed):
+///
+/// 1. Wortel's own environment: launchd's, not the person's shell.
+/// 2. The environment of the agent running in the session, read from the
+///    kernel (`ProcessTable.environment(of:)`, `KERN_PROCARGS2`): the shell
+///    it was started from, `.zshrc` exports and all. Not there when no
+///    agent runs in the session, or the kernel won't say (Apple's own
+///    binaries; Claude Code is node and answers).
+/// 3. The `env` blocks of Claude Code's settings files, which `--setting-
+///    sources ""` keeps the mind from loading: the user's, the project's
+///    (the session's folder, shared then local), then the managed one, the
+///    last winning (`settingsFiles`).
+///
+/// Only the routing names (`isRouting`) of 2 and 3 are taken.
 enum VoiceMindEnvironment {
     /// The names the mind keeps from wherever they come: how Claude Code
     /// reaches a model and with what credentials, its proxy and
@@ -64,14 +73,19 @@ enum VoiceMindEnvironment {
         "CLAUDECODE", "CLAUDE_PID", "AI_AGENT", "WORTEL_SESSION_ID",
     ]
 
-    /// `own` without what ties it to a session, with the routing of
-    /// Claude Code's settings (`settings`, already narrowed or not) laid
-    /// over it, as Claude Code itself lets its settings win.
-    static func make(own: [String: String], settings: [String: String]) -> [String: String] {
+    /// `own` without what ties it to a session, with the routing of the
+    /// session's agent (`agent`) laid over it, and that of Claude Code's
+    /// settings (`settings`) over both, as Claude Code itself lets its
+    /// settings win.
+    static func make(own: [String: String], agent: [String: String]? = nil,
+                     settings: [String: String]) -> [String: String] {
         var environment = own.filter { name, _ in
             if sessionNames.contains(name) { return false }
             if name.hasPrefix("CLAUDE_CODE_") { return isRouting(name) }
             return true
+        }
+        for (name, value) in agent ?? [:] where isRouting(name) {
+            environment[name] = value
         }
         for (name, value) in settings where isRouting(name) {
             environment[name] = value
@@ -79,17 +93,50 @@ enum VoiceMindEnvironment {
         return environment
     }
 
-    /// The routing names of the `env` block in Claude Code's user settings
-    /// (`settings.json` in `CLAUDE_CONFIG_DIR`, or `~/.claude`), and
-    /// nothing else of the file. Empty when there is none, or it doesn't
-    /// read.
-    static func settingsRouting(environment: [String: String] = ProcessInfo.processInfo.environment,
-                                home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String: String] {
-        let folder = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
-            ?? home.appendingPathComponent(".claude")
-        guard let data = try? Data(contentsOf: folder.appendingPathComponent("settings.json")) else { return [:] }
-        return routing(inSettings: data)
+    /// The routing of the agents' environments in `agents`, the first that
+    /// the kernel answered for: one running agent is the session's.
+    static func agentRouting(_ environments: [[String: String]?]) -> [String: String]? {
+        guard let found = environments.lazy.compactMap({ $0 }).first else { return nil }
+        return found.filter { isRouting($0.key) }
     }
+
+    /// Claude Code's settings files whose `env` counts, weakest first: the
+    /// user's (`CLAUDE_CONFIG_DIR`, else `~/.claude`), the project's in
+    /// `folder` (shared, then local), the managed one.
+    static func settingsFiles(environment: [String: String], home: URL, folder: String?) -> [URL] {
+        let user = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
+            ?? home.appendingPathComponent(".claude")
+        var files = [user.appendingPathComponent("settings.json")]
+        if let folder {
+            let project = URL(fileURLWithPath: folder).appendingPathComponent(".claude")
+            files += [project.appendingPathComponent("settings.json"),
+                      project.appendingPathComponent("settings.local.json")]
+        }
+        files.append(managedSettings)
+        return files
+    }
+
+    static let managedSettings = URL(fileURLWithPath: "/Library/Application Support/ClaudeCode/managed-settings.json")
+
+    /// The routing of `files`' `env` blocks, each over the one before.
+    static func settingsRouting(files: [URL]) -> [String: String] {
+        var routing: [String: String] = [:]
+        for file in files {
+            guard let data = readSettings(file) else { continue }
+            routing.merge(self.routing(inSettings: data)) { _, later in later }
+        }
+        return routing
+    }
+
+    /// A settings file's bytes: a regular file, at most `settingsLimit`.
+    /// Anything else (a folder, a pipe, a huge file) is no settings.
+    static func readSettings(_ url: URL) -> Data? {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, (values.fileSize ?? .max) <= settingsLimit else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    static let settingsLimit = 1 << 20
 
     /// `settingsRouting` on the file's bytes.
     static func routing(inSettings data: Data) -> [String: String] {

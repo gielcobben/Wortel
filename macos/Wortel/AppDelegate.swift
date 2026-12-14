@@ -135,6 +135,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let manager = SessionManager(runtime: runtime)
         self.manager = manager
         if #available(macOS 26.0, *), AgentHooks.installed { AgentHookInbox.shared.start(manager: manager) }
+        // The call's mind takes the user's routing from the session's
+        // running agent (`VoiceCall.agentRouting`), found by the process scan.
+        if #available(macOS 26.0, *) {
+            VoiceCall.agentProcesses = { [weak self] session in
+                guard let self else { return [] }
+                return self.processes.recentScan().jobs(for: session.id).filter(\.isAgent)
+                    .flatMap { job in [job.rootPID] + job.pids.filter { $0 != job.rootPID } }
+            }
+        }
 
         // The windows. The first is built now, around the manager's first
         // window; `restore` asks for any others it brings back

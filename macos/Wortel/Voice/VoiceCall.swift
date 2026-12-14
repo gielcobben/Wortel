@@ -530,11 +530,28 @@ final class VoiceCall {
         try await connect()
     }
 
+    /// The processes of the agent running in a session, its group's leader
+    /// first; set by the app from its process scan (`ProcessMonitor`).
+    static var agentProcesses: ((Session) -> [pid_t])?
+
+    /// The routing and opt-outs of the agent running in `session`, read
+    /// from the kernel (`VoiceMindEnvironment`): what a `.zshrc` exported
+    /// for it, which Wortel's own environment never has. Nil with no agent
+    /// running or none the kernel answers for.
+    static func agentRouting(of session: Session) -> [String: String]? {
+        let pids = agentProcesses?(session) ?? []
+        return VoiceMindEnvironment.agentRouting(pids.prefix(8).map { ProcessTable.environment(of: $0) })
+    }
+
     /// A new mind for this call, started and warming up (`warm`); ended
     /// again if it couldn't start, as its tool server may already be
     /// listening.
     private func startMind(warm: Bool) async throws -> VoiceBrain {
         let brain = VoiceBrain(system: systemPrompt())
+        if let session {
+            brain.agentEnvironment = Self.agentRouting(of: session)
+            brain.sessionFolder = session.folderPath
+        }
         do {
             try await brain.start()
         } catch {

@@ -49,6 +49,11 @@ final class VoiceBrain {
     private var process: Process?
     private var input: FileHandle?
     private var folder: URL?
+    /// The routing of the agent running in the call's session, when one
+    /// runs and the kernel says (`VoiceCall.agentRouting`), and the
+    /// session's folder, for its project settings: both set before `start`.
+    var agentEnvironment: [String: String]?
+    var sessionFolder: String?
     private var pending = Data()
     private var ending = false
 
@@ -339,7 +344,7 @@ final class VoiceBrain {
             "--no-session-persistence",
             "--system-prompt", system,
         ]
-        process.environment = Self.environment()
+        process.environment = Self.environment(agent: agentEnvironment, folder: sessionFolder)
         let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
         process.standardInput = stdin
         process.standardOutput = stdout
@@ -724,9 +729,13 @@ final class VoiceBrain {
     /// and opt-outs kept, from it and from Claude Code's own settings
     /// (`VoiceMindEnvironment`): the call's words go where their Claude
     /// Code's go.
-    static func environment() -> [String: String] {
-        VoiceMindEnvironment.make(own: ProcessInfo.processInfo.environment,
-                                  settings: VoiceMindEnvironment.settingsRouting())
+    static func environment(agent: [String: String]?, folder: String?) -> [String: String] {
+        let own = ProcessInfo.processInfo.environment
+        let files = VoiceMindEnvironment.settingsFiles(environment: agent ?? own,
+                                                       home: FileManager.default.homeDirectoryForCurrentUser,
+                                                       folder: folder)
+        return VoiceMindEnvironment.make(own: own, agent: agent,
+                                         settings: VoiceMindEnvironment.settingsRouting(files: files))
     }
 }
 

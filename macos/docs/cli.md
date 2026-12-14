@@ -302,7 +302,25 @@ folder: the branch stays and holds them. Everything else that keeps a worktree
 on a click (not Wortel's, locked, in use, another session in it) still keeps
 it, and is said. The agent itself is no reason for the "something is still
 running" question, since ending it is the point; anything else running is.
-No `--session`: ending a session is for the session itself.
+No `--session`.
+
+**`close <session>…` closes others, for a tidy-up the person asked for**
+(2026-12-14). The same close, by name, with the reply in the third person
+(`closeFromCommand(fromElsewhere:)`), and its own case on the wire
+(`closeSessions`): an older app sent a name in `close`'s field would close
+that session as though it were the caller. Before any of it, the service
+leaves open what the person may still want and the agent can't see
+(`reasonToKeep`): working, needs-you, preparing, pinned, or a reminder set.
+Each is said back as a sentence the agent passes on. Idle, finished and
+failed close, and that is the line drawn on purpose: a finished agent's last
+answer may be unread, which is why the skill has the agent name the sessions
+it picked and ask before closing ones the person didn't name. A worktree with
+uncommitted files still asks on its window, as for `close`, and a prompt
+sent to the session before it goes calls the close off (`PendingClose.fromElsewhere`).
+Names are matched whole (`WortelSessionAddress.resolve(exact:)`): a prefix
+is fine for `read`, not for what can Trash a worktree. The caller among
+the names goes last, at its turn's end. A plain session goes as its × does,
+not archived: a closed plain session has no ⌘P road back yet.
 
 **`read` reads the active screen, not the viewport.** The active area is what
 the program last drew; the viewport is wherever the person at the keyboard has

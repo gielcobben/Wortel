@@ -230,6 +230,20 @@ final class WortelReachTests: XCTestCase {
         XCTAssertEqual(resolve("3f2a91c0"), .found(one), "the short id list prints")
     }
 
+    /// `close` names a session whole: no prefix of a name, and an id at
+    /// least as long as the short one `list` prints.
+    func testExactForCloseTakesNoPrefix() {
+        let exact = { (query: String) in WortelSessionAddress.resolve(query, among: self.sessions, exact: true) }
+        XCTAssertEqual(exact("agent two"), .found(two))
+        XCTAssertEqual(exact("AGENT TWO"), .found(two), "case aside")
+        XCTAssertEqual(exact("Wortel/agent two"), .found(two))
+        XCTAssertEqual(exact("Agent"), .found(three))
+        XCTAssertEqual(exact("AGENT T"), .none, "a name's start is not the name")
+        XCTAssertEqual(exact("3f2a"), .none, "shorter than the short id")
+        XCTAssertEqual(exact("3f2a91c0"), .found(one))
+        XCTAssertEqual(exact(two.uuidString), .found(two))
+    }
+
     func testNothingMatches() {
         XCTAssertEqual(resolve("nope"), .none)
         XCTAssertEqual(resolve(""), .none)
@@ -363,16 +377,33 @@ final class WortelReachTests: XCTestCase {
         let rows = [
             WortelSessionInfo(id: one.uuidString, name: "Wortel/agent one", folder: "Wortel",
                               directory: "/Users/x/Developer/wortel", branch: nil, worktree: nil,
-                              agent: "claude", state: .working, selected: true, caller: false),
+                              agent: "claude", state: .working, selected: true, caller: false,
+                              lastUsed: "2026-12-14T11:58:30Z"),
             WortelSessionInfo(id: two.uuidString, name: "notes", folder: nil, directory: "/Users/x",
                               branch: "fix/1482", worktree: "/Users/x/.wortel/worktrees/w/fix-1482",
                               agent: nil, state: .needsYou, selected: false, caller: true),
         ]
-        XCTAssertEqual(WortelSessionInfo.table(rows, home: "/Users/x"), """
-              ID       NAME             STATE     AGENT  BRANCH   DIRECTORY
-            * 3F2A91C0 Wortel/agent one working   claude -        ~/Developer/wortel
-              3F2B0000 notes (you)      needs-you -      fix/1482 ~
+        let now = try! XCTUnwrap(WortelSessionInfo.date(from: "2026-12-14T12:00:00Z"))
+        XCTAssertEqual(WortelSessionInfo.table(rows, home: "/Users/x", now: now), """
+              ID       NAME             STATE     USED AGENT  BRANCH   DIRECTORY
+            * 3F2A91C0 Wortel/agent one working   1m   claude -        ~/Developer/wortel
+              3F2B0000 notes (you)      needs-you -    -      fix/1482 ~
             """)
+    }
+
+    /// One unit, rounded down: a day and a half is "1d", not "36h" or "2d".
+    func testLastUsedReadsInOneUnit() throws {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let ago = { (seconds: Double) in WortelSessionInfo.age(since: now.addingTimeInterval(-seconds), now: now) }
+        XCTAssertEqual(ago(59), "now")
+        XCTAssertEqual(ago(60), "1m")
+        XCTAssertEqual(ago(3599), "59m")
+        XCTAssertEqual(ago(3600), "1h")
+        XCTAssertEqual(ago(36 * 3600), "1d")
+        XCTAssertEqual(ago(40 * 86_400), "40d")
+        XCTAssertEqual(ago(-300), "now", "a clock moved back reads as now")
+        let stamp = WortelSessionInfo.timestamp(now)
+        XCTAssertEqual(WortelSessionInfo.date(from: stamp), now)
     }
 
     /// Widths are counted in Characters, and so is the padding: an emoji or
@@ -401,6 +432,10 @@ final class WortelReachTests: XCTestCase {
         XCTAssertEqual(object["state"] as? String, "needs-you")
         XCTAssertEqual(Set(object.keys), ["id", "name", "state", "selected", "caller"],
                        "nil fields are left out, not written as null")
+        var used = info
+        used.lastUsed = "2026-12-14T12:00:00Z"
+        let usedObject = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(used)) as? [String: Any])
+        XCTAssertEqual(usedObject["lastUsed"] as? String, "2026-12-14T12:00:00Z")
         XCTAssertEqual(WortelSessionInfo.State.allCases.map(\.rawValue),
                        ["working", "needs-you", "finished", "failed", "idle", "preparing"])
     }

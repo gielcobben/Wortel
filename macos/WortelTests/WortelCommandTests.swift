@@ -162,13 +162,21 @@ final class WortelCommandTests: XCTestCase {
         XCTAssertThrowsError(try parse(["cd", "My", "Project"]))
     }
 
-    /// `close` is the caller's own session only, and takes nothing: a stray
-    /// word is more likely a session name, which it refuses to act on.
-    func testCloseIsTheCallersOnly() {
+    /// Bare `close` is the caller's own session. Given names it closes
+    /// those, as a command of its own (an older app refuses it rather than
+    /// closing the named session as the caller). No option means anything,
+    /// so a typo'd one is refused, not taken for a name.
+    func testCloseIsTheCallersUnlessGivenSessions() {
         XCTAssertEqual(try parse(["close"]), .close(session: session))
-        XCTAssertThrowsError(try parse(["close", "other"]))
-        XCTAssertThrowsError(try parse(["close", "--session", "other"]))
         XCTAssertEqual(try WortelCommandParser.parse(["close"], environment: [:]), .close(session: nil))
+        XCTAssertEqual(try parse(["close", "Email", "3F2A91C0"]),
+                       .closeSessions(sessions: ["Email", "3F2A91C0"], caller: session))
+        XCTAssertEqual(try parse(["close", "--", "-odd name"]),
+                       .closeSessions(sessions: ["-odd name"], caller: session))
+        XCTAssertThrowsError(try parse(["close", "--session", "other"]))
+        XCTAssertThrowsError(try parse(["close", "--force", "other"]))
+        XCTAssertThrowsError(try parse(["close", ""]))
+        XCTAssertEqual(WortelCommand.closeSessions(sessions: ["x"], caller: nil).verb, "close")
     }
 
     /// A reminder that can't be understood is refused here, not set for some

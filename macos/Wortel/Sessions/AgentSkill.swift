@@ -144,19 +144,16 @@ enum AgentSkill {
         return yes ? sync(home: home, defaults: defaults) : true
     }
 
-    /// The skill as this build ships it. A Debug build adds the section on
-    /// voice calls (`Resources/wortel-skill-voice.md`), which a release
-    /// doesn't carry, as it doesn't carry the call.
+    /// The skill as this build ships it, with the section on voice calls
+    /// (`Resources/wortel-skill-voice.md`) added.
     static func bundled(in bundle: Bundle = .main) -> Data? {
         guard let url = bundle.url(forResource: "wortel-skill", withExtension: "md"),
               let skill = try? Data(contentsOf: url) else { return nil }
-        #if DEBUG
         if let voice = bundle.url(forResource: "wortel-skill-voice", withExtension: "md"),
            let section = try? String(contentsOf: voice, encoding: .utf8),
            let text = String(data: skill, encoding: .utf8) {
             return Data(withVoiceCall(text, section: section).utf8)
         }
-        #endif
         return skill
     }
 

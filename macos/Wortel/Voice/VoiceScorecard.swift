@@ -1,10 +1,9 @@
-#if DEBUG
 import Foundation
 
 /// A voice call's scorecard: one line of counts and times at its end, in
 /// the log and in `voice-scorecards.jsonl` in the data folder
-/// (`docs/voice-call.md`, "The scorecard", has every key). Debug only, as
-/// the call is. Built from the call's own event marks, the same fixed-word
+/// (`docs/voice-call.md`, "The scorecard", has every key). Kept on this
+/// Mac, never sent. Built from the call's own event marks, the same fixed-word
 /// lines a recording's events file holds (`VoiceListener.mark`), so a
 /// count means the same in a call and in its recording; never words of
 /// the call. Pure: `add` takes one mark at a time, `record` makes the line.
@@ -410,4 +409,3 @@ enum VoiceReplayScore {
         }
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFAudio
 import FluidAudio
 import Foundation
@@ -450,4 +449,3 @@ enum VoiceNemotronModel: VoiceDownloadedModel {
         return "error"
     }
 }
-#endif

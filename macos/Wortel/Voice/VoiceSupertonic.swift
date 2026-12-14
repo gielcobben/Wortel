@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFAudio
 import FluidAudio
 import Foundation
@@ -348,4 +347,3 @@ enum VoiceSupertonicModel {
         }
     }
 }
-#endif

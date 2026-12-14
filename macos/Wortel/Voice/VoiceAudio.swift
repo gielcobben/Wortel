@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import AVFAudio
 import AVFoundation
@@ -1457,4 +1456,3 @@ final class VoiceRecorder: @unchecked Sendable {
         name.wholeMatch(of: #/\d{4}-\d{2}-\d{2}-\d{6}(-\d+)?(\.caf|-events\.txt|-voice\.txt)/#) != nil
     }
 }
-#endif

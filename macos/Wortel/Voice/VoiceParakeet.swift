@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFAudio
 import FluidAudio
 import Foundation
@@ -479,4 +478,3 @@ enum VoiceParakeetModel: VoiceDownloadedModel {
         return "error"
     }
 }
-#endif

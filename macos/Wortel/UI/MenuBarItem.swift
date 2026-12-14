@@ -11,12 +11,12 @@ import AppKit
 /// the loudest kind's colour and how many, the same dot the sidebar shows.
 /// The Dock badge says how many only while the Dock is showing; this is for
 /// the rest of the day: Wortel behind a full-screen browser, the Dock
-/// hidden, a second display. In a Debug build, a voice call's dot too, as
+/// hidden, a second display. On macOS 26, a voice call's dot too, as
 /// the titlebar's call button has it: green in a call or ringing, orange
 /// paused or muted, red for a missed call.
 ///
 /// **Its menu**, built as it opens so it's never stale: the waiting
-/// sessions, each opening its session; the voice call (Debug builds, macOS
+/// sessions, each opening its session; the voice call (macOS
 /// 26), started with any session from here, shown, paused or ended;
 /// and Show Wortel.
 ///
@@ -30,14 +30,12 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         /// A waiting session picked: that session, with Wortel in front.
         let open: (Session.ID) -> Void
         let showApp: () -> Void
-        #if DEBUG
         /// A call with this session, from wherever you are.
         let startCall: (Session) -> Void
         /// The call's session in front, and its card.
         let showCall: () -> Void
         /// The missed call's session called back.
         let callBack: () -> Void
-        #endif
     }
 
     private let manager: SessionManager
@@ -56,13 +54,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         item.menu = menu
         item.button?.image = Self.mark
         item.button?.setAccessibilityLabel(AppName.shown)
-        #if DEBUG
         observer = NotificationCenter.default.addObserver(
             forName: VoiceCallNotice.changed, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
-        #endif
         refresh()
     }
 
@@ -126,16 +122,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
             menu.addItem(entry)
         }
         if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-        #if DEBUG
         if #available(macOS 26.0, *) {
             addCallItems(to: menu)
             menu.addItem(.separator())
         }
-        #endif
         menu.addItem(ClosureMenuItem(title: "Show \(AppName.shown)") { [weak self] in self?.actions.showApp() })
     }
 
-    #if DEBUG
     /// What the call is doing, and what can be done with it from here. The
     /// titles are the Session menu's (Start Voice Call, End Voice Call).
     ///
@@ -172,11 +165,14 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
                 ? ClosureMenuItem(title: pauseTitle) { [weak call] in call?.togglePause() }
                 : NSMenuItem(title: pauseTitle, action: nil, keyEquivalent: "")
             menu.addItem(pause)
+            #if DEBUG
             // Debug's recording of this call, for replaying its turns
             // (`VoiceRecorder`): off at every call's start, never stored.
             // Starting or paused it can't start: an item with no action,
             // which the menu greys (it enables items itself, so `isEnabled`
-            // alone would be set back).
+            // alone would be set back). A developer's tool, so a release
+            // has no way to start one (`docs/voice-call.md`, "Recording a
+            // call"), though the call itself ships (2026-12-14).
             let record = call.isRecording || call.mayRecord
                 ? ClosureMenuItem(title: "Record This Call") { [weak call] in
                     guard let call else { return }
@@ -185,6 +181,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
                 : NSMenuItem(title: "Record This Call", action: nil, keyEquivalent: "")
             record.state = call.isRecording ? .on : .off
             menu.addItem(record)
+            #endif
             menu.addItem(ClosureMenuItem(title: "End Voice Call") { [weak call] in call?.end(by: .menuBar) })
             return
         }
@@ -220,9 +217,6 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         }
         return nil
     }
-    #else
-    private static func callDot() -> (NSColor, String)? { nil }
-    #endif
 
     /// "now", "4m", "2h", "3d".
     static func age(_ seconds: TimeInterval) -> String {

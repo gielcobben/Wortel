@@ -1,7 +1,7 @@
 import Foundation
 
-/// Claude Code's Stop hook, installed for the voice call (Debug builds, for
-/// now): the one signal Claude Code documents for "the answer is written",
+/// Claude Code's Stop hook, installed for the voice call (on macOS 26, where
+/// the call runs): the one signal Claude Code documents for "the answer is written",
 /// background work or not (https://code.claude.com/docs/en/hooks.md#stop-input).
 ///
 /// A plugin of Wortel's, written by the app into its data folder and loaded
@@ -159,18 +159,12 @@ enum AgentHooks {
         [pluginDirsVariable: plugin]
     }
 
-    #if DEBUG
     /// Whether the plugin was installed at this launch (`install`).
     nonisolated(unsafe) static var installed = false
-    #endif
 
     static func forNewShell() -> [String: String] {
-        #if DEBUG
         guard installed else { return [:] }
         return environment(plugin: pluginFolder.path)
-        #else
-        return [:]
-        #endif
     }
 
     // MARK: A record

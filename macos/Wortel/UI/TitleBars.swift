@@ -305,10 +305,8 @@ final class WindowControls: NSView {
     // about the session, not about a split.
     let running = RunningButton()
     let more = HoverFillButton.glyph("ellipsis", "Session")
-    #if DEBUG
-    /// The voice call, Debug builds on macOS 26 only: the session in front.
+    /// The voice call, macOS 26 and later: the session in front.
     let call = VoiceCallButton()
-    #endif
     private let trailing = NSStackView()
 
     /// How much of the titlebar's trailing end the session's controls take,
@@ -339,9 +337,7 @@ final class WindowControls: NSView {
         history.translatesAutoresizingMaskIntoConstraints = false
         addSubview(toggle)
         addSubview(history)
-        #if DEBUG
         if #available(macOS 26.0, *) { trailing.addArrangedSubview(call) }
-        #endif
         for button in [running, more] { trailing.addArrangedSubview(button) }
         trailing.spacing = 4
         trailing.translatesAutoresizingMaskIntoConstraints = false
@@ -632,10 +628,9 @@ final class RunningButton: BadgedGlyphButton {
     }
 }
 
-#if DEBUG
 // MARK: - The voice call
 
-/// The titlebar's call button (Debug, macOS 26): a phone that starts a voice
+/// The titlebar's call button (macOS 26): a phone that starts a voice
 /// call with the session in front, filled with a green dot during one, and
 /// pause with an orange dot while the call is paused, the mic still on and
 /// listening for the wake phrase (orange, as the Mac's own mic-in-use dot).
@@ -727,7 +722,6 @@ final class VoiceCallButton: BadgedGlyphButton {
         setAccessibilityLabel(tip)
     }
 }
-#endif
 
 // MARK: - Keeping the rows current
 

@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import CoreML
 import Foundation
@@ -45,8 +44,8 @@ final class VoiceTurnDetector: @unchecked Sendable {
     private static let log = Logger(subsystem: "com.gielcobben.Wortel", category: "voice-call")
 
     /// The bundled, compiled model: `SmartTurn.mlmodelc` in the app's
-    /// resources (Xcode compiles `Resources/SmartTurn.mlpackage` there, in
-    /// Debug builds only). Nil if it is missing.
+    /// resources (Xcode compiles `Resources/SmartTurn.mlpackage` there). Nil
+    /// if it is missing.
     static var bundledModelURL: URL? {
         Bundle.main.url(forResource: "SmartTurn", withExtension: "mlmodelc")
     }
@@ -236,4 +235,3 @@ final class VoiceTurnDetector: @unchecked Sendable {
         }
     }
 }
-#endif

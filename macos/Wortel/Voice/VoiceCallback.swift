@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import AVFoundation
 import CoreAudio
@@ -876,4 +875,3 @@ final class VoiceCallback {
         return (value as? Bool) == true
     }()
 }
-#endif

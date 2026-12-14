@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// Picks up what Wortel's Stop hook leaves in `agent-hooks/` (`AgentHooks`)
@@ -134,4 +133,3 @@ final class AgentHookInbox {
                                      running: stop.running, manager: manager)
     }
 }
-#endif

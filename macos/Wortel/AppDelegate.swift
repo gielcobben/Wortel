@@ -115,17 +115,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             MarkupStore.shared.sweep()
         }
 
-        #if DEBUG
         // Claude Code's Stop hook, for the voice call: the plugin is written
         // before any shell is made, so each gets the variable that loads it.
-        AgentHooks.installed = AgentHooks.install()
-        if !AgentHooks.installed { AgentStatusLog.log.notice("hooks: the plugin couldn't be written") }
-        #endif
+        // Only where the call can run (macOS 26): elsewhere no inbox would
+        // read the records, and each Claude process would leave its last
+        // answer on disk for good.
+        if #available(macOS 26.0, *) {
+            AgentHooks.installed = AgentHooks.install()
+            if !AgentHooks.installed { AgentStatusLog.log.notice("hooks: the plugin couldn't be written") }
+        }
         let manager = SessionManager(runtime: runtime)
         self.manager = manager
-        #if DEBUG
         if #available(macOS 26.0, *), AgentHooks.installed { AgentHookInbox.shared.start(manager: manager) }
-        #endif
 
         // The windows. The first is built now, around the manager's first
         // window; `restore` asks for any others it brings back
@@ -254,15 +255,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             self?.window?.makeKeyAndOrderFront(nil)
         }
         let showApp: () -> Void = { [weak self] in self?.bringForward(activating: true) }
-        #if DEBUG
         let actions = MenuBarItem.Actions(
             open: open, showApp: showApp,
             startCall: { [weak self] session in self?.startVoiceCall(with: session) },
             showCall: { [weak self] in self?.showVoiceCall() },
             callBack: { [weak self] in self?.callBackMissed() })
-        #else
-        let actions = MenuBarItem.Actions(open: open, showApp: showApp)
-        #endif
         let menuBarItem = MenuBarItem(manager: manager, actions: actions)
         self.menuBarItem = menuBarItem
         manager.onAttentionChanged = { [weak menuBarItem] in menuBarItem?.refresh() }
@@ -366,11 +363,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // running its scripts and its dev server's socket, and a document
         // keeps watching its file, for as long as anything holds them.
         manager.onSessionClosed = { [weak self] session in
-            #if DEBUG
             // Its call-back and missed call go with it: the phone's dot
             // named a closed session (`VoiceCallback.forget`).
             if #available(macOS 26.0, *) { VoiceCallback.shared.forget(session) }
-            #endif
             let workspace = session.workspace
             let tabs = workspace.allTabs + workspace.closed.map(\.tab)
             for tab in tabs {
@@ -2920,9 +2915,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         PermissionsNotice.shared.showFromMenu()
     }
 
-    #if DEBUG
     /// Session ▸ Start Voice Call (⌃⌘T): a voice call with the selected
-    /// session, or the end of the one going (`VoiceCall`). Debug only.
+    /// session, or the end of the one going (`VoiceCall`). macOS 26 and later.
     @objc func toggleVoiceCall(_ sender: Any?) {
         guard #available(macOS 26.0, *) else { return }
         VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
@@ -3042,7 +3036,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard button.window === window, !button.isHiddenOrHasHiddenAncestor else { return nil }
         return window.convertToScreen(button.convert(button.bounds, to: nil))
     }
-    #endif
 
     /// Session ▸ Update Pi…: the selected session's agent is a version too
     /// old to say what it is doing. Opens what the sidebar's warning icon
@@ -3077,7 +3070,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Show/Hide titles, nothing greyed out, ⌘F never falling through to the
     /// terminal. Found 2026-10-07 from a missing checkmark.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        #if DEBUG
         if #available(macOS 26.0, *), menuItem.action == #selector(toggleVoiceCall(_:)) {
             menuItem.title = switch VoiceCall.current?.state {
             case nil: "Start Voice Call"
@@ -3108,7 +3100,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
             return VoiceCall.current != nil && card?.canHide == true
         }
-        #endif
         if menuItem.action == #selector(toggleSortUnreadFirst(_:)) {
             menuItem.state = manager.sortUnreadFirst ? .on : .off
             return true

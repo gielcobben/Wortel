@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 // The pure half of running `VoiceCallCore` beside the call (shadow mode,
@@ -435,4 +434,3 @@ struct VoiceCallShadowBook {
         return "core: summary events=\(fed) differs=[\(list(differs))] breaks=[\(list(breaks))] odd=[\(list(odd))]"
     }
 }
-#endif

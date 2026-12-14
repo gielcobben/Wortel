@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import Observation
 
@@ -107,4 +106,3 @@ final class VoiceModelDownload {
         return "It couldn\u{2019}t be set up on this Mac. Try again, or remove it."
     }
 }
-#endif

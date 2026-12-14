@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFAudio
 import Foundation
 
@@ -122,4 +121,3 @@ private final class SourceFormat: @unchecked Sendable {
     }
     var format: (bytesPerFrame: Double, rate: Double)? { lock.withLock { stored } }
 }
-#endif

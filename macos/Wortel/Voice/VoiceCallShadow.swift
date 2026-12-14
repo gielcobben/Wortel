@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// `VoiceCallCore` run beside the call (`docs/voice-call.md`, "The call's
@@ -269,4 +268,3 @@ final class VoiceCallShadow {
         mark?(line)
     }
 }
-#endif

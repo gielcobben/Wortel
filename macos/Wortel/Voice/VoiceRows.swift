@@ -1,10 +1,9 @@
-#if DEBUG
 import AVFoundation
 import Speech
 import SwiftUI
 
 /// The Settings window's Voice tab: the voice call prototype's settings
-/// (`VoiceSettings`), Debug-only as the call is. How it hears (the
+/// (`VoiceSettings`), on macOS 26 as the call is. How it hears (the
 /// recogniser, the language, the pause before it answers), how it speaks
 /// (the voice, and whether it speaks up when Claude Code finishes), and what
 /// it thinks with. How it speaks starts with which engine makes the voice
@@ -498,4 +497,3 @@ extension VoiceRecogniserKind {
         }
     }
 }
-#endif

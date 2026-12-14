@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import AVFAudio
 import Speech
@@ -8,7 +7,7 @@ import Speech
 /// code goes to Claude Code in the session. Claude Code's results come back
 /// into the call and are told as their gist.
 ///
-/// Phase 1 of the prototype, Debug builds only, macOS 26 and later. Sound and
+/// Phase 1 of the prototype, macOS 26 and later, in betas since 2026-12-14. Sound and
 /// speech stay on the Mac (`VoiceAudio`, `VoiceListener`, `VoiceSpeaker`);
 /// only text goes to Anthropic (`VoiceBrain`). The research behind it, and
 /// what phase 2 adds (a model for the end of a turn, word timings, a better
@@ -3522,7 +3521,9 @@ extension VoiceCall {
         }
         addVoices(to: menu, current: current, speaker: speaker)
         menu.addItem(.separator())
-        // Paused it can't start: greyed, as the menu bar item's is.
+        #if DEBUG
+        // Paused it can't start: greyed, as the menu bar item's is. A
+        // developer's tool, Debug only though the call ships (2026-12-14).
         let record = isRecording || mayRecord
             ? ClosureMenuItem(title: "Record This Call") { [weak self] in
                 guard let self else { return }
@@ -3532,6 +3533,7 @@ extension VoiceCall {
         record.state = isRecording ? .on : .off
         record.isEnabled = isRecording || mayRecord
         menu.addItem(record)
+        #endif
         menu.addItem(ClosureMenuItem(title: "Voice Settings\u{2026}") { Self.openVoiceSettings() })
         return menu
     }
@@ -3748,4 +3750,3 @@ extension VoiceCall {
         panel.status("Voice: \(voice.name)", for: 2)
     }
 }
-#endif

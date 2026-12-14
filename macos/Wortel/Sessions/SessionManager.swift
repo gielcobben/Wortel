@@ -3446,10 +3446,8 @@ final class SessionManager {
         if session.folderPath != folder { reveal(session) }
         scheduleSave()
         refreshAttentionNotification(session)
-        #if DEBUG
         // The call button's tooltip names the session (a call-back waiting).
         NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
-        #endif
         // Whether people name sessions themselves, which is the premise of the
         // sidebar. `trimmed` is the name they chose and stays here.
         Telemetry.capture(.sessionRenamed(automatic: false))
@@ -4853,14 +4851,12 @@ final class SessionManager {
             after \(before?.effective?.state.rawValue ?? "nothing", privacy: .public) \
             id=\(id.uuidString, privacy: .public)
             """)
-        #if DEBUG
         // A report that says nothing by itself, which may stand for an
         // answer only the transcript shows (`VoiceCallback.reportedWorking`).
         // Before repeats are dropped: Claude Code's turn end is one.
         if #available(macOS 26.0, *), ReportedStatus.asksForALook(report, replayed: replayed) {
             VoiceCallback.shared.reportedWorking(session, manager: self)
         }
-        #endif
         let gone = report == .clear
         var after = before
         if gone {
@@ -4956,14 +4952,12 @@ final class SessionManager {
                 clearBusy(session)
             }
         }
-        #if DEBUG
         // The answer has landed while background agents run: news for a
         // voice call alone (`ReportedStatus.answersWhileHeld`).
         if #available(macOS 26.0, *), ReportedStatus.answersWhileHeld(from: before, to: after, replayed: replayed) {
             VoiceCall.current?.answeredWhileHeld(session)
             VoiceCallback.shared.answeredWhileHeld(session, manager: self)
         }
-        #endif
         updateAgentActivityAssertion()
     }
 
@@ -5002,7 +4996,6 @@ final class SessionManager {
     /// back (`reportRaised`).
     private func raiseReported(_ session: Session, kind: AttentionKind, body: String, source: String,
                                quietly: Bool = false) {
-        #if DEBUG
         // A voice call with this session hears it whether or not anyone is
         // looking (the prototype, `VoiceCall`), and a callback asked for
         // rings (`VoiceCallback`).
@@ -5010,7 +5003,6 @@ final class SessionManager {
             VoiceCall.current?.reported(session, kind: kind, body: body)
             VoiceCallback.shared.reported(session, kind: kind, body: body, manager: self)
         }
-        #endif
         raiseAttention(session, kind: kind, title: session.name, body: body, source: source, quietly: quietly)
         if session.attention == kind { reportRaised[session.id] = kind }
     }
@@ -6012,10 +6004,8 @@ final class SessionManager {
         // The rename that races the turn-end banner: this is the one that
         // arrives seconds after `announceFinishedTurn` posted it.
         refreshAttentionNotification(session)
-        #if DEBUG
         // The call button's tooltip names the session (a call-back waiting).
         NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
-        #endif
         // Whether automatic naming earns its keep is visible in the ratio of
         // these to hand renames, and nowhere else. `leaf` stays here.
         Telemetry.capture(.sessionRenamed(automatic: true))

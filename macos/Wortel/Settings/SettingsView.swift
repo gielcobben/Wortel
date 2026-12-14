@@ -12,29 +12,23 @@ import SwiftUI
 /// The two tabs of the titlebar row.
 enum SettingsTab: String, CaseIterable {
     case general = "General"
-    #if DEBUG
-    /// The voice call prototype's settings (`VoiceRows`): Debug builds on
-    /// macOS 26 and later, as the call itself is.
+    /// The voice call's settings (`VoiceRows`): macOS 26 and later, as the
+    /// call itself is.
     case voice = "Voice"
-    #endif
     case updates = "Updates"
 
     var symbol: String {
         switch self {
         case .general: return "gearshape"
         case .updates: return "arrow.down.circle"
-        #if DEBUG
         case .voice: return "waveform"
-        #endif
         }
     }
 
     /// The tabs this build and this Mac have.
     static var shown: [SettingsTab] {
         allCases.filter { tab in
-            #if DEBUG
             if tab == .voice, #unavailable(macOS 26.0) { return false }
-            #endif
             return true
         }
     }
@@ -147,10 +141,8 @@ struct SettingsRows: View {
             switch state.tab {
             case .general: GeneralRows(state: state, settings: settings)
             case .updates: UpdatesRows(updater: updater)
-            #if DEBUG
             case .voice:
                 if #available(macOS 26.0, *) { VoiceRows() }
-            #endif
             }
         }
         .padding(SettingsMetrics.inset)

@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// The titlebar's phone while a call-back waits (`VoiceCallButton`, the
@@ -55,4 +54,3 @@ enum VoiceCallBackLook {
         session.map { "Cancel Call-Back About \u{201C}\($0)\u{201D}" } ?? "Cancel Call-Back"
     }
 }
-#endif

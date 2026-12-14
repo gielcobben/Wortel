@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// The mind of a call (`VoiceCall`), on the user's own Claude subscription:
@@ -899,4 +898,3 @@ extension VoiceBrain {
         ],
     ]
 }
-#endif

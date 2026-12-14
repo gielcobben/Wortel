@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFAudio
 import Foundation
 
@@ -1176,4 +1175,3 @@ private final class Chunker: @unchecked Sendable {
         pending.frameLength += buffer.frameLength
     }
 }
-#endif

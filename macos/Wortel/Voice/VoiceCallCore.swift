@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 
 /// The voice call's decisions about its own state, as a value: the phase,
@@ -1871,4 +1870,3 @@ extension VoiceCallCore {
         return step
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFAudio
 import CoreMedia
 import Foundation
@@ -551,4 +550,3 @@ enum VoiceRecognition {
         Locale.current.localizedString(forLanguageCode: VoiceText.languageCode(identifier)) ?? name(identifier)
     }
 }
-#endif

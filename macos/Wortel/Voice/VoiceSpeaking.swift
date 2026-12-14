@@ -1,12 +1,10 @@
-#if DEBUG
 import AVFAudio
 import Foundation
 import Observation
 
 /// Which voice the call speaks with: the speaking engines, the one chosen
 /// and its voice, and the download a voice may need, for the Voice tab's
-/// Speaking section to show and change in a few lines. Debug only, as the
-/// call is. Kept in the app's defaults under keys of its own.
+/// Speaking section to show and change in a few lines. Kept in the app's defaults under keys of its own.
 ///
 /// Apple's voice is the default and needs nothing downloaded. Supertonic 3
 /// may be chosen at any time; its model, about 220 MB, is fetched only when
@@ -243,4 +241,3 @@ final class VoiceSpeaking {
         }
     }
 }
-#endif

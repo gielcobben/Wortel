@@ -94,8 +94,8 @@ packages:
     url: https://github.com/tree-sitter-grammars/tree-sitter-toml
     from: "0.7.0"
   # The voice call's second voice, Supertonic 3 (`VoiceSupertonic`,
-  # docs/voice-call.md), run through FluidAudio's Core ML port. Debug only, as
-  # the call is. Exact-pinned: the model files it downloads are pinned to a
+  # docs/voice-call.md), and its downloaded recognisers, run through
+  # FluidAudio's Core ML port. Linked in a release too (2026-12-14). Exact-pinned: the model files it downloads are pinned to a
   # revision that this version's code was written against, so a newer
   # FluidAudio is taken by hand, with that pin checked against it.
   FluidAudio:
@@ -173,9 +173,7 @@ targets:
       # The skill, written to the agents' folders on a yes (`AgentSkill`).
       - path: Resources/wortel-skill.md
         buildPhase: resources
-      # Its section on voice calls, added to the skill by a Debug build only
-      # (`AgentSkill.bundled`): the Release configuration leaves it out
-      # (EXCLUDED_SOURCE_FILE_NAMES below), as it does the call.
+      # Its section on voice calls, added to the skill (`AgentSkill.bundled`).
       - path: Resources/wortel-skill-voice.md
         buildPhase: resources
       # The mark in the menu bar (`MenuBarItem`): the app icon's w and cursor in
@@ -197,9 +195,7 @@ targets:
         buildPhase: resources
       # Smart Turn (`VoiceTurnDetector`, docs/voice-call.md): the voice call's
       # model of whether the user has finished, compiled by Xcode into
-      # Contents/Resources/SmartTurn.mlmodelc. Debug only, as the call is: the
-      # Release configuration leaves it out (EXCLUDED_SOURCE_FILE_NAMES
-      # below), so a release doesn't carry its 9 MB.
+      # Contents/Resources/SmartTurn.mlmodelc, 9 MB, in every configuration.
       - path: Resources/SmartTurn.mlpackage
         buildPhase: sources
     dependencies:
@@ -279,15 +275,12 @@ targets:
         COREML_CODEGEN_LANGUAGE: None
         COREML_DEPLOYMENT_TARGET: "15.0"
       configs:
-        # The voice call is Debug only (`#if DEBUG`), and so are its model and
-        # FluidAudio: a package product is linked in every configuration, so
-        # a release leaves out its objects by name (FluidAudio's own and the
-        # three targets it brings: measured 2026-12-12, linked they added
-        # 48 MB to a universal binary, CoreML and NaturalLanguage among its
-        # libraries, and fastcluster's code), and the script below takes out
-        # the resource bundle Xcode copies in regardless.
-        Release:
-          EXCLUDED_SOURCE_FILE_NAMES: SmartTurn.mlpackage wortel-skill-voice.md FluidAudio.o FastClusterWrapper.o MachTaskSelfWrapper.o LuxTtsG2pResources.o
+        # The voice call ships in a release as in Debug (2026-12-14), with
+        # its model, its section of the skill and FluidAudio linked: until
+        # then a release left them out by name (measured 2026-12-12, linked
+        # they add 48 MB to a universal binary, CoreML and NaturalLanguage
+        # among its libraries, and fastcluster's code).
+
         # A Debug build is another app from the installed one, with its own
         # UserDefaults, until this Mac opts in: see scripts/debug-bundle-id.sh
         # and DataDirectory.
@@ -302,14 +295,6 @@ targets:
         basedOnDependencyAnalysis: false
       - name: Display name
         script: '"$SRCROOT/scripts/display-name.sh"'
-        basedOnDependencyAnalysis: false
-      # A release carries nothing of the voice call (see EXCLUDED_SOURCE_FILE_NAMES
-      # above): Xcode copies FluidAudio's resource bundle (LuxTTS's English
-      # pronunciations, GPL and CC-BY-SA data) into every configuration.
-      - name: No voice call in a release
-        script: |
-          [ "$CONFIGURATION" = Release ] || exit 0
-          rm -rf "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"/FluidAudio_*.bundle
         basedOnDependencyAnalysis: false
     info:
       path: Wortel/Info.plist

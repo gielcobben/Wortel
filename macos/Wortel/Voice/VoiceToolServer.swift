@@ -1,4 +1,3 @@
-#if DEBUG
 import Foundation
 import Network
 
@@ -230,4 +229,3 @@ final class VoiceToolServer {
         }
     }
 }
-#endif

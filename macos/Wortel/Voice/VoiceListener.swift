@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFAudio
 import CoreMedia
 import Foundation
@@ -2452,4 +2451,3 @@ struct VoiceCallError: LocalizedError {
     init(_ message: String) { self.message = message }
     var errorDescription: String? { message }
 }
-#endif

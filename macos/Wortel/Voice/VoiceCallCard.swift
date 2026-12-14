@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import Observation
 import SwiftUI
@@ -94,7 +93,7 @@ final class VoiceCallCard {
     var spoken: (() -> String)?
 
     /// Where the card's top-left corner was left, in screen points, for the
-    /// next call, across launches. Debug builds only, like the call.
+    /// next call, across launches.
     private static let placeKey = "VoiceCallCardTopLeft"
     /// The place the card was left on, by name, when it was on one
     /// (`Place`): bottom left is bottom left of whatever screen the next
@@ -3930,4 +3929,3 @@ final class CardHostingView: NSHostingView<VoiceCallCardView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 }
-#endif

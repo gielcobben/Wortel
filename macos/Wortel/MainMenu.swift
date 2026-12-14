@@ -396,8 +396,7 @@ enum MainMenu {
         // archived. A session's own goes when you close it, if there's
         // nothing in it worth keeping (`SessionManager.archive`).
         sessionMenu.addItem(withTitle: "Clean Up Worktrees\u{2026}", action: #selector(AppDelegate.cleanUpWorktrees(_:)), keyEquivalent: "")
-        #if DEBUG
-        // The voice call prototype (`VoiceCall`), Debug builds only. ⌃⌘T, as
+        // The voice call (`VoiceCall`), macOS 26 and later. ⌃⌘T, as
         // the Claude app starts its calls. Its title says Start or End
         // (AppDelegate.validateMenuItem).
         if #available(macOS 26.0, *) {
@@ -418,7 +417,6 @@ enum MainMenu {
             // blue dot): the session in front's, or the latest, called off.
             sessionMenu.addItem(withTitle: "Cancel Call-Back", action: #selector(AppDelegate.cancelVoiceCallBack(_:)), keyEquivalent: "")
         }
-        #endif
 
         // ⇧⌘W always means the whole session, as in iTerm and Ghostty. ⌘W,
         // which closes what you're in, is Tab ▸ Close Tab.

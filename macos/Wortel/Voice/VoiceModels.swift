@@ -1,4 +1,3 @@
-#if DEBUG
 import FluidAudio
 import Foundation
 
@@ -91,4 +90,3 @@ protocol VoiceDownloadedModel {
     /// Fixed words for an error, for the log.
     static func reason(_ error: Error) -> String
 }
-#endif

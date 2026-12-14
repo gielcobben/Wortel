@@ -1,10 +1,9 @@
-#if DEBUG
 import Foundation
 
 /// The voice call's settings, kept in the app's defaults and set in the
-/// Settings window's Voice tab (`VoiceRows`), which is Debug-only as the call
-/// is. Each has a default that needs no setting; the tab is for trying the
-/// prototype different ways, not something a release would carry as it is.
+/// Settings window's Voice tab (`VoiceRows`), on macOS 26 as the call is.
+/// Each has a default that needs no setting; the tab is for trying the
+/// call different ways, and ships with it in betas (2026-12-14).
 ///
 /// Read when a call starts, except the pause and the announcements, which
 /// are read as they are needed, so a change reaches a call in progress.
@@ -151,4 +150,3 @@ enum VoiceSettings {
         UserDefaults.standard.set(all, forKey: Key.voices)
     }
 }
-#endif

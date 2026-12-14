@@ -373,6 +373,58 @@ enum VoiceText {
     /// turn rather than a backchannel or nothing at all: a backchannel is up
     /// to `backchannelWords` words, every one of them in `backchannels`,
     /// alone or in one of its phrases.
+    /// Whether a turn is itself a goodbye, said over a call-back's goodbye
+    /// (the owner, 2026-12-13): then the call-back is kept and the call
+    /// hangs up, as if the goodbye had played out. Short closing words
+    /// only: every word a closing word or a soft one around it ("okay",
+    /// "thanks"), at least one that closes ("bye", "doei", "see you", "tot
+    /// zo"), no more than `goodbyeWords`, and no question. "Bye, but
+    /// first", "wait", "no", "one more thing" or any request is not one.
+    /// In Dutch, English closings count too ("oké bye").
+    static func isGoodbye(_ text: String, language: String) -> Bool {
+        guard !text.contains("?") else { return false }
+        let heard = words(text)
+        guard !heard.isEmpty, heard.count <= goodbyeWords else { return false }
+        let dutch = languageCode(language) == "nl"
+        let closing = dutch ? englishClosing.union(dutchClosing) : englishClosing
+        let soft = dutch ? englishSoft.union(dutchSoft) : englishSoft
+        guard heard.allSatisfy({ closing.contains($0) || soft.contains($0) }) else { return false }
+        if heard.contains(where: closing.contains) { return true }
+        let said = " " + heard.joined(separator: " ") + " "
+        let phrases = dutch ? englishClosingPhrases + dutchClosingPhrases : englishClosingPhrases
+        return phrases.contains { said.contains(" " + $0 + " ") }
+    }
+
+    /// Told the mind with the turn that talked over its goodbye and was not
+    /// a goodbye itself: the call-back it set is off, so it can set it
+    /// again if the user still wants one.
+    static let callBackCalledOffNote = "(The user talked over your goodbye, so the call-back you set is off and the call stays open. If they still want to be called back, set it again.)"
+
+    /// The longest goodbye: "okay thanks, talk to you later then, bye" is
+    /// eight.
+    static let goodbyeWords = 8
+    private static let englishClosing: Set<String> = [
+        "bye", "goodbye", "bye-bye", "byebye", "ciao", "cheers", "later", "laters", "goodnight", "night",
+    ]
+    private static let englishSoft: Set<String> = [
+        "okay", "ok", "oke", "alright", "right", "all", "thanks", "thank", "you", "thx", "ta", "great", "perfect",
+        "cool", "good", "nice", "lovely", "awesome", "fine", "yes", "yeah", "yep", "sure", "then", "so", "well", "oh",
+        "ah", "see", "talk", "speak", "to", "soon", "tomorrow", "for", "now", "have", "a", "day", "evening", "much",
+        "very", "and", "one",
+    ]
+    private static let englishClosingPhrases = ["see you", "talk soon", "speak soon", "talk to you", "have a good"]
+    private static let dutchClosing: Set<String> = [
+        "doei", "doeg", "doei-doei", "doeidoei", "dag", "daag", "dagdag", "ajuus", "houdoe", "welterusten",
+    ]
+    private static let dutchSoft: Set<String> = [
+        "oké", "okee", "prima", "top", "mooi", "goed", "bedankt", "dank", "dankje", "dankjewel", "danku", "je", "jij",
+        "u", "wel", "super", "fijn", "fijne", "nou", "ja", "hè", "he", "een", "avond", "middag", "tot", "ziens", "zo",
+        "straks", "morgen", "dan", "hoor", "lekker", "goede", "nacht", "en", "alvast", "nog",
+    ]
+    private static let dutchClosingPhrases = [
+        "tot ziens", "tot zo", "tot straks", "tot later", "tot morgen", "fijne dag", "fijne avond", "goede nacht",
+    ]
+
     static func takesTurn(_ text: String) -> Bool {
         let words = text.lowercased()
             .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "-")).inverted)
@@ -3616,10 +3668,19 @@ enum VoiceText {
     /// the callback was asked for is not it: "call me back when it's done"
     /// said over a finished answer means the work still running, and that
     /// ends in a turn of its own.
-    static func callbackAnswered(armedSince: Date, turnEndedAt: Date?, held: Bool, heldSince: Date?) -> Bool {
-        let from = armedSince.addingTimeInterval(-callbackAnswerSlack)
-        if let turnEndedAt, turnEndedAt >= from { return true }
-        if held, let heldSince, heldSince >= from { return true }
+    ///
+    /// The answer must be newer than the request it waits on (the owner,
+    /// 2026-12-13: a call-back armed 0.2 s after `ask_agent` sent took the
+    /// answer before, already told, for its own): written after the
+    /// request reached the session (`requestAt`, `ask_agent`'s send in the
+    /// arming turn), or, with no request that turn, after the arming less
+    /// the slack; and never one already told (`toldEndedAt`).
+    static func callbackAnswered(armedSince: Date, requestAt: Date? = nil, toldEndedAt: Date? = nil,
+                                 turnEndedAt: Date?, held: Bool, heldSince: Date?) -> Bool {
+        let from = requestAt ?? armedSince.addingTimeInterval(-callbackAnswerSlack)
+        func newer(_ at: Date) -> Bool { at >= from && toldEndedAt.map { at > $0 } ?? true }
+        if let turnEndedAt, newer(turnEndedAt) { return true }
+        if held, let heldSince, newer(heldSince) { return true }
         return false
     }
 

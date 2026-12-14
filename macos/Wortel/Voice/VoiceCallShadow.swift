@@ -203,7 +203,7 @@ final class VoiceCallShadow {
             }
         }
         var broken = core.violations() + Core.violations(before: before, event: event, effects: effects)
-        if armed, core.afterSpeaking?.action != .callBack {
+        if armed, !core.callBackOwed {
             if case .ended = core.phase {} else { broken.append(.callBackArmedWithoutGoodbye) }
         }
         for invariant in broken { say(book.broke(invariant, after: event.code)) }

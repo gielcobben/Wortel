@@ -47,6 +47,22 @@ final class VoiceCallback {
     private struct Armed {
         weak var session: Session?
         let since: Date
+        /// When the request the call-back waits on reached the session
+        /// (`ask_agent`'s send in the arming turn); nil when none went.
+        var requestAt: Date?
+        /// The end of the last answer a call told before the arming: never
+        /// this call-back's answer. One told after it is (it comes into
+        /// the call, or rings, as before).
+        var toldBefore: Date?
+    }
+    /// The end of the last answer of a session told in a call: never a
+    /// call-back's answer (`VoiceText.callbackAnswered`).
+    private var toldEnd: [Session.ID: Date] = [:]
+
+    /// A call told the mind `session`'s answer that ended at `endedAt`:
+    /// a call-back armed after it never takes it for its own.
+    func answerTold(_ session: Session, endedAt: Date) {
+        toldEnd[session.id] = max(toldEnd[session.id] ?? .distantPast, endedAt)
     }
     private var armed: [Session.ID: Armed] = [:]
     /// A session's news that came into a call with it while its call-back
@@ -117,17 +133,19 @@ final class VoiceCallback {
     /// "Call me back": the next report from `session` rings, or its answer
     /// found in its transcript when a report says nothing (`look`). One
     /// look now too: the turn may have ended a moment before.
-    func arm(_ session: Session, manager: SessionManager? = nil) {
+    func arm(_ session: Session, manager: SessionManager? = nil, requestAt: Date? = nil) {
         if let manager { self.manager = manager }
         // Armed by the mind over one from before the call: kept aside, to
         // come back if this one is called off.
         if let earlier = armed[session.id] { setAside[session.id] = earlier }
-        armed[session.id] = Armed(session: session, since: Date())
-        VoiceAudio.log.notice("callback: armed")
+        armed[session.id] = Armed(session: session, since: Date(), requestAt: requestAt, toldBefore: toldEnd[session.id])
+        VoiceAudio.log.notice("callback: armed\(requestAt == nil ? "" : ", for the request sent this turn", privacy: .public)")
         // An answer the hook told of a moment before counts; the look below
         // then finds the callback used up.
         if let stop = lastStop[session.id], let manager,
-           VoiceText.callbackAnswered(armedSince: armed[session.id]!.since, turnEndedAt: stop.at, held: false, heldSince: nil) {
+           VoiceText.callbackAnswered(armedSince: armed[session.id]!.since, requestAt: requestAt,
+                                      toldEndedAt: toldEnd[session.id], turnEndedAt: stop.at, held: false,
+                                      heldSince: nil) {
             VoiceAudio.log.notice("callback: an answer the hook told of a moment before")
             reported(session, kind: .turnDone, body: stop.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "",
                      manager: manager)
@@ -263,7 +281,11 @@ final class VoiceCallback {
     /// for its words.
     func answeredWhileHeld(_ session: Session, manager: SessionManager) {
         self.manager = manager
-        guard let entry = armed[session.id], VoiceText.callbackArmed(since: entry.since, now: Date()) else { return }
+        guard let entry = armed[session.id], VoiceText.callbackArmed(since: entry.since, now: Date()),
+              VoiceText.callbackAnswered(armedSince: entry.since, requestAt: entry.requestAt,
+                                         toldEndedAt: entry.toldBefore, turnEndedAt: nil, held: true,
+                                         heldSince: manager.answeredWhileHeld(session)?.since ?? Date())
+        else { return }
         let since = entry.since
         Task {
             let message = await Self.read(session).message
@@ -299,6 +321,8 @@ final class VoiceCallback {
             }
             let ended = found.ended
             let since = armed[id]?.since
+            let requestAt = armed[id]?.requestAt
+            let toldBefore = armed[id]?.toldBefore
             let held = manager?.answeredWhileHeld(session)
             if let call = VoiceCall.current, call.sessionIs(session), let ended {
                 call.answeredInTranscript(session, endedAt: ended.at, agents: ended.agents, message: found.message)
@@ -309,8 +333,9 @@ final class VoiceCallback {
                 return
             }
             guard let since, armed[id]?.since == since, let manager,
-                  VoiceText.callbackAnswered(armedSince: since, turnEndedAt: ended?.at,
-                                             held: held != nil, heldSince: held?.since) else { return }
+                  VoiceText.callbackAnswered(armedSince: since, requestAt: requestAt, toldEndedAt: toldBefore,
+                                             turnEndedAt: ended?.at, held: held != nil, heldSince: held?.since)
+            else { return }
             VoiceAudio.log.notice("callback: an answer no report announced, found in the transcript")
             let body = found.message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? ""
             reported(session, kind: .turnDone, body: body, manager: manager)
@@ -330,7 +355,8 @@ final class VoiceCallback {
             call.answeredByHook(session, message: message, running: running)
         }
         guard let entry = armed[session.id], VoiceText.callbackArmed(since: entry.since, now: Date()),
-              VoiceText.callbackAnswered(armedSince: entry.since, turnEndedAt: at, held: false, heldSince: nil)
+              VoiceText.callbackAnswered(armedSince: entry.since, requestAt: entry.requestAt,
+                                         toldEndedAt: entry.toldBefore, turnEndedAt: at, held: false, heldSince: nil)
         else { return }
         VoiceAudio.log.notice("callback: an answer the hook told of")
         reported(session, kind: .turnDone, body: message.flatMap { AgentAnswer.summary(ofMarkdown: $0) } ?? "",

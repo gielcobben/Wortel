@@ -44,7 +44,7 @@ final class VoiceCallCoreTests: XCTestCase {
             effects = core.handle(event, at: now)
             problems += core.violations() + Core.violations(before: before, event: event, effects: effects)
             for case .callback(let on) in effects { armed = on }
-            if armed, !ended, core.afterSpeaking?.action != .callBack { problems.append(.callBackArmedWithoutGoodbye) }
+            if armed, !ended, !core.callBackOwed { problems.append(.callBackArmedWithoutGoodbye) }
             step = Core.step(before: before, event: event, effects: effects, after: core)
             if let wrong = VoiceCallCoreTests.forbidden(before: before, event: event, effects: effects, after: core)
                 ?? VoiceCallCoreTests.misattributed(step, effects) {
@@ -244,11 +244,17 @@ final class VoiceCallCoreTests: XCTestCase {
            effects.contains(.ears(.forget)) {
             return "forgot while the kept turn was ending"
         }
-        if effects.contains(.callback(armed: false)) {
+        if effects.contains(.callback(armed: false)), before.callBackTalkedOver == nil {
             switch event {
             case .voiceStopped, .mindTool: break
             default: return "the call-back disarmed by \(Sim.describe(event))"
             }
+        }
+        // Talked over, it is called off only by a turn that is not a
+        // goodbye, or its words dropped with no turn.
+        if before.callBackTalkedOver != nil, case .turn(let turn) = event, turn.goodbye, !turn.echo,
+           after.phase != .ended(.callBack) {
+            return "a goodbye over the call-back's goodbye did not hang up keeping it"
         }
         return nil
     }
@@ -307,8 +313,17 @@ final class VoiceCallCoreTests: XCTestCase {
         let talked = goodbye.with { $0.on(.gate(open: true)) }
         check("the goodbye talked over, as the core judges", talked, .words(Words(inHand: 3, takesTurn: true)), [],
               shadowed: [.voice(.stop), .mind(.interrupt)])
-        check("the goodbye talked over, as the call says", talked.with { $0.on(.words(Words(inHand: 3, takesTurn: true))) },
-              .voiceStopped(talkedOver: true), [.callOff(.callBack, talkedOver: true), .disarmCallBack], shadowed: [])
+        // Talked over with words in hand: the turn decides, as it ends.
+        let stopped = talked.with {
+            $0.on(.words(Words(inHand: 3, takesTurn: true)))
+            $0.on(.voiceStopped(talkedOver: true))
+            $0.on(.gate(open: false))
+        }
+        XCTAssertNotNil(stopped.core.callBackTalkedOver)
+        check("the goodbye talked over by a request", stopped, .turn(Turn(words: 3)),
+              [.callOff(.callBack, talkedOver: true), .disarmCallBack])
+        check("the goodbye talked over by a goodbye", stopped, .turn(Turn(words: 2, goodbye: true)),
+              [.hangUpForCallBack(by: .goodbyeOverGoodbye)], shadowed: [.mind(.turnDropped)])
         check("a press during the goodbye", goodbye, .press(.mic), [.hangUpForCallBack(by: .pressForCallBack)],
               shadowed: [.voice(.stop)])
         check("the goodbye spoken", goodbye.with { $0.on(.mindDone(reply: $0.id)) },
@@ -741,11 +756,15 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.mindTool(.callBack, reply: call.id))
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 2)))
-        // Taken back by the call (`takeBack`), which says so.
+        // Taken back by the call (`takeBack`), which says so; the turn,
+        // not a goodbye, calls it off as it ends.
         call.on(.voiceStopped(talkedOver: true))
+        XCTAssertEqual(call.phase, .listening)
+        call.on(.gate(open: false))
+        call.on(.turn(Turn(words: 2)))
         XCTAssertTrue(call.did(.callback(armed: false)))
         XCTAssertNil(call.core.afterSpeaking)
-        XCTAssertEqual(call.phase, .listening)
+        XCTAssertNil(call.core.callBackTalkedOver)
         XCTAssertEqual(call.problems, [])
     }
 
@@ -774,6 +793,9 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 3, takesTurn: true)))
         call.on(.voiceStopped(talkedOver: true))
+        XCTAssertTrue(call.armed, "the turn decides")
+        call.on(.gate(open: false))
+        call.on(.turn(Turn(words: 3)))
         XCTAssertTrue(call.did(.callback(armed: false)))
         XCTAssertFalse(call.armed)
         XCTAssertEqual(call.problems, [])
@@ -858,6 +880,100 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.phase, .ended(.callBack))
         XCTAssertTrue(call.armed)
         XCTAssertEqual(call.problems, [])
+    }
+
+    /// A call-back's goodbye, talked over with words in hand (the owner's
+    /// call, 2026-12-13, 21:04): the turn decides as it ends.
+    static func goodbyeTalkedOver() -> Call {
+        var call = speaking()
+        call.on(.mindTool(.callBack, reply: call.id))
+        call.on(.mindDone(reply: call.id))
+        call.on(.gate(open: true))
+        call.on(.words(Words(inHand: 3, takesTurn: true)))
+        call.on(.voiceStopped(talkedOver: true))
+        call.on(.gate(open: false))
+        return call
+    }
+
+    /// The owner, 2026-12-13: "okay, bye" over a call-back's goodbye keeps
+    /// the call-back and hangs up, as if the goodbye had played out.
+    func testAGoodbyeOverTheCallBacksGoodbyeKeepsIt() {
+        var call = Self.goodbyeTalkedOver()
+        XCTAssertTrue(call.armed, "still owed while the turn is to end")
+        XCTAssertNotNil(call.core.callBackTalkedOver)
+        XCTAssertNil(call.core.afterSpeaking)
+        call.on(.turn(Turn(words: 2, goodbye: true)))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
+        XCTAssertNil(call.sent, "not sent to the mind")
+        XCTAssertEqual(call.step.calls, [.hangUpForCallBack(by: .goodbyeOverGoodbye)])
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+        // With a speculation on it under way: thrown away, the same end.
+        var spec = Self.goodbyeTalkedOver()
+        spec.on(.speculate)
+        XCTAssertEqual(spec.core.reply?.speculative, true)
+        spec.on(.turn(Turn(words: 3, matchesSpeculation: true, goodbye: true)))
+        XCTAssertEqual(spec.phase, .ended(.callBack))
+        XCTAssertTrue(spec.armed)
+        XCTAssertTrue(spec.did(.mind(.withdraw)))
+        XCTAssertEqual(spec.problems, [])
+    }
+
+    /// The words that talked over it are dropped with no turn (echo):
+    /// no goodbye of the user's, so the call-back is called off, as before.
+    func testATalkedOverGoodbyeWhoseWordsAreDroppedIsCalledOff() {
+        var call = Self.goodbyeTalkedOver()
+        call.on(.turn(Turn(words: 3, echo: true)))
+        XCTAssertNil(call.core.callBackTalkedOver)
+        XCTAssertTrue(call.did(.callback(armed: false)))
+        XCTAssertFalse(call.armed)
+        XCTAssertEqual(call.step.calls, [.callOff(.callBack, talkedOver: true), .disarmCallBack])
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// The safety net: the mind ends the call in its reply to the turn that
+    /// called the call-back off, or to a goodbye of the user's straight
+    /// after. The call-back is put back and the call ends with it kept.
+    func testTheMindEndingTheCallRightAfterPutsTheCallBackBack() {
+        var call = Self.goodbyeTalkedOver()
+        call.on(.turn(Turn(words: 3)))
+        XCTAssertFalse(call.armed)
+        XCTAssertEqual(call.core.callBackNet, .reply(call.id))
+        call.on(.mindTool(.endCall, reply: call.id))
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
+        XCTAssertTrue(call.did(.count(.callBackPutBack)))
+        XCTAssertEqual(call.step.calls, [.armCallBack, .hangUpForCallBack(by: .tool)])
+        XCTAssertEqual(call.problems, [])
+
+        // The reply answered, then the user's own goodbye: still caught.
+        var next = Self.goodbyeTalkedOver()
+        next.on(.turn(Turn(words: 3)))
+        next.on(.mindText(reply: next.id))
+        next.on(.voiceAudible(reply: next.id))
+        Self.finish(&next)
+        next.hear(2)
+        next.on(.turn(Turn(words: 2, goodbye: true)))
+        XCTAssertEqual(next.core.callBackNet, .reply(next.id))
+        next.on(.mindTool(.endCall, reply: next.id))
+        XCTAssertEqual(next.phase, .ended(.callBack))
+        XCTAssertTrue(next.armed)
+        XCTAssertEqual(next.problems, [])
+
+        // A new request between: the mind's end_call is a plain hang-up.
+        var asked = Self.goodbyeTalkedOver()
+        asked.on(.turn(Turn(words: 3)))
+        asked.on(.mindText(reply: asked.id))
+        asked.on(.voiceAudible(reply: asked.id))
+        Self.finish(&asked)
+        asked.hear(4)
+        asked.on(.turn(Turn(words: 4)))
+        XCTAssertNil(asked.core.callBackNet)
+        asked.on(.mindTool(.endCall, reply: asked.id))
+        XCTAssertEqual(asked.phase, .ended(.tool))
+        XCTAssertFalse(asked.armed)
+        XCTAssertEqual(asked.problems, [])
     }
 
     /// Second review of 6c508164: the owner talks over the voice, the
@@ -1309,17 +1425,32 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(inHand.phase, .ended(.callBack))
         XCTAssertTrue(inHand.armed)
         XCTAssertEqual(inHand.problems, [])
-        // Talked over first, the goodbye is called off (8a7a538b), and the
-        // mute is a mute.
+        // Talked over first, with words in hand: the mute keeps the turn,
+        // which decides as it ends; not a goodbye, the call-back is called
+        // off (8a7a538b) and the turn answered muted.
         var over = Self.speaking()
         over.on(.mindTool(.callBack, reply: over.id))
         over.on(.gate(open: true))
         over.on(.words(Words(inHand: 4, takesTurn: true)))
         over.on(.voiceStopped(talkedOver: true))
-        XCTAssertFalse(over.armed)
         over.on(.press(.mic))
         XCTAssertEqual(over.core.mutedForReply, .awaitingTurn)
+        XCTAssertTrue(over.armed)
+        over.on(.turn(Turn(words: 4)))
+        XCTAssertFalse(over.armed)
+        guard case .replying = over.core.mutedForReply else { return XCTFail("answered muted") }
         XCTAssertEqual(over.problems, [])
+        // A goodbye as the kept turn: hung up, the call-back kept.
+        var bye = Self.speaking()
+        bye.on(.mindTool(.callBack, reply: bye.id))
+        bye.on(.gate(open: true))
+        bye.on(.words(Words(inHand: 2, takesTurn: true)))
+        bye.on(.voiceStopped(talkedOver: true))
+        bye.on(.press(.mic))
+        bye.on(.turn(Turn(words: 2, goodbye: true)))
+        XCTAssertEqual(bye.phase, .ended(.callBack))
+        XCTAssertTrue(bye.armed)
+        XCTAssertEqual(bye.problems, [])
     }
 
     /// a694232c: the turn kept at a mute that isn't one to answer (no
@@ -1461,6 +1592,8 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 3, takesTurn: true)))
         call.on(.voiceStopped(talkedOver: true))
+        call.on(.gate(open: false))
+        call.on(.turn(Turn(words: 3)))
         XCTAssertTrue(call.did(.callback(armed: false)))
         XCTAssertTrue(call.core.callBackFromBefore)
         XCTAssertFalse(call.core.callBackSetAside)
@@ -1485,9 +1618,9 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 3, takesTurn: true)))
         call.on(.voiceStopped(talkedOver: true))
-        XCTAssertTrue(call.core.callBackFromBefore, "put back")
         call.on(.gate(open: false))
         call.on(.turn(Turn(words: 3)))
+        XCTAssertTrue(call.core.callBackFromBefore, "put back")
         call.on(.mindText(reply: call.id))
         call.on(.mindDone(reply: call.id))
         call.on(.voiceAudible(reply: call.id))
@@ -1509,6 +1642,8 @@ final class VoiceCallCoreTests: XCTestCase {
         call.on(.gate(open: true))
         call.on(.words(Words(inHand: 3, takesTurn: true)))
         call.on(.voiceStopped(talkedOver: true))
+        call.on(.gate(open: false))
+        call.on(.turn(Turn(words: 3)))
         XCTAssertFalse(call.core.callBackFromBefore)
         XCTAssertFalse(call.core.view(callBackArmed: call.armed).callBackArmed)
     }
@@ -1902,6 +2037,9 @@ final class VoiceCallCoreTests: XCTestCase {
                 var event = event
                 if case .turn(var turn) = event, turn.overReply == nil {
                     turn.overReply = overReply()
+                    // Now and then a goodbye; often, over a goodbye talked over.
+                    var rng = rng(15, run.events)
+                    turn.goodbye = turn.words > 0 && rng.chance(core.callBackTalkedOver != nil ? 0.4 : 0.03)
                     event = .turn(turn)
                 }
                 if case .mindTool(let tool, let id) = event, id != wanted { event = .mindTool(tool, reply: 0) }
@@ -1940,7 +2078,7 @@ final class VoiceCallCoreTests: XCTestCase {
                                      + (effects.isEmpty ? "" : "  [" + effects.map(Sim.describe).joined(separator: ", ") + "]"))
                 }
                 var problems = core.violations() + Core.violations(before: before, event: event, effects: effects)
-                if armed, !ended, core.afterSpeaking?.action != .callBack { problems.append(.callBackArmedWithoutGoodbye) }
+                if armed, !ended, !core.callBackOwed { problems.append(.callBackArmedWithoutGoodbye) }
                 if let first = problems.first, run.failure == nil {
                     run.failure = .violation(first, after: Sim.describe(event))
                 }
@@ -1979,6 +2117,24 @@ final class VoiceCallCoreTests: XCTestCase {
                 if before.phase == .ringing, core.phase == .starting { connect() }
                 // The goodbye the call let play through a barge-in the core
                 // would honour: its end hangs up, the call-back intact.
+                if before.callBackTalkedOver != nil, case .turn(let turn) = event, run.failure == nil {
+                    if turn.goodbye, !turn.echo {
+                        if core.phase == .ended(.callBack), armed {
+                            run.reached["goodbye over the goodbye, call-back kept", default: 0] += 1
+                        } else {
+                            run.failure = .forbidden("goodbye over goodbye not kept", after: Sim.describe(event))
+                        }
+                    } else if core.callBackTalkedOver == nil, !ended {
+                        run.reached["talked-over call-back called off at the turn", default: 0] += 1
+                    }
+                }
+                if effects.contains(.count(.callBackPutBack)), run.failure == nil {
+                    if core.phase == .ended(.callBack), armed {
+                        run.reached["call-back put back by the net", default: 0] += 1
+                    } else {
+                        run.failure = .forbidden("put back, not kept", after: Sim.describe(event))
+                    }
+                }
                 if playedThrough, let owed = before.afterSpeaking?.action, run.failure == nil {
                     let carried = owed == .callBack ? core.phase == .ended(.callBack) && armed : core.phase == .quiet(.muted)
                     if carried {
@@ -2105,7 +2261,10 @@ final class VoiceCallCoreTests: XCTestCase {
                 if silent, core.watchdogActs { return }
                 var at = silent ? rng.between(35, 80) : rng.between(0.2, 1.5)
                 if !rng.chance(0.1) { schedule(.mindText(reply: id), in: at) }
-                let pick = rng.unit()
+                // Inside the net, the mind often ends the call on hearing
+                // the user's goodbye.
+                let netted = core.callBackNet == .reply(id)
+                let pick = netted && rng.chance(0.5) ? 0.09 : rng.unit()
                 let tool: Core.Tool? = pick < 0.04 ? .sleep : pick < 0.08 ? .callBack : pick < 0.10 ? .endCall
                     : pick < 0.13 ? .stayQuiet : pick < 0.25 ? .other : nil
                 if let tool {

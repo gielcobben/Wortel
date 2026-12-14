@@ -5609,3 +5609,20 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   and it is 0.52 s at peak 0.2 with a little sustain, the hang-up tone
   lengthened with it as it shares the code. `macos/docs/voice-call.md`,
   "Two tones".
+
+- **2026-12-13. A goodbye over the call-back's goodbye keeps the
+  call-back.** In a real call "okay, bye" over the voice's goodbye took
+  the turn, called the call-back off, and the mind then ended the call
+  with nothing armed. Talked over, the call-back's fate now waits for the
+  turn as it ends: a goodbye of the user's own (short closing words, in
+  English or Dutch) hangs up with it kept; only a question or a new
+  request calls it off and keeps the call open. If the mind ends the call
+  in its reply to that turn, or to a goodbye straight after, the
+  call-back is put back. `macos/docs/voice-call.md`, "call_back_when_done".
+- **2026-12-13. A call-back's answer is newer than its request.** An
+  answer is taken for a call-back only if it was written after the
+  request it waits on reached the session (`ask_agent`'s send in the
+  arming turn, or the arming less 5 s when none went), and never one a
+  call told before the arming. Armed 0.2 s after a request, a call-back took the
+  answer before for its own and would have rung at once with old news.
+  `macos/docs/voice-call.md`, "Call back".

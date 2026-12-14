@@ -217,6 +217,10 @@ final class VoiceCall {
     /// agents ran (`answeredWhileHeld`), until its turn's end is reported:
     /// that same message is not told again.
     private var heldAnswerTold: String?
+    /// The last request `ask_agent` sent the session, and the mind's turn
+    /// it was sent in: a call-back armed in that turn waits on an answer
+    /// newer than it (`VoiceCallback.arm`, `VoiceText.callbackAnswered`).
+    private var requestSent: (turn: Int, at: Date)?
     /// When this call began, so an answer found in the transcript is told
     /// only if it landed during the call (`answeredInTranscript`).
     private let began = Date()
@@ -1291,6 +1295,9 @@ final class VoiceCall {
         judged.restAfterWake = !rest.isEmpty
         // The call's own fact, which its kept turn's answer and a nod go by.
         judged.overReply = speaker.isInReply || speaker.isGivingWay
+        // The call's fact: the turn is itself a goodbye, which over a
+        // call-back's goodbye keeps the call-back and hangs up.
+        judged.goodbye = VoiceText.isGoodbye(clean, language: language)
         if case .commit? = step {
             judged.matchesSpeculation = true
             judged.words = VoiceText.words(turn).count
@@ -1300,7 +1307,12 @@ final class VoiceCall {
         // came after the phrase is the turn (`wokeThisTurn`).
         let wakeTurn = !echo && (wokeThisTurn || wakes)
         let begunBefore = shadow.mindRepliesBegun
+        let byeOverBye = judged.goodbye && !echo && shadow.core.callBackTalkedOver != nil
+        if byeOverBye { record.append(.init(at: Date(), who: .user, text: clean)) }
         tell(judged)
+        // A goodbye over the call-back's goodbye: the core hung up, the
+        // call-back kept (`perform`).
+        guard state != .ended else { return }
 
         // Muted for a reply: only the turn in hand at the mute (or its late
         // words, handed on again) is the call's.
@@ -1906,6 +1918,7 @@ final class VoiceCall {
                 if told == message {
                     VoiceAudio.log.notice("update: the held turn ended with nothing new since the answer told")
                 }
+                if let session { VoiceCallback.shared.answerTold(session, endedAt: Date()) }
                 queueUpdate(VoiceText.turnDoneUpdate(message: message, toldWhileHeld: told, agent: agentName), news: true)
             }
             return
@@ -1941,6 +1954,7 @@ final class VoiceCall {
                 return
             }
             heldAnswerTold = message
+            VoiceCallback.shared.answerTold(reportingSession, endedAt: held.since ?? Date())
             VoiceAudio.log.notice("update: answered while \(held.pieces, privacy: .public) background agents run, told (message \(message == nil ? "unread" : "read", privacy: .public))")
             queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: held.pieces), news: true)
         }
@@ -1956,6 +1970,7 @@ final class VoiceCall {
               VoiceText.tellsAnswerFound(endedAt: endedAt, agents: agents, callSince: began,
                                          message: message, told: heldAnswerTold) else { return }
         heldAnswerTold = message
+        if let endedAt { VoiceCallback.shared.answerTold(reportingSession, endedAt: endedAt) }
         VoiceAudio.log.notice("update: answered while \(agents, privacy: .public) background agents run, found in the transcript, told")
         queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: agents), news: true)
     }
@@ -1969,6 +1984,7 @@ final class VoiceCall {
         guard reportingSession === session, state != .ended, state != .ringing, VoiceSettings.announcesTurns,
               VoiceText.tellsHookAnswer(running: running, message: message, told: heldAnswerTold) else { return }
         heldAnswerTold = message
+        VoiceCallback.shared.answerTold(reportingSession, endedAt: Date())
         VoiceAudio.log.notice("update: answered while \(running, privacy: .public) background pieces run, from the hook, told")
         queueUpdate(VoiceText.heldAnswerUpdate(message: message, agents: running), news: true)
     }
@@ -2204,6 +2220,12 @@ final class VoiceCall {
             // and a call-back it armed with it (the core, `perform`). The
             // turn is the user's own by now (`mayAct`), as for any acting
             // tool.
+            // Straight after its goodbye was talked over, the core has
+            // put the call-back back and hung up already (`callBackNet`).
+            guard state != .ended else {
+                VoiceAudio.log.notice("tools: \(VoiceBrain.endTool, privacy: .public) after the goodbye was talked over, the call-back put back and kept")
+                return "The call has ended. The call-back you set is kept: Wortel rings the user when the session is done or needs them."
+            }
             record.append(.init(at: Date(), who: .voice, text: "(ended the call)"))
             VoiceAudio.log.notice("tools: \(VoiceBrain.endTool, privacy: .public), hung up at once")
             end(by: .tool)
@@ -2436,7 +2458,10 @@ final class VoiceCall {
         case .hearAgain: listener.forgetHeard("unmute")
         case .owe(let action): owe(action)
         case .callOff(let action, let talkedOver): callOff(action, talkedOver: talkedOver)
-        case .armCallBack: if let session { VoiceCallback.shared.arm(session, manager: manager) }
+        case .armCallBack:
+            guard let session else { break }
+            let request = requestSent.flatMap { $0.turn == brain?.wantedTurn ? $0.at : nil }
+            VoiceCallback.shared.arm(session, manager: manager, requestAt: request)
         case .disarmCallBack: if let session { VoiceCallback.shared.disarm(session) }
         case .hangUpForCallBack(let by):
             switch by {
@@ -2449,6 +2474,12 @@ final class VoiceCall {
                 hangUpKeepingCallBack(by: .pressForCallBack)
             case .mutedError:
                 hangUpKeepingCallBack(by: .mutedError)
+            case .goodbyeOverGoodbye:
+                // The user's own goodbye over the call-back's: as if it had
+                // played out (the owner, 2026-12-13).
+                VoiceAudio.log.notice("tools: a goodbye over the call-back's goodbye, hung up, the call-back kept")
+                listener.mark("callback hung up by=goodbye")
+                hangUpKeepingCallBack(by: .goodbyeOverGoodbye)
             default:
                 VoiceAudio.log.notice("tools: hung up")
                 hangUpKeepingCallBack(by: .tool)
@@ -2490,6 +2521,8 @@ final class VoiceCall {
             return VoiceAudio.log.notice("tools: a hang-up or sleep owed by a reply that ended another way is dropped")
         }
         VoiceAudio.log.notice("tools: talked over, the hang-up or sleep is called off")
+        // The mind is told its call-back is off, so it can set it again.
+        if action == .callBack { brain?.carry(VoiceText.callBackCalledOffNote) }
         // Muted (a late part of the kept turn taking back a muted reply):
         // silent, as the card says nothing while muted.
         guard !muting, quiet == nil else { return }
@@ -2717,6 +2750,7 @@ final class VoiceCall {
             rewrite(entry, as: "(not sent) " + message)
             return "The terminal wasn't ready for input, so nothing was sent."
         }
+        let sentAt = Date()
         view.sendText(message, scripted: true)
         guard pressReturn else {
             return "Typed into \(agentName)'s input box and not sent. The user can change it and send it with Return. If you told the user what you were doing before this, there is nothing more to say about it now."
@@ -2726,6 +2760,7 @@ final class VoiceCall {
             rewrite(entry, as: "(typed, not sent) " + message)
             return "Typed into \(agentName)'s input box, but the terminal closed before Return, so it wasn't sent."
         }
+        requestSent = (turn, sentAt)
         return "Sent. \(VoiceText.capitalised(agentName)) has started on it. Its live state is in each <session_state> note, and Wortel tells you when it finishes or needs something. If you told the user what you were doing before this, there is nothing more to say about it now."
     }
 

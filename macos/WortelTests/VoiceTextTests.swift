@@ -3647,4 +3647,57 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.heardAs("en_NL", in: apple, anyRegion: false), "en_US")
         XCTAssertNil(VoiceText.heardAs("ja_JP", in: nemotron, anyRegion: true))
     }
+
+    /// The owner, 2026-12-13: a goodbye said over a call-back's goodbye
+    /// keeps the call-back. Short closing words only.
+    func testAGoodbyeIsShortClosingWordsOnly() {
+        for text in ["bye", "Okay, bye.", "thanks, bye", "Thank you, bye bye!", "bye-bye", "see you", "talk to you later",
+                     "okay great, see you tomorrow", "alright, cheers", "goodbye", "have a good day, bye"] {
+            XCTAssertTrue(VoiceText.isGoodbye(text, language: "en-US"), text)
+        }
+        for text in ["doei", "oké doei", "bedankt, doei", "dag", "dank je wel, dag", "tot zo", "tot straks!", "oké, bye",
+                     "prima, tot ziens", "fijne avond", "doei doei"] {
+            XCTAssertTrue(VoiceText.isGoodbye(text, language: "nl-NL"), text)
+        }
+        for text in ["bye, but first one more thing", "wait", "one more thing", "no", "no, bye", "bye?", "okay",
+                     "thanks", "can you check the tests, bye", "wait, bye", "hold on", "what", "okay so", "see what happens",
+                     "bye bye bye bye bye bye bye bye bye", ""] {
+            XCTAssertFalse(VoiceText.isGoodbye(text, language: "en-US"), text)
+        }
+        for text in ["wacht", "nog één ding", "nee", "doei, maar eerst", "kun je nog even kijken, doei", "oké", "bedankt",
+                     "tot?"] {
+            XCTAssertFalse(VoiceText.isGoodbye(text, language: "nl-NL"), text)
+        }
+        // Dutch closings are not English ones.
+        XCTAssertFalse(VoiceText.isGoodbye("doei", language: "en-US"))
+    }
+
+    /// The owner's call, 2026-12-13, 21:16: the session's answer was told
+    /// (21:16:17.076), `ask_agent` sent a new request (19.690), the
+    /// call-back was armed (19.899), and the transcript scanned 6 ms later
+    /// still ended with the answer told. It is not the call-back's answer:
+    /// that must be newer than the request, and never one already told.
+    func testACallBacksAnswerIsNewerThanItsRequest() {
+        let told = Date(timeIntervalSince1970: 1_000)
+        let request = told.addingTimeInterval(2.614)
+        let armed = told.addingTimeInterval(2.823)
+        XCTAssertFalse(VoiceText.callbackAnswered(armedSince: armed, requestAt: request, toldEndedAt: told,
+                                                  turnEndedAt: told, held: false, heldSince: nil))
+        // Before the fix: inside the 5 s slack of the arming.
+        XCTAssertTrue(VoiceText.callbackAnswered(armedSince: armed, turnEndedAt: told, held: false, heldSince: nil))
+        // Not by the request alone: the answer told is never one, either.
+        XCTAssertFalse(VoiceText.callbackAnswered(armedSince: armed, toldEndedAt: told, turnEndedAt: told,
+                                                  held: false, heldSince: nil))
+        XCTAssertFalse(VoiceText.callbackAnswered(armedSince: armed, requestAt: request, toldEndedAt: told,
+                                                  turnEndedAt: nil, held: true, heldSince: told))
+        // The real answer, after the request: taken, held open or not.
+        let answer = request.addingTimeInterval(40)
+        XCTAssertTrue(VoiceText.callbackAnswered(armedSince: armed, requestAt: request, toldEndedAt: told,
+                                                 turnEndedAt: answer, held: false, heldSince: nil))
+        XCTAssertTrue(VoiceText.callbackAnswered(armedSince: armed, requestAt: request, toldEndedAt: told,
+                                                 turnEndedAt: nil, held: true, heldSince: answer))
+        // No request this turn, nothing told: a moment-old answer still counts.
+        XCTAssertTrue(VoiceText.callbackAnswered(armedSince: armed, turnEndedAt: armed.addingTimeInterval(-2),
+                                                 held: false, heldSince: nil))
+    }
 }

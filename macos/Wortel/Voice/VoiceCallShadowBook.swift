@@ -220,6 +220,7 @@ extension VoiceCallCore {
         case mutedError = "an error while muted for a reply"
         case ringingError = "an error while ringing"
         case deviceFailed = "a device change that failed"
+        case goodbyeOverGoodbye = "a goodbye said over the call-back's goodbye"
 
         /// The core's event for an end the call learns of there, and the
         /// site it is fed from; nil for an end that follows an event the
@@ -239,7 +240,7 @@ extension VoiceCallCore {
             case .ringRanOut: (.ringRanOut, .ringMissed)
             case .startFailed: (.startFailed, .startFailed)
             case .answerFailed: (.startFailed, .answerFailed)
-            case .tool, .pressForCallBack, .mutedError, .ringingError, .deviceFailed: nil
+            case .tool, .pressForCallBack, .mutedError, .ringingError, .deviceFailed, .goodbyeOverGoodbye: nil
             }
         }
     }
@@ -376,6 +377,9 @@ struct VoiceCallShadowBook {
             odd["watchdog", default: 0] += 1
             guard watchdogSaid.insert(reply ?? 0).inserted else { return nil }
             return "core: watchdog, no word of the reply for 30 s, not acted on, after=\(event)"
+        case .callBackPutBack:
+            odd["call-back-put-back", default: 0] += 1
+            return "core: call-back put back, the mind ended the call after its goodbye was talked over, after=\(event)"
         case .keptTurnLost:
             return nil
         }

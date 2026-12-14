@@ -961,9 +961,33 @@ talking. For Claude Code, the whole last message is read from its transcript
   and what Claude Code reports meanwhile is held and told once the user
   is back. Before, a report woke it to say so, as the moon's sleep still
   does ("Call back" below).
-  `call_back_when_done` hangs up once its goodbye has been spoken (talking
-  over it keeps the call), and Wortel rings when the
-  session reports ("Call back"). The mic or the moon pressed during that
+  `call_back_when_done` hangs up once its goodbye has been spoken, and
+  Wortel rings when the session reports ("Call back"). Talked over, the
+  turn decides as it ends (the owner, 2026-12-13, after a call where
+  "okay, bye" over the goodbye took the turn, called the call-back off,
+  and the mind then hung up with nothing armed): a goodbye of the user's
+  own (`VoiceText.isGoodbye`: short closing words only, "bye", "okay,
+  bye", "thanks, bye", "doei", "oké doei", "tot zo"; never "wait", "no",
+  "one more thing", a question or a request) keeps the call-back and
+  hangs up, as if the goodbye had played out; any other turn calls it
+  off and keeps the call open, "Still here" on the card, and the mind is
+  told so with that turn (`VoiceText.callBackCalledOffNote`), so it can
+  set it again if asked. A goodbye judged a backchannel never stopped
+  the voice and still hangs up at the goodbye's end. The turn's words
+  are judged as it ends, not on the first guess; the call feeds the
+  verdict with the turn (`Turn.goodbye`), and the core decides
+  (`callBackTalkedOver`). The words dropped with no turn (echo), or a
+  kept turn lost, call it off as before. A mute pressed meanwhile with
+  words in hand keeps them as any mute does, and the kept turn decides
+  the same way; the moon, or a mute with none, hangs up with the
+  call-back kept, as during the goodbye. A safety net
+  (`callBackNet`): if the mind ends the call in its reply to the turn
+  that called the call-back off (the turn after, when it was called off
+  with no words in hand), or to a goodbye of the user's straight after
+  that, the call-back is put back and the call ends with it kept; any
+  other turn, an update told, a quiet or a new call-back clears it. With
+  a speculation kept for that turn, the note reaches the mind with the
+  next message, and the net covers the end. The mic or the moon pressed during that
   goodbye hangs up at once, the call-back kept armed
   (`VoiceText.pressHangsUpForCallBack`, the owner, 2026-12-13: it used to
   disarm it without a word); a mute with words in hand too, since words
@@ -4799,6 +4823,16 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   `callback: an answer the hook told of`. It rings as for a finished turn when the
   turn ended after the arming (the transcript's `turn_duration` line;
   `VoiceText.callbackAnswered`, 5 s of slack for a state a moment old).
+  The answer must be newer than the request it waits on (the owner,
+  2026-12-13): with `ask_agent` sent in the turn that armed it, only an
+  answer written after that send counts, and never one a call told
+  before the arming (`VoiceCallback.answerTold`; one told into the call
+  after it still comes into the call, or rings, as before). In a real call a call-back armed
+  0.2 s after its request took the answer before, told a moment earlier,
+  for its own: it was queued as news and the call-back dropped, so the
+  goodbye would have been followed by a ring at once with old news and
+  none for the real answer; the core kept it armed, and the shadow said
+  `core: differs call-back core=yes call=no`.
   One look at a time per session; a report during a look asks for one
   more after it; a look that finds the turn still running looks once
   more 0.3 s later (`callbackLooksAgainAfter`: the report comes 3 to 8 ms

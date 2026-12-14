@@ -423,7 +423,7 @@ menu bar's End and Decline were missed until 2026-12-13).
 | `audioSwitched` | `device` | began, microphone back, cut again, done, failed |
 | `talkingChanged` | `gate` | open or shut |
 | `wordsArrived` | `words` | the turn in hand's word count; echo, takes the turn, takes a held reply back (`takesTurnBack` on the words without the echo), a wake, keeps the speculation, an ungated stop, as the handler judged them. Words still undecided as echo feed nothing |
-| `turnEnded` | `turn` | words without the echo, echo, fillers alone, takes the turn, late, wakes, words after the wake, matches the speculation, trailed off, and whether the call's voice was in a reply or giving way at one (`overReply`, the call's fact) |
+| `turnEnded` | `turn` | words without the echo, echo, fillers alone, takes the turn, late, wakes, words after the wake, matches the speculation, trailed off, whether the call's voice was in a reply or giving way at one (`overReply`, the call's fact), and whether the turn is itself a goodbye (`goodbye`, `VoiceText.isGoodbye`, the call's fact) |
 | `speculate` | `speculate` | fed only once the call's own start rule passed |
 | `keptTurnEnded` | `kept-turn-ended` | |
 | `wire (brain.onText)` | `mind-text` | the reply last sent |

@@ -166,7 +166,11 @@ Your session list, window layout and preferences are stored in
 `~/Library/Application Support/Wortel/` and in your preferences file, and stay
 there. While Wortel is open it also keeps an empty file named `running` in that
 folder, which is how the next launch knows whether it quit normally. Your shell configuration is yours and is never read by Wortel for any
-purpose beyond running your shell.
+purpose beyond running your shell, with one exception: when a voice call
+starts, Wortel reads which provider, credentials and proxy your Claude Code
+uses, from your Claude Code settings and from the environment of the agent
+running in that session, so the call goes the same way (see
+[the voice call](#the-voice-call)).
 
 ### The voice call
 

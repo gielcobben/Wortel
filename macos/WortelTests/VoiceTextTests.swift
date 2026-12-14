@@ -1508,7 +1508,7 @@ final class VoiceTextTests: XCTestCase {
             ("Hey Claude, is the build-script done?", "is the build-script done"),
         ]
         for (turn, rest) in wakes {
-            XCTAssertEqual(VoiceText.afterWake(turn), rest, turn)
+            for agent in [nil, "pi", "codex"] { XCTAssertEqual(VoiceText.afterWake(turn, agent: agent), rest, "\(turn) \(agent ?? "")") }
         }
         let asleep = [
             "Cloud storage is cheap",
@@ -1538,7 +1538,7 @@ final class VoiceTextTests: XCTestCase {
             "Nou, Claude Code is traag",
         ]
         for turn in asleep {
-            XCTAssertNil(VoiceText.afterWake(turn), turn)
+            for agent in [nil, "pi", "codex"] { XCTAssertNil(VoiceText.afterWake(turn, agent: agent), "\(turn) \(agent ?? "")") }
         }
     }
 
@@ -1607,7 +1607,7 @@ final class VoiceTextTests: XCTestCase {
             "Hey Clyde", "Hey glowed", "A cloud", "Hey Claudes", "Hey Clode", "Hey klaude", "Uh, a cloud",
         ]
         for turn in wakes {
-            XCTAssertEqual(VoiceText.afterWake(turn), "", turn)
+            for agent in [nil, "pi", "codex"] { XCTAssertEqual(VoiceText.afterWake(turn, agent: agent), "", "\(turn) \(agent ?? "")") }
         }
         XCTAssertEqual(VoiceText.afterWake("A cloud, what's the status?"), "what's the status")
         XCTAssertEqual(VoiceText.afterWake("So that was it. Hay clod, are the tests done?"), "are the tests done")
@@ -1621,7 +1621,7 @@ final class VoiceTextTests: XCTestCase {
             "Cloud, wake up", "Clod?", "Clyde", "Glowed", "I said hey cloud", "The sky said a cloud",
         ]
         for turn in asleep {
-            XCTAssertNil(VoiceText.afterWake(turn), turn)
+            for agent in [nil, "pi", "codex"] { XCTAssertNil(VoiceText.afterWake(turn, agent: agent), "\(turn) \(agent ?? "")") }
         }
         XCTAssertTrue(VoiceText.soundsLikeTheName("claude's"))
         XCTAssertFalse(VoiceText.soundsLikeTheName("glad"))
@@ -1658,16 +1658,20 @@ final class VoiceTextTests: XCTestCase {
     func testWhatTheRecognisersWroteWakes() {
         let pi = [
             "Hey Pie": "", "Okay, Pi": "", "Hi P.": "", "Hey Pi. Hey Pi": "Hey Pi", "Okay P Okay, P.": "Okay, P",
-            "hey pie, what is the status?": "what is the status", "Hey Pai.": "", "Hé Piet": "", "Hey Pete.": "",
+            "hey pie, what is the status?": "what is the status", "Hey Pai.": "", 
             "Okepi": "", "Hipi, hoe staat het?": "hoe staat het", "Voy P": "",
         ]
         for (turn, rest) in pi { XCTAssertEqual(VoiceText.afterWake(turn, agent: "pi"), rest, turn) }
         let codex = [
-            "hey Kodex": "", "High Codex": "", "Okay, codics": "", "hey Kobe": "", "hi Kodak": "", "Hé Dex": "",
+            "hey Kodex": "", "High Codex": "", "Okay, codics": "", "hi Kodak": "", "Hé Dex": "",
             "Hey Kodex, are you done?": "are you done", "Heekodex, ben je klaar?": "ben je klaar",
             "Hooi codex.": "", "Okay code. Okay codecs.": "", "Hey, Cordex, when you climb?": "when you climb",
         ]
         for (turn, rest) in codex { XCTAssertEqual(VoiceText.afterWake(turn, agent: "codex"), rest, turn) }
+        // Deliberate, and known: a greeting and the name's spelling wake
+        // the agent's session whatever follows.
+        XCTAssertEqual(VoiceText.afterWake("okay pie chart", agent: "pi"), "chart")
+        XCTAssertEqual(VoiceText.afterWake("hey, codec", agent: "codex"), "")
         // "Hey Claude" still wakes either session.
         for agent in ["pi", "codex"] {
             XCTAssertEqual(VoiceText.afterWake("Hey Claude.", agent: agent), "", agent)
@@ -1691,6 +1695,10 @@ final class VoiceTextTests: XCTestCase {
             "The Codex", "the code X", "De Kodex", "The codec The Codex", "Called the colour. Code.",
             // Said to the room.
             "hip replacement is booked", "okay, code looks fine", "a pie for dessert", "hey pa, look", "Hey Kai.",
+            // People's names and words the names are in (review of 50838412).
+            "hoi Piet", "Hé Piet", "hey Pete", "Hey Pete.", "hey Kobe", "okapi", "hippie", "Okapi, what's that?",
+            // Two-word greetings, which a sentence goes on from.
+            "hey there pie", "excuse me pi", "hey there codex", "excuse me, kodex",
         ]
         for turn in heard {
             for agent in ["pi", "codex"] { XCTAssertNil(VoiceText.afterWake(turn, agent: agent), "\(turn) in a \(agent) session") }

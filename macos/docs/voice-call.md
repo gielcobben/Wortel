@@ -75,15 +75,20 @@ agent's name counts only after a greeting, never alone, and only in its
 own session (`VoiceText.afterWake`'s `agent`, `wakeAgentSpellings`): "pie"
 or "codex" said in another session is no wake. The card's label and hint,
 the title bar's tooltip and what the mind is told name the agent's phrase
-(`VoiceText.wakeCall`, `wakeSaid`), and a Pi session's recognition hints
-add "Pi". The spellings were measured, not guessed: generated speech
+(`VoiceText.wakeCall`, `wakeSaid`), read from the session's agent, running
+or asleep, each time (`VoiceCall.wakeAgent`), so a card that outlives Pi
+says "Hey Claude". The recognition hints are unchanged: "Pi" was not in
+the measurement, and could turn "okay bye" into "okay Pi". The spellings were measured, not guessed: generated speech
 (`say`, six English and two Dutch voices, "hey/hi/okay Pi", "hey/hi/okay
 Codex", the Dutch "hé/hoi/oké", and in a sentence) through Apple's speech
 and dictation, Nemotron and Parakeet (`scripts/replay-voice-turns.sh
---results`). Pi came back "pie", "pi", "p", "pai", and from the Dutch
-voices "Piet" and "Pete"; Codex "codex", "kodex", "kodak", "kobe" (dictation),
-"codix", "codecs", "dex"; "hi" now and then as "high", and the greeting
-and the name as one word ("Okepi", "Heekodex"), all accepted. Near-misses
+--results`). Pi came back "pie", "pi", "p", "pai"; Codex "codex",
+"kodex", "kodak", "codix", "codecs", "dex"; "hi" now and then as "high",
+and the greeting and the name as one word ("Okepi", "Heekodex"), all
+accepted, after a one-word greeting only (not "hey there" or "excuse
+me"). People's names it also came back as ("Piet", "Pete", "Kobe", one
+voice each) are left out: "hoi Piet" in the room is no wake. So, known
+and deliberate, "okay pie chart" wakes a Pi session. Near-misses
 ("okay bye", "hey, by the way", "happy", "pie chart", "pay", "code",
 "codecs are fine", "the codex") were run too, and what they came back as
 decided what is left out: "bye", "by" and "buddy" (dictation wrote "okay

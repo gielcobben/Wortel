@@ -997,15 +997,17 @@ enum VoiceText {
     /// 2026-12-13). Pi came back "pie", "pi", "p", "pai", "pae", and from
     /// the Dutch voices "piet" and "pete"; Codex "codex", "kodex", "codix",
     /// "codics", "cordex", "codec", "codecs", "kodak", "kobe", "dex".
-    /// Left out on purpose, though heard: "bye", "by", "buddy" (dictation
+    /// Left out on purpose, though heard: people's names, "piet", "pete"
+    /// and "kobe" ("hoi Piet" in the room; one voice made each, review of
+    /// 50838412), "bye", "by", "buddy" (dictation
     /// wrote "okay Pi" as "OK bye", and "okay bye" came back "okay buddy",
     /// a goodbye either way), "b" ("hey, by the way" came back "hey, B"),
     /// "pay" (said alone, it came back "okay. pay."), "pa" (Dutch for dad),
     /// "party", "paris", "code" and "co" ("okay, code looks fine"), and the
     /// two-word ones ("code x", "called x").
     static let wakeAgentSpellings: [String: Set<String>] = [
-        "pi": ["pi", "pie", "p", "pai", "pae", "piet", "pete"],
-        "codex": ["codex", "kodex", "codix", "codics", "cordex", "codec", "codecs", "kodak", "kobe", "dex"],
+        "pi": ["pi", "pie", "p", "pai", "pae"],
+        "codex": ["codex", "kodex", "codix", "codics", "cordex", "codec", "codecs", "kodak", "dex"],
     ]
 
     /// The greetings an agent's name may follow: `wakeGreetings` without
@@ -1156,11 +1158,12 @@ enum VoiceText {
             let named = greeted ? soundsLikeTheName(word) : bareNames.contains(word)
             return named && (index + 1 >= spoken.count || spoken[index + 1] != "code")
         }
-        /// The session's agent by name, after a greeting that isn't an
-        /// ordinary word before it (`wakeAgentGreetings`).
+        /// The session's agent by name, after a one-word greeting that
+        /// isn't an ordinary word before it (`wakeAgentGreetings`): not
+        /// after "hey there" or "excuse me", which a sentence goes on from.
         func agentName(at index: Int, greetingAt start: Int) -> Bool {
             guard index < spoken.count, agent.contains(spoken[index]) else { return false }
-            return index - start == 2 || wakeAgentGreetings.contains(spoken[start])
+            return index - start == 1 && wakeAgentGreetings.contains(spoken[start])
         }
         /// A greeting only the agent's name may follow (`wakeAgentGreetings`).
         func agentGreeting(at index: Int) -> Bool {

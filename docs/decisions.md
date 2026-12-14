@@ -5714,17 +5714,25 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   menu bar's call section, the Voice tab in Settings (not argued row by row
   yet, `macos/docs/architecture/settings.md`), Claude Code's Stop hook
   (installed on macOS 26 only, where an inbox reads it), the skill's voice
-  section, Smart Turn's model and FluidAudio, linked with its resource
-  bundle (about 48 MB more in a universal app, `macos/docs/building.md`).
+  section, Smart Turn's model and FluidAudio (about 48 MB more in a
+  universal app, `macos/docs/building.md`), without its LuxTTS data bundle,
+  which nothing Wortel calls reads and a build phase removes.
   No flag and no hidden default. Debug keeps Record This Call, a
   developer's tool; old recordings are swept at launch too. The microphone
   and speech recognition prompts name Wortel's own use beside a program's
-  in a session. Before it shipped, a privacy audit the same day: the voice
-  types nothing while the agent waits on the user (by the program's own
-  state, not the dot showing clears); the mind keeps the user's routing and
-  opt-outs (Bedrock, Vertex, a proxy, `DISABLE_*`) from Wortel's
-  environment and Claude Code's settings, and still nothing that ties it to
-  a session; model downloads send no Hugging Face token; and the privacy
-  page gets a voice call section, drafted on the branch, published only
-  once the owner approves its words. `macos/docs/voice-call.md`, "Privacy,
-  before it shipped".
+  in a session. Before it shipped, a privacy audit and two security
+  reviews the same day: the voice types nothing while the agent waits on
+  the user (by the program's own state, not the dot showing clears) or can
+  report and isn't, presses Return only for an agent that reports, types
+  one line with no control characters, and into an agent with no
+  reporting only as a bracketed paste, leaving Return to the user; the
+  mind keeps the user's routing and opt-outs (Bedrock, Vertex, a proxy,
+  `DISABLE_*`) from Wortel's environment, the user's and the managed
+  Claude Code settings, and the session's agent's shell when it names a
+  route, never a project's settings (a cloned repository could redirect
+  the call) nor a bare key exported for another agent, and still nothing
+  that ties it to a session; model downloads send no Hugging Face token,
+  while shells keep theirs; the Stop hook writes only while a call or a
+  call-back is on; and the privacy page gets a voice call section,
+  drafted on the branch, published only once the owner approves its
+  words. `macos/docs/voice-call.md`, "Privacy, before it shipped".

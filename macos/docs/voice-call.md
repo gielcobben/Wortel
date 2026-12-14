@@ -74,9 +74,12 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   terminal, before the text and again before Return, 0.2 s later. An agent
   that can report and isn't (an old version, a reporter's first seconds,
   one started before Wortel) gets nothing. One with no reporting at all
-  gets the text only as a bracketed paste (`?2004` on, as Wortel last saw
-  it; a one-key y/n prompt usually turns it off) and never Return; the
-  voice tells the user it waits for their Return (`VoiceText.typing`,
+  gets the text and never Return, which is the guard: a prompt answers on
+  Return or on a key the text can't hold. It goes only as a bracketed
+  paste (`?2004` on, as Wortel last saw it), so it arrives as a paste and
+  not as keystrokes; that is no sign no prompt is up, since terminal
+  interfaces (Ink, crossterm) keep `?2004` on through approval dialogs.
+  The voice tells the user it waits for their Return (`VoiceText.typing`,
   `SessionManager.typing`). What is typed is one line with no control
   character or escape sequence in it (`VoiceText.typeable`), so a newline
   in it can't press Return.

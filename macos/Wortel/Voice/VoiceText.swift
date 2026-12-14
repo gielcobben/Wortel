@@ -3847,9 +3847,9 @@ enum VoiceText {
         /// isn't: an old version, its first seconds, one started before
         /// Wortel. It could be showing a prompt nothing told Wortel of.
         case silent
-        /// No reporting, and its input doesn't take a bracketed paste: a
-        /// single-key prompt (y/n) usually turns that off, and the first
-        /// letter typed could answer it.
+        /// No reporting, and the program hasn't asked for bracketed paste:
+        /// the text would reach it as keystrokes, and a program reading
+        /// single keys could take a letter as an answer.
         case noPaste
     }
 
@@ -3872,11 +3872,14 @@ enum VoiceText {
     /// Return only for a program that `reports`. One that can and isn't
     /// (`canReport`) is refused outright: it could be showing a prompt
     /// nothing told Wortel of. One with no reporting at all gets the text
-    /// and Return is the user's, and only as a bracketed paste
-    /// (`bracketedPaste`, `?2004`, as Wortel last saw it; not seen is off):
-    /// without it, a letter could answer a one-key prompt. (The reviews of
-    /// 2026-12-14; the version before let any agent that didn't report be
-    /// sent to.)
+    /// and never Return, which is what guards a prompt there: a dialog
+    /// answers on Return, or on a key the text can't hold, since it is one
+    /// line with no controls (`typeable`). Bracketed paste (`?2004`, as
+    /// Wortel last saw it; not seen is off) is asked for besides, so the
+    /// text arrives as a paste and not as keystrokes; it is no proof that
+    /// no prompt is up, as terminal interfaces (Ink, crossterm) keep it on
+    /// through their approval dialogs. (The reviews of 2026-12-14; the
+    /// version before let any agent that didn't report be sent to.)
     static func typing(reports: Bool, canReport: Bool, bracketedPaste: Bool, attention: AttentionKind?,
                        outcome: AttentionKind?, asksForAction: Bool) -> Typing {
         if asksForAction || outcome == .needsInput || attention == .needsInput { return .refuse(.waiting) }

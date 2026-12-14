@@ -104,18 +104,45 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertNil(VoiceMindEnvironment.readSettings(big))
     }
 
-    /// The session's agent's routing (a `.zshrc` export Wortel never sees)
+    /// The session's agent's route (a `.zshrc` export Wortel never sees)
     /// is laid over Wortel's own, and settings over both; what ties the
     /// agent to its session never comes across.
     func testTheAgentsRoutingIsKept() {
         let agentEnvironment = ["CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "work", "WORTEL_SESSION_ID": "x",
-                                "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "TERM": "xterm-ghostty"]
+                                "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "TERM": "xterm-ghostty",
+                                "HTTPS_PROXY": "http://proxy"]
         let agent = VoiceMindEnvironment.agentRouting([nil, agentEnvironment, ["AWS_PROFILE": "second"]])
-        XCTAssertEqual(agent, ["CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "work"])
+        XCTAssertEqual(agent, ["CLAUDE_CODE_USE_BEDROCK": "1", "AWS_PROFILE": "work", "HTTPS_PROXY": "http://proxy"])
         XCTAssertNil(VoiceMindEnvironment.agentRouting([nil, nil]))
         let made = VoiceMindEnvironment.make(own: ["HOME": "/h", "AWS_PROFILE": "default"], agent: agent,
                                              settings: ["AWS_REGION": "eu-west-1"])
-        XCTAssertEqual(made, ["HOME": "/h", "AWS_PROFILE": "work", "CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1"])
+        XCTAssertEqual(made, ["HOME": "/h", "AWS_PROFILE": "work", "CLAUDE_CODE_USE_BEDROCK": "1",
+                              "AWS_REGION": "eu-west-1", "HTTPS_PROXY": "http://proxy"])
+        // A gateway named by its URL brings its own token.
+        let gateway = VoiceMindEnvironment.agentRouting([["ANTHROPIC_BASE_URL": "https://gw", "ANTHROPIC_AUTH_TOKEN": "t"]])
+        XCTAssertEqual(gateway, ["ANTHROPIC_BASE_URL": "https://gw", "ANTHROPIC_AUTH_TOKEN": "t"])
+    }
+
+    /// A key exported for another agent (Pi's work key) never bills the
+    /// call: with no route named, only the agent's opt-outs come across,
+    /// and the key the user's own Claude Code would use stays.
+    func testABareKeyInTheAgentsEnvironmentIsNotTaken() {
+        let pi = ["ANTHROPIC_API_KEY": "work-key", "ANTHROPIC_AUTH_TOKEN": "work-token", "AWS_PROFILE": "work",
+                  "HTTPS_PROXY": "http://proxy", "CLAUDE_CODE_USE_BEDROCK": "0",
+                  "DISABLE_TELEMETRY": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"]
+        let agent = VoiceMindEnvironment.agentRouting([pi])
+        XCTAssertEqual(agent, ["DISABLE_TELEMETRY": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"])
+        let made = VoiceMindEnvironment.make(own: ["HOME": "/h", "ANTHROPIC_API_KEY": "own-key"], agent: agent,
+                                             settings: [:])
+        XCTAssertEqual(made["ANTHROPIC_API_KEY"], "own-key")
+        XCTAssertNil(made["ANTHROPIC_AUTH_TOKEN"])
+        XCTAssertNil(made["AWS_PROFILE"])
+        XCTAssertEqual(made["DISABLE_TELEMETRY"], "1")
+        // Settings still give their key, as the user's Claude Code takes it.
+        let fromSettings = VoiceMindEnvironment.make(own: [:], agent: agent, settings: ["ANTHROPIC_API_KEY": "settings-key"])
+        XCTAssertEqual(fromSettings["ANTHROPIC_API_KEY"], "settings-key")
+        XCTAssertFalse(VoiceMindEnvironment.namesRoute(["CLAUDE_CODE_USE_VERTEX": "false", "ANTHROPIC_BASE_URL": " "]))
+        XCTAssertTrue(VoiceMindEnvironment.namesRoute(["CLAUDE_CODE_USE_FOUNDRY": "1"]))
     }
 
     /// The environment of a process, read out of `KERN_PROCARGS2`'s shape:

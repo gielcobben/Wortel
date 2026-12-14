@@ -52,7 +52,10 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   credentials and opt-outs pass, each over the one before: Wortel's own
   environment (launchd's), the environment of the agent running in the
   session, read from the kernel (`ProcessTable.environment(of:)`,
-  `KERN_PROCARGS2`: a `.zshrc` export, the usual Bedrock setup, is there),
+  `KERN_PROCARGS2`: a `.zshrc` export, the usual Bedrock setup, is there;
+  its opt-outs always, the rest only when it names a route, Bedrock,
+  Vertex, Foundry or `ANTHROPIC_BASE_URL`, so a bare `ANTHROPIC_API_KEY`
+  exported for Pi never bills the call, `VoiceMindEnvironment.agentRouting`),
   then the `env` blocks of Claude Code's user and managed settings, read
   for those names alone, as `--setting-sources ""` keeps the mind from
   loading them. Never a project's `.claude/settings.json` or

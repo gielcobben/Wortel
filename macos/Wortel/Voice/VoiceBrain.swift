@@ -730,7 +730,7 @@ final class VoiceBrain {
     /// Code's go.
     static func environment(agent: [String: String]?) -> [String: String] {
         let own = ProcessInfo.processInfo.environment
-        let files = VoiceMindEnvironment.settingsFiles(environment: agent ?? own,
+        let files = VoiceMindEnvironment.settingsFiles(environment: own,
                                                        home: FileManager.default.homeDirectoryForCurrentUser)
         return VoiceMindEnvironment.make(own: own, agent: agent,
                                          settings: VoiceMindEnvironment.settingsRouting(files: files))

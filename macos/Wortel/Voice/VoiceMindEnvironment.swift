@@ -30,7 +30,8 @@ import Foundation
 ///    kernel (`ProcessTable.environment(of:)`, `KERN_PROCARGS2`): the shell
 ///    it was started from, `.zshrc` exports and all. Not there when no
 ///    agent runs in the session, or the kernel won't say (Apple's own
-///    binaries; Claude Code is node and answers).
+///    binaries; Claude Code is node and answers). Its opt-outs, and its
+///    route only when it names one (`agentRouting`).
 /// 3. The `env` blocks of Claude Code's settings files, which `--setting-
 ///    sources ""` keeps the mind from loading: the user's, then the
 ///    managed one, the last winning (`settingsFiles`).
@@ -98,16 +99,47 @@ enum VoiceMindEnvironment {
         return environment
     }
 
-    /// The routing of the agents' environments in `agents`, the first that
-    /// the kernel answered for: one running agent is the session's.
+    /// What the mind takes from the environment of the agent running in the
+    /// session, the first of `environments` the kernel answered for (one
+    /// running agent is the session's).
+    ///
+    /// Its opt-outs always (`isOptOut`). The rest of the routing only when
+    /// that environment names a route (`namesRoute`: Bedrock, Vertex,
+    /// Foundry or `ANTHROPIC_BASE_URL`), and then with that route's own
+    /// companions: its key or token, AWS and Google profile and region,
+    /// proxies, certificates. Never a bare `ANTHROPIC_API_KEY` or
+    /// `ANTHROPIC_AUTH_TOKEN` with no route: one exported for another agent
+    /// (Pi, often a work key) would have billed the call to it, silently
+    /// (an audit of 2026-12-14). Credentials without a route come from
+    /// Wortel's environment and the user's settings alone, which is what
+    /// the user's own Claude Code would use.
     static func agentRouting(_ environments: [[String: String]?]) -> [String: String]? {
         guard let found = environments.lazy.compactMap({ $0 }).first else { return nil }
-        return found.filter { isRouting($0.key) }
+        let routed = namesRoute(found)
+        return found.filter { isOptOut($0.key) || (routed && isRouting($0.key)) }
+    }
+
+    /// Whether `environment` sends Claude Code somewhere of its own:
+    /// `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX` or `_FOUNDRY` on, or an
+    /// `ANTHROPIC_BASE_URL`.
+    static func namesRoute(_ environment: [String: String]) -> Bool {
+        let on = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"].contains { name in
+            guard let value = environment[name]?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+            return !["", "0", "false", "no", "off"].contains(value)
+        }
+        return on || !(environment["ANTHROPIC_BASE_URL"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// What Claude Code is told not to send: taken from anywhere, as it
+    /// only ever holds traffic back.
+    static func isOptOut(_ name: String) -> Bool {
+        name.hasPrefix("DISABLE_") || name.hasPrefix("CLAUDE_CODE_DISABLE_")
     }
 
     /// Claude Code's settings files whose `env` counts, weakest first: the
-    /// user's (`CLAUDE_CONFIG_DIR` from the user's own environment, else
-    /// `~/.claude`), then the managed one. No project's: see the top.
+    /// user's (`CLAUDE_CONFIG_DIR` from Wortel's environment, else
+    /// `~/.claude`; not the agent's, which is another agent's as often as
+    /// not), then the managed one. No project's: see the top.
     static func settingsFiles(environment: [String: String], home: URL) -> [URL] {
         let user = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
             ?? home.appendingPathComponent(".claude")

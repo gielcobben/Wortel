@@ -4936,9 +4936,9 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   to it). The set-aside call-back exists only during a call, so it never
   shows. `VoiceCallback` posts `VoiceCallNotice.changed` once after every
   change of what is armed (armed, put back, disarmed, cancelled, used up,
-  rung, run out when looked at), so the phone and the menu bar follow. A
-  call-back that runs out of its two hours unseen keeps its dot until
-  `VoiceCallback` next looks at it. Blue is the sidebar's "finished" too;
+  rung, run out when looked at), so the phone and the menu bar follow, and
+  again when a call-back runs out of its two hours (a timer at the next
+  end, `VoiceCallBackLook.nextRunOut`), when its dot goes. Blue is the sidebar's "finished" too;
   on the phone it reads as the call's own, and the owner asked for it.
 - **Asked for each time.** The voice's `call_back_when_done` tool, for
   "call me back" or "ring me when it's done": it says it will call, and

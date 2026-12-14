@@ -30,6 +30,19 @@ final class VoiceCallBackLookTests: XCTestCase {
         }
     }
 
+    /// The dot goes when a call-back runs out, not when one is next looked
+    /// at: the next end still to come, the earliest of them.
+    func testTheNextRunOutIsTheEarliestStillToCome() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let lasts: TimeInterval = 7200
+        XCTAssertEqual(VoiceCallBackLook.nextRunOut(armedSince: [now.addingTimeInterval(-100), now.addingTimeInterval(-3000)],
+                                                    lasts: lasts, now: now), now.addingTimeInterval(4200))
+        XCTAssertEqual(VoiceCallBackLook.nextRunOut(armedSince: [now.addingTimeInterval(-8000), now],
+                                                    lasts: lasts, now: now), now.addingTimeInterval(7200))
+        XCTAssertNil(VoiceCallBackLook.nextRunOut(armedSince: [now.addingTimeInterval(-7200)], lasts: lasts, now: now))
+        XCTAssertNil(VoiceCallBackLook.nextRunOut(armedSince: [], lasts: lasts, now: now))
+    }
+
     /// Cancel Call-Back: the session in front when it has one, else the
     /// latest armed; none, greyed.
     func testCancelGoesToTheSessionInFrontFirst() {

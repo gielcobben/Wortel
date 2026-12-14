@@ -78,14 +78,31 @@ final class VoiceCallback {
     private var armedNoticeDue = false
     /// Every change of `armed` (armed, put back, disarmed, cancelled, used
     /// up, rung, run out) is told once, after the change is whole, so the
-    /// phone and the menus follow.
+    /// phone and the menus follow; and so is a call-back running out
+    /// (`runOutTimer`), which `waiting` then leaves out.
     private func armedChanged() {
         guard !armedNoticeDue else { return }
         armedNoticeDue = true
         DispatchQueue.main.async { [weak self] in
-            self?.armedNoticeDue = false
+            guard let self else { return }
+            self.armedNoticeDue = false
             NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
+            self.timeRunOut()
         }
+    }
+    /// Fires as the next call-back waiting runs out: the phone loses its
+    /// dot then, not when the call-back is next looked at.
+    private var runOutTimer: Timer?
+    private func timeRunOut() {
+        runOutTimer?.invalidate()
+        runOutTimer = nil
+        guard let at = VoiceCallBackLook.nextRunOut(armedSince: armed.values.map(\.since),
+                                                    lasts: VoiceText.callbackLasts, now: Date()) else { return }
+        let timer = Timer(fire: at.addingTimeInterval(0.1), interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.armedChanged() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        runOutTimer = timer
     }
     /// A session's news that came into a call with it while its call-back
     /// was armed: the call-back stays armed until the call tells it

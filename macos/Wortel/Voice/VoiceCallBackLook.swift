@@ -29,6 +29,13 @@ enum VoiceCallBackLook {
             + "Click to call \u{201C}\(latest)\u{201D} now"
     }
 
+    /// When the next call-back waiting runs out (`lasts` after it was
+    /// armed), for the phone to lose its dot then: the first end still to
+    /// come, or nil with none.
+    static func nextRunOut(armedSince: [Date], lasts: TimeInterval, now: Date) -> Date? {
+        armedSince.map { $0.addingTimeInterval(lasts) }.filter { $0 > now }.min()
+    }
+
     /// Session ▸ Cancel Call-Back: the session in front if it has one
     /// waiting, otherwise the latest armed. Nil, greyed, with none.
     static func cancelTarget<ID: Equatable>(front: ID?, waiting: [ID]) -> ID? {

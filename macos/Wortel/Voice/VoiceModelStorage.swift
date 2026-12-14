@@ -82,7 +82,7 @@ extension VoiceModel {
         }
     }
 
-    var licenceLink: String {
+    @MainActor var licenceLink: String {
         switch self {
         case .nemotron: VoiceNemotronModel.licence.absoluteString
         case .parakeet: VoiceParakeetModel.licence.absoluteString

@@ -133,11 +133,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         frame.size = size
         window.setFrame(frame, display: true)
     }
-
-    #if DEBUG
-    /// Settings' pictures (`SettingsSnapshots`).
-    var stateForSnapshots: SettingsState { state }
-    #endif
 }
 
 /// The window itself, for the arrow keys: up and down move through the

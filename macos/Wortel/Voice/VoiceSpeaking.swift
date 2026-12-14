@@ -135,11 +135,6 @@ final class VoiceSpeaking {
 
     // MARK: Downloading
 
-    /// "222 MB", as Finder counts.
-    static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-
     /// Fetch what `engine` needs, then prepare it. Again after a failure,
     /// it goes on from where it stopped. Nothing for Apple's.
     func download(_ engine: String = VoiceSpeaking.supertonic) {

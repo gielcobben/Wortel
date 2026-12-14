@@ -32,15 +32,6 @@ extension AppAppearance {
         NSApp.appearance = nsAppearance
     }
 
-    /// The glyph before its name in the switch: the Mac's half circle for
-    /// following it, a sun, a moon.
-    var symbol: String {
-        switch self {
-        case .system: return "circle.lefthalf.filled"
-        case .light: return "sun.max"
-        case .dark: return "moon"
-        }
-    }
 }
 
 /// Light, Dark and System as three pictures of a Wortel window on the lake,

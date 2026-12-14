@@ -388,7 +388,8 @@ final class GhosttyRuntime {
         let environment = environment
             .merging(ClaudeRenderer.forNewShell()) { session, _ in session }
             .merging(OpenCodeTabs.forNewShell()) { session, _ in session }
-            // Wortel's Stop hook for Claude Code (`AgentHooks`, Debug builds).
+            // Wortel's Stop hook for Claude Code (`AgentHooks`, macOS 26 and
+            // later, every build since 2026-12-14).
             .merging(AgentHooks.forNewShell()) { session, _ in session }
             // The Hugging Face token Wortel inherited and keeps out of its
             // own process (`HuggingFaceToken`): the shell's as before.

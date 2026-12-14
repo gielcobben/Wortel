@@ -193,8 +193,14 @@ enum HuggingFaceToken {
     /// At launch: keep the tokens for the shells and take them out of this
     /// process.
     static func holdOut() {
-        held = tokens(in: ProcessInfo.processInfo.environment)
+        held = takeOut()
+    }
+
+    /// The tokens in this process's environment, unset there.
+    static func takeOut() -> [String: String] {
+        let found = tokens(in: ProcessInfo.processInfo.environment)
         for name in names { unsetenv(name) }
+        return found
     }
 
     static func forNewShell() -> [String: String] { held }

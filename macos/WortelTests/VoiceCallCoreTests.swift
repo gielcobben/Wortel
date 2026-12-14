@@ -774,6 +774,10 @@ final class VoiceCallCoreTests: XCTestCase {
             XCTAssertTrue($0.core.newsWaiting)
             XCTAssertNil($0.sent)
         }
+        cell("another session's update is held, no news of this one's", paused, .update(news: false), phase: .paused) {
+            XCTAssertEqual($0.core.pendingUpdates, 1)
+            XCTAssertFalse($0.core.newsWaiting)
+        }
         var news = paused
         news.on(.update(news: true))
         cell("held news is told on the resume", news, .press(.pause), phase: .thinking) {
@@ -2043,6 +2047,70 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.step.calls, [.resume(how: .voice, held: .dropped)])
         XCTAssertEqual(call.problems, [])
         XCTAssertEqual(call.forbidden, [])
+    }
+
+    /// "Hey Claude, ..." with nothing held is a turn and nothing else: no
+    /// interruption told to the mind (review of 35c9a012: the call told it
+    /// one, of a reply of no words, ahead of the turn).
+    func testHeyClaudeWithMoreAndNothingHeldIsATurnOnly() {
+        var call = Self.paused()
+        call.on(.turn(Turn(words: 6, wakes: true)))
+        XCTAssertEqual(call.step.calls, [.resume(how: .voice, held: .turn)])
+        XCTAssertFalse(call.did(.mind(.interrupt)))
+        XCTAssertFalse(call.did(.voice(.chime)))
+        XCTAssertEqual(call.sent, .wakeTurn)
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+    }
+
+    /// The mind failing while paused over its reply: what it wrote is all
+    /// of it, the voice is told so (`finishReply`, which the call now does
+    /// for a reply it holds), and on the resume it plays and finishes.
+    /// The call used to wait on `replyEntry`, nil for the whole reply, and
+    /// stayed on Speaking (review of 35c9a012).
+    func testAMindErrorWhilePausedFinishesTheHeldReplyOnTheResume() {
+        var call = Self.pausedHolding()
+        let id = call.id
+        call.on(.mindError(reply: id))
+        XCTAssertTrue(call.did(.voice(.finishReply(id))))
+        XCTAssertNil(call.announced, "shown, not said")
+        call.on(.press(.pause))
+        XCTAssertEqual(call.step.calls, [.resume(how: .click, held: .plays)])
+        call.on(.voiceAudible(reply: id))
+        call.on(.voiceFinished(reply: id, nodAnswers: false))
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertNil(call.core.reply)
+        XCTAssertEqual(call.problems, [])
+    }
+
+    /// Muted with words in hand over the voice, which dipped for them: a
+    /// kept turn that isn't answered plays the voice on, and while muted
+    /// the room's sound holds it down no longer (review of 35c9a012).
+    func testAKeptTurnNotAnsweredPlaysTheVoiceOn() {
+        var call = Self.speaking()
+        call.on(.gate(open: true))
+        XCTAssertTrue(call.did(.voice(.duck)))
+        call.on(.words(Words(inHand: 4)))
+        call.on(.press(.mic))
+        XCTAssertEqual(call.step.calls, [.mute(keepingTurn: true)])
+        // Never handed on: let go.
+        call.on(.keptTurnEnded)
+        XCTAssertNil(call.core.mutedTurn)
+        XCTAssertTrue(call.did(.voice(.resume)))
+        XCTAssertNil(call.core.reply?.givingWay)
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+
+        // The room still loud at the giving-up time, the kept turn still
+        // ending: the voice plays on, not held for the room.
+        var loud = Self.speaking()
+        loud.on(.gate(open: true))
+        loud.on(.words(Words(inHand: 4)))
+        loud.on(.press(.mic))
+        loud.fire(.confirm)
+        XCTAssertTrue(loud.did(.voice(.resume)))
+        XCTAssertNil(loud.core.deadlines.confirm)
+        XCTAssertEqual(loud.problems, [])
     }
 
     /// News while paused is held and shown waiting; told on the resume,

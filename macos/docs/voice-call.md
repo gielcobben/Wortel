@@ -4600,7 +4600,7 @@ each, that nothing else calls:
 | `mute(keepingTurn:)` | `muted` becomes true | `mute`: the card's mic; with words in hand, `listener.endTurnNow`; else the turn in hand forgotten. The voice is left alone |
 | `unmute(forget:)` | `muted` becomes false | `unmute`: hearing again at once, or (the kept turn still ending) once it has |
 | `pause(noted:holds:)` | the phase becomes paused | `pause`: the speaker suspended (a reply held) or stopped (an own line), the turn dropped, the record's "(the user paused the call)" unless the mind asked for it |
-| `resume(how:held:)` | the phase leaves paused, by a click or the phrase | `resume`: the held reply plays on, the ready tone (nothing held), or the held reply dropped and the mind told (the phrase with more) |
+| `resume(how:held:)` | the phase leaves paused, by a click or the phrase | `resume`: the held reply plays on, the ready tone (nothing held), the held reply dropped and the mind told (the phrase with more), or, nothing held, the phrase with more as a turn alone (`turn`: the mind told of no interruption, review of 35c9a012) |
 | `hearAgain` | the kept turn ends after an unmute | `listener.forgetHeard` |
 | `owe`, `callOff` | the hang-up or pause owed changes | `owe`, `callOff`: the record's line, the card's status |
 | `armCallBack`, `disarmCallBack` | `.callback(armed:)` | `VoiceCallback.arm`, `disarm` |

@@ -934,7 +934,16 @@ final class VoiceCall {
             // mute's (2026-12-13).
             if self.state == .paused {
                 VoiceAudio.log.notice("mind: an error while paused, shown, not said")
-                if self.replyEntry != nil { self.speaker?.finishReply() }
+                // The reply held: what it wrote so far is all there is, so
+                // the voice says the rest of it and finishes on the resume.
+                // (`replyEntry` is nil until the mind's done, so it never
+                // finished, and the call stayed on Speaking: review of
+                // 35c9a012.)
+                if self.holdsReply, let speaker = self.speaker {
+                    if let last = VoiceText.lastPiece(self.unspoken) { speaker.say(last) }
+                    self.unspoken = ""
+                    speaker.finishReply()
+                }
                 self.panel.status("Claude ran into a problem", detail: message, for: 6)
                 return
             }
@@ -1098,6 +1107,14 @@ final class VoiceCall {
         }
         duckCheck = work
         DispatchQueue.main.asyncAfter(deadline: .now() + VoiceText.duckBeforePause, execute: work)
+    }
+
+    /// Muted, the turn kept at the press let go: the voice that gave way to
+    /// its sound plays on, as the core has it (`letMutedTurnGo`).
+    private func playOnMuted() {
+        guard muted, shadow.core.mutedTurn == nil, let speaker else { return }
+        if speaker.isHeld, speculation == nil { speaker.release() }
+        resumeVoice()
     }
 
     private func resumeVoice() {
@@ -1352,7 +1369,7 @@ final class VoiceCall {
                 let shape = VoiceText.wakeShape(turn)
                 let greeting = shape.greeting ? "yes" : "no", name = shape.nameSecond ? "yes" : "no"
                 VoiceAudio.log.notice("pause: a turn without a wake phrase, ignored (\(shape.words, privacy: .public) words, opens with a greeting: \(greeting, privacy: .public), a name-like word second: \(name, privacy: .public))")
-                listener.mark("paused ignored words=\(shape.words) greeting=\(greeting) name=\(name)")
+                listener.mark("pause ignored words=\(shape.words) greeting=\(greeting) name=\(name)")
                 // Muted as well, the phrase can't resume it: no nudge.
                 if VoiceText.hintsWhenTalkedTo(paused: true, muted: mutedBefore),
                    lastPauseHint.map({ Date().timeIntervalSince($0) > Self.pauseHintEvery }) ?? true {
@@ -1386,6 +1403,7 @@ final class VoiceCall {
             logEcho("a turn", turn)
             listener.mark("echo turn words=\(VoiceText.words(turn).count)")
             brain.turnDropped()
+            if answersMute { playOnMuted() }
             // An update held back for the speculation or the turn goes
             // now, as when its words are dropped (`wordsArrived`).
             deliverUpdates()
@@ -1397,6 +1415,7 @@ final class VoiceCall {
         // mind already gone, the core says the error, muted or not.
         if answersMute, shadow.core.mutedTurn == nil, shadow.mindRepliesBegun == begunBefore {
             listener.mark("muted not answered words=\(VoiceText.words(turn).count)")
+            playOnMuted()
             return
         }
         // No words: never an answer, a nod or a turn of its own.
@@ -2378,6 +2397,7 @@ final class VoiceCall {
             case .wait:
                 let why = speculation?.turn == turn ? "its reply is a speculation, not yet committed"
                     : speaker.isSwitching ? "the audio is switching"
+                    : speaker.isSuspended ? "the call is paused"
                     : speaker.isUndecided ? "the reply is \(speaker.isHeld ? "held" : speaker.isPaused ? "paused" : "ducked") by a sound"
                     : !marked ? "its start in the stream"
                     : announcement == .none ? "the turn's late words may still come"
@@ -2552,6 +2572,10 @@ final class VoiceCall {
     private func mute(keepingTurn: Bool) {
         abandonSpeculation(.pressed)
         record.append(.init(at: Date(), who: .user, text: "(the user muted the call)"))
+        // The room's sound is nobody's now: no pause of the voice for it,
+        // and no barge-in judged on it (review of 35c9a012).
+        confirmInterruption?.cancel()
+        duckCheck?.cancel()
         if keepingTurn {
             let words = VoiceText.words(listener.currentTurn).count
             VoiceAudio.log.notice("mute: muted with \(words, privacy: .public) words in hand, the turn ends now and is answered")
@@ -2561,14 +2585,15 @@ final class VoiceCall {
             VoiceAudio.log.notice("mute: muted")
             brain?.turnDropped()
             listener.forgetHeard("mute")
-            confirmInterruption?.cancel()
-            duckCheck?.cancel()
             nod = nil
             cutInThisTurn = false
             if let speaker, speaker.isHeld, speculation == nil { speaker.release() }
             resumeVoice()
+            // Only here: with the turn kept, `heard kept why=mute` is the
+            // mark, and a replay that read `mute` after it forgot the
+            // kept words (review of 35c9a012).
+            listener.mark("mute")
         }
-        listener.mark("mute")
         panel.show(state: state, muted: muted)
         NotificationCenter.default.post(name: VoiceCallNotice.changed, object: nil)
         showQuiet()
@@ -2582,6 +2607,7 @@ final class VoiceCall {
         shadow.drive(.keptTurnEnded, from: .keptTurnEnded)
         if ending, shadow.core.mutedTurn == nil, state != .ended {
             VoiceAudio.log.notice("mute: the words in hand at the mute weren't a turn to answer (handed on: \(handed ? "yes" : "no", privacy: .public)), let go")
+            playOnMuted()
         }
         // An update held while the turn ended goes now: no reply to the
         // turn may come to bring it.
@@ -2677,10 +2703,13 @@ final class VoiceCall {
                 unspoken = ""
             }
             state = .listening
+        case .turn:
+            // A turn of its own, nothing held: it goes as it is.
+            state = .listening
         }
         panel.status(VoiceText.backStatus(from: .paused), for: 2)
         if muted { showQuiet() }
-        if state == .listening, held != .dropped { deliverUpdates() }
+        if state == .listening, held == .none { deliverUpdates() }
     }
 
     /// The ready tone, played again: back from a pause with nothing held.

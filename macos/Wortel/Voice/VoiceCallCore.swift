@@ -97,7 +97,7 @@ struct VoiceCallCore: Equatable {
     }
 
     /// The call's own lines, said without the mind.
-    enum OwnLine: Equatable { case here, stopped, error, tooSlow }
+    enum OwnLine: Equatable { case stopped, error, tooSlow }
 
     struct Reply: Equatable {
         enum Kind: Equatable { case mind, ownLine(OwnLine) }
@@ -294,7 +294,9 @@ struct VoiceCallCore: Equatable {
 
     /// Paused with a session update waiting, told once the call resumes:
     /// the card's dot.
-    var newsWaiting: Bool { paused && pendingUpdates > 0 }
+    /// The session's own news, that is: another session's call waiting is
+    /// no news of this one's (review of 35c9a012).
+    var newsWaiting: Bool { paused && newsPending && pendingUpdates > 0 }
 
     /// Where the call settles when the world goes quiet: listening with
     /// nothing in hand, waiting or pending (muted or not), paused, or over.
@@ -496,7 +498,7 @@ struct VoiceCallCore: Equatable {
             }
             hearsAgainAtKeptTurnEnd = false
             // Never handed on: let go, muted as ever.
-            if mutedTurn == .ending { letMutedTurnGo(&out) }
+            if mutedTurn == .ending { letMutedTurnGo(now, &out) }
         case .speculate:
             speculate(now, &out)
         case .mindText(let id), .mindToolStarting(let id):
@@ -655,8 +657,14 @@ struct VoiceCallCore: Equatable {
     /// The turn kept at the mute is not to be answered after all (handed
     /// on with nothing, never handed on): the call stays muted. The mind
     /// has nothing to be told: a speculation on the turn went at the press.
-    private mutating func letMutedTurnGo(_ out: inout [Effect]) {
+    private mutating func letMutedTurnGo(_ now: Double, _ out: inout [Effect]) {
         mutedTurn = nil
+        // A voice that gave way to the turn's sound plays on: nothing
+        // heard now is the call's (review of 35c9a012).
+        if muted, var reply, reply.givingWay != nil, !reply.speculative {
+            playOn(&reply, now, &out)
+            self.reply = reply
+        }
         // Muted, nothing in hand is the call's: the kept words were all
         // there was, and they are gone.
         if muted { heard = nil }
@@ -840,7 +848,7 @@ struct VoiceCallCore: Equatable {
             if answersMute { mutedTurn = .answering(lateMayJoin: true) }
             beginMindReply(message, now, &out)
         } else if answersMute, mutedTurn == .ending {
-            letMutedTurnGo(&out)
+            letMutedTurnGo(now, &out)
         }
         if netsThisTurn, let reply, reply.kind == .mind, isLive, !paused {
             callBackNet = .reply(reply.id)
@@ -1351,7 +1359,8 @@ struct VoiceCallCore: Equatable {
             if reply.kind == .mind { announce(.tooSlow, now, &out) }
         case .confirm:
             guard var reply, let givingWay = reply.givingWay else { return }
-            if gateOpen, now < givingWay.giveUpAt {
+            // Muted, the room's sound is nobody's: it holds nothing down.
+            if gateOpen, !muted, now < givingWay.giveUpAt {
                 deadlines.confirm = givingWay.giveUpAt
                 return
             }
@@ -1363,7 +1372,7 @@ struct VoiceCallCore: Equatable {
         case .keptTurn:
             guard mutedTurn == .ending else { return }
             out.append(.count(.keptTurnLost))
-            letMutedTurnGo(&out)
+            letMutedTurnGo(now, &out)
         case .updateRetry:
             // `settle` looks again.
             break
@@ -1457,6 +1466,9 @@ struct VoiceCallCore: Equatable {
         case mutedTurnGoingNowhere
         /// I5: a sound, words or a device touched the voice while muted.
         case roomTouchedWhileMuted
+        /// I5 too: muted, no turn kept, and the voice still given way to
+        /// a sound, which nothing will end but the room going quiet.
+        case voiceDownWhileMuted
         /// I6, I7: a hang-up or pause still owed in a pause. (It may outlive
         /// the core's own reply: it waits for the call's word on its voice.)
         case owedWhilePaused
@@ -1523,6 +1535,7 @@ struct VoiceCallCore: Equatable {
         // Owed until the call says what became of its reply, but never
         // into a pause: every way into one carries it out or drops it.
         if afterSpeaking != nil, paused { found.append(.owedWhilePaused) }
+        if muted, mutedTurn == nil, reply?.givingWay != nil { found.append(.voiceDownWhileMuted) }
         if paused {
             if mutedTurn != nil || callBackTalkedOver != nil || callBackNet != nil { found.append(.pausedNotOneThing) }
             if cutInThisTurn { found.append(.staleCutIn) }
@@ -1550,7 +1563,7 @@ struct VoiceCallCore: Equatable {
         let hearing: Bool
         var keptTurn = false
         switch event {
-        case .gate, .words, .device:
+        case .gate, .words, .device, .deadline(.confirm):
             hearing = true
         case .turn(let turn):
             hearing = true
@@ -1604,6 +1617,10 @@ extension VoiceCallCore {
         /// "Hey Claude" with more words: the turn wins, the held reply goes,
         /// and the mind is told where it was cut.
         case dropped
+        /// "Hey Claude" with more words and nothing held: the turn is all
+        /// there is. No chime, and nothing to tell the mind (review of
+        /// 35c9a012: the call told it of an interruption that never was).
+        case turn
     }
 
     /// One thing the call does on the core's word, for the part of the call
@@ -1743,7 +1760,8 @@ extension VoiceCallCore {
             } else if before.paused, !after.paused {
                 let how: Back = kind == .turn || kind == .words ? .voice : .click
                 let held: Held = effects.contains(.voice(.unsuspend)) ? .plays
-                    : effects.contains(.voice(.chime)) ? .none : .dropped
+                    : effects.contains(.voice(.chime)) ? .none
+                    : before.reply == nil ? .turn : .dropped
                 step.calls.append(.resume(how: how, held: held))
                 transition = true
                 cover {

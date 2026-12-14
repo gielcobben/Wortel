@@ -64,6 +64,9 @@ final class VoiceScorecardTests: XCTestCase {
             (2.0, "reply kind=turn"),
             (2.5, "mute"),
             (2.6, "pause"),
+            // A turn heard while paused, under both its names: no pause.
+            (2.7, "pause ignored words=2 greeting=no name=no"),
+            (2.8, "paused ignored words=2 greeting=no name=no"),
             (3.2, "voice audible"),
         ])
         XCTAssertEqual(card.mutes, 1)
@@ -125,6 +128,9 @@ final class VoiceScorecardTests: XCTestCase {
             (7.0, "callback armed"),
             (8.0, "mute"),
             (8.5, "heard kept why=mute words=3"),
+            // A call recorded before the review: the same mute twice.
+            (8.6, "heard kept why=mute words=1"),
+            (8.6001, "mute"),
             (9.0, "mind error"),
             (10.0, "device change"),
             (11.0, "recogniser nemotron language=en-US"),
@@ -137,8 +143,8 @@ final class VoiceScorecardTests: XCTestCase {
         XCTAssertEqual(card.afarDrops, 1)
         XCTAssertEqual(card.smartWaits, 1)
         XCTAssertEqual(card.callBacksArmed, 1)
-        XCTAssertEqual(card.mutes, 1)
-        XCTAssertEqual(card.keptTurns, 1)
+        XCTAssertEqual(card.mutes, 3)
+        XCTAssertEqual(card.keptTurns, 2)
         XCTAssertEqual(card.mindErrors, 1)
         XCTAssertEqual(card.deviceChanges, 1)
         XCTAssertEqual(card.recogniserStarts, 1)

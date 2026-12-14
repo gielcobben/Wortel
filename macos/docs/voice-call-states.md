@@ -245,7 +245,13 @@ five, fixed in a694232c); a gate that never closes keeps `endingNow` waiting
 **I5. Muted-for-reply ignores the room entirely.** While `muting`, no listener
 or device event changes the speaker or the mind except the kept turn and its
 late words. **Broken:** `audioSwitched(.done)` ducks, pauses and may stop the
-reply on the room's talking (719-725, S1). Fixed in d14fce27.
+reply on the room's talking (719-725, S1). Fixed in d14fce27. And (review
+of 35c9a012) a voice that dipped for the sound of the turn kept at a mute
+stayed down when that turn wasn't answered, the room's sound re-arming the
+giving-up time: the core now plays it on when the kept turn is let go, a
+muted gate holds nothing down, and the check covers the `confirm` deadline
+and a muted call with no kept turn whose voice is still given way
+(`voiceDownWhileMuted`).
 
 **I6. A pending hang-up or sleep belongs to the reply being made.**
 `afterSpeaking != nil` implies a reply of the mind's is in progress or held

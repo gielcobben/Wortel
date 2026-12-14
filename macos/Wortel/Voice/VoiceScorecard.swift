@@ -59,6 +59,7 @@ struct VoiceScorecard {
     private var updatesWaiting: [Double] = []
     private var lastFaintFrom: String?
     private var lastAfarFrom: String?
+    private var lastKeptMute: Double?
 
     /// One mark, `event` at `at` seconds of the call's audio.
     mutating func add(_ event: String, at: Double) {
@@ -139,9 +140,12 @@ struct VoiceScorecard {
             deviceChanges += 1
         } else if starts("mute") {
             // A mute is the microphone's (2026-12-13): the voice talks on,
-            // and a reply's clock with it.
-            mutes += 1
-        } else if starts("paused") || starts("sleep") {
+            // and a reply's clock with it. Right after `heard kept why=mute`
+            // (calls before the review of 35c9a012), the same mute.
+            if lastKeptMute.map({ at - $0 < 0.01 }) != true { mutes += 1 }
+        } else if (starts("paused") && !starts("paused ignored")) || starts("sleep") {
+            // `paused ignored` (now `pause ignored`) is a turn heard while
+            // paused, no pause of its own (review of 35c9a012).
             // A reply's clock stops at a pause (a sleep, in calls before
             // 2026-12-13): the voice is held, and the next sound (a reply
             // carried on, an update told after the resume, 21 s later) is
@@ -151,6 +155,11 @@ struct VoiceScorecard {
             pauses += 1
         } else if starts("heard kept") {
             keptTurns += 1
+            // A mute that kept the turn is marked so alone.
+            if value("why") == "mute" {
+                mutes += 1
+                lastKeptMute = at
+            }
         } else if starts("mind error") {
             mindErrors += 1
         } else if starts("core: summary") {

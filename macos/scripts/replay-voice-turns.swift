@@ -214,7 +214,12 @@ struct Events {
             case "gate close": gate.append(GateChange(at: at, open: false, run: Double(values["quiet"] ?? "") ?? 0))
             case "turn end": turns.append(TurnEnd(at: at, kind: values["kind"] ?? "?", words: values["words"].flatMap(Int.init)))
             case "smart": if let p = values["p"].flatMap(Int.init) { smart.append((at, p)) }
-            case "mute": quiet.append((at, "mute", true, nil))
+            // A call recorded before 2026-12-13's review marked `mute` right
+            // after `heard kept why=mute` too: that one is the same mute,
+            // and forgetting there dropped the kept words.
+            case "mute":
+                if let last = quiet.last, last.forgets == "kept", at - last.at < 0.01 { break }
+                quiet.append((at, "mute", true, nil))
             case "heard kept": if values["why"] == "mute" { quiet.append((at, "kept", true, nil)) }
             case "unmute": quiet.append((at, values["by"] == "voice" ? nil : "unmute", false, nil))
             case "paused", "sleep": quiet.append((at, "pause", nil, true))

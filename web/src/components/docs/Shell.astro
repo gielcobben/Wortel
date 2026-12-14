@@ -46,6 +46,26 @@ const play = '<svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><
       ))}
     </nav>
   </aside>
+  {/* The list of pages keeps its place from one page to the next: each is a
+      page load of its own, which put the list back at its top. Read here,
+      before the list is first drawn, so it never jumps. A first visit, or
+      one from outside the docs, shows the page's own link instead if it is
+      below the fold. Only the list's scroll offset is kept, in this tab. */}
+  <script is:inline>
+    (() => {
+      const side = document.querySelector('.docs-side');
+      if (!side) return;
+      const KEY = 'docs-side-scroll';
+      let kept = null;
+      try { kept = sessionStorage.getItem(KEY); } catch {}
+      if (kept !== null && document.referrer.includes('/docs')) side.scrollTop = +kept;
+      else {
+        const here = side.querySelector('[aria-current="page"]');
+        if (here && here.offsetTop + here.offsetHeight > side.clientHeight) side.scrollTop = here.offsetTop - side.clientHeight / 2;
+      }
+      addEventListener('pagehide', () => { try { sessionStorage.setItem(KEY, String(side.scrollTop)); } catch {} });
+    })();
+  </script>
 
   <div class="docs-main">
     <!-- On a phone: the pages, folded, and search. -->

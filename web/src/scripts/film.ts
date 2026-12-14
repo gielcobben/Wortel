@@ -31,7 +31,7 @@ export interface Film {
 
 export function film(root: HTMLElement, make: (f: Film) => Scene[], still = 0): Film {
   const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-chapter]'));
-  const row = root.querySelector<HTMLElement>('.chapters');
+  const row = root.querySelector<HTMLElement>('.chapters .strip');
   const thumb = root.querySelector<HTMLElement>('.thumb');
   const play = root.querySelector<HTMLButtonElement>('[data-play]');
   let current = -1, auto = !reduced(), onScreen = false, seen = false;
@@ -81,14 +81,26 @@ export function film(root: HTMLElement, make: (f: Film) => Scene[], still = 0): 
       select((i + scenes.length) % scenes.length);
       root.style.setProperty('--hold', `${scenes[current].hold}s`);
       scenes[current].enter(!first);
-      if (byHand && row) {
-        const t = tabs[current];
-        row.scrollTo({ left: t.offsetLeft - (row.clientWidth - t.offsetWidth) / 2, behavior: 'smooth' });
-      }
+      follow(!first);
       schedule();
     },
   };
   const scenes = make(f);
+
+  // Where the tabs are wider than their pill, the current one is kept in
+  // the middle of it, and the words fade at a side that has more (site.css).
+  function follow(animate: boolean) {
+    if (!row || row.scrollWidth <= row.clientWidth + 1) return;
+    const t = tabs[current];
+    row.scrollTo({ left: t.offsetLeft - (row.clientWidth - t.offsetWidth) / 2, behavior: animate && !reduced() ? 'smooth' : 'auto' });
+  }
+  function fade() {
+    if (!row) return;
+    const more = row.scrollWidth - row.clientWidth;
+    row.style.setProperty('--fl', more > 1 && row.scrollLeft > 1 ? '24px' : '0px');
+    row.style.setProperty('--fr', more > 1 && row.scrollLeft < more - 1 ? '24px' : '0px');
+  }
+  row?.addEventListener('scroll', fade, { passive: true });
 
   function schedule() {
     clearTimeout(advance);
@@ -120,8 +132,10 @@ export function film(root: HTMLElement, make: (f: Film) => Scene[], still = 0): 
   f.go(reduced() ? still : 0);
   // The first placement has nothing to slide from.
   requestAnimationFrame(() => { place(); requestAnimationFrame(() => thumb?.classList.remove('still')); });
-  window.addEventListener('resize', place);
-  document.fonts?.ready.then(place);
+  const settle = () => { place(); follow(false); fade(); };
+  window.addEventListener('resize', settle);
+  document.fonts?.ready.then(settle);
+  requestAnimationFrame(fade);
 
   new IntersectionObserver(([e]) => {
     onScreen = e.isIntersecting;

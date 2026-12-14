@@ -128,6 +128,7 @@ export function playHero() {
     gsap.to(sidebarDots, { opacity: 0.25, duration: 0.5, ease: 'sine.inOut', stagger: { each: 0.18, repeat: -1, yoyo: true } });
   }
 
+  tabs(hero, win, term);
   foldable(win, hero.querySelector<HTMLTemplateElement>('template[data-tpl="lead"]')?.content);
   wholeRows(win);
 
@@ -136,4 +137,70 @@ export function playHero() {
   if (params.has('t')) { frozen = true; tl.seek(Number(params.get('t')), false); open(); fit(); return; }
   if (reduced()) { frozen = true; tl.progress(1); open(); fit(); return; }
   tl.play();
+}
+
+// ---- the tabs ---------------------------------------------------------------
+// What people choose Wortel for, a click apart in the row of tabs beside the
+// sidebar, as the app has them: the agent at work, the plan it works from
+// rendered as a preview, and the page it is changing, in a browser tab. The
+// film plays on in the agent's tab whichever is in front.
+// A tab in front, as the canvas draws one; the others are drawn behind.
+const FRONT = ['border-[0.5px]', 'border-input', 'bg-sidebar-accent', 'shadow-[0_1px_1.5px_rgb(0_0_0/0.06)]'];
+
+function tabs(hero: HTMLElement, win: HTMLElement, term: HTMLElement) {
+  const tpl = (k: string) => hero.querySelector<HTMLTemplateElement>(`template[data-tpl="hero-${k}"]`)?.content;
+  const main = named(win, 'Terminal pane'), planT = tpl('plan'), webT = tpl('web');
+  if (!main || !planT || !webT) return;
+  const agent = named(main, 'Session tab')!, plan = named(main, 'plan.md tab')!;
+
+  // The canvas draws the page's tab after the plan; the browser pane's own
+  // tab stands in if it ever does not.
+  const web = named(webT, 'Browser page')!;
+  const address = named(web, 'Address')?.querySelector('span');
+  if (address) address.textContent = 'localhost:4321';
+  let webTab = named(main, 'Wortel: a native macOS terminal tab');
+  if (!webTab) { webTab = named(webT, 'Wortel: a native macOS terminal tab')!; plan.after(webTab); }
+  term.after(named(planT, 'File page')!, web);
+
+  group([[agent, term], [plan, named(main, 'File page')!], [webTab, web]], named(planT, 'Close')!);
+}
+
+/** One row's tabs and what each shows: a click brings one to the front. */
+function group(panes: [tab: HTMLElement, pane: HTMLElement][], close: HTMLElement) {
+  // A line between two tabs, while neither is in front. One tab wide less
+  // its margins, it takes no room, so it comes and goes without moving a tab.
+  const row = panes[0][0].parentElement!;
+  const line = row.querySelector<HTMLElement>(':scope > [data-name="Tab divider"]');
+  row.querySelectorAll(':scope > [data-name="Tab divider"]').forEach((d) => d.remove());
+  const lines = line ? panes.slice(1).map(([tab]) => { const d = line.cloneNode(true) as HTMLElement; tab.before(d); return d; }) : [];
+  const glyph = (t: HTMLElement) => t.firstElementChild?.firstElementChild as HTMLElement | null;
+  const title = (t: HTMLElement) => t.querySelector<HTMLElement>(':scope > span');
+  const select = (to: HTMLElement) => {
+    panes.forEach(([tab, pane], i) => {
+      const on = tab === to;
+      pane.style.display = on ? '' : 'none';
+      for (const c of FRONT) tab.classList.toggle(c, on);
+      glyph(tab)?.classList.toggle('bg-sidebar-foreground', on);
+      glyph(tab)?.classList.toggle('bg-sidebar-accent-foreground', !on);
+      title(tab)?.classList.toggle('text-sidebar-foreground', on);
+      title(tab)?.classList.toggle('text-sidebar-accent-foreground', !on);
+      // A file's or a page's tab shows its close button while it is in
+      // front; a session's has none.
+      const slot = tab.querySelector<HTMLElement>(':scope > .ml-1');
+      if (!slot || i === 0) return;
+      const empty = document.createElement('div');
+      empty.className = 'size-5';
+      slot.replaceChildren(on ? close.cloneNode(true) : empty);
+    });
+    lines.forEach((d, i) => { d.style.display = panes[i][0] === to || panes[i + 1][0] === to ? 'none' : ''; });
+  };
+  // Only while every tab is in sight: where the row scrolls (a phone has
+  // room for the tab in front alone), a tab put in front would leave the
+  // others out of reach.
+  const all = () => row.dataset.over === undefined;
+  for (const [tab] of panes) {
+    tab.addEventListener('pointerenter', () => { tab.style.cursor = all() ? 'pointer' : ''; });
+    tab.addEventListener('click', () => { if (all()) select(tab); });
+  }
+  select(panes[0][0]);
 }

@@ -52,8 +52,24 @@ function rehypeDocs() {
   };
 }
 
+// A link to GitHub opens in a tab of its own, wherever it is written: the
+// site's own links to it do (Nav, Footer, the docs' Edit on GitHub), and
+// scripts/check.sh fails on a built page with one that does not.
+function rehypeGitHub() {
+  /** @param {any} node */
+  const walk = (node) => {
+    if (node.type === 'element' && node.tagName === 'a' && /^https:\/\/(www\.)?github\.com\b/.test(String(node.properties?.href ?? ''))) {
+      node.properties.target = '_blank';
+      node.properties.rel = ['noopener'];
+    }
+    for (const c of node.children ?? []) walk(c);
+  };
+  /** @param {any} tree */
+  return (tree) => walk(tree);
+}
+
 export default defineConfig({
-  markdown: { rehypePlugins: [rehypeDocs] },
+  markdown: { rehypePlugins: [rehypeDocs, rehypeGitHub] },
   site: 'https://wortel.sh',
   output: 'static',
   server: { port: 4340 },

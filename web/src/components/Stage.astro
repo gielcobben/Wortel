@@ -40,10 +40,12 @@ const { film, chapters = [], photo = 'lake', at = '50% 62%', zoom = 1, w = 1104,
     {chapters.length > 0 && (
       <div class="controls">
         <div class="chapters glass" role="tablist" aria-label="Chapters">
-          <span class="thumb still" aria-hidden="true">{chapters.map((c) => <span>{c}</span>)}</span>
-          {chapters.map((c, i) => (
-            <button type="button" role="tab" data-chapter={i} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{c}</button>
-          ))}
+          <div class="strip">
+            <span class="thumb still" aria-hidden="true">{chapters.map((c) => <span>{c}</span>)}</span>
+            {chapters.map((c, i) => (
+              <button type="button" role="tab" data-chapter={i} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{c}</button>
+            ))}
+          </div>
         </div>
         <button type="button" class="play glass" data-play aria-label="Pause" aria-pressed="false">
           <svg class="i-pause" width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><rect x="1" y="1" width="3.5" height="12" rx="1" fill="currentColor"/><rect x="7.5" y="1" width="3.5" height="12" rx="1" fill="currentColor"/></svg>

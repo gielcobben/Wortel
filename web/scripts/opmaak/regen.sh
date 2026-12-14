@@ -24,32 +24,34 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."                 # web/
 
-PROJECT=2v3opz6osv                         # the working canvas, see web/README.md
-CANVAS="Canvas 1"
+PROJECT=2v3opz6osv                         # the working project, see web/README.md
 
-# file | frame on the canvas | layer in it | the frame's light twin, or -
+# The project's frames are sorted onto canvases of their own (since about
+# 2026-12-04): each row names the canvas its frame is on, and the light twin
+# is on the same one.
+# file | canvas | frame on it | layer in it | the frame's light twin, or -
 TABLE='
-Sidebar|Pane · Sidebar · Dark|Sidebar|Pane · Sidebar · Light
-Terminal|Pane · Terminal · Dark|Terminal pane|Pane · Terminal · Light
-TerminalNarrow|Pane · Terminal, beside a column · Dark|Terminal pane|Pane · Terminal, beside a column · Light
-Changes|Pane · Changes · Dark|Changes pane|Pane · Changes · Light
-History|Pane · History · Dark|History pane|Pane · History · Light
-Files|Pane · Files · Dark|Files pane|Pane · Files · Light
-FileColumn|Pane · File, in the column · Dark|File pane|Pane · File, in the column · Light
-FileMain|Pane · File, in the main area · Dark|Main pane|Pane · File, in the main area · Light
-Code|Pane · Code · Dark|Main pane|Pane · Code · Light
-Browser|Pane · Browser · Dark|Main pane|Pane · Browser · Light
-BottomStrip|Pane · Bottom strip · Dark|Bottom strip|Pane · Bottom strip · Light
-Palette|Pane · Command palette · Dark|Command palette|Pane · Command palette · Light
-WindowControls|Pane · Window controls · Dark|Window controls|Pane · Window controls · Light
-NewTab|Pane · New Tab · Dark|New Tab pane|Pane · New Tab · Light
-SplitTerminal|Pane · Terminal, in a split · Dark|Terminal pane|Pane · Terminal, in a split · Light
-MarkUp|Pane · Mark-up · Dark|Main pane|Pane · Mark-up · Light
-MarkUpPage|Pane · Mark-up, a page · Dark|Browser pane|Pane · Mark-up, a page · Light
-NotePasted|Pane · Terminal, a note pasted · Dark|Terminal pane|Pane · Terminal, a note pasted · Light
-ZoomedSplit|Zoomed split · Dark|Terminal pane|Zoomed split · Light
-Settings|Settings · General · Dark|Window|Settings · General · Light
-HeroWindow|Foggy Lake|Window|-
+Sidebar|Panes|Pane · Sidebar · Dark|Sidebar|Pane · Sidebar · Light
+Terminal|Panes|Pane · Terminal · Dark|Terminal pane|Pane · Terminal · Light
+TerminalNarrow|Panes|Pane · Terminal, beside a column · Dark|Terminal pane|Pane · Terminal, beside a column · Light
+Changes|Panes|Pane · Changes · Dark|Changes pane|Pane · Changes · Light
+History|Panes|Pane · History · Dark|History pane|Pane · History · Light
+Files|Panes|Pane · Files · Dark|Files pane|Pane · Files · Light
+FileColumn|Panes|Pane · File, in the side column · Dark|File pane|Pane · File, in the side column · Light
+FileMain|Panes|Pane · File, in the main area · Dark|Main pane|Pane · File, in the main area · Light
+Code|Panes|Pane · Code · Dark|Main pane|Pane · Code · Light
+Browser|Panes|Pane · Browser · Dark|Main pane|Pane · Browser · Light
+BottomStrip|Panes|Pane · Bottom strip · Dark|Bottom strip|Pane · Bottom strip · Light
+Palette|Panes|Pane · Command palette · Dark|Command palette|Pane · Command palette · Light
+WindowControls|Panes|Pane · Window controls · Dark|Window controls|Pane · Window controls · Light
+NewTab|Panes|Pane · New Tab · Dark|New Tab pane|Pane · New Tab · Light
+SplitTerminal|Panes|Pane · Terminal, in a split · Dark|Terminal pane|Pane · Terminal, in a split · Light
+MarkUp|Panes|Pane · Mark-up · Dark|Main pane|Pane · Mark-up · Light
+MarkUpPage|Panes|Pane · Mark-up, a page · Dark|Browser pane|Pane · Mark-up, a page · Light
+NotePasted|Panes|Pane · Terminal, a note pasted · Dark|Terminal pane|Pane · Terminal, a note pasted · Light
+ZoomedSplit|Splits|Zoomed split · Dark|Terminal pane|Zoomed split · Light
+Settings|Other windows|Settings · General · Dark|Window|Settings · General · Light
+HeroWindow|Marketing|Foggy Lake|Window|-
 '
 
 check=0
@@ -69,16 +71,16 @@ mkdir "$work/gen" "$work/light"
 
 # One frame as JSX. The command prints a line or two of its own first.
 dump() {
-  opmaak tree "$1" --project "$PROJECT" --canvas "$CANVAS" | sed -n '/^</,$p' > "$2"
+  opmaak tree "$2" --project "$PROJECT" --canvas "$1" | sed -n '/^</,$p' > "$3"
 }
 # The same pane with its pictures taken out, to compare light with dark.
 no_pictures() { sed -E 's#/app/[0-9a-f]{32}\.png##g' "$1"; }
 
 changed=0 notes=0
 : > "$work/to-write"
-while IFS='|' read -r file frame layer light; do
+while IFS='|' read -r file canvas frame layer light; do
   [ -n "$file" ] || continue
-  dump "$frame" "$work/$file.jsx"
+  dump "$canvas" "$frame" "$work/$file.jsx"
   node scripts/opmaak/jsx2astro.mjs "$work/$file.jsx" "$work/gen/$file.astro" \
     --select "$layer" --assets "$work/ids" >/dev/null
 
@@ -91,7 +93,7 @@ while IFS='|' read -r file frame layer light; do
   fi
 
   [ "$light" = - ] && continue
-  dump "$light" "$work/$file.light.jsx"
+  dump "$canvas" "$light" "$work/$file.light.jsx"
   node scripts/opmaak/jsx2astro.mjs "$work/$file.light.jsx" "$work/light/$file.astro" \
     --select "$layer" >/dev/null
   if cmp -s "$work/light/$file.astro" "$work/gen/$file.astro"; then

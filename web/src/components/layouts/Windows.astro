@@ -64,9 +64,9 @@ import NotePasted from '../../app/gen/NotePasted.astro';
   .ww-main { flex: 1; }
   .ww-div { width: 1px; flex: none; align-self: stretch; background: var(--sidebar-border); }
   /* Not the key window: its lights are grey. */
-  .two :global(.behind [data-name="Traffic lights"] > *) { background: rgb(0 0 0 / 0.14); border-color: transparent; box-shadow: none; }
+  .two :global(.behind [data-name="Traffic lights"] > *) { background: oklch(0.00% 0 0 / 0.14); border-color: transparent; box-shadow: none; }
   @media (prefers-color-scheme: dark) {
-    .two :global(.behind [data-name="Traffic lights"] > *) { background: rgb(255 255 255 / 0.2); }
+    .two :global(.behind [data-name="Traffic lights"] > *) { background: oklch(100.00% 0 0 / 0.2); }
   }
 
   /* Narrower than both fit side by side with their sidebars, the sidebars

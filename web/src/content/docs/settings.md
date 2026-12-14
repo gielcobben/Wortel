@@ -3,6 +3,7 @@ title: Settings
 description: Six pages in a sidebar, a few settings, and everything else decided once
 group: Reference
 order: 4
+cover: settings
 ---
 
 Settings `⌘,` holds what differs from one person to the next, and it is short on purpose. It is a small window with a sidebar of six pages: General, Appearance, Voice, Speech Models, Privacy and Updates, which ends in About (Voice and Speech Models, for the voice call, need macOS 26). The table below lists the settings, without the voice call’s. Everything else was decided once.

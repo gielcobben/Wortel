@@ -80,14 +80,23 @@ export function initReview() {
   // ---- on a phone, one of the two at a time -----------------------------------------
   const phone = matchMedia('(max-width: 760px)');
   let view: 'main' | 'side' = 'main';
+  // The window runs on past the stage, and the stage's own edge is what cuts
+  // it, as a camera's frame would (as the mark-up film's, scripts/markup.ts):
+  // in the 16px gutter is the edge of the one next to it.
   const pan = (to: 'main' | 'side', animate: boolean) => {
-    if (!phone.matches) { gsap.set(win, { x: 0 }); win.removeAttribute('data-view'); view = to; return; }
+    if (!phone.matches) { gsap.set(win, { x: 0 }); view = to; return; }
     const x = to === 'side' && state.side !== 'none' ? -(box.clientWidth + 1) : 0;
     const moves = animate && !reduced() && view !== to;
     view = to;
-    if (moves) win.removeAttribute('data-view');
-    gsap.to(win, { x, duration: moves ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto', onComplete: () => win.setAttribute('data-view', x ? 'side' : 'main') });
+    gsap.to(win, { x, duration: moves ? 0.6 : 0, ease: 'power3.inOut', overwrite: 'auto' });
   };
+
+  // Where a chapter begins. On a phone the window is never one column wide:
+  // a window that fits inside the stage, then grows past it when the column
+  // opens, read as a small app swapped for a big one. There the column is
+  // open from the start, off past the stage's right edge, and ⇧⌘C moves the
+  // camera to it.
+  const begin = (i: number): State => (i === 0 && phone.matches ? END[0] : START[i]);
 
   // ---- hands ----------------------------------------------------------------------
   const pointer = new Pointer(box);
@@ -115,7 +124,11 @@ export function initReview() {
       // Changes: ⇧⌘C, and the column slides in at the outer edge.
       () => chord('changes', 0.6, () => {
         show(END[0]);
-        if (phone.matches) { pan('side', true); return; }
+        // Wider than a phone this only notes where a phone's camera is: a
+        // window narrowed to a phone mid-film parks on the column, not on
+        // the terminal with the column cut off beside it.
+        pan('side', true);
+        if (phone.matches) return;
         const w = side.offsetWidth;
         gsap.fromTo(side, { width: 0 }, { width: w, duration: 0.5, ease: 'power3.inOut', clearProps: 'width' });
         // The terminal's row was the rightmost and no longer is: it gives
@@ -136,7 +149,7 @@ export function initReview() {
         at(() => pointer.click(plan, 0.7), 0.6);
         at(() => pick(plan), 1.3);
         at(() => pointer.hide(), 1.7);
-        if (phone.matches) at(() => pan('main', true), 1.8);
+        at(() => pan('main', true), 1.8);
         return chord('space', phone.matches ? 2.5 : 1.9, () => {
           const scrolled = tree.scrollTop;
           show(END[3]);
@@ -155,8 +168,8 @@ export function initReview() {
         // With no motion: how the chapter ends. Drawn before anyone is
         // looking: where the story starts.
         if (reduced()) { show(END[i]); pan(i === 3 ? 'main' : 'side', false); return; }
-        if (!animate) { show(START[i]); pan('main', false); return; }
-        if (!same(START[i])) show(START[i]);
+        if (!animate) { show(begin(i)); pan(i === 0 ? 'main' : 'side', false); return; }
+        if (!same(begin(i))) show(begin(i));
         pan(i === 0 ? 'main' : 'side', i !== 0);
         play();
       },
@@ -165,7 +178,7 @@ export function initReview() {
   }, 3);
   void f;
 
-  phone.addEventListener('change', () => pan(view, false));
+  phone.addEventListener('change', () => { if (phone.matches && state.side === 'none') show(END[0]); pan(view, false); });
   let seen = box.clientWidth;
   new ResizeObserver(() => { if (box.clientWidth !== seen) { seen = box.clientWidth; pan(view, false); } }).observe(box);
 

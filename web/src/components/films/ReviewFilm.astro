@@ -105,8 +105,8 @@ const chapters = names('review');
   /* On a phone the stage shows one of the two at a time, each as wide as the
      stage: the session's split, or the column while that is what the chapter
      is about. The window is two wide while the column is open (--n) and the
-     film pans (scripts/review.ts). What is out of view is not drawn
-     (data-view), so no strip of it shows in the stage's own margin. */
+     film pans (scripts/review.ts). The stage's edge cuts the window: in its
+     16px margin is the edge of the one next to the one in view. */
   @media (max-width: 760px) {
     :global([data-film="review"] .stage .win) { width: calc(var(--n, 1) * 100% + (var(--n, 1) - 1) * 1px); }
     .rv-main, .rv-side { flex: none; width: calc((100% - (var(--n, 1) - 1) * 1px) / var(--n, 1)); }
@@ -116,7 +116,5 @@ const chapters = names('review');
        it gives up its place in a row this short. */
     :global([data-film="review"] .win[data-narrow] [data-name="plan.md tab"]) { display: flex; }
     .rv-main [data-pane="file"] :global([data-name="Session tab"]) { display: none; }
-    :global([data-rwin][data-view="main"]) .rv-side,
-    :global([data-rwin][data-view="side"]) .rv-main { visibility: hidden; }
   }
 </style>

@@ -170,6 +170,10 @@ npm run build        # → dist/, with the local pixel tools stripped out
 - `/?t=<seconds>` holds the landing sequence at a moment, for a screenshot.
 - Sampling a colour from a Mac screenshot: convert it from Display P3 to sRGB
   first (`README.md` has the command), or every saturated value lands wrong.
+- A colour the site writes in its own CSS is oklch, the exact equivalent of
+  the sRGB it was sampled as; the accent alone widens on a P3 screen
+  (`site.css`, COLOUR). The app's windows (`app.css`, `src/app/gen`) keep the
+  app's sRGB hex, as the app draws them.
 - `public/refs/` is local and gitignored. The build deletes it from `dist/`.
 
 ## The changelog

@@ -171,7 +171,7 @@ const expand = (k: string) => (/^\d…\d$/.test(k) ? Array.from({ length: +k[2] 
 <style>
   .kb { container-type: inline-size; }
   .now { display: flex; align-items: center; gap: 16px; min-height: 40px; margin: 0 0 24px; }
-  .held { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 999px; background: var(--accent); color: #fff; font: 500 17px/1 var(--font-sans); letter-spacing: 0.08em; }
+  .held { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 999px; background: var(--accent); color: oklch(100.00% 0 0); font: 500 17px/1 var(--font-sans); letter-spacing: 0.08em; }
   .held[hidden] { display: none; }
   .says { font-size: 17px; line-height: 24px; color: var(--ink); text-wrap: balance; }
 
@@ -200,7 +200,7 @@ const expand = (k: string) => (/^\d…\d$/.test(k) ? Array.from({ length: +k[2] 
   /* The modifiers: buttons, held in the accent while they count. */
   .mod { cursor: pointer; color: var(--ink-2); flex-direction: column; gap: 4px; }
   .mod small { font-size: clamp(8px, 1.1cqw, 14px); line-height: 1; color: inherit; opacity: 0.8; }
-  .mod[aria-pressed="true"] { background: var(--accent); color: #fff; box-shadow: none; }
+  .mod[aria-pressed="true"] { background: var(--accent); color: oklch(100.00% 0 0); box-shadow: none; }
   .mod:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (hover: hover) and (pointer: fine) { .mod:hover:not([aria-pressed="true"]) { background: var(--fog-0); color: var(--ink); } }
   .arrows { flex: 3 1 0; display: flex; gap: var(--gap); align-items: flex-end; min-width: 0; }

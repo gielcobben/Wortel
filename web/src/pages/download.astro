@@ -147,13 +147,13 @@ const schema = [{
      steps from there on glass along the bottom. */
   .install { min-height: 480px; padding: 48px; align-items: stretch; justify-content: space-between; gap: 48px; }
   .file { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 112px; }
-  .file img { display: block; width: 80px; height: 80px; filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.25)); }
+  .file img { display: block; width: 80px; height: 80px; filter: drop-shadow(0 4px 8px oklch(0.00% 0 0 / 0.25)); }
   /* Finder draws a desktop label dark on a light desktop and light on a dark
      one; the fog is light by day and the lake dark at night. */
   .file figcaption { font-size: 13px; line-height: 16px; font-weight: 500; color: var(--ink); padding: 0 6px; border-radius: 4px; }
-  @media (prefers-color-scheme: dark) { .file figcaption { color: #fff; text-shadow: 0 1px 3px rgb(0 0 0 / 0.6); } }
+  @media (prefers-color-scheme: dark) { .file figcaption { color: oklch(100.00% 0 0); text-shadow: 0 1px 3px oklch(0.00% 0 0 / 0.6); } }
   /* After the click, the file is selected, as Finder draws a selected icon. */
-  :global([data-downloading]) .file figcaption { background: var(--accent); color: #fff; text-shadow: none; }
+  :global([data-downloading]) .file figcaption { background: var(--accent); color: oklch(100.00% 0 0); text-shadow: none; }
   .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
   .steps li { border-radius: 18px; padding: 24px; }
   .n { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: var(--ink); color: var(--fog-0); font: 500 13px/24px var(--font-display); }

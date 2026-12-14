@@ -46,10 +46,7 @@ const chapters = names('mark-up');
       <div class="mk-slot mk-web" data-split="browser" data-end><AppContent><MarkUpPage /></AppContent></div>
     </Window>
     <div class="keys glass" data-keys="markup" aria-hidden="true"><kbd>⇧</kbd><kbd>⌘</kbd><kbd>M</kbd></div>
-    <div class="keys glass" data-keys="copy" aria-hidden="true"><kbd>⏎</kbd></div>
-    <!-- The button's checkmark is small: what it says, said where the key was. -->
-    <div class="keys glass said" data-keys="copied" aria-hidden="true"><span>Copied</span></div>
-    <div class="keys glass" data-keys="paste" aria-hidden="true"><kbd>⌘</kbd><kbd>V</kbd></div>
+    <div class="keys glass" data-keys="agent" aria-hidden="true"><kbd>⌘</kbd><kbd>⏎</kbd></div>
     <div class="keys glass" data-keys="send" aria-hidden="true"><kbd>⏎</kbd></div>
 </Stage>
 
@@ -115,22 +112,22 @@ const chapters = names('mark-up');
 
   /* On a phone the stage shows one split at a time, each as wide as the
      stage: the browser while the page is pointed at, the terminal once the
-     note is pasted. The film pans between them (scripts/markup.ts). */
+     note is in the agent’s prompt. The film pans between them (scripts/markup.ts). */
   @media (max-width: 760px) {
     :global([data-film="markup"] .stage .win) { width: calc(200% + 1px); }
     .mk-web { width: calc((100% - 1px) / 2); }
     /* The window's corner is over the browser's row, not the terminal's. */
     :global([data-film="markup"] .win[data-narrow] header[data-name="Main bar"]) { padding-right: 8px; }
+    /* The split is short here, and the note bar would cover the hero's own
+       window in the page's picture: a picture of the app in the app, cut
+       off by the bar. The page ends after its buttons instead (at 808 of
+       the picture's 3200 pixels, halfway to the hero's stage), on its own
+       ground, which is the picture's. */
+    .mk-web :global([data-name="Page"]) { background: var(--fog-0); }
+    .mk-web :global([data-name="Page"] > img:not([data-wide])) { clip-path: inset(0 0 74.75% 0); }
   }
-  /* On the narrowest phones the bar's row is wider than the bar: Move, the
-     divider before it and Clear Note give way, so the pens and Copy stay
-     whole. A liberty: the app's bar is never this narrow. */
   @media (max-width: 359px) {
     :global([data-film="markup"] .win [data-narrow-only][data-lead]) { display: none; }
-    .mk-web :global([data-name="Tool row"] :is([data-name="Move"], [data-name="Divider"], [data-name="Clear Note"])) { display: none; }
   }
 
-  /* Keys float over the split they are pressed in (scripts/markup.ts sets
-     where). */
-  .said span { height: 40px; padding: 0 8px; font: 500 15px/40px var(--font-sans); color: var(--ink); }
 </style>

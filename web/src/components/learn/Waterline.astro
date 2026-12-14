@@ -167,7 +167,7 @@ const state = { on: W.app.on, off: W.app.off, open: W.app.window[1], closed: W.a
   .app header img { flex: none; width: 16px; height: 16px; }
   .state { display: inline-flex; align-items: center; gap: 8px; }
   /* Running: the system's mint. Not running: an empty ring. */
-  .led { width: 7px; height: 7px; border-radius: 50%; background: #34c759; transition: background-color 300ms ease, box-shadow 300ms ease; }
+  .led { width: 7px; height: 7px; border-radius: 50%; background: oklch(73.03% 0.1944 147.47); transition: background-color 300ms ease, box-shadow 300ms ease; }
   [data-quit] .led { background: transparent; box-shadow: inset 0 0 0 1px var(--ink-3); }
   [data-quit] .app { box-shadow: 0 0 0 1px var(--line-2); background: color-mix(in srgb, var(--fog-0) 50%, transparent); }
   [data-quit] .app dd { color: var(--ink-3); }

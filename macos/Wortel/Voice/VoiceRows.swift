@@ -425,6 +425,9 @@ struct VoiceRows: View {
         return VoiceMindModels.agentMenu(engines: mindEngines ?? [], chosen: VoiceSettings.mindAgent).map { choice in
             MenuRow.Choice(title: choice.title, isOn: choice.isOn) {
                 VoiceSettings.setMindAgent(choice.id.flatMap(VoiceMindEngine.init(rawValue:)))
+                // A mind kept from a call thinks with the old one: the
+                // next call starts afresh (`VoiceCall.endKeptMinds`).
+                VoiceCall.endKeptMinds()
                 modelsChanged += 1
             }
         }
@@ -450,6 +453,7 @@ struct VoiceRows: View {
                                          stored: VoiceSettings.mindModel).map { choice in
             MenuRow.Choice(title: choice.title, isOn: choice.isOn) {
                 VoiceSettings.setMindModel(choice.id)
+                VoiceCall.endKeptMinds()
                 modelsChanged += 1
             }
         }

@@ -4595,12 +4595,16 @@ extension VoiceText {
     /// call to say it in (a missed call). A call is voice first, and the
     /// person is often not looking at the card (the owner, 2026-12-15). A
     /// permission is shown only: it is fixed in System Settings, on screen.
-    static func saysStartFailure(_ cause: StartFailure, ringing: Bool) -> Bool {
-        cause == .mind && !ringing
+    /// Not with VoiceOver on (`voiceOver`): the card's announcement reads
+    /// the same words, and the two spoke over each other.
+    static func saysStartFailure(_ cause: StartFailure, ringing: Bool, voiceOver: Bool) -> Bool {
+        cause == .mind && !ringing && !voiceOver
     }
 
     /// The longest a can't-start message holds the call's last sounds
-    /// (`VoiceAloneSpeech`): then it is cut, and the call ends.
+    /// (`VoiceAloneSpeech`): then the call finishes ending, and the
+    /// message plays out on its own. Cut there, the longer ones lost
+    /// their "what to do" (review of 2026-12-15).
     static let startFailureSpeechLimit: TimeInterval = 10
 
     /// The mind's note when the call's language is set or changed: read by

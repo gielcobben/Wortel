@@ -430,10 +430,11 @@ struct VoiceCallCore: Equatable {
         // own session's (its answer, a question, an error), not another
         // session's call waiting.
         case update(news: Bool), connected, startFailed
-        /// Connected, with a line of the call's own to say once the ready
-        /// tone has played (`VoiceCall.connect`): told as `connected`
-        /// from the same site.
-        case connectedAnnouncing(OwnLine)
+        /// The call says a line of its own unprompted, now: which agent it
+        /// thinks with, once the ready tone has played
+        /// (`VoiceCall.sayLineAfterTone`). Only while listening with no
+        /// reply; otherwise nothing.
+        case announcing(OwnLine)
         // Time.
         case deadline(Deadline)
     }
@@ -575,14 +576,15 @@ struct VoiceCallCore: Equatable {
             self.device(device, now, &out)
         case .update(let news):
             update(news: news, now, &out)
-        case .connected, .connectedAnnouncing:
+        case .connected:
             guard phase == .starting else { break }
             // The mind stopped while the call prepared: `begin` throws.
-            guard mindAlive else { end(.failed, &out); break }
-            phase = .listening
+            if mindAlive { phase = .listening } else { end(.failed, &out) }
+        case .announcing(let line):
             // Said as any line of the call's own: a reply of its own, which
             // a sound holds or ducks and words stop (`announce`).
-            if case .connectedAnnouncing(let line) = event { announce(line, now, &out) }
+            guard phase == .listening, reply == nil else { break }
+            announce(line, now, &out)
         case .startFailed:
             switch phase {
             case .ringing: end(.missed, &out)
@@ -1674,7 +1676,7 @@ struct VoiceCallCore: Equatable {
             keptTurn = before.keptTurn(late: turn.late) ?? false
         case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .speculate,
              .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError, .mindGone, .voiceAudible,
-             .voicePlayed, .voiceFinished, .voiceStopped, .breakPoint, .update, .connected, .connectedAnnouncing,
+             .voicePlayed, .voiceFinished, .voiceStopped, .breakPoint, .update, .connected, .announcing,
              .startFailed, .deadline:
             hearing = false
         }

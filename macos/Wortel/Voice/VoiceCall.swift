@@ -231,18 +231,20 @@ final class VoiceCall {
 
     /// The line of the call's own owed after the ready tone (`connect`),
     /// said now as any of its own lines: a sound holds it, words stop it
-    /// (`interrupt`), and the call's state follows the voice. The core
-    /// was told at `connect` (`connectedAnnouncing`). Not said once the
-    /// call has moved on (a turn already, a pause, the end): the turn then
-    /// takes the core's reply in its place.
+    /// (`interrupt`), and the call's state follows the voice. The core is
+    /// told here, as it is said (`announcing`), never earlier: told at
+    /// `connect`, its reply was open up to 2.5 s before any voice, and
+    /// for good when the line was dropped (review of 2026-12-15). Not
+    /// said once the call has moved on (a turn already, a pause, the end).
     private func sayLineAfterTone() {
         guard let line = lineAfterTone else { return }
         lineAfterTone = nil
-        guard state == .listening, let speaker else {
+        guard state == .listening, brain?.isResponding != true, let speaker else {
             VoiceAudio.log.notice("call: the line after the ready tone wasn't said, the call was \(self.state.rawValue, privacy: .public)")
             return
         }
         VoiceAudio.log.notice("call: said which agent it thinks with, the session's own couldn't be used")
+        shadow.feed(.announcing(.thinkingInstead), from: .lineAfterTone)
         speaker.announce(line)
     }
 
@@ -487,6 +489,7 @@ final class VoiceCall {
         // mind started here is ended on every way out: recognition or the
         // mind failing, or the call ended (hung up, declined, replaced by
         // another) while this waited. Nothing else would end its process.
+        if let session { Self.dropKeptUnlessItFits(session) }
         let carriesOn = session.map { Self.kept[$0.id] != nil } ?? false
         // Not warmed when the call opens by sending at once: a missed call
         // returned or a waiting one switched to (`callBack`) sends what
@@ -548,6 +551,12 @@ final class VoiceCall {
             do {
                 brain = try await startMind(warm: warms)
             } catch {
+                // Hung up meanwhile: nothing to say (`startMind` has ended
+                // the mind), as on the early path.
+                guard state != .ended else {
+                    listener.stop()
+                    return
+                }
                 startFailure = .mind
                 throw error
             }
@@ -688,17 +697,17 @@ final class VoiceCall {
         // what happened, whose opening is the mind's.
         let announcing = mindIsNew && incoming == nil ? thinkingInstead?.sentence : nil
         state = .listening
-        shadow.feed(announcing == nil ? .connected : .connectedAnnouncing(.thinkingInstead), from: .connect)
+        shadow.feed(.connected, from: .connect)
         lineAfterTone = announcing
         connected = true
         readyTone()
         learnLanguages()
         // An update that came while the call was starting was held for
         // this: nothing else would tell it. A call-back's opening tells it
-        // itself, with the call-back's framing, in one message. Behind
-        // the line after the tone, it is told when that finishes
-        // (`speaker.onFinished`).
-        if incoming == nil, announcing == nil { deliverUpdates() }
+        // itself, with the call-back's framing, in one message. Told now,
+        // it goes before the line after the tone, which is then left out
+        // (`sayLineAfterTone`), as the core does.
+        if incoming == nil { deliverUpdates() }
         if let incoming {
             Task {
                 let text = await callbackOpening(incoming)
@@ -829,11 +838,41 @@ final class VoiceCall {
     private static func takeMind(for session: Session) -> Kept? {
         guard let kept = kept.removeValue(forKey: session.id) else { return nil }
         kept.timer.invalidate()
-        guard kept.brain.isAlive else {
+        guard kept.brain.isAlive, fits(kept) else {
             kept.brain.end()
             return nil
         }
         return kept
+    }
+
+    /// Whether a kept mind is what a fresh start would allow: the agent
+    /// and model chosen in Settings (`VoiceMindEngine.keptMindFits`).
+    private static func fits(_ kept: Kept) -> Bool {
+        VoiceMindEngine.keptMindFits(engine: kept.brain.engine, model: kept.brain.model,
+                                     chosen: VoiceSettings.mindAgent, chosenModel: VoiceSettings.mindModel)
+    }
+
+    /// The session's kept mind, ended unless it fits Settings, so the call
+    /// starts afresh: `VoiceMinds.choose` runs, and a chosen agent that
+    /// can't run refuses the call rather than a kept other one answering.
+    private static func dropKeptUnlessItFits(_ session: Session) {
+        guard let kept = kept[session.id], !fits(kept) else { return }
+        Self.kept[session.id] = nil
+        kept.timer.invalidate()
+        kept.brain.end()
+        VoiceAudio.log.notice("mind: the kept mind isn't the agent or model chosen now, ended")
+    }
+
+    /// Every kept mind ended: the agent or model was changed in Settings,
+    /// and the next call thinks with the new one.
+    static func endKeptMinds() {
+        guard !kept.isEmpty else { return }
+        for (_, mind) in kept {
+            mind.timer.invalidate()
+            mind.brain.end()
+        }
+        kept = [:]
+        VoiceAudio.log.notice("mind: the agent or model changed in Settings, kept minds ended")
     }
 
     /// A ring that ran out: the call ends, and its card is handed on, to
@@ -845,6 +884,9 @@ final class VoiceCall {
     }
 
     private func fail(_ message: String, by: VoiceCallCore.EndedBy) {
+        // Ended already (hung up while it started): its end was told, its
+        // card and scorecard done; a second end would do them twice.
+        guard state != .ended else { return }
         if let fed = by.fed { shadow.feed(fed.event, from: fed.site) }
         // Ringing, there is no call to say it in: a missed call.
         if state == .ringing {
@@ -870,7 +912,8 @@ final class VoiceCall {
         // A call the mind kept from starting says why aloud too, and its
         // last sounds wait for that (at most `startFailureSpeechLimit`): the
         // card alone was easily missed (the owner, 2026-12-15).
-        if by == .startFailed, VoiceText.saysStartFailure(startFailure, ringing: false) {
+        if by == .startFailed,
+           VoiceText.saysStartFailure(startFailure, ringing: false, voiceOver: NSWorkspace.shared.isVoiceOverEnabled) {
             let audio = self.audio
             VoiceAloneSpeech.say(message) { [weak self] in
                 audio.stop()

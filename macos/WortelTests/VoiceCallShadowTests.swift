@@ -136,7 +136,7 @@ final class VoiceCallShadowTests: XCTestCase {
             .mindToolStarting(reply: 1), .mindTool(.callBack, reply: 1), .mindDone(reply: 1), .mindError(reply: 1),
             .mindGone, .voiceAudible(reply: 1), .voicePlayed(reply: 1), .voiceFinished(reply: 1, nodAnswers: false),
             .breakPoint(reply: 1), .device(.done), .update(news: true), .connected, .startFailed, .deadline(.keptTurn),
-            .voiceStopped(talkedOver: true),
+            .voiceStopped(talkedOver: true), .announcing(.thinkingInstead),
         ]
         XCTAssertEqual(Set(events.map(\.kind)), Set(Core.EventKind.allCases))
         for event in events {

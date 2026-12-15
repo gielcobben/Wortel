@@ -3738,18 +3738,20 @@ person is often not looking at the card. Two things are now heard:
   Claude Code, because Pi here didn't say its version.") once, right
   after the ready tone, in the call's own voice (`sayLineAfterTone`,
   from the tone's end, or at once when the tone is passed over or can't
-  play). It is a line of the call's own, as an error said aloud is:
-  `connect` tells the core `connectedAnnouncing(.thinkingInstead)` from
-  the same site as `connected`, and the core makes it a reply of its own
+  play). It is a line of the call's own, as an error said aloud is: as
+  it is said, the core is told `announcing(.thinkingInstead)` from a site
+  of its own (`sayLineAfterTone`), and makes it a reply of its own
   (`OwnLine.thinkingInstead`), so a sound holds or ducks it, words stop
   it and are answered (`interrupt`'s own-line path), and an update that
-  waited for the call is told once it has finished
-  (`speaker.onFinished`), not over it. Not said by a mind carried on from
-  the last call (it said it then), by a call that opens with what
-  happened (the call-back's opening is the mind's), or once the call has
-  moved on before the tone ends (a turn, a pause): then the core's line
-  is taken over by the turn. The 6 s label stays. The sentence is
-  English, said in the call's voice whatever its language.
+  comes meanwhile is told once it has finished, not over it. (First
+  built telling the core at `connect`: the review found its reply open
+  up to 2.5 s before any voice, on Bluetooth, and for good when the line
+  was left out.) Not said by a mind carried on from the last call (it
+  said it then), by a call that opens with what happened (the
+  call-back's opening is the mind's), or once the call has moved on
+  before the tone ends: a turn, a pause, or an update that waited for
+  the call and was told at `connect`, first. The 6 s label stays. The
+  sentence is English, said in the call's voice whatever its language.
 - **Why a call can't start, when it is the mind's doing**: no agent it
   may use (the chosen one's words above, or what to install), an agent
   that wouldn't start, or one that stopped before the call began
@@ -3760,15 +3762,32 @@ person is often not looking at the card. Two things are now heard:
   speaker being made once the mind is up and the engine started at
   `connect`. The call's last sounds (`audio.stop`, the hang-up tone, which
   a call that never connected doesn't play anyway) wait for it, at most
-  10 s (`startFailureSpeechLimit`); the next call starting cuts it short.
+  10 s (`startFailureSpeechLimit`), after which the message plays on to
+  its end on its own: the longest run past 10 s, and cut there they lost
+  their "what to do" (review). The next call starting cuts it short.
   A permission (microphone, speech recognition) is shown only: it is
   fixed in System Settings, on screen. A ringing call that can't start is
-  a missed call, as before, and says nothing.
+  a missed call, as before, and says nothing. With VoiceOver on, nothing
+  is said by the call: the card's announcement reads the same words, and
+  the two spoke over each other. A call hung up while its mind started
+  says nothing, and `fail` on a call already ended does nothing (it ran
+  the call-back's and the scorecard's ending twice).
+- **A kept mind follows Settings** (review, the same day). A mind kept
+  from the last call (half an hour) carried on whatever Settings said
+  since: a call on "Same as the session" thinking with Claude Code, then
+  Pi picked, and the next call still thought with Claude Code, saying
+  nothing. Now it carries on only as a fresh start would have it, the
+  chosen agent on the chosen model (`VoiceMindEngine.keptMindFits`,
+  checked in `begin` and `takeMind`); otherwise it is ended and the call
+  starts afresh, so a chosen agent that can't run refuses the call.
+  Changing the agent or the model in Settings ends every kept mind
+  (`VoiceCall.endKeptMinds`).
 
 Tested: the choice, the words for each reason, the note
-(`VoiceMindEngineTests`); the core's line at connect, an update behind
-it, words over it (`VoiceCallCoreTests`); which failures are said
-(`VoiceTextTests`). Not tried in a call: the card's words, the ready
+and when a kept mind fits (`VoiceMindEngineTests`); the core's line as
+it is said, an update behind it or before it, words over it
+(`VoiceCallCoreTests`); which failures are said (`VoiceTextTests`); the
+new site's wiring (`VoiceCallShadowTests`). Not tried in a call: the card's words, the ready
 line, either line heard, Settings' row; and the work laptop itself.
 
 ### Pi in general (2026-12-14)

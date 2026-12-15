@@ -110,6 +110,7 @@ extension VoiceCallCore {
         case voiceAudible = "voice-audible", voicePlayed = "voice-played", voiceFinished = "voice-finished"
         case voiceStopped = "voice-stopped"
         case breakPoint = "break-point", device, update, connected, startFailed = "start-failed", deadline
+        case announcing
 
         /// Events that end the call: one coming to a core that has ended
         /// already is the same end told twice, not a stale core.
@@ -118,7 +119,8 @@ extension VoiceCallCore {
             case .hangUp, .cardReplaced, .ringRanOut, .startFailed: true
             case .press, .toggle, .answer, .gate, .words, .turn, .keptTurnEnded, .speculate, .mindText,
                  .mindToolStarting, .mindTool, .mindDone, .mindError, .mindGone, .voiceAudible, .voicePlayed,
-                 .voiceFinished, .voiceStopped, .breakPoint, .device, .update, .connected, .deadline: false
+                 .voiceFinished, .voiceStopped, .breakPoint, .device, .update, .connected, .deadline,
+                 .announcing: false
             }
         }
     }
@@ -141,6 +143,7 @@ extension VoiceCallCore {
         case ringMissed = "endKeepingCard"
         case startFailed = "start (begin threw)"
         case connect = "connect"
+        case lineAfterTone = "sayLineAfterTone"
         case audioSwitched = "audioSwitched"
         case talkingChanged = "talkingChanged"
         case wordsArrived = "wordsArrived"
@@ -172,6 +175,7 @@ extension VoiceCallCore {
             case .cardReplaced: [.cardReplaced]
             case .ringMissed: [.ringRanOut]
             case .connect: [.connected]
+            case .lineAfterTone: [.announcing]
             case .audioSwitched: [.device]
             case .talkingChanged: [.gate]
             case .wordsArrived: [.words]
@@ -266,7 +270,8 @@ extension VoiceCallCore.Event {
         case .breakPoint: .breakPoint
         case .device: .device
         case .update: .update
-        case .connected, .connectedAnnouncing: .connected
+        case .connected: .connected
+        case .announcing: .announcing
         case .startFailed: .startFailed
         case .deadline: .deadline
         }
@@ -308,7 +313,13 @@ extension VoiceCallCore.Event {
              .mindToolStarting, .mindDone, .mindError, .mindGone, .voiceAudible, .voicePlayed, .voiceFinished,
              .voiceStopped, .breakPoint, .update, .connected, .startFailed:
             kind.rawValue
-        case .connectedAnnouncing: "connected-announcing"
+        case .announcing(let line):
+            switch line {
+            case .stopped: "announcing-stopped"
+            case .error: "announcing-error"
+            case .tooSlow: "announcing-too-slow"
+            case .thinkingInstead: "announcing-thinking-instead"
+            }
         }
     }
 }

@@ -126,6 +126,20 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         return .think(engine, because: problem.clause(own))
     }
 
+    /// Whether a mind kept from the last call (`engine` on `model`) may
+    /// carry on into a new one: only as a fresh start would have it, the
+    /// agent chosen in Settings (`chosen`, if any) on its model
+    /// (`chosenModel`, nil for its default, always nil with none chosen).
+    /// Otherwise it is ended and the call starts afresh, so a chosen agent
+    /// that can't run refuses the call (`pick`). Until the review of
+    /// 2026-12-15 a kept Claude Code carried on for half an hour after Pi
+    /// was picked.
+    static func keptMindFits(engine: VoiceMindEngine?, model: String?, chosen: VoiceMindEngine?,
+                             chosenModel: String?) -> Bool {
+        if let chosen, engine != chosen { return false }
+        return model == chosenModel
+    }
+
     /// The engines' names as a sentence lists them, in `order`: "Claude Code,
     /// Pi and Codex", with `last` before the final one ("and", "or").
     static func nameList(excluding excluded: VoiceMindEngine? = nil, last: String) -> String {

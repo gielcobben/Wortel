@@ -509,19 +509,22 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("the mind stopped while it prepared", dead, .connected, phase: .ended(.failed))
     }
 
-    /// 2026-12-15: connected with a line of its own to say (which agent
-    /// it thinks with, the session's own couldn't be used). Said as any
-    /// line of the call's own: an update waits behind it, words over it
-    /// stop it and are answered, and plain `connected` says nothing.
-    func testConnectedAnnouncingSaysItsLineFirst() {
+    /// 2026-12-15: a line of the call's own said unprompted (which agent
+    /// it thinks with, the session's own couldn't be used), told as it is
+    /// said, after the ready tone. Said as any line of the call's own: an
+    /// update waits behind it, words over it stop it and are answered,
+    /// `connected` alone says nothing, and with a reply already in hand
+    /// (the call moved on) it is nothing.
+    func testAnnouncingSaysItsLineFirst() {
         var call = Call()
-        call.on(.update(news: true))
-        call.on(.connectedAnnouncing(.thinkingInstead))
+        call.on(.connected)
+        call.on(.announcing(.thinkingInstead))
         XCTAssertEqual(call.phase, .listening)
         XCTAssertEqual(call.announced, .thinkingInstead)
         XCTAssertEqual(call.core.reply?.kind, .ownLine(.thinkingInstead))
-        XCTAssertNil(call.sent, "the update waits for the line")
         let line = call.id
+        call.on(.update(news: true))
+        XCTAssertNil(call.sent, "an update waits for the line")
         call.on(.voiceAudible(reply: line))
         XCTAssertEqual(call.phase, .speaking)
         call.on(.voiceFinished(reply: line, nodAnswers: false))
@@ -529,21 +532,36 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertEqual(call.problems, [])
         XCTAssertEqual(call.forbidden, [])
 
+        // An update waiting for the call is told at connect, first: the
+        // line then finds a reply in hand and is nothing, as the call
+        // leaves it out.
+        var told = Call()
+        told.on(.update(news: true))
+        told.on(.connected)
+        XCTAssertEqual(told.sent, .update)
+        told.on(.announcing(.thinkingInstead))
+        XCTAssertNil(told.announced)
+
         var plain = Call()
         plain.on(.connected)
         XCTAssertNil(plain.announced)
         XCTAssertNil(plain.core.reply)
 
-        // A mind that stopped while the call prepared: no line, the end.
-        var dead = Call()
-        dead.on(.mindGone)
-        dead.on(.connectedAnnouncing(.thinkingInstead))
-        XCTAssertEqual(dead.phase, .ended(.failed))
-        XCTAssertNil(dead.announced)
+        // Not live yet, or a turn already answered: nothing.
+        var starting = Call()
+        starting.on(.announcing(.thinkingInstead))
+        XCTAssertNil(starting.announced)
+        XCTAssertEqual(starting.phase, .starting)
+        var busy = Self.thinking()
+        let turn = busy.id
+        busy.on(.announcing(.thinkingInstead))
+        XCTAssertNil(busy.announced)
+        XCTAssertEqual(busy.id, turn)
 
         // Talked over: the words take the turn, as over any line of its own.
         var over = Call()
-        over.on(.connectedAnnouncing(.thinkingInstead))
+        over.on(.connected)
+        over.on(.announcing(.thinkingInstead))
         over.on(.voiceAudible(reply: over.id))
         over.hear(3)
         over.on(.turn(Turn(words: 3)))
@@ -3080,7 +3098,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .voiceStopped:
                     return true
                 case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate, .words, .turn,
-                     .keptTurnEnded, .speculate, .mindGone, .device, .update, .connected, .connectedAnnouncing,
+                     .keptTurnEnded, .speculate, .mindGone, .device, .update, .connected, .announcing,
                      .startFailed, .deadline:
                     return true
                 }

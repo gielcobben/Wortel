@@ -179,8 +179,9 @@ The voice call is optional, and on macOS 26 and later. Speech is recognised on
 your Mac. The call thinks with your own Claude Code, Pi, Codex, OpenCode or Gemini CLI: the one
 you chose in Settings, and no other: when it can't run here, the call
 doesn't start and says why. With none chosen, the session's agent when it
-is one of them and can run here, otherwise the first of them on your Mac,
-and the call says which it took. What you say, and what the call reads from your agent (its
+is one of them and can run here, otherwise the first of them on your Mac.
+When the session's agent is one of them and can't be used, the call says
+which one it took instead, and why. What you say, and what the call reads from your agent (its
 conversation, the session's name and folder), is sent by that agent to the
 provider of its model, under its login and that provider's terms. If your Claude Code goes through another
 provider or gateway (Amazon Bedrock, Google Vertex AI, Microsoft Foundry or

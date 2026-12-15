@@ -85,6 +85,25 @@ final class VoiceMindEngineTests: XCTestCase {
                        .think(.pi, because: nil))
     }
 
+    /// A kept mind carries on only as a fresh start would have it: the
+    /// chosen agent on the chosen model. Review of 2026-12-15: a kept
+    /// Claude Code carried on after Pi was picked.
+    func testAKeptMindFitsOnlyWhatSettingsAllow() {
+        // "Same as the session", on the engine's default: any engine.
+        XCTAssertTrue(VoiceMindEngine.keptMindFits(engine: .claude, model: nil, chosen: nil, chosenModel: nil))
+        XCTAssertTrue(VoiceMindEngine.keptMindFits(engine: .pi, model: nil, chosen: nil, chosenModel: nil))
+        // Pi picked since: the kept Claude Code goes.
+        XCTAssertFalse(VoiceMindEngine.keptMindFits(engine: .claude, model: nil, chosen: .pi, chosenModel: nil))
+        XCTAssertTrue(VoiceMindEngine.keptMindFits(engine: .pi, model: nil, chosen: .pi, chosenModel: nil))
+        // Another model picked, or none any more.
+        XCTAssertFalse(VoiceMindEngine.keptMindFits(engine: .claude, model: "sonnet", chosen: .claude, chosenModel: "opus"))
+        XCTAssertFalse(VoiceMindEngine.keptMindFits(engine: .claude, model: nil, chosen: .claude, chosenModel: "opus"))
+        XCTAssertFalse(VoiceMindEngine.keptMindFits(engine: .claude, model: "opus", chosen: nil, chosenModel: nil))
+        XCTAssertTrue(VoiceMindEngine.keptMindFits(engine: .claude, model: "opus", chosen: .claude, chosenModel: "opus"))
+        // A mind that never said its engine: only with none chosen.
+        XCTAssertFalse(VoiceMindEngine.keptMindFits(engine: nil, model: nil, chosen: .pi, chosenModel: nil))
+    }
+
     /// Nothing can run: the session's agent's problem, else the first that
     /// is more than "not installed", else what to install.
     func testNothingRunsSaysTheProblemWorthTelling() {

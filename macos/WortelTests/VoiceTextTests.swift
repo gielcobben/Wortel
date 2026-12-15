@@ -3437,10 +3437,12 @@ final class VoiceTextTests: XCTestCase {
     /// card (2026-12-15); a permission is only shown, and a ringing call
     /// is a missed call.
     func testWhichStartFailuresAreSaid() {
-        XCTAssertTrue(VoiceText.saysStartFailure(.mind, ringing: false))
-        XCTAssertFalse(VoiceText.saysStartFailure(.mind, ringing: true))
-        XCTAssertFalse(VoiceText.saysStartFailure(.permission, ringing: false))
-        XCTAssertFalse(VoiceText.saysStartFailure(.other, ringing: false))
+        XCTAssertTrue(VoiceText.saysStartFailure(.mind, ringing: false, voiceOver: false))
+        XCTAssertFalse(VoiceText.saysStartFailure(.mind, ringing: true, voiceOver: false))
+        XCTAssertFalse(VoiceText.saysStartFailure(.permission, ringing: false, voiceOver: false))
+        XCTAssertFalse(VoiceText.saysStartFailure(.other, ringing: false, voiceOver: false))
+        // VoiceOver reads the card's announcement: one voice, not two.
+        XCTAssertFalse(VoiceText.saysStartFailure(.mind, ringing: false, voiceOver: true))
         XCTAssertEqual(VoiceText.startFailureSpeechLimit, 10)
     }
 

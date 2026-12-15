@@ -446,7 +446,8 @@ menu bar's End and Decline were missed until 2026-12-13).
 | `init (panel.onReplaced)` | `card-replaced` | by `end` |
 | `end (keepingWaiting: false)` | `hang-up` | End & Answer (`VoiceCallback.switchTo`); by `end` |
 | `endKeepingCard` | `ring-ran-out` | a ring missed (`VoiceCallback.ringMissed`), a ring's call that couldn't start too; by `end` |
-| `connect` | `connected` | with a line of the call's own to say after the ready tone (`connectedAnnouncing`, which agent it thinks with, 2026-12-15) |
+| `connect` | `connected` | |
+| `sayLineAfterTone` | `announcing` | a line of the call's own said unprompted, as it is said: which agent it thinks with, after the ready tone (2026-12-15) |
 | `audioSwitched` | `device` | began, microphone back, cut again, done, failed |
 | `talkingChanged` | `gate` | open or shut |
 | `wordsArrived` | `words` | the turn in hand's word count; echo, takes the turn, takes a held reply back (`takesTurnBack` on the words without the echo), a wake, keeps the speculation, an ungated stop, as the handler judged them. Words still undecided as echo feed nothing |

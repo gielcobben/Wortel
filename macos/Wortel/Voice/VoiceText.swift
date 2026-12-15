@@ -4584,6 +4584,25 @@ extension VoiceText {
         }
     }
 
+    /// What stopped a call before it began, as far as saying it aloud goes
+    /// (`VoiceCall.fail`): a permission (the microphone, speech
+    /// recognition), the mind (no agent it may use, one that wouldn't
+    /// start, or stopped before the call began), or anything else.
+    enum StartFailure { case permission, mind, other }
+
+    /// Whether a call that couldn't start says why aloud as well as on the
+    /// card: only for the mind, and never for a ringing call, which has no
+    /// call to say it in (a missed call). A call is voice first, and the
+    /// person is often not looking at the card (the owner, 2026-12-15). A
+    /// permission is shown only: it is fixed in System Settings, on screen.
+    static func saysStartFailure(_ cause: StartFailure, ringing: Bool) -> Bool {
+        cause == .mind && !ringing
+    }
+
+    /// The longest a can't-start message holds the call's last sounds
+    /// (`VoiceAloneSpeech`): then it is cut, and the call ends.
+    static let startFailureSpeechLimit: TimeInterval = 10
+
     /// The mind's note when the call's language is set or changed: read by
     /// it, never said. English, as every note to it is; it answers in
     /// `name`.

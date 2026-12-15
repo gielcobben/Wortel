@@ -509,6 +509,49 @@ final class VoiceCallCoreTests: XCTestCase {
         cell("the mind stopped while it prepared", dead, .connected, phase: .ended(.failed))
     }
 
+    /// 2026-12-15: connected with a line of its own to say (which agent
+    /// it thinks with, the session's own couldn't be used). Said as any
+    /// line of the call's own: an update waits behind it, words over it
+    /// stop it and are answered, and plain `connected` says nothing.
+    func testConnectedAnnouncingSaysItsLineFirst() {
+        var call = Call()
+        call.on(.update(news: true))
+        call.on(.connectedAnnouncing(.thinkingInstead))
+        XCTAssertEqual(call.phase, .listening)
+        XCTAssertEqual(call.announced, .thinkingInstead)
+        XCTAssertEqual(call.core.reply?.kind, .ownLine(.thinkingInstead))
+        XCTAssertNil(call.sent, "the update waits for the line")
+        let line = call.id
+        call.on(.voiceAudible(reply: line))
+        XCTAssertEqual(call.phase, .speaking)
+        call.on(.voiceFinished(reply: line, nodAnswers: false))
+        XCTAssertEqual(call.sent, .update, "then the update is told")
+        XCTAssertEqual(call.problems, [])
+        XCTAssertEqual(call.forbidden, [])
+
+        var plain = Call()
+        plain.on(.connected)
+        XCTAssertNil(plain.announced)
+        XCTAssertNil(plain.core.reply)
+
+        // A mind that stopped while the call prepared: no line, the end.
+        var dead = Call()
+        dead.on(.mindGone)
+        dead.on(.connectedAnnouncing(.thinkingInstead))
+        XCTAssertEqual(dead.phase, .ended(.failed))
+        XCTAssertNil(dead.announced)
+
+        // Talked over: the words take the turn, as over any line of its own.
+        var over = Call()
+        over.on(.connectedAnnouncing(.thinkingInstead))
+        over.on(.voiceAudible(reply: over.id))
+        over.hear(3)
+        over.on(.turn(Turn(words: 3)))
+        XCTAssertEqual(over.sent, .turn(mutedNote: false, trailedOff: false))
+        XCTAssertEqual(over.core.reply?.kind, .mind)
+        XCTAssertEqual(over.problems, [])
+    }
+
     func testListening() {
         let listening = Self.listening()
         var inHand = listening
@@ -3037,7 +3080,8 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .voiceStopped:
                     return true
                 case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate, .words, .turn,
-                     .keptTurnEnded, .speculate, .mindGone, .device, .update, .connected, .startFailed, .deadline:
+                     .keptTurnEnded, .speculate, .mindGone, .device, .update, .connected, .connectedAnnouncing,
+                     .startFailed, .deadline:
                     return true
                 }
             }

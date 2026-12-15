@@ -1175,3 +1175,61 @@ private final class Chunker: @unchecked Sendable {
         pending.frameLength += buffer.frameLength
     }
 }
+
+/// A call that couldn't start because of its mind says why aloud, once
+/// (`VoiceCall.fail`, `VoiceText.saysStartFailure`). Nothing of the call's
+/// own voice exists yet then (the speaker is made once the mind is up, and
+/// the engine starts at `connect`), so it is Apple's synthesizer on the
+/// default output, in the English voice the user picked or the best one:
+/// the message is in English, as the card is. `done` comes when it has been
+/// said, or at `VoiceText.startFailureSpeechLimit`, or when the next call
+/// starts (`stop`), whichever is first, and only once.
+@available(macOS 26.0, *)
+final class VoiceAloneSpeech: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+    /// The one being said, main only.
+    @MainActor private static var current: VoiceAloneSpeech?
+    private let synthesizer = AVSpeechSynthesizer()
+    /// Main only; nil once it has been called.
+    private var done: (() -> Void)?
+
+    @MainActor static func say(_ text: String, then done: @escaping () -> Void) {
+        current?.finish()
+        let speech = VoiceAloneSpeech()
+        speech.done = done
+        current = speech
+        speech.synthesizer.delegate = speech
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = VoiceSpeaker.chosenVoice(for: "en")
+        speech.synthesizer.speak(utterance)
+        DispatchQueue.main.asyncAfter(deadline: .now() + VoiceText.startFailureSpeechLimit) { [weak speech] in
+            MainActor.assumeIsolated { speech?.finish() }
+        }
+    }
+
+    /// Cut short: another call is starting.
+    @MainActor static func stop() {
+        current?.finish()
+    }
+
+    @MainActor private func finish() {
+        guard let done else { return }
+        self.done = nil
+        if Self.current === self { Self.current = nil }
+        synthesizer.stopSpeaking(at: .immediate)
+        done()
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        ended()
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        ended()
+    }
+
+    private func ended() {
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.finish() }
+        }
+    }
+}

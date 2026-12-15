@@ -3692,7 +3692,8 @@ the one picked. The owner's decision, the same day:
 - **A chosen agent that can't run starts no call.** The card says what
   stands in the way and what to do, ending "or pick another agent in
   Settings, Voice.", the way any call that can't start ends
-  (`VoiceCall.fail`: the card, and VoiceOver). Nothing else is looked for
+  (`VoiceCall.fail`: the card, and VoiceOver), and the same words are
+  said aloud (below). Nothing else is looked for
   (`VoiceMinds.choose` takes the chosen one alone, `VoiceMindEngine.pick`).
 - **"Same as the session" still falls back**, and says so once a call:
   when the session's agent is one of the five and couldn't be used, the
@@ -3700,7 +3701,8 @@ the one picked. The owner's decision, the same day:
   "Voice: …", its tooltip ending "thinking with Claude Code's default
   model, because Pi here didn't say its version." (beside a downloaded
   recogniser not ready yet, that line's tooltip carries the sentence). A
-  plain shell or another agent says nothing new.
+  plain shell or another agent says nothing new. The sentence is said
+  aloud too (below).
 - **The reason is specific** (`VoiceMindProblem`): not installed, too old
   (the version found and the one needed), no version (the command failed
   or printed none), not signed in (Codex's, OpenCode's and Gemini CLI's
@@ -3728,9 +3730,46 @@ the one picked. The owner's decision, the same day:
   for a shorter answer.", "OpenCode didn't take the message. Say it
   again."), and the Dutch line for a stopped mind no longer says "claude".
 
+**Said aloud, the same day.** The owner: a call is voice first, and the
+person is often not looking at the card. Two things are now heard:
+
+- **Which agent it thinks with.** With "Same as the session" and the
+  session's agent unusable, the call says its sentence ("Thinking with
+  Claude Code, because Pi here didn't say its version.") once, right
+  after the ready tone, in the call's own voice (`sayLineAfterTone`,
+  from the tone's end, or at once when the tone is passed over or can't
+  play). It is a line of the call's own, as an error said aloud is:
+  `connect` tells the core `connectedAnnouncing(.thinkingInstead)` from
+  the same site as `connected`, and the core makes it a reply of its own
+  (`OwnLine.thinkingInstead`), so a sound holds or ducks it, words stop
+  it and are answered (`interrupt`'s own-line path), and an update that
+  waited for the call is told once it has finished
+  (`speaker.onFinished`), not over it. Not said by a mind carried on from
+  the last call (it said it then), by a call that opens with what
+  happened (the call-back's opening is the mind's), or once the call has
+  moved on before the tone ends (a turn, a pause): then the core's line
+  is taken over by the turn. The 6 s label stays. The sentence is
+  English, said in the call's voice whatever its language.
+- **Why a call can't start, when it is the mind's doing**: no agent it
+  may use (the chosen one's words above, or what to install), an agent
+  that wouldn't start, or one that stopped before the call began
+  (`VoiceText.saysStartFailure`, `VoiceCall.startFailure`). The card shows
+  it as before, and it is said once by Apple's synthesizer on the default
+  output, in the English voice picked in Settings or the best one
+  (`VoiceAloneSpeech`): nothing of the call's own voice exists yet, the
+  speaker being made once the mind is up and the engine started at
+  `connect`. The call's last sounds (`audio.stop`, the hang-up tone, which
+  a call that never connected doesn't play anyway) wait for it, at most
+  10 s (`startFailureSpeechLimit`); the next call starting cuts it short.
+  A permission (microphone, speech recognition) is shown only: it is
+  fixed in System Settings, on screen. A ringing call that can't start is
+  a missed call, as before, and says nothing.
+
 Tested: the choice, the words for each reason, the note
-(`VoiceMindEngineTests`). Not tried in a call: the card's words, the
-ready line, Settings' row; and the work laptop itself.
+(`VoiceMindEngineTests`); the core's line at connect, an update behind
+it, words over it (`VoiceCallCoreTests`); which failures are said
+(`VoiceTextTests`). Not tried in a call: the card's words, the ready
+line, either line heard, Settings' row; and the work laptop itself.
 
 ### Pi in general (2026-12-14)
 

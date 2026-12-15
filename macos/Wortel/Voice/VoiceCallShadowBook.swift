@@ -266,7 +266,7 @@ extension VoiceCallCore.Event {
         case .breakPoint: .breakPoint
         case .device: .device
         case .update: .update
-        case .connected: .connected
+        case .connected, .connectedAnnouncing: .connected
         case .startFailed: .startFailed
         case .deadline: .deadline
         }
@@ -308,6 +308,7 @@ extension VoiceCallCore.Event {
              .mindToolStarting, .mindDone, .mindError, .mindGone, .voiceAudible, .voicePlayed, .voiceFinished,
              .voiceStopped, .breakPoint, .update, .connected, .startFailed:
             kind.rawValue
+        case .connectedAnnouncing: "connected-announcing"
         }
     }
 }

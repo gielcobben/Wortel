@@ -95,8 +95,10 @@ struct VoiceCallCore: Equatable {
         }
     }
 
-    /// The call's own lines, said without the mind.
-    enum OwnLine: Equatable { case stopped, error, tooSlow }
+    /// The call's own lines, said without the mind. `thinkingInstead`:
+    /// at the start, which agent the call thinks with and why, the
+    /// session's own agent not being one it could use (2026-12-15).
+    enum OwnLine: Equatable { case stopped, error, tooSlow, thinkingInstead }
 
     struct Reply: Equatable {
         enum Kind: Equatable { case mind, ownLine(OwnLine) }
@@ -428,6 +430,10 @@ struct VoiceCallCore: Equatable {
         // own session's (its answer, a question, an error), not another
         // session's call waiting.
         case update(news: Bool), connected, startFailed
+        /// Connected, with a line of the call's own to say once the ready
+        /// tone has played (`VoiceCall.connect`): told as `connected`
+        /// from the same site.
+        case connectedAnnouncing(OwnLine)
         // Time.
         case deadline(Deadline)
     }
@@ -569,10 +575,14 @@ struct VoiceCallCore: Equatable {
             self.device(device, now, &out)
         case .update(let news):
             update(news: news, now, &out)
-        case .connected:
+        case .connected, .connectedAnnouncing:
             guard phase == .starting else { break }
             // The mind stopped while the call prepared: `begin` throws.
-            if mindAlive { phase = .listening } else { end(.failed, &out) }
+            guard mindAlive else { end(.failed, &out); break }
+            phase = .listening
+            // Said as any line of the call's own: a reply of its own, which
+            // a sound holds or ducks and words stop (`announce`).
+            if case .connectedAnnouncing(let line) = event { announce(line, now, &out) }
         case .startFailed:
             switch phase {
             case .ringing: end(.missed, &out)
@@ -1664,7 +1674,8 @@ struct VoiceCallCore: Equatable {
             keptTurn = before.keptTurn(late: turn.late) ?? false
         case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .speculate,
              .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError, .mindGone, .voiceAudible,
-             .voicePlayed, .voiceFinished, .voiceStopped, .breakPoint, .update, .connected, .startFailed, .deadline:
+             .voicePlayed, .voiceFinished, .voiceStopped, .breakPoint, .update, .connected, .connectedAnnouncing,
+             .startFailed, .deadline:
             hearing = false
         }
         guard hearing else { return found }

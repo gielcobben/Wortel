@@ -3433,6 +3433,17 @@ final class VoiceTextTests: XCTestCase {
     }
 
     /// What Wortel says itself has a Dutch form, with no dash in either.
+    /// A call the mind kept from starting says why aloud as well as on the
+    /// card (2026-12-15); a permission is only shown, and a ringing call
+    /// is a missed call.
+    func testWhichStartFailuresAreSaid() {
+        XCTAssertTrue(VoiceText.saysStartFailure(.mind, ringing: false))
+        XCTAssertFalse(VoiceText.saysStartFailure(.mind, ringing: true))
+        XCTAssertFalse(VoiceText.saysStartFailure(.permission, ringing: false))
+        XCTAssertFalse(VoiceText.saysStartFailure(.other, ringing: false))
+        XCTAssertEqual(VoiceText.startFailureSpeechLimit, 10)
+    }
+
     func testOwnLinesInDutch() {
         XCTAssertTrue(VoiceText.ownLine(.stopped, language: "nl").hasPrefix("De agent achter het gesprek"))
         for line in [VoiceText.OwnLine.stopped] {

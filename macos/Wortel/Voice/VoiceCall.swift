@@ -126,6 +126,16 @@ final class VoiceCall {
     /// the ready line's ("Thinking with Claude Code"), and the sentence
     /// that says why (`VoiceBrain.notSessionsAgent`).
     private var thinkingInstead: (label: String, sentence: String)?
+    /// The mind was started for this call, not carried on from the last:
+    /// only then is `thinkingInstead` said aloud, a kept mind having said
+    /// it already.
+    private var mindIsNew = false
+    /// A line of the call's own to say once the ready tone has played
+    /// (`sayLineAfterTone`): `thinkingInstead`'s sentence.
+    private var lineAfterTone: String?
+    /// What stopped the call before it began, if it didn't: whether `fail`
+    /// says it aloud (`VoiceText.saysStartFailure`).
+    private var startFailure = VoiceText.StartFailure.other
     private let manager: SessionManager
     private let audio = VoiceAudio()
     private let listener = VoiceListener()
@@ -180,6 +190,7 @@ final class VoiceCall {
         case .skip(let why):
             readyToneDone = true
             if why != .opensSpeaking { VoiceAudio.log.notice("call: the ready tone didn't play, \(why.rawValue, privacy: .public)") }
+            sayLineAfterTone()
             return
         case .play:
             break
@@ -188,11 +199,12 @@ final class VoiceCall {
         let played = audio.playTone(VoiceText.callToneSamples(.ready)) { [weak self] in
             guard let self, self.state != .ended else { return }
             self.listener.setVoiceAudible(self.speaker?.isAudible ?? false)
-            // A spoken greeting, if one is ever wanted, goes here: after
-            // the tone, the microphone listening (`speaker.announce`).
+            // After the tone, the microphone listening.
+            self.sayLineAfterTone()
         }
         guard played else {
             VoiceAudio.log.notice("call: the ready tone didn't play, the player was busy or the engine down")
+            sayLineAfterTone()
             return
         }
         listener.setVoiceAudible(true)
@@ -215,6 +227,23 @@ final class VoiceCall {
         Self.hangUpPlayer = player
         player?.play()
         VoiceAudio.soundPlayed("the hang-up tone")
+    }
+
+    /// The line of the call's own owed after the ready tone (`connect`),
+    /// said now as any of its own lines: a sound holds it, words stop it
+    /// (`interrupt`), and the call's state follows the voice. The core
+    /// was told at `connect` (`connectedAnnouncing`). Not said once the
+    /// call has moved on (a turn already, a pause, the end): the turn then
+    /// takes the core's reply in its place.
+    private func sayLineAfterTone() {
+        guard let line = lineAfterTone else { return }
+        lineAfterTone = nil
+        guard state == .listening, let speaker else {
+            VoiceAudio.log.notice("call: the line after the ready tone wasn't said, the call was \(self.state.rawValue, privacy: .public)")
+            return
+        }
+        VoiceAudio.log.notice("call: said which agent it thinks with, the session's own couldn't be used")
+        speaker.announce(line)
     }
 
     /// Text of the reply not yet cut into a piece to speak.
@@ -430,6 +459,8 @@ final class VoiceCall {
     // MARK: Start and end
 
     private func start() {
+        // The last call's can't-start message, if it is still being said.
+        VoiceAloneSpeech.stop()
         Task { await checkAgentVersion() }
         Task {
             do {
@@ -442,9 +473,11 @@ final class VoiceCall {
 
     private func begin() async throws {
         guard await AVAudioApplication.requestRecordPermission() else {
+            startFailure = .permission
             throw VoiceCallError("Wortel may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone.")
         }
         guard await Self.speechAuthorized() else {
+            startFailure = .permission
             throw VoiceCallError("Wortel may not use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition.")
         }
         panel.status("Preparing speech recognition\u{2026}", detail: "The first time downloads its model.")
@@ -487,12 +520,16 @@ final class VoiceCall {
             listener.stop()
             return
         }
-        if let mindFailure { throw mindFailure }
+        if let mindFailure {
+            startFailure = .mind
+            throw mindFailure
+        }
         language = used.identifier
         let speaker = VoiceSpeaker(audio: audio, language: VoiceText.languageCode(used.identifier), chosen: chosenVoice)
         let brain: VoiceBrain
         if let early {
             brain = early
+            mindIsNew = true
         } else if let session, let kept = Self.takeMind(for: session) {
             // The last call with this session ended in the last half hour:
             // this one carries on with its mind, and its record.
@@ -508,7 +545,13 @@ final class VoiceCall {
         } else {
             // The kept mind ran out or stopped while recognition prepared.
             panel.status("Starting the call\u{2026}", detail: "It thinks with your own agent, signed in as you are.")
-            brain = try await startMind(warm: warms)
+            do {
+                brain = try await startMind(warm: warms)
+            } catch {
+                startFailure = .mind
+                throw error
+            }
+            mindIsNew = true
             guard state != .ended else {
                 brain.end()
                 listener.stop()
@@ -521,6 +564,7 @@ final class VoiceCall {
         guard brain.isAlive else {
             VoiceAudio.log.error("mind: its process stopped before the call began")
             brain.end()
+            startFailure = .mind
             throw VoiceCallError(VoiceBrain.stoppedMessage)
         }
         self.speaker = speaker
@@ -637,15 +681,24 @@ final class VoiceCall {
         } else {
             panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
         }
+        // Which agent it thinks with, said once after the ready tone, when
+        // the session's own couldn't be used (2026-12-15: a call is voice
+        // first, and the label is easily missed). Not by a mind carried
+        // on, which said it in its own call, nor by a call that opens with
+        // what happened, whose opening is the mind's.
+        let announcing = mindIsNew && incoming == nil ? thinkingInstead?.sentence : nil
         state = .listening
-        shadow.feed(.connected, from: .connect)
+        shadow.feed(announcing == nil ? .connected : .connectedAnnouncing(.thinkingInstead), from: .connect)
+        lineAfterTone = announcing
         connected = true
         readyTone()
         learnLanguages()
         // An update that came while the call was starting was held for
         // this: nothing else would tell it. A call-back's opening tells it
-        // itself, with the call-back's framing, in one message.
-        if incoming == nil { deliverUpdates() }
+        // itself, with the call-back's framing, in one message. Behind
+        // the line after the tone, it is told when that finishes
+        // (`speaker.onFinished`).
+        if incoming == nil, announcing == nil { deliverUpdates() }
         if let incoming {
             Task {
                 let text = await callbackOpening(incoming)
@@ -814,8 +867,19 @@ final class VoiceCall {
         state = .ended
         finishShadow()
         listener.stop(keepingRecording: true)
-        audio.stop()
-        hangUpTone()
+        // A call the mind kept from starting says why aloud too, and its
+        // last sounds wait for that (at most `startFailureSpeechLimit`): the
+        // card alone was easily missed (the owner, 2026-12-15).
+        if by == .startFailed, VoiceText.saysStartFailure(startFailure, ringing: false) {
+            let audio = self.audio
+            VoiceAloneSpeech.say(message) { [weak self] in
+                audio.stop()
+                self?.hangUpTone()
+            }
+        } else {
+            audio.stop()
+            hangUpTone()
+        }
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: waiting)
         endedBy = endedBy ?? by.rawValue

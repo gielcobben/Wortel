@@ -6120,5 +6120,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   and what to do (installed, too old, no version, not signed in, each in
   its own words), and Settings' Agent row says the same. "Same as the
   session" keeps falling back, and its ready line says which agent it
-  thinks with and why. `macos/docs/voice-call.md`, "No fallback from a
-  chosen agent".
+  thinks with and why. Both are also said aloud, the same day (the owner:
+  a call is voice first, and the card is easily missed): the fallback's
+  sentence once after the ready tone, as a line of the call's own, and a
+  can't-start message of the mind's by Apple's synthesizer before the
+  call's last sounds, at most 10 s. A permission error stays shown only.
+  `macos/docs/voice-call.md`, "No fallback from a chosen agent".

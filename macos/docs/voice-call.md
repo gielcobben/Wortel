@@ -3587,12 +3587,13 @@ environment. What still differs from their Pi:
   load the file twice), so no extension's process or server Pi starts
   inherits it.
 - **The environment** is the user's shell's, as Pi has it in a terminal
-  (`VoiceMindEnvironment.pi`): the session's Pi's own when the session
-  runs Pi (`ProcessTable.environment(of:)`), else the login shell's
-  (`VoiceMinds.loginShellEnvironment`: `$SHELL -l -i -c` printing `env
-  -0` between two marker lines, asked at each start, 0.37 s cold and
-  0.05 s warm here, four seconds at most, Wortel's own when it gives
-  nothing). Without session markers (`isSessionMarker`: Wortel's session
+  (`VoiceMindEnvironment.pi`): the login shell's, as typing `pi` in a new
+  terminal has it (`VoiceMinds.loginShellEnvironment`: `$SHELL -l -i -c`
+  printing `env -0` between two marker lines, asked at each start, 0.37 s
+  cold and 0.05 s warm here, four seconds at most). Only when the shell
+  gives nothing, the session's Pi's own when the session runs Pi
+  (`ProcessTable.environment(of:)`), else Wortel's. The session's Pi's
+  came first until 2026-12-15 (below, "The wrapper's own environment"). Without session markers (`isSessionMarker`: Wortel's session
   variables, `GHOSTTY_`, `WORTEL_`, `CONDUCTOR_`, `CLAUDECODE` and the
   other `CLAUDE_CODE_` and `CODEX_` markers, Pi's own `PI_CODING_AGENT`
   and `PI_SESSION*`) and the call's internals, with the call's agent
@@ -3636,6 +3637,28 @@ guards (the user's `mcp.json` linked, no override) had both stand-ins
 contacted within a second. Not tried: the real work setup, a call in the
 app, a login refresh through the links on this path, an extension that
 registers its server after the session started.
+
+### The wrapper's own environment (2026-12-15)
+
+Beta 4 on the work laptop: "The agent behind the call stopped." The
+call's Pi exited with status 1 about 10 ms after it started. Their `pi` is
+a company wrapper that fetches a token with another tool (on the `PATH`
+their `.zshrc` sets up) before it runs the real Pi, and says "Failed to
+get LLM token" and exits when that tool isn't on `PATH`. The session ran
+Pi, so the call took the session's Pi's environment, read from the
+kernel: the environment the wrapper made for the Pi behind it, not the
+shell's, and without that tool's folder (the call started 3 ms after it
+was asked, too soon for the login shell to have been). Run by hand with
+the interactive login shell's environment, the same call folder, flags
+and extension answered its first prompt.
+
+The call's Pi now has the login shell's environment, as typing `pi` in a
+new terminal has it (`PiMind.shellEnvironment`); the session's Pi's only
+when the shell doesn't answer, then Wortel's. What that gives up: a key
+exported by hand in that one session, and in no startup file, is no
+longer seen by a call's Pi. Gemini CLI keeps the session's first, as
+Claude Code's, Codex's and OpenCode's routing do: nothing says its
+command is a wrapper (decisions, 2026-12-14).
 
 ### Pi in general (2026-12-14)
 

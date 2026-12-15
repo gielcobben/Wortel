@@ -6052,3 +6052,13 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   chat in which nothing was said is no conversation, as Gemini itself
   deletes it. The privacy page says what Gemini's call loads.
   `macos/docs/voice-call.md`, `macos/docs/architecture/sessions.md`.
+- **2026-12-15. A call's Pi has the login shell's environment, not the
+  session Pi's.** On the work laptop, beta 4's call said "The agent behind
+  the call stopped": the call took the session Pi's environment, which
+  the user's `pi` wrapper had made for the Pi behind it, without the
+  folder of a tool the wrapper needs before it runs Pi, and the wrapper
+  exited in 10 ms. Typing `pi` in a new terminal works, so the call does
+  what that does: the login shell's environment, the session Pi's only
+  when the shell doesn't answer. Given up: a key exported by hand in one
+  session only. The other engines keep the session's first.
+  `macos/docs/voice-call.md`, "The wrapper's own environment".

@@ -304,11 +304,22 @@ final class PiMind: VoiceMind {
         }
     }
 
-    /// The environment the user's Pi has in a terminal: that of the Pi
-    /// running in the session (`agent`, given only when it is Pi), else
-    /// their login shell's, else, when the shell didn't answer, Wortel's.
+    /// The environment Pi has when the user types `pi` in a new terminal:
+    /// their login shell's. Only when the shell didn't answer, that of the
+    /// Pi running in the session (`agent`, given only when it is Pi), else
+    /// Wortel's. The session's Pi's is not taken first, as it is for the
+    /// other engines: a `pi` that is a wrapper setting up a provider made
+    /// that environment for the Pi behind it, and it need not be the
+    /// shell's. Measured 2026-12-15 on such a Mac: the session Pi's lacked
+    /// the folder of a tool the wrapper runs first, and the call's Pi, the
+    /// wrapper again, exited in 10 ms (`docs/voice-call.md`, "The
+    /// wrapper's own environment").
     static func shellEnvironment(_ agent: [String: String]?, own: [String: String]) async -> [String: String] {
-        await VoiceMinds.shellEnvironment(agent, own: own, name: "Pi")
+        let shell = await VoiceMinds.loginShellEnvironment()
+        if shell == nil {
+            VoiceAudio.log.notice("mind: the login shell gave no environment, Pi gets \(agent == nil ? "Wortel's" : "the session Pi's", privacy: .public)")
+        }
+        return VoiceMindEnvironment.piShell(shell, agent: agent, own: own)
     }
 
     func send(_ text: String) {

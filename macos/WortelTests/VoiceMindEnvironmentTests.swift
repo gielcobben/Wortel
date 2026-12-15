@@ -481,4 +481,18 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         let plain = await LoginShell.ask(["/bin/sh", "-c", "echo hello"], limit: .seconds(10))
         XCTAssertEqual(plain?.trimmingCharacters(in: .whitespacesAndNewlines), "hello")
     }
+
+    /// A call's Pi has the login shell's environment, as `pi` typed in a
+    /// new terminal does, not the session Pi's: a wrapper made that one
+    /// for the Pi behind it, and on the work laptop it lacked a folder the
+    /// wrapper needs (2026-12-15). The session Pi's only when the shell
+    /// didn't answer, then Wortel's.
+    func testACallsPiHasTheLoginShellsEnvironment() {
+        let shell = ["PATH": "/usr/bin:/tools/the/zshrc/adds"]
+        let session = ["PATH": "/only/the/wrapper/made/this", "ONLY_THE_SESSION_PI_HAS_THIS": "1"]
+        let own = ["PATH": "/usr/bin"]
+        XCTAssertEqual(VoiceMindEnvironment.piShell(shell, agent: session, own: own), shell)
+        XCTAssertEqual(VoiceMindEnvironment.piShell(nil, agent: session, own: own), session)
+        XCTAssertEqual(VoiceMindEnvironment.piShell(nil, agent: nil, own: own), own)
+    }
 }

@@ -243,10 +243,17 @@ enum VoiceMindEnvironment {
         "NODE_EXTRA_CA_CERTS",
     ]
 
+    /// Which environment a call's Pi starts from (`PiMind.shellEnvironment`):
+    /// the login shell's (`shell`, nil when it didn't answer), as `pi`
+    /// typed in a new terminal has it; else the session Pi's (`agent`);
+    /// else Wortel's (`own`).
+    static func piShell(_ shell: [String: String]?, agent: [String: String]?, own: [String: String]) -> [String: String] {
+        shell ?? agent ?? own
+    }
+
     /// Pi's environment (the owner, 2026-12-14): the user's shell's, as
-    /// their Pi has it in a terminal (`shell`: the Pi running in the
-    /// session's own, else the login shell's, `VoiceMinds.
-    /// loginShellEnvironment`), so a key a work setup's extension reads
+    /// their Pi has it in a terminal (`shell`: the login shell's, else the
+    /// session Pi's, `piShell`), so a key a work setup's extension reads
     /// from a `.zshrc` export is there. Until then it was Wortel's with a
     /// short list of Pi's routing names, and such a setup said it wasn't
     /// logged in. Without what ties it to a session (`isSessionMarker`),
@@ -496,7 +503,7 @@ enum VoiceMindEnvironment {
     /// Gemini CLI's environment: Wortel's, without what ties it to a
     /// session, with the routing of the user's shell (`shell`: that of the
     /// Gemini CLI running in the session when it is the session's agent,
-    /// else the login shell's, `PiMind.shellEnvironment`), so a key
+    /// else the login shell's, `VoiceMinds.shellEnvironment`), so a key
     /// exported from a `.zshrc` is there, a home of the call's own
     /// (`home`, `GEMINI_CLI_HOME`: its `.gemini` holds the call's settings
     /// and, as chats, whatever it saves, all removed with the call), its

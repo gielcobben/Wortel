@@ -156,6 +156,9 @@ final class WortelCLIService {
             // this reply, and the close waits for its turn to end.
             reply(withSession(session) { target in manager.closeFromCommand(target) })
 
+        case .closeSessions(let queries, let callerID):
+            reply(close(queries, caller: callerID))
+
         case .notify(let session, let title, let body):
             reply(withSession(session) { session in
                 manager.notify(session, title: title, body: body ?? "")
@@ -275,7 +278,7 @@ final class WortelCLIService {
 
         // Listed rather than `default`, so a fourth kind of `new` is a
         // compile error here instead of this refusal.
-        case .open, .rename, .notify, .mark, .remind, .changeDirectory, .close, .split, .version,
+        case .open, .rename, .notify, .mark, .remind, .changeDirectory, .close, .closeSessions, .split, .version,
              .newRunning, .list, .read, .send, .wait:
             reply(.failure("Only a new session can be given a command to run."))
         }
@@ -465,7 +468,7 @@ final class WortelCLIService {
     /// The session a `<session>` names (`WortelSessionAddress`), or the
     /// sentence that says why there isn't exactly one. An id is the session's
     /// or one of its terminals', as `$WORTEL_SESSION_ID` is.
-    private func lookUp(_ query: String) -> Lookup {
+    private func lookUp(_ query: String, exact: Bool = false) -> Lookup {
         if let uuid = UUID(uuidString: query) {
             guard let session = manager.session(id: uuid) else {
                 return .refused(.failure("There's no open session with the id \(query)."))
@@ -475,19 +478,87 @@ final class WortelCLIService {
         let candidates = manager.sessions.map {
             WortelSessionAddress.Candidate(id: $0.id, name: $0.name, leaf: $0.leafName)
         }
-        switch WortelSessionAddress.resolve(query, among: candidates) {
+        switch WortelSessionAddress.resolve(query, among: candidates, exact: exact) {
         case .found(let id):
             guard let session = manager.session(id: id) else { return .refused(.failure("That session has closed.")) }
             return .found(session)
         case .none:
-            return .refused(.failure(
-                "There's no session called \u{201c}\(query)\u{201d}. `wortel list` shows the open ones."))
+            return .refused(.failure(exact
+                ? "There's no session called \u{201c}\(query)\u{201d}. Give its whole name, or the id `wortel list` prints."
+                : "There's no session called \u{201c}\(query)\u{201d}. `wortel list` shows the open ones."))
         case .ambiguous(let matches):
             let names = matches.map { "\u{201c}\($0.name)\u{201d} (\($0.id.uuidString.prefix(8)))" }
             return .refused(.failure(
                 "\u{201c}\(query)\u{201d} could be \(names.joined(separator: ", ")). "
                     + "Use more of the name, or the id."))
         }
+    }
+
+    /// `wortel close <session>…`: each named session closed as its own
+    /// `wortel close` would close it, unless something says the person may
+    /// still want it (`reasonToKeep`). Named by a whole name or id only
+    /// (`lookUp(exact:)`). One line said per session, and a failure when
+    /// any was not closed, so a script sees it; the closed ones' ids are the
+    /// value only when all closed, since the CLI prints no value on a
+    /// failure. The caller's own session goes last and waits for its turn
+    /// to end, as a bare `close` does.
+    private func close(_ queries: [String], caller: String?) -> WortelResponse {
+        guard !queries.isEmpty else { return .failure("Name a session to close. `wortel list` shows them.") }
+        let you = caller.flatMap(UUID.init(uuidString:)).flatMap(manager.session(id:))
+        var said: [String] = []
+        var closed: [String] = []
+        var refused = false
+        var seen = Set<UUID>()
+        var closesYou = false
+        for query in queries {
+            let session: Session
+            switch lookUp(query, exact: true) {
+            case .found(let found): session = found
+            case .refused(let refusal):
+                said.append(refusal.message ?? "Couldn't find \u{201c}\(query)\u{201d}.")
+                refused = true
+                continue
+            }
+            guard seen.insert(session.id).inserted else { continue }
+            if session === you {
+                closesYou = true
+                continue
+            }
+            if let why = reasonToKeep(session) {
+                said.append("Didn't close \u{201c}\(session.name)\u{201d}: \(why).")
+                refused = true
+                continue
+            }
+            let answer = manager.closeFromCommand(session, fromElsewhere: true)
+            said.append(answer.message ?? "")
+            if answer.ok { closed.append(session.id.uuidString) } else { refused = true }
+        }
+        if closesYou, let you {
+            let answer = manager.closeFromCommand(you)
+            said.append(answer.message ?? "")
+            if answer.ok { closed.append(you.id.uuidString) } else { refused = true }
+        }
+        let message = said.filter { !$0.isEmpty }.joined(separator: "\n")
+        guard !refused else { return .failure(message) }
+        return .success(message, value: closed.joined(separator: "\n"))
+    }
+
+    /// Why a session named for closing is left open, or nil to close it.
+    /// Each is something the person may still want and an agent tidying up
+    /// can't know about: work under way, a question for them, a row they
+    /// pinned, a reminder they set. Said back so the agent asks the person.
+    private func reasonToKeep(_ session: Session) -> String? {
+        switch state(of: session) {
+        case .working: return "it's working. Let it finish, or ask the person"
+        case .needsYou: return "it's waiting for the person to answer it"
+        case .preparing: return "its worktree is still being made"
+        case .finished, .failed, .idle: break
+        }
+        if manager.isPinned(session) { return "it's pinned. The person can unpin it, or close it themselves" }
+        if let at = session.remindAt {
+            return "the person set a reminder on it for \(ReminderTime.describe(at, now: Date())). Ask them first"
+        }
+        return nil
     }
 
     /// `wortel list`: every open session in sidebar order: pinned, the folders, then
@@ -505,7 +576,8 @@ final class WortelCLIService {
                 // An agent asleep is still this session's agent: sleep is
                 // Wortel's business, and a script should not have to know.
                 agent: session.runningAgent ?? session.sleep.agent?.marker.agent, state: state(of: session),
-                selected: manager.isFront(session), caller: session === you)
+                selected: manager.isFront(session), caller: session === you,
+                lastUsed: (session.lastSentAt ?? session.createdAt).map(WortelSessionInfo.timestamp))
         }
         guard let data = try? JSONEncoder().encode(sessions) else {
             return .failure("Couldn't describe the sessions.")

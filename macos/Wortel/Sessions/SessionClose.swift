@@ -20,6 +20,9 @@ struct PendingClose {
     var accepted: Set<String> = []
     /// They said to keep the worktree.
     var kept = false
+    /// Asked from another session (`wortel close <session>`): called off,
+    /// rather than waited out, if the session gets used before it goes.
+    var fromElsewhere = false
 
     /// A close still waiting this long is given up, and the person told.
     static let patience: TimeInterval = 60 * 60
@@ -37,6 +40,22 @@ struct PendingClose {
             parts.append("Wortel moves its worktree to the Trash, with the branch if nothing on it is "
                 + "unique, and asks the person first if there are uncommitted files. "
                 + "Don't remove the worktree or the branch yourself.")
+        case false?:
+            parts.append("Wortel didn't make its worktree, so the worktree stays; the session is "
+                + "archived, and \u{2318}P brings it back.")
+        case nil:
+            break
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// The reply for another session closed by name (`wortel close <session>`).
+    static func acceptedMessage(closing name: String, worktreeIsWortels: Bool?) -> String {
+        var parts = ["Closing \u{201c}\(name)\u{201d}."]
+        switch worktreeIsWortels {
+        case true?:
+            parts.append("Its worktree goes to the Trash, with the branch if nothing on it is unique, "
+                + "and the person is asked first if it has uncommitted files.")
         case false?:
             parts.append("Wortel didn't make its worktree, so the worktree stays; the session is "
                 + "archived, and \u{2318}P brings it back.")
@@ -64,7 +83,7 @@ enum TrashChangesQuestion {
         let named = changes.prefix(3).joined(separator: ", ")
         let more = count > 3 ? " and \(count - 3) more" : ""
         let noun = count == 1 ? "file that isn\u{2019}t" : "files that aren\u{2019}t"
-        return "The agent closed this session, and its worktree has \(count) \(noun) committed: "
+        return "An agent closed this session, and its worktree has \(count) \(noun) committed: "
             + "\(named)\(more). They go to the Trash with it, so you can still get them back from there.\n\n"
             + "\(keep) archives the session as it is, and \u{2318}P brings it back."
     }

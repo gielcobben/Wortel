@@ -5243,6 +5243,20 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   and nothing on it is unique. One verb, no `--force` and no `--session`: a
   flag the agent picks would be the agent deciding to throw away files, and
   the question puts that with the person.
+- **2026-12-14. `wortel close <session>…` closes other sessions, for a
+  tidy-up the person asks an agent for.** Asked to "clean up old dead
+  sessions", an agent could list them and nothing more: closing was the
+  session's own business. Still no `--force`, and the uncommitted-files
+  question still puts throwing files away with the person. What changes is
+  who may name the session. Left open, with the reason said back: working,
+  waiting for the person, still being made, pinned, a reminder set. Those are
+  the person's signs of wanting it, and the agent can't see them. Idle,
+  finished and failed close. The skill has the agent ask before closing
+  sessions the person didn't name. A plain session closes as its × does,
+  not archived: archiving one would change saving and ⌘P, and is its own
+  change. `wortel list` gained `USED` (`lastUsed` in the JSON): the person's
+  last Return there, else when it was made, so "old" means old to them, not
+  to an agent that kept working.
 - **2026-11-24. A new worktree session is two lines from the start.** Named
   for its placeholder branch (`brave-river-1a2f`), the row was one line until
   the agent's title came, then grew its branch line and pushed every row below

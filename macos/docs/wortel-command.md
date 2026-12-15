@@ -265,7 +265,7 @@ is still running when it quits stops. A relative `<dir>` is read from where the
 command was run. `wortel cd .` (the folder it is in) calls off a move that is
 still waiting.
 
-### `wortel close`
+### `wortel close [<session>…]`
 
 Closes the session it was run in, the way its row's × does, and removes its
 worktree. Meant for the agent: tell it "we're done, delete this worktree" and
@@ -292,8 +292,23 @@ wortel close
 Anything else still running in the session (a dev server) gets the same
 question closing it by hand does. In a session that isn't in a worktree it
 only closes the session. If the turn doesn't end within an hour, the session
-gets a red dot and stays open. No `--session`: it closes the session it was
-run in, and nothing else.
+gets a red dot and stays open.
+
+Given sessions, it closes those instead: each by its whole name (case aside)
+or its id, at least the eight characters `list` prints, never the start of a
+name as `read` takes it. This is for when you ask an agent to tidy up:
+"close the ones I haven't used this week". Each closes as above, at once
+rather than at a turn's end, with the same question about uncommitted files.
+If you send it a prompt before it has gone (while that question is up), the
+close is called off. One is left open, and the reason said,
+when it's working, waiting for you, still being made, pinned, or has a
+reminder: things you may still want that an agent can't know about. A name
+that could be two sessions closes neither. Your own session among them
+closes last, when the turn ends. The exit status is 1 if any was left open.
+
+```sh
+wortel close "Email" 3F2A91C0 "Old scratch"
+```
 
 ### `wortel split [right|down|left|up] [--session <s>] [-- <command>]`
 
@@ -347,14 +362,16 @@ The open sessions, in sidebar order:
 
 ```
 $ wortel list
-  ID       NAME                  STATE     AGENT  BRANCH          DIRECTORY
-* 3F2A91C0 Wortel/website        working   claude -               ~/Developer/wortel
-  9B1E07D2 Wortel/tests (you)    idle      -      -               ~/Developer/wortel
-  C04D11A8 fix login redirect    needs-you codex  fix/1482        ~/.wortel/worktrees/wortel/fix-1482
+  ID       NAME                  STATE     USED AGENT  BRANCH          DIRECTORY
+* 3F2A91C0 Wortel/website        working   5m   claude -               ~/Developer/wortel
+  9B1E07D2 Wortel/tests (you)    idle      now  -      -               ~/Developer/wortel
+  C04D11A8 fix login redirect    needs-you 3d   codex  fix/1482        ~/.wortel/worktrees/wortel/fix-1482
 ```
 
 `*` is the session selected in the sidebar, and `(you)` the one you ran the
-command in. The state is what the sidebar's dots say:
+command in. `USED` is how long ago you last pressed Return in it (when it was
+made, if you never have), the time Sort By Recent goes by: an agent working
+on its own doesn't count. The state is what the sidebar's dots say:
 
 | State | Means |
 |---|---|
@@ -370,8 +387,8 @@ agent itself reports. One that reports nothing (Gemini CLI, goose, aider, or
 an old version of one that does) reads as `idle` whatever it is doing.
 
 `--json` prints the same as an array of objects with the fields `id`, `name`,
-`folder`, `directory`, `branch`, `worktree`, `agent`, `state`, `selected` and
-`caller`. A field with nothing to say is left out rather than `null`. The field
+`folder`, `directory`, `branch`, `worktree`, `agent`, `state`, `selected`,
+`caller` and `lastUsed` (ISO 8601). A field with nothing to say is left out rather than `null`. The field
 names are a contract: new ones may be added, none will be renamed.
 
 ### Naming a session

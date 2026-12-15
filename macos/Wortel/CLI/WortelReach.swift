@@ -54,6 +54,11 @@ struct WortelSessionInfo: Codable, Equatable {
     var selected: Bool
     /// The session the command was run in.
     var caller: Bool
+    /// When the person last pressed Return in it, or when it was made if
+    /// they never have (the date Sort By Recent goes by), as ISO 8601. An
+    /// agent's output never moves it, so "not used in a week" means the
+    /// person's week. nil from an app that doesn't send it.
+    var lastUsed: String?
 
     /// The first block of the id: what the table prints and what `<session>`
     /// accepts, the way a short commit hash stands in for a long one.
@@ -62,13 +67,15 @@ struct WortelSessionInfo: Codable, Equatable {
     /// A compact table for a person: one line per session, columns aligned,
     /// a `*` on the selected row and "(you)" after the caller's name. A blank
     /// cell is `-` so the columns still split on whitespace.
-    static func table(_ sessions: [WortelSessionInfo], home: String = NSHomeDirectory()) -> String {
-        let header = ["", "ID", "NAME", "STATE", "AGENT", "BRANCH", "DIRECTORY"]
+    static func table(_ sessions: [WortelSessionInfo], home: String = NSHomeDirectory(),
+                      now: Date = Date()) -> String {
+        let header = ["", "ID", "NAME", "STATE", "USED", "AGENT", "BRANCH", "DIRECTORY"]
         let rows = sessions.map { session -> [String] in
             [session.selected ? "*" : "",
              session.shortID,
              session.name + (session.caller ? " (you)" : ""),
              session.state.rawValue,
+             session.lastUsed.flatMap(date(from:)).map { age(since: $0, now: now) } ?? "-",
              session.agent ?? "-",
              session.branch ?? "-",
              session.directory.map { abbreviate($0, home: home) } ?? "-"]
@@ -82,6 +89,23 @@ struct WortelSessionInfo: Codable, Equatable {
                 column == row.count - 1 ? row[column] : pad(row[column], to: widths[column])
             }.joined(separator: " ")
         }.joined(separator: "\n")
+    }
+
+    /// `lastUsed` as the app writes it and the table reads it.
+    static func timestamp(_ date: Date) -> String { ISO8601DateFormatter().string(from: date) }
+    static func date(from timestamp: String) -> Date? { ISO8601DateFormatter().date(from: timestamp) }
+
+    /// How long ago, in the one unit that reads at a glance: `now`, `12m`,
+    /// `3h`, `5d`. Whole units, rounded down, so "1d" is a day and more. A
+    /// date ahead (a clock moved back) reads as `now`.
+    static func age(since date: Date, now: Date) -> String {
+        let seconds = now.timeIntervalSince(date)
+        switch seconds {
+        case ..<60: return "now"
+        case ..<3600: return "\(Int(seconds / 60))m"
+        case ..<86_400: return "\(Int(seconds / 3600))h"
+        default: return "\(Int(seconds / 86_400))d"
+        }
     }
 
     /// `cell` and spaces up to `width` Characters, never cut. Not
@@ -135,14 +159,22 @@ enum WortelSessionAddress {
         case ambiguous([Candidate])
     }
 
-    static func resolve(_ query: String, among candidates: [Candidate]) -> Resolution {
+    /// `exact` is for `close`, where the wrong session costs more than a
+    /// retry: a name has to be whole (case aside), and an id at least the
+    /// short one `list` prints. "Email" never closes "Email drafts (old)".
+    static func resolve(_ query: String, among candidates: [Candidate], exact: Bool = false) -> Resolution {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return .none }
         if let uuid = UUID(uuidString: query), candidates.contains(where: { $0.id == uuid }) {
             return .found(uuid)
         }
         let lowered = query.lowercased()
-        let tiers: [(Candidate) -> Bool] = [
+        let shortIDLength = 8
+        let tiers: [(Candidate) -> Bool] = exact ? [
+            { $0.name == query || $0.leaf == query },
+            { $0.name.lowercased() == lowered || $0.leaf.lowercased() == lowered },
+            { lowered.count >= shortIDLength && $0.id.uuidString.lowercased().hasPrefix(lowered) },
+        ] : [
             { $0.name == query || $0.leaf == query },
             { $0.name.lowercased() == lowered || $0.leaf.lowercased() == lowered },
             {

@@ -1,6 +1,6 @@
 ---
 name: wortel
-description: Use when running inside the Wortel terminal ($WORTEL_SESSION_ID is set) and the work calls for Wortel itself - moving this session and its conversation to another project folder (wortel cd, Claude Code only), closing this session or removing, deleting or cleaning up its worktree (wortel close), opening a terminal in a split beside this session when the person asks for one (wortel split), starting another session or agent, reading, sending to or waiting on another session, raising attention, colouring or renaming a session, or setting a reminder.
+description: Use when running inside the Wortel terminal ($WORTEL_SESSION_ID is set) and the work calls for Wortel itself - moving this session and its conversation to another project folder (wortel cd, Claude Code only), closing this session or removing, deleting or cleaning up its worktree (wortel close), opening a terminal in a split beside this session when the person asks for one (wortel split), starting another session or agent, reading, sending to or waiting on another session, cleaning up, closing or organising the person's other sessions, raising attention, colouring or renaming a session, or setting a reminder.
 ---
 
 <!-- Written by Wortel and kept up to date by it. Edit it and Wortel leaves it alone; delete it and it stays deleted. -->
@@ -94,6 +94,27 @@ wortel read "Site build" --lines 80                                 # what it sa
 A session is named by its id (the short one `list` prints) or its name. Use
 this when the person asks for work in parallel, or to hand a task to another
 agent; tell them which sessions you started.
+
+## Tidy up the sidebar
+
+When the person asks you to clean up, close or organise their sessions:
+
+```sh
+wortel list                                   # USED: how long since they last pressed Return there
+wortel close "Email" 3F2A91C0                 # close other sessions, by id or name
+wortel rename --session 3F2A91C0 "Site/Bio"   # file one in a folder; "/Bio" back to the top level
+wortel mark --session 3F2A91C0 grey           # colour one
+```
+
+Name sessions by the id `list` prints: two can share a name, and `close`
+takes only a whole name, never its start. Before closing
+sessions the person didn't name themselves, tell them which ones you picked
+and how long since each was used, and ask. A finished one may hold an
+answer they haven't read, and one that isn't in a worktree doesn't come
+back once closed. Wortel leaves open a session that is working, waiting for
+the person, pinned or has a reminder, and says so: pass that on rather than
+working around it. A worktree with uncommitted files is asked about in the
+app, as for `wortel close` on your own.
 
 ## Tell the person something
 

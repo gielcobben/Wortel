@@ -4277,21 +4277,27 @@ final class SessionManager {
     @ObservationIgnored private var closeQuestions: [Session.ID: () -> Void] = [:]
 
     /// Close `session` once its agent's turn has ended. Answered at once.
-    func closeFromCommand(_ session: Session) -> WortelResponse {
+    /// `fromElsewhere` is `wortel close <session>` run in another session:
+    /// the same close, told in the third person.
+    func closeFromCommand(_ session: Session, fromElsewhere: Bool = false) -> WortelResponse {
         let id = session.id
-        guard pendingCloses[id] == nil else { return .success("This session is already closing.") }
+        let subject = fromElsewhere ? "\u{201c}\(session.name)\u{201d}" : "This session"
+        guard pendingCloses[id] == nil else { return .success("\(subject) is already closing.") }
         guard session.preparation == nil else {
-            return .failure("This session's worktree is still being made. Try again once it's ready.")
+            return .failure("\(subject)\u{2019}s worktree is still being made. Try again once it's ready.")
         }
         // Both would act at the same turn end, on the same agent.
         if let move = pendingMoves[id] {
-            return .failure("This session is being moved to \(SessionMove.display(move.path)). "
-                + "Run `wortel cd .` first to call that off.")
+            return .failure("\(subject) is being moved to \(SessionMove.display(move.path)). "
+                + (fromElsewhere ? "Close it once it has moved." : "Run `wortel cd .` first to call that off."))
         }
         // Working, or about to show it (`busyShowDelay`): a turn just begun
         // that runs this first is still a turn to wait for.
         let waits = session.isBusy || busyTimers[id] != nil
-        pendingCloses[id] = PendingClose(requestedAt: Date(), busyWhenAsked: waits)
+        // Another session's agent tidying up waits for no turn: one under
+        // way is someone using it.
+        if fromElsewhere, waits { return .failure("Didn\u{2019}t close \(subject): it's working.") }
+        pendingCloses[id] = PendingClose(requestedAt: Date(), busyWhenAsked: waits, fromElsewhere: fromElsewhere)
         let home = worktreeHome(of: session)
         if let home, home.isOwned { askAboutChanges(session, in: home.root) }
         KeeperLog.log.notice("""
@@ -4299,6 +4305,10 @@ final class SessionManager {
             \(waits ? ", after this turn" : "", privacy: .public)
             """)
         scheduleCloseCheck(session, after: waits ? 1 : 0.3)
+        if fromElsewhere {
+            return .success(PendingClose.acceptedMessage(closing: session.name, worktreeIsWortels: home?.isOwned),
+                            value: id.uuidString)
+        }
         return .success(PendingClose.acceptedMessage(waitsForTurn: waits, worktreeIsWortels: home?.isOwned))
     }
 
@@ -4384,6 +4394,14 @@ final class SessionManager {
         // A block (a permission prompt) rests the session but is the middle
         // of the turn: the agent goes on once it's answered.
         let blocked = programRecords[id]?.effective?.state == .blocked
+        // Asked from elsewhere and used since (a prompt sent, a turn begun,
+        // a question up): the person wants it after all.
+        if close.fromElsewhere,
+           session.isBusy || blocked || (session.lastSentAt.map { $0 > close.requestedAt } ?? false) {
+            pendingCloses[id] = nil
+            KeeperLog.log.notice("session \(id.uuidString, privacy: .public): close called off, used since")
+            return
+        }
         guard !session.isBusy, !blocked, !close.busyWhenAsked || close.turnEnded else {
             if Date().timeIntervalSince(close.requestedAt) > PendingClose.patience {
                 pendingCloses[id] = nil

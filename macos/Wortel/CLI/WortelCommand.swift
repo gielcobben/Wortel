@@ -57,9 +57,17 @@ enum WortelCommand: Codable, Equatable {
     /// Close a session, the caller's: as its row's × does, once its agent's
     /// turn has ended, and its worktree goes to the Trash even when it has
     /// uncommitted files, if the person says yes to them
-    /// (`SessionManager.closeFromCommand`). No `--session`: ending another
-    /// session's work is not something to do by name from a script.
+    /// (`SessionManager.closeFromCommand`).
     case close(session: String?)
+    /// `close <session>…`: close other sessions, by id or name, as a
+    /// tidy-up the person asked an agent for. Each is closed as `close`
+    /// closes the caller's own, except that one doing something (working,
+    /// asking, being made), pinned or with a reminder is refused and said,
+    /// so the agent asks the person instead of guessing. The caller's own
+    /// session among them closes when its turn ends, last. A case of its
+    /// own rather than a name in `close`'s field, so an older app refuses it
+    /// instead of closing the named session as if it were the caller.
+    case closeSessions(sessions: [String], caller: String?)
     /// A new terminal in a split of a session's main area, on `edge` of its
     /// main row (`right`, `down`, `left` or `up`), with `argv` typed into its
     /// shell as the first line when there is one. By default the caller's
@@ -104,7 +112,7 @@ enum WortelCommand: Codable, Equatable {
         case .mark: return "mark"
         case .remind: return "remind"
         case .changeDirectory: return "cd"
-        case .close: return "close"
+        case .close, .closeSessions: return "close"
         case .split: return "split"
         case .list: return "list"
         case .read: return "read"
@@ -322,17 +330,19 @@ enum WortelCommandParser {
           cd <dir>                 move this session to another directory: its
                                    agent quits when its turn ends and continues
                                    the same conversation there
-          close                    close this session when its agent's turn ends;
+          close [<session>…]       close this session when its agent's turn ends;
                                    its worktree goes to the Trash, after asking
-                                   you if it has uncommitted files
+                                   you if it has uncommitted files. Given
+                                   sessions, closes those instead, unless one is
+                                   working, waiting for you, pinned or reminded
           split [right|down|left|up] [--session <s>] [-- <command>]
                                    a new terminal in a split beside this session's
                                    main one (right unless given), in its folder;
                                    a command after -- runs in it. The keyboard
                                    stays where it is
 
-          list [--json]            the open sessions: id, name, state, agent,
-                                   branch and directory
+          list [--json]            the open sessions: id, name, state, when you
+                                   last used it, agent, branch and directory
           read <session> [--lines <n>] [--json]
                                    the text on a session's screen; --lines gives
                                    the last n lines, scrollback included
@@ -571,8 +581,14 @@ enum WortelCommandParser {
             return .changeDirectory(session: session, path: absolute(path, from: currentDirectory))
 
         case "close":
-            if let extra = rest.first { throw ParseError.unexpected(extra, verb) }
-            return .close(session: session)
+            guard !rest.isEmpty else { return .close(session: session) }
+            // Names only: no option means anything here, and a typo'd one
+            // must not be taken for a session's name.
+            let words = try Words(rest, valued: [], switches: [])
+            if let empty = words.positionals.first(where: \.isEmpty) {
+                throw ParseError.invalid("a session", "\"\(empty)\"", "an id or a name")
+            }
+            return .closeSessions(sessions: words.positionals, caller: session)
 
         case "split":
             // Ours are the words before `--`, as for `new`: the command's

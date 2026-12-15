@@ -27,6 +27,6 @@ Your shell’s own configuration (`.zshrc`, `.bashrc`, fish) is yours and runs a
 
 ## What Wortel sends
 
-Nothing about your work: Wortel sends no session names, paths, commands, file names or repository names. A voice call you start is the one exception, and then your own agent (Claude Code, Pi or Codex) sends it, not Wortel ([Privacy](/privacy#the-voice-call)).
+Nothing about your work: Wortel sends no session names, paths, commands, file names or repository names. A voice call you start is the one exception, and then your own agent (Claude Code, Pi, Codex, OpenCode or Gemini CLI) sends it, not Wortel ([Privacy](/privacy#the-voice-call)).
 
 The app reports which of its features are used, anonymously, until you turn Share anonymous usage data off, here or from the ⓘ at the bottom of the sidebar. Setting `DO_NOT_TRACK` does the same. It also checks for updates, which that switch does not cover. [Privacy](/privacy) lists every event.

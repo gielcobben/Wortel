@@ -6060,5 +6060,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   exited in 10 ms. Typing `pi` in a new terminal works, so the call does
   what that does: the login shell's environment, the session Pi's only
   when the shell doesn't answer. Given up: a key exported by hand in one
-  session only. The other engines keep the session's first.
+  session only. The other engines keep the session's first. Beta 5
+  showed a second gap: `pi --version` ran in Wortel's bare environment,
+  where the wrapper printed no version, so Pi was passed over and the
+  call silently thought with Claude Code. The version check now runs in
+  the environment the command will run in (the login shell's for Pi),
+  and only a command that succeeded gives a version.
   `macos/docs/voice-call.md`, "The wrapper's own environment".

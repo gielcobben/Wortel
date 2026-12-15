@@ -243,6 +243,27 @@ enum VoiceMindEnvironment {
         "NODE_EXTRA_CA_CERTS",
     ]
 
+    /// The environment `<command> --version` runs in (`VoiceMinds.
+    /// isNewEnough`): the login shell's for an engine whose command is
+    /// looked for there (`shell`, given when `prefersLoginShell`), else
+    /// Wortel's (`own`), without session markers, with the command's
+    /// folder first on PATH. A `pi` that is a wrapper may need a tool on
+    /// the shell's PATH before it answers even `--version`: run from
+    /// Wortel's bare PATH it failed and printed no version, so Pi was left
+    /// out of Settings and a call chose Claude Code instead (measured
+    /// 2026-12-15 on a Mac with such a wrapper). Pi is told to stay
+    /// offline, so asking its version never reaches the network.
+    static func version(shell: [String: String]?, own: [String: String], folder: String,
+                        engine: VoiceMindEngine) -> [String: String] {
+        var environment = (shell ?? own).filter { !isSessionMarker($0.key) }
+        if engine == .pi {
+            environment["PI_OFFLINE"] = "1"
+            environment["PI_SKIP_VERSION_CHECK"] = "1"
+        }
+        environment["PATH"] = withFolder(folder, environment["PATH"])
+        return environment
+    }
+
     /// Which environment a call's Pi starts from (`PiMind.shellEnvironment`):
     /// the login shell's (`shell`, nil when it didn't answer), as `pi`
     /// typed in a new terminal has it; else the session Pi's (`agent`);

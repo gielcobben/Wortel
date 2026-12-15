@@ -495,4 +495,27 @@ final class VoiceMindEnvironmentTests: XCTestCase {
         XCTAssertEqual(VoiceMindEnvironment.piShell(nil, agent: session, own: own), session)
         XCTAssertEqual(VoiceMindEnvironment.piShell(nil, agent: nil, own: own), own)
     }
+
+    /// `--version` runs where the command would: a wrapper `pi` gets the
+    /// login shell's PATH and exports (from a bare PATH it printed no
+    /// version, and Pi was left out, 2026-12-15), offline; another engine
+    /// gets Wortel's. Both have the command's folder first and no session
+    /// markers.
+    func testVersionCheckEnvironment() {
+        let shell = ["PATH": "/usr/bin:/tools/the/zshrc/adds", "A_KEY_THE_ZSHRC_EXPORTS": "1", "WORTEL_SESSION_ID": "s"]
+        let own = ["PATH": "/usr/bin:/bin", "WORTEL_SESSION_ID": "s"]
+        let pi = VoiceMindEnvironment.version(shell: shell, own: own, folder: "/opt/pi/bin", engine: .pi)
+        XCTAssertEqual(pi["PATH"], "/opt/pi/bin:/usr/bin:/tools/the/zshrc/adds")
+        XCTAssertEqual(pi["A_KEY_THE_ZSHRC_EXPORTS"], "1")
+        XCTAssertEqual(pi["PI_OFFLINE"], "1")
+        XCTAssertEqual(pi["PI_SKIP_VERSION_CHECK"], "1")
+        XCTAssertNil(pi["WORTEL_SESSION_ID"])
+        let piWithoutShell = VoiceMindEnvironment.version(shell: nil, own: own, folder: "/opt/pi/bin", engine: .pi)
+        XCTAssertEqual(piWithoutShell["PATH"], "/opt/pi/bin:/usr/bin:/bin")
+        XCTAssertNil(piWithoutShell["A_KEY_THE_ZSHRC_EXPORTS"])
+        let codex = VoiceMindEnvironment.version(shell: nil, own: own, folder: "/opt/codex/bin", engine: .codex)
+        XCTAssertEqual(codex["PATH"], "/opt/codex/bin:/usr/bin:/bin")
+        XCTAssertNil(codex["PI_OFFLINE"])
+        XCTAssertNil(codex["WORTEL_SESSION_ID"])
+    }
 }

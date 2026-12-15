@@ -1442,11 +1442,15 @@ enum VoiceMinds {
         let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         let key = "\(file.path)|\(changed?.timeIntervalSince1970 ?? 0)"
         if newEnough.contains(key) { return true }
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = url.deletingLastPathComponent().path + ":" + (env["PATH"] ?? "/usr/bin:/bin")
+        let shell = engine.prefersLoginShell ? await loginShellEnvironment() : nil
+        let env = VoiceMindEnvironment.version(shell: shell, own: ProcessInfo.processInfo.environment,
+                                               folder: url.deletingLastPathComponent().path, engine: engine)
         let result = await GitService.runTool([url.path, "--version"], environment: env,
                                               in: NSTemporaryDirectory(), timeout: 10)
-        let version = VoiceMindEngine.version(in: result.stdout + "\n" + result.stderr)
+        // Only a command that succeeded says its version: an error can
+        // hold a dotted number of its own (an address, a runtime's
+        // minimum) that would pass for one.
+        let version = result.status == 0 ? VoiceMindEngine.version(in: result.stdout + "\n" + result.stderr) : nil
         guard let version, VoiceMindEngine.isNewEnough(version, minimum: minimum) else {
             VoiceAudio.log.notice("mind: \(engine.command, privacy: .public) is here but can't be a mind (version \(version?.map(String.init).joined(separator: ".") ?? "unknown", privacy: .public))")
             return false
@@ -1559,18 +1563,28 @@ enum VoiceMinds {
     /// The environment the user's login shell makes (login and
     /// interactive, as a session's shell starts, so `.zprofile` and
     /// `.zshrc` exports are in it), from Wortel's own, as a terminal's
-    /// shell starts from it. Asked each time, as a key a startup file sets
-    /// may change (one fetched by a command, a new export); it took 0.37 s
+    /// shell starts from it. Asked again after five seconds
+    /// (`recentShellEnvironment`), as a key a startup file sets may change
+    /// (one fetched by a command, a new export); it took 0.37 s
     /// cold and 0.05 s warm on a Mac with a short `.zshrc` (2026-12-14).
     /// Nil when the shell didn't answer in four seconds, or is one Wortel
     /// can't ask.
     static func loginShellEnvironment() async -> [String: String]? {
+        if let recent = recentShellEnvironment, Date().timeIntervalSince(recent.at) < 5 { return recent.environment }
         let shell = ShellSpawn.loginShell()
         guard ShellSpawn.Shell(path: shell) != .other else { return nil }
-        guard let output = await LoginShell.ask([shell, "-l", "-i", "-c", VoiceMindEnvironment.shellEnvironmentScript])
+        guard let output = await LoginShell.ask([shell, "-l", "-i", "-c", VoiceMindEnvironment.shellEnvironmentScript]),
+              let environment = VoiceMindEnvironment.shellEnvironment(fromOutput: output)
         else { return nil }
-        return VoiceMindEnvironment.shellEnvironment(fromOutput: output)
+        recentShellEnvironment = (environment, Date())
+        return environment
     }
+
+    /// The login shell's last answer, kept five seconds so a version check
+    /// and the start right after it (or the model list) ask the shell
+    /// once, while a call a minute later sees a changed `.zshrc`. No answer
+    /// is never kept.
+    private static var recentShellEnvironment: (environment: [String: String], at: Date)?
 
     /// The model `engine` thinks on when none is chosen, when its own
     /// settings say (the system prompt names it, `VoiceMindModels.

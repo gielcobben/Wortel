@@ -3660,6 +3660,24 @@ longer seen by a call's Pi. Gemini CLI keeps the session's first, as
 Claude Code's, Codex's and OpenCode's routing do: nothing says its
 command is a wrapper (decisions, 2026-12-14).
 
+Beta 5 on the same Mac: the call answered "not logged in" from Claude
+Code, not Pi. Pi had been passed over before it ever ran: the version
+check (`VoiceMinds.isNewEnough`) ran `pi --version` with Wortel's own
+environment, a Mac app's bare PATH and the command's folder, and the
+wrapper, needing a tool on the shell's PATH before it answers even
+that, exited with an error and no version. Pi was then left out of
+Settings ▸ Voice and the call fell back to Claude Code, saying nothing.
+Now `--version` runs in the environment the command will run in
+(`VoiceMindEnvironment.version`): the login shell's for Pi, whose command
+is looked for there (`prefersLoginShell`), with `PI_OFFLINE` and
+`PI_SKIP_VERSION_CHECK` so it stays off the network; Wortel's for the
+others, as before. A version is read only from a command that exited 0,
+so a dotted number in an error message can't pass for one. The login
+shell's environment is kept five seconds (`recentShellEnvironment`, never
+a failed answer), so the check and the start right after it ask the shell
+once. Found and fixed on that Mac by an agent there; compiled and tested
+here.
+
 ### Pi in general (2026-12-14)
 
 A user's report, after the work-setup change: their terminal's `pi` is a

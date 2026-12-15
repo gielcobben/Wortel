@@ -147,7 +147,7 @@ struct ClaudeStreamParser {
             let cache = usage.map { ($0["cache_creation_input_tokens"] as? Int ?? -1, $0["cache_read_input_tokens"] as? Int ?? -1) }
             guard event["is_error"] as? Bool == true else { return [.turnDone(error: nil, cache: cache)] }
             let message = (event["result"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                ?? "The reply stopped (\(event["subtype"] as? String ?? "error"))."
+                ?? "The reply stopped. Say it again."
             return [.turnDone(error: message, cache: cache)]
         default:
             return []
@@ -218,7 +218,7 @@ struct PiRPCParser {
             // error to tell, it was stopped on purpose.
             if let message = event["message"] as? [String: Any], message["role"] as? String == "assistant",
                message["stopReason"] as? String == "error" {
-                error = (message["errorMessage"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "The reply stopped."
+                error = (message["errorMessage"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "The reply stopped. Say it again."
             }
             return []
         case "auto_retry_end":
@@ -328,7 +328,7 @@ struct CodexAppServerParser {
             let status = turn?["status"] as? String
             var failure: String?
             if status == "failed" {
-                failure = ((turn?["error"] as? [String: Any])?["message"] as? String) ?? error ?? "The reply stopped."
+                failure = ((turn?["error"] as? [String: Any])?["message"] as? String) ?? error ?? "The reply stopped. Say it again."
             }
             if let id = turn?["id"] as? String {
                 // Its start's answer may still come, and must not make it
@@ -408,7 +408,7 @@ struct OpenCodeEventParser {
             running = false
             tools = [:]
             let message = ((data["error"] as? [String: Any])?["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            return [.turnDone(error: message ?? "The reply stopped.", cache: nil)]
+            return [.turnDone(error: message ?? "The reply stopped. Say it again.", cache: nil)]
         default:
             return []
         }
@@ -483,12 +483,12 @@ struct GeminiACPParser {
         prompt = nil
         if let error = message["error"] as? [String: Any] {
             let text = (error["message"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return [.turnDone(error: text.isEmpty ? "The reply stopped." : String(text.prefix(300)), cache: nil)]
+            return [.turnDone(error: text.isEmpty ? "The reply stopped. Say it again." : String(text.prefix(300)), cache: nil)]
         }
         let reason = (message["result"] as? [String: Any])?["stopReason"] as? String
         switch reason {
-        case "max_tokens", "max_turn_requests": return [.turnDone(error: "The reply was cut off.", cache: nil)]
-        case "refusal": return [.turnDone(error: "The model wouldn\u{2019}t reply to that.", cache: nil)]
+        case "max_tokens", "max_turn_requests": return [.turnDone(error: "The reply was cut off. Ask again for a shorter answer.", cache: nil)]
+        case "refusal": return [.turnDone(error: "The model wouldn\u{2019}t reply to that. Put it another way.", cache: nil)]
         default: return [.turnDone(error: nil, cache: nil)]
         }
     }

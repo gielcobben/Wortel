@@ -484,7 +484,7 @@ final class CodexMind: VoiceMind {
 
     private func startTurn(_ text: String) {
         guard let thread else {
-            onEvent?(.turnDone(error: "Codex isn\u{2019}t ready.", cache: nil))
+            onEvent?(.turnDone(error: "Codex isn\u{2019}t ready. End the call and start it again.", cache: nil))
             if let next = queue.finished() { startTurn(next) }
             return
         }
@@ -693,7 +693,7 @@ final class OpenCodeMind: VoiceMind {
 
     private func prompt(_ text: String) {
         guard let id = session else {
-            onEvent?(.turnDone(error: "OpenCode isn\u{2019}t ready.", cache: nil))
+            onEvent?(.turnDone(error: "OpenCode isn\u{2019}t ready. End the call and start it again.", cache: nil))
             if let next = queue.finished() { prompt(next) }
             return
         }
@@ -704,7 +704,7 @@ final class OpenCodeMind: VoiceMind {
             } catch {
                 // Never taken, so no execution will end it: end it here.
                 guard !ending else { return }
-                onEvent?(.turnDone(error: "OpenCode didn\u{2019}t take the message.", cache: nil))
+                onEvent?(.turnDone(error: "OpenCode didn\u{2019}t take the message. Say it again.", cache: nil))
                 if let next = queue.finished() { prompt(next) }
             }
         }
@@ -1192,7 +1192,7 @@ final class GeminiMind: VoiceMind {
 
     private func prompt(_ text: String) {
         guard let session else {
-            onEvent?(.turnDone(error: "Gemini CLI isn\u{2019}t ready.", cache: nil))
+            onEvent?(.turnDone(error: "Gemini CLI isn\u{2019}t ready. End the call and start it again.", cache: nil))
             if let next = queue.finished() { prompt(next) }
             return
         }
@@ -1312,12 +1312,14 @@ struct VoiceMindSearch {
 @available(macOS 26.0, *)
 @MainActor
 enum VoiceMinds {
-    /// The engine a call thinks with, and its command
-    /// (`VoiceMindEngine.choose`): the one chosen in Settings when it can be
-    /// a mind, else the session's own agent when it can, else Claude Code,
-    /// Pi, Codex, OpenCode, the first that can. The words to
-    /// say when none can: what to install, or why Codex or OpenCode, here,
-    /// can't sign in (`CodexMind.signInProblem`, `OpenCodeMind.isSignedIn`).
+    /// The engine a call thinks with, its command, and why it isn't the
+    /// session's own agent when that couldn't be used
+    /// (`VoiceMindEngine.pick`): the one chosen in Settings when it can be a
+    /// mind, and no other; with none chosen, the session's own agent when
+    /// it can, else Claude Code, Pi, Codex, OpenCode, Gemini CLI, the
+    /// first that can. The words to say when it can't start: what stands
+    /// in the way (`VoiceMindProblem`: not found, too old, no version, not
+    /// signed in), and what to do.
     ///
     /// The session's agent's command is the file its process runs
     /// (`search.agentCommand`); any other is looked for only where a
@@ -1327,65 +1329,109 @@ enum VoiceMinds {
     ///
     /// Pi is the exception to "the session agent's file first": the login
     /// shell's `pi` comes before it (`VoiceMindEngine.commandSources`).
-    static func choose(_ search: VoiceMindSearch) async -> Result<(engine: VoiceMindEngine, url: URL), VoiceCallError> {
+    static func choose(_ search: VoiceMindSearch) async
+        -> Result<(engine: VoiceMindEngine, url: URL, because: String?), VoiceCallError> {
         let own = search.own
         let first = search.agent.flatMap(VoiceMindEngine.init(rawValue:))
         var found: [VoiceMindEngine: URL] = [:]
-        var signInProblem: (engine: VoiceMindEngine, reason: String)?
-        // The one chosen, then the rule of "Same as the session" for when
-        // it can't run: the session's agent, then the fixed order.
+        var met: [VoiceMindEngine: VoiceMindProblem] = [:]
+        // The one chosen, alone: a call never thinks with another
+        // (2026-12-15). With none, the rule of "Same as the session": the
+        // session's agent, then the fixed order.
         var candidates: [VoiceMindEngine] = []
-        for engine in [search.chosen, first].compactMap({ $0 }) + VoiceMindEngine.order where !candidates.contains(engine) {
+        let order = search.chosen.map { [$0] } ?? ([first].compactMap { $0 } + VoiceMindEngine.order)
+        for engine in order where !candidates.contains(engine) {
             candidates.append(engine)
         }
         for engine in candidates {
             let isAgents = engine == first
             var url: URL?
+            var problem = VoiceMindProblem.notFound
             for source in engine.commandSources(isSessionAgent: isAgents) where url == nil {
+                let looked: Result<URL, VoiceMindProblem>
                 switch source {
-                case .loginShell: url = await runnableFromShell(engine, excluding: search.excluded)
+                case .loginShell: looked = await lookUpInShell(engine, excluding: search.excluded)
                 case .sessionAgent:
-                    if let command = search.agentCommand { url = await runnable(engine, at: command) }
-                case .places: url = await runnable(engine, excluding: search.excluded, shellFirst: false)
+                    guard let command = search.agentCommand else { continue }
+                    looked = await lookUp(engine, at: command)
+                case .places: looked = await lookUp(engine, excluding: search.excluded, shellFirst: false)
+                }
+                switch looked {
+                case .success(let at): url = at
+                case .failure(let why): problem = problem.then(why)
                 }
             }
-            guard let url else { continue }
-            if engine == .codex, let problem = CodexMind.signInProblem(own: own, agent: isAgents ? search.agentEnvironment : nil) {
-                VoiceAudio.log.notice("mind: codex is here but can't sign in for a call (\(problem, privacy: .public))")
-                signInProblem = signInProblem ?? (.codex, problem)
+            guard let url else {
+                met[engine] = problem
                 continue
             }
-            if engine == .opencode,
-               await !OpenCodeMind.isSignedIn(executable: url, own: own, agent: isAgents ? search.agentEnvironment : nil) {
-                signInProblem = signInProblem ?? (.opencode, VoiceMindLaunch.openCodeSignedOutMessage)
-                continue
-            }
-            if engine == .gemini, await !GeminiMind.isSignedIn(own: own, agent: isAgents ? search.agentEnvironment : nil) {
-                signInProblem = signInProblem ?? (.gemini, VoiceMindLaunch.geminiSignedOutMessage)
+            if let signIn = await signInProblem(engine, url, own: own, agent: isAgents ? search.agentEnvironment : nil) {
+                met[engine] = signIn
                 continue
             }
             found[engine] = url
             break
         }
-        guard let engine = VoiceMindEngine.choose(agent: search.agent, chosen: search.chosen, canRun: { found[$0] != nil }),
-              let url = found[engine] else {
-            let message = signInProblem.map { VoiceMindEngine.noneMessage(cant: $0.engine, because: $0.reason) }
-            return .failure(VoiceCallError(message ?? VoiceMindEngine.noneMessage))
+        for (engine, problem) in met { problems[engine] = problem }
+        for engine in found.keys { problems[engine] = nil }
+        switch VoiceMindEngine.pick(agent: search.agent, chosen: search.chosen, canRun: { found[$0] != nil }, problems: met) {
+        case .think(let engine, let because):
+            guard let url = found[engine] else { return .failure(VoiceCallError(VoiceMindEngine.noneMessage)) }
+            if let because {
+                VoiceAudio.log.notice("mind: thinking with \(engine.command, privacy: .public), as the session's agent couldn't be used (\(because, privacy: .public))")
+            }
+            return .success((engine, url, because))
+        case .refuse(let message):
+            VoiceAudio.log.notice("mind: no call (\(message, privacy: .public))")
+            return .failure(VoiceCallError(message))
         }
-        return .success((engine, url))
+    }
+
+    /// Why each engine couldn't think for a call when it was last looked
+    /// for, by a call or by Settings, for the app's run; gone once it can.
+    /// Settings' Agent row says the chosen one's (`VoiceMindModels.agentNote`).
+    private(set) static var problems: [VoiceMindEngine: VoiceMindProblem] = [:]
+
+    /// Why `engine`, found at `url`, can't sign in for a call, or nil when
+    /// it can: Codex whose login can't be used, OpenCode or Gemini CLI not
+    /// signed in. `agent`: the session's environment, when it runs this
+    /// engine.
+    private static func signInProblem(_ engine: VoiceMindEngine, _ url: URL, own: [String: String],
+                                      agent: [String: String]?) async -> VoiceMindProblem? {
+        switch engine {
+        case .codex:
+            guard let problem = CodexMind.signInProblem(own: own, agent: agent) else { return nil }
+            VoiceAudio.log.notice("mind: codex is here but can't sign in for a call (\(problem, privacy: .public))")
+            return .notSignedIn(problem)
+        case .opencode:
+            guard await !OpenCodeMind.isSignedIn(executable: url, own: own, agent: agent) else { return nil }
+            return .notSignedIn(VoiceMindLaunch.openCodeSignedOutMessage)
+        case .gemini:
+            guard await !GeminiMind.isSignedIn(own: own, agent: agent) else { return nil }
+            return .notSignedIn(VoiceMindLaunch.geminiSignedOutMessage)
+        case .claude, .pi:
+            return nil
+        }
     }
 
     /// Every engine that can be a mind here, with its command, as a call
-    /// from no session would find it.
+    /// from no session would find it. Why each other one can't is kept
+    /// (`problems`).
     static func available() async -> [VoiceMindEngine: URL] {
         var found: [VoiceMindEngine: URL] = [:]
+        let own = ProcessInfo.processInfo.environment
         for engine in VoiceMindEngine.order {
-            guard let url = await runnable(engine, excluding: []) else { continue }
-            if engine == .codex, CodexMind.signInProblem(own: ProcessInfo.processInfo.environment, agent: nil) != nil { continue }
-            if engine == .opencode,
-               await !OpenCodeMind.isSignedIn(executable: url, own: ProcessInfo.processInfo.environment, agent: nil) { continue }
-            if engine == .gemini, await !GeminiMind.isSignedIn(own: ProcessInfo.processInfo.environment, agent: nil) { continue }
-            found[engine] = url
+            switch await lookUp(engine, excluding: []) {
+            case .failure(let problem):
+                problems[engine] = problem
+            case .success(let url):
+                if let problem = await signInProblem(engine, url, own: own, agent: nil) {
+                    problems[engine] = problem
+                    continue
+                }
+                problems[engine] = nil
+                found[engine] = url
+            }
         }
         return found
     }
@@ -1401,47 +1447,62 @@ enum VoiceMinds {
     }
 
     /// `engine`'s command found where a call may take one from (`locate`),
-    /// when it is new enough (`isNewEnough`).
+    /// when it is new enough (`versionProblem`), or why there is none: the
+    /// first problem met in that order that is more than "not found"
+    /// (`VoiceMindProblem.then`).
     /// Every place is tried in order until one is new enough, so an old
     /// `codex` on PATH or a half-written release folder doesn't hide the
     /// Codex app's good copy (review of 1d8df1b2..6b23b5fc).
     ///
     /// For an engine that prefers the login shell's, that one is tried
     /// first (`shellFirst`, off for a caller that has tried it already).
-    static func runnable(_ engine: VoiceMindEngine, excluding excluded: [String], shellFirst: Bool = true) async -> URL? {
-        if shellFirst, engine.prefersLoginShell, let url = await runnableFromShell(engine, excluding: excluded) {
-            return url
+    static func lookUp(_ engine: VoiceMindEngine, excluding excluded: [String],
+                       shellFirst: Bool = true) async -> Result<URL, VoiceMindProblem> {
+        var problem = VoiceMindProblem.notFound
+        if shellFirst, engine.prefersLoginShell {
+            switch await lookUpInShell(engine, excluding: excluded) {
+            case .success(let url): return .success(url)
+            case .failure(let why): problem = problem.then(why)
+            }
         }
-        for url in await locate(engine.command, excluding: excluded) where await isNewEnough(engine, url) {
-            return url
+        for url in await locate(engine.command, excluding: excluded) {
+            guard let why = await versionProblem(engine, url) else { return .success(url) }
+            problem = problem.then(why)
         }
-        return nil
+        return .failure(problem)
     }
 
     /// What the login shell runs as `engine`'s command, when a call may
     /// take it (`VoiceMindEngine.isTrusted`) and it is new enough.
-    static func runnableFromShell(_ engine: VoiceMindEngine, excluding excluded: [String]) async -> URL? {
-        guard let url = await shellCommand(engine.command, excluding: excluded), await isNewEnough(engine, url) else { return nil }
-        return url
+    static func lookUpInShell(_ engine: VoiceMindEngine, excluding excluded: [String]) async -> Result<URL, VoiceMindProblem> {
+        guard let url = await shellCommand(engine.command, excluding: excluded) else { return .failure(.notFound) }
+        if let why = await versionProblem(engine, url) { return .failure(why) }
+        return .success(url)
     }
 
     /// `url`, the command the session's agent runs, when it can still be
     /// run and is new enough.
     static func runnable(_ engine: VoiceMindEngine, at url: URL) async -> URL? {
-        guard FileManager.default.isExecutableFile(atPath: url.path) else { return nil }
-        return await isNewEnough(engine, url) ? url : nil
+        try? await lookUp(engine, at: url).get()
     }
 
-    /// Whether the command at `url` is at least `engine.minimumVersion`.
+    static func lookUp(_ engine: VoiceMindEngine, at url: URL) async -> Result<URL, VoiceMindProblem> {
+        guard FileManager.default.isExecutableFile(atPath: url.path) else { return .failure(.notFound) }
+        if let why = await versionProblem(engine, url) { return .failure(why) }
+        return .success(url)
+    }
+
+    /// Nil when the command at `url` is at least `engine.minimumVersion`;
+    /// else why not: too old, or no version read.
     /// Asked of it once per file (its links followed, and when it last
     /// changed); a version too old, or none read, is asked again next time,
     /// so an update in place is seen (review of 1d8df1b2).
-    private static func isNewEnough(_ engine: VoiceMindEngine, _ url: URL) async -> Bool {
-        guard let minimum = engine.minimumVersion else { return true }
+    private static func versionProblem(_ engine: VoiceMindEngine, _ url: URL) async -> VoiceMindProblem? {
+        guard let minimum = engine.minimumVersion else { return nil }
         let file = url.resolvingSymlinksInPath()
         let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         let key = "\(file.path)|\(changed?.timeIntervalSince1970 ?? 0)"
-        if newEnough.contains(key) { return true }
+        if newEnough.contains(key) { return nil }
         let shell = engine.prefersLoginShell ? await loginShellEnvironment() : nil
         let env = VoiceMindEnvironment.version(shell: shell, own: ProcessInfo.processInfo.environment,
                                                folder: url.deletingLastPathComponent().path, engine: engine)
@@ -1451,12 +1512,16 @@ enum VoiceMinds {
         // hold a dotted number of its own (an address, a runtime's
         // minimum) that would pass for one.
         let version = result.status == 0 ? VoiceMindEngine.version(in: result.stdout + "\n" + result.stderr) : nil
-        guard let version, VoiceMindEngine.isNewEnough(version, minimum: minimum) else {
-            VoiceAudio.log.notice("mind: \(engine.command, privacy: .public) is here but can't be a mind (version \(version?.map(String.init).joined(separator: ".") ?? "unknown", privacy: .public))")
-            return false
+        guard let version else {
+            VoiceAudio.log.notice("mind: \(engine.command, privacy: .public) is here but said no version (status \(result.status, privacy: .public))")
+            return .versionUnreadable
+        }
+        guard VoiceMindEngine.isNewEnough(version, minimum: minimum) else {
+            VoiceAudio.log.notice("mind: \(engine.command, privacy: .public) is here but too old to be a mind (version \(version.map(String.init).joined(separator: "."), privacy: .public))")
+            return .tooOld(version: version, minimum: minimum)
         }
         newEnough.insert(key)
-        return true
+        return nil
     }
 
     private static var newEnough: Set<String> = []

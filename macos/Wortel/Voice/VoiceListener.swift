@@ -612,7 +612,7 @@ final class VoiceListener {
             downloadStarted = Date()
             downloading()
         }
-        if let why = recogniser.endedOnItsOwn { throw VoiceCallError("Speech recognition ended (\(why)).") }
+        if let why = recogniser.endedOnItsOwn { throw VoiceCallError("Speech recognition ended (\(why)). Call again.") }
         recogniser.onResult = { [weak self] result in self?.received(result) }
         watchEnd(of: recogniser)
         self.recogniser = recogniser

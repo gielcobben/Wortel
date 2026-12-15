@@ -3434,7 +3434,7 @@ final class VoiceTextTests: XCTestCase {
 
     /// What Wortel says itself has a Dutch form, with no dash in either.
     func testOwnLinesInDutch() {
-        XCTAssertTrue(VoiceText.ownLine(.stopped, language: "nl").hasPrefix("Het claude proces"))
+        XCTAssertTrue(VoiceText.ownLine(.stopped, language: "nl").hasPrefix("De agent achter het gesprek"))
         for line in [VoiceText.OwnLine.stopped] {
             for language in ["en_US", "nl_NL"] {
                 let text = VoiceText.ownLine(line, language: language)

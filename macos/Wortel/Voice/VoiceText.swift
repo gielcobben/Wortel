@@ -4579,8 +4579,8 @@ extension VoiceText {
         let dutch = languageCode(language) == "nl"
         switch line {
         case .stopped:
-            return dutch ? "Het claude proces achter het gesprek is gestopt. Hang op en bel opnieuw."
-                : "The claude process behind the call stopped. End the call and start it again."
+            return dutch ? "De agent achter het gesprek is gestopt. Hang op en bel opnieuw."
+                : "The agent behind the call stopped. End the call and start it again."
         }
     }
 

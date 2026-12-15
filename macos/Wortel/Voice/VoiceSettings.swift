@@ -27,7 +27,9 @@ enum VoiceSettings {
 
     /// The agent every call thinks with, or nil for "Same as the session":
     /// the session's own agent, else the first of Claude Code, Pi, Codex, OpenCode and
-    /// Gemini CLI that runs here (`VoiceMindEngine.choose`). Stored with its model in
+    /// Gemini CLI that runs here (`VoiceMindEngine.choose`). One chosen that
+    /// can't run here starts no call, never another (`VoiceMindEngine.pick`,
+    /// 2026-12-15). Stored with its model in
     /// `VoiceMindStore`; the one explicit model of before agents were
     /// chosen becomes Claude Code with that model (2026-12-14).
     static var mindAgent: VoiceMindEngine? { VoiceMindStore.agent() }

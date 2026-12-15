@@ -1,7 +1,8 @@
 import Foundation
 
-/// The mind of a call (`VoiceCall`): the agent the session runs, or the
-/// first of Claude Code, Pi, Codex, OpenCode and Gemini CLI on this Mac,
+/// The mind of a call (`VoiceCall`): the agent chosen in Settings and no
+/// other, else the agent the session runs, or the first of Claude Code,
+/// Pi, Codex, OpenCode and Gemini CLI on this Mac,
 /// signed in as the user has it (`VoiceMinds.choose`, since 2026-12-14; until then always
 /// `claude -p`). One headless process for the whole call, streaming both
 /// ways (`VoiceMind`): each turn is a message, and the reply comes back as
@@ -65,6 +66,10 @@ final class VoiceBrain {
     /// own default), once started.
     private(set) var engine: VoiceMindEngine?
     private(set) var model: String?
+    /// Why it isn't the session's own agent, when that is one of the five
+    /// and couldn't be used ("Pi here didn't say its version"): said on
+    /// each call's ready line (`VoiceMindEngine.pick`).
+    private(set) var notSessionsAgent: String?
     /// The parser's tool blocks of the turn being read, by its key, to
     /// their place in `streamBlocks`.
     private var blockKeys: [Int: Int] = [:]
@@ -326,13 +331,15 @@ final class VoiceBrain {
 
     // MARK: Start and end
 
-    /// Starts the tool server and the process, on the engine the session's
-    /// agent picks (`VoiceMinds.choose`). Fails with words to say when no
-    /// engine can run here; a sign-in problem comes back on the first turn.
+    /// Starts the tool server and the process, on the engine chosen in
+    /// Settings or the session's agent picks (`VoiceMinds.choose`). Fails
+    /// with words to say when that engine, or with none chosen any, can't
+    /// run here, or didn't start; a sign-in problem found only by the
+    /// agent itself comes back on the first turn.
     func start() async throws {
         let own = ProcessInfo.processInfo.environment
         let chosen = VoiceSettings.mindAgent
-        let (engine, executable) = try await VoiceMinds.choose(VoiceMindSearch(
+        let (engine, executable, because) = try await VoiceMinds.choose(VoiceMindSearch(
             agent: agentCommand, chosen: chosen, agentCommand: agentExecutable, agentEnvironment: agentEnvironment,
             excluded: sessionFolders, own: own)).get()
         server.onTool = { [weak self] name, input, id in
@@ -345,8 +352,8 @@ final class VoiceBrain {
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("work"), withIntermediateDirectories: true)
         self.folder = folder
 
-        // The model belongs to the agent chosen: a call that fell back from
-        // it runs on the engine's own default.
+        // The model belongs to the agent chosen: with none, the engine's
+        // own default. (A chosen agent that can't run is no call at all.)
         let model = chosen == engine ? VoiceSettings.mindModel : nil
         let agentIsThis = agentCommand == engine.command
         // An agent chosen in Settings that isn't the session's uses only
@@ -363,10 +370,22 @@ final class VoiceBrain {
         self.mind = mind
         self.engine = engine
         self.model = model
-        try await mind.start(VoiceMindSetup(
-            executable: executable, system: system, url: server.url, token: server.token,
-            mcpConfig: server.mcpConfig, tools: Self.toolNames, model: model, folder: folder,
-            own: own, agent: sessionEnvironment, agentIsThis: agentIsThis))
+        notSessionsAgent = because
+        do {
+            try await mind.start(VoiceMindSetup(
+                executable: executable, system: system, url: server.url, token: server.token,
+                mcpConfig: server.mcpConfig, tools: Self.toolNames, model: model, folder: folder,
+                own: own, agent: sessionEnvironment, agentIsThis: agentIsThis))
+        } catch {
+            // The adapter's own words, then what to do. Any other error's
+            // text (a launch's) may name the command's folder, which holds
+            // the user's name: it is logged, privately, and not shown.
+            let what = (error as? VoiceCallError)?.message ?? "\(engine.name) couldn\u{2019}t be started."
+            if !(error is VoiceCallError) {
+                VoiceAudio.log.error("mind: \(engine.command, privacy: .public) couldn't be started: \(error.localizedDescription, privacy: .private)")
+            }
+            throw VoiceCallError(engine.startFailure(what))
+        }
         // Found, and nothing more: its path holds the user's name.
         VoiceAudio.log.notice("mind: local \(engine.command, privacy: .public) found and started in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public) (\(model ?? "its default model", privacy: .public))")
     }

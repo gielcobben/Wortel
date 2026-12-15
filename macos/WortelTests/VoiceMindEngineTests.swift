@@ -36,24 +36,123 @@ final class VoiceMindEngineTests: XCTestCase {
     /// A chosen agent thinks for every call, whatever the session runs.
     func testChosenAgentWinsOverTheSessions() {
         let all: (VoiceMindEngine) -> Bool = { _ in true }
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "claude", chosen: .pi, canRun: all), .pi)
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", chosen: .codex, canRun: all), .codex)
-        XCTAssertEqual(VoiceMindEngine.choose(agent: nil, chosen: .codex, canRun: all), .codex)
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", chosen: nil, canRun: all), .pi)
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "claude", chosen: .pi, canRun: all, problems: [:]), .think(.pi, because: nil))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "opencode", chosen: .codex, canRun: all, problems: [:]), .think(.codex, because: nil))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: nil, chosen: .codex, canRun: all, problems: [:]), .think(.codex, because: nil))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "pi", chosen: nil, canRun: all, problems: [:]), .think(.pi, because: nil))
     }
 
-    /// A chosen agent that can't run any more (Pi older than 1.9, Codex
-    /// on the keychain): the rule of "Same as the session".
-    func testChosenAgentThatCantRunFallsBack() {
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "codex", chosen: .pi, canRun: { $0 != .pi }), .codex)
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "opencode", chosen: .pi, canRun: { $0 != .pi }), .opencode)
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "crush", chosen: .opencode, canRun: { $0 != .opencode }), .claude)
-        XCTAssertEqual(VoiceMindEngine.choose(agent: "pi", chosen: .pi, canRun: { $0 == .codex }), .codex)
-        XCTAssertNil(VoiceMindEngine.choose(agent: "pi", chosen: .pi, canRun: { _ in false }))
+    /// A chosen agent that can't run (Pi older than 1.9, Codex on the
+    /// keychain): no call, never another engine, and the words say why and
+    /// what to do. Until 2026-12-15 it fell back, and a call at work
+    /// thought with Claude Code when Pi was picked.
+    func testChosenAgentThatCantRunStartsNoCall() {
+        let unreadable: [VoiceMindEngine: VoiceMindProblem] = [.pi: .versionUnreadable]
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "codex", chosen: .pi, canRun: { $0 != .pi }, problems: unreadable),
+                       .refuse(VoiceMindProblem.versionUnreadable.chosenMessage(.pi)))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "pi", chosen: .pi, canRun: { $0 == .codex }, problems: unreadable),
+                       .refuse("Pi didn\u{2019}t say its version when Wortel asked, so a call can\u{2019}t use it. Check that pi --version works in a new terminal, or pick another agent in Settings, Voice."))
+        // The session runs a fine Claude Code: still no call.
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "claude", chosen: .pi, canRun: { $0 != .pi },
+                                            problems: [.pi: .tooOld(version: [1, 8, 0], minimum: [1, 9, 0])]),
+                       .refuse("Pi here is version 1.8, and a call needs 1.9 or later. Update Pi, or pick another agent in Settings, Voice."))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "crush", chosen: .opencode, canRun: { $0 != .opencode },
+                                            problems: [.opencode: .notSignedIn(VoiceMindLaunch.openCodeSignedOutMessage)]),
+                       .refuse("OpenCode isn\u{2019}t signed in. Sign in to OpenCode, or pick another agent in Settings, Voice."))
+        // Not looked for, or not found: "not installed".
+        XCTAssertEqual(VoiceMindEngine.pick(agent: nil, chosen: .gemini, canRun: { _ in false }, problems: [:]),
+                       .refuse("Gemini CLI, the agent picked in Settings, isn\u{2019}t installed here. Install it, or pick another agent in Settings, Voice."))
+    }
+
+    /// With "Same as the session", falling back stays, and says why when
+    /// the session's agent is one of the five; nothing when it isn't.
+    func testSameAsTheSessionSaysWhyItFellBack() {
+        let problems: [VoiceMindEngine: VoiceMindProblem] = [.pi: .versionUnreadable]
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "pi", chosen: nil, canRun: { $0 != .pi }, problems: problems),
+                       .think(.claude, because: "Pi here didn\u{2019}t say its version"))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "codex", chosen: nil, canRun: { $0 != .codex },
+                                            problems: [.codex: .notSignedIn(VoiceMindLaunch.codexKeychainMessage)]),
+                       .think(.claude, because: "Codex keeps its sign-in in the keychain, where a call can\u{2019}t use it"))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "pi", chosen: nil, canRun: { $0 == .codex },
+                                            problems: [.pi: .tooOld(version: [0, 82, 1], minimum: [1, 9, 0]), .claude: .notFound]),
+                       .think(.codex, because: "Pi here is version 0.82.1, and a call needs 1.9 or later"))
+        // A plain shell, another agent, or the session's own agent used: nothing to say.
+        XCTAssertEqual(VoiceMindEngine.pick(agent: nil, chosen: nil, canRun: { $0 != .claude }, problems: [.claude: .notFound]),
+                       .think(.pi, because: nil))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "crush", chosen: nil, canRun: { _ in true }, problems: [:]),
+                       .think(.claude, because: nil))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "pi", chosen: nil, canRun: { _ in true }, problems: [:]),
+                       .think(.pi, because: nil))
+    }
+
+    /// Nothing can run: the session's agent's problem, else the first that
+    /// is more than "not installed", else what to install.
+    func testNothingRunsSaysTheProblemWorthTelling() {
+        let none: (VoiceMindEngine) -> Bool = { _ in false }
+        let all = Dictionary(uniqueKeysWithValues: VoiceMindEngine.order.map { ($0, VoiceMindProblem.notFound) })
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "pi", chosen: nil, canRun: none, problems: all), .refuse(VoiceMindEngine.noneMessage))
+        var problems = all
+        problems[.pi] = .versionUnreadable
+        problems[.gemini] = .notSignedIn(VoiceMindLaunch.geminiSignedOutMessage)
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "pi", chosen: nil, canRun: none, problems: problems),
+                       .refuse("Pi didn\u{2019}t say its version when Wortel asked, so a call can\u{2019}t use it. Check that pi --version works in a new terminal, or install Claude Code, Codex, OpenCode or Gemini CLI, then call again."))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "gemini", chosen: nil, canRun: none, problems: problems),
+                       .refuse("Gemini CLI isn\u{2019}t signed in. Sign in to Gemini CLI, or install Claude Code, Pi, Codex or OpenCode, then call again."))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: nil, chosen: nil, canRun: none, problems: problems),
+                       .refuse(VoiceMindEngine.noneMessage(cant: .pi, .versionUnreadable)))
+    }
+
+    /// Each reason in words a person hears: what happened, then what to do.
+    /// No dash, no path, no internals.
+    func testProblemWords() {
+        XCTAssertEqual(VoiceMindProblem.spoken([1, 9, 0]), "1.9")
+        XCTAssertEqual(VoiceMindProblem.spoken([0, 174, 0]), "0.174")
+        XCTAssertEqual(VoiceMindProblem.spoken([2, 4, 3]), "2.4.3")
+        XCTAssertEqual(VoiceMindProblem.spoken([1, 0, 0]), "1.0")
+        XCTAssertEqual(VoiceMindProblem.notFound.chosenMessage(.pi),
+                       "Pi, the agent picked in Settings, isn\u{2019}t installed here. Install it, or pick another agent in Settings, Voice.")
+        XCTAssertEqual(VoiceMindProblem.notSignedIn(VoiceMindLaunch.codexSignedOutMessage).chosenMessage(.codex),
+                       "Codex isn\u{2019}t signed in. Sign in to Codex, or pick another agent in Settings, Voice.")
+        XCTAssertEqual(VoiceMindProblem.notSignedIn(VoiceMindLaunch.codexKeychainMessage).chosenMessage(.codex),
+                       "Codex keeps its sign-in in the keychain, where a call can\u{2019}t use it. Set Codex to keep its sign-in in a file and sign in again, or pick another agent in Settings, Voice.")
+        XCTAssertEqual(VoiceMindProblem.notFound.clause(.pi), "Pi isn\u{2019}t installed here")
+        // "Not found" gives way to anything more telling met after it.
+        XCTAssertEqual(VoiceMindProblem.notFound.then(.versionUnreadable), .versionUnreadable)
+        XCTAssertEqual(VoiceMindProblem.versionUnreadable.then(.tooOld(version: [1], minimum: [2])), .versionUnreadable)
+        XCTAssertEqual(VoiceMindProblem.versionUnreadable.then(.notFound), .versionUnreadable)
+        let problems: [VoiceMindProblem] = [.notFound, .tooOld(version: [1, 8, 9], minimum: [1, 9, 0]), .versionUnreadable,
+                                            .notSignedIn(VoiceMindLaunch.codexKeychainMessage),
+                                            .notSignedIn(VoiceMindLaunch.codexSignedOutMessage),
+                                            .notSignedIn(VoiceMindLaunch.openCodeSignedOutMessage),
+                                            .notSignedIn(VoiceMindLaunch.geminiSignedOutMessage)]
+        for engine in VoiceMindEngine.order {
+            for problem in problems {
+                for text in [problem.chosenMessage(engine), problem.fact(engine), problem.clause(engine),
+                             VoiceMindEngine.noneMessage(cant: engine, problem),
+                             VoiceMindModels.agentNote(engines: [], chosen: engine, problem: problem)] {
+                    XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}") || text.contains("/"), text)
+                    XCTAssertFalse(text.contains("!"), text)
+                }
+                XCTAssertTrue(problem.chosenMessage(engine).hasSuffix("or pick another agent in Settings, Voice."))
+            }
+        }
+    }
+
+    /// A start that failed: what went wrong, then what to do; a sign-in
+    /// found missing only then, the sign-in's words.
+    func testStartFailureWords() {
+        XCTAssertEqual(VoiceMindEngine.codex.startFailure("Codex didn\u{2019}t start the call\u{2019}s conversation."),
+                       "Codex didn\u{2019}t start the call\u{2019}s conversation. Call again. If it happens again, check that codex works in a new terminal.")
+        XCTAssertEqual(VoiceMindEngine.gemini.startFailure("Gemini CLI couldn\u{2019}t start the call: quota"),
+                       "Gemini CLI couldn\u{2019}t start the call: quota. Call again. If it happens again, check that gemini works in a new terminal.")
+        XCTAssertEqual(VoiceMindEngine.opencode.startFailure(VoiceMindLaunch.openCodeSignedOutMessage),
+                       "OpenCode isn\u{2019}t signed in. Sign in to OpenCode, or pick another agent in Settings, Voice.")
     }
 
     func testNoneMeansNoCall() {
         XCTAssertNil(VoiceMindEngine.choose(agent: "claude", canRun: { _ in false }))
+        XCTAssertEqual(VoiceMindEngine.pick(agent: "claude", chosen: nil, canRun: { _ in false }, problems: [:]),
+                       .refuse(VoiceMindEngine.noneMessage))
         XCTAssertFalse(VoiceMindEngine.noneMessage.contains("\u{2014}"))
         XCTAssertFalse(VoiceMindEngine.noneMessage.contains("\u{2013}"))
     }
@@ -97,17 +196,26 @@ final class VoiceMindEngineTests: XCTestCase {
     }
 
     /// A stored agent that can't run is still shown, checked, with a note
-    /// that says why a call doesn't use it.
+    /// that says why, and that no call starts until it is fixed: a call
+    /// no longer follows the session's agent instead (2026-12-15).
     func testAgentMenuShowsAStoredAgentThatCantRun() {
         let menu = VoiceMindModels.agentMenu(engines: [.claude], chosen: .pi)
         XCTAssertEqual(menu.map(\.title), ["Same as the session", "Claude Code", "Pi"])
         XCTAssertEqual(menu.map(\.isOn), [false, false, true])
-        let note = VoiceMindModels.agentNote(engines: [.claude], chosen: .pi)
-        XCTAssertEqual(note, "Pi isn\u{2019}t here, or is older than 1.9, so a call follows the session\u{2019}s agent.")
-        XCTAssertTrue(VoiceMindModels.agentNote(engines: [.pi], chosen: .codex).contains("keychain"))
+        let note = VoiceMindModels.agentNote(engines: [.claude], chosen: .pi, problem: .versionUnreadable)
+        XCTAssertEqual(note, "Pi didn\u{2019}t say its version when Wortel asked, so a call can\u{2019}t use it. A call can\u{2019}t start until that\u{2019}s fixed or another agent is picked.")
+        XCTAssertEqual(VoiceMindModels.agentNote(engines: [.claude], chosen: .pi, problem: .tooOld(version: [1, 8, 0], minimum: [1, 9, 0])),
+                       "Pi here is version 1.8, and a call needs 1.9 or later. A call can\u{2019}t start until that\u{2019}s fixed or another agent is picked.")
+        XCTAssertTrue(VoiceMindModels.agentNote(engines: [.pi], chosen: .codex,
+                                                problem: .notSignedIn(VoiceMindLaunch.codexKeychainMessage)).contains("keychain"))
+        // Not looked for yet: no reason made up.
+        XCTAssertEqual(VoiceMindModels.agentNote(engines: [.claude], chosen: .gemini),
+                       "Gemini CLI can\u{2019}t think for a call here. A call can\u{2019}t start until that\u{2019}s fixed or another agent is picked.")
+        // Nothing here at all, one chosen: its own reason first.
+        XCTAssertTrue(VoiceMindModels.agentNote(engines: [], chosen: .pi, problem: .notFound).hasPrefix("Pi isn\u{2019}t installed here."))
         // Nothing wrong: the plain line, which mentions no problem.
-        XCTAssertFalse(VoiceMindModels.agentNote(engines: [.claude, .pi], chosen: .pi).contains("so a call follows"))
-        XCTAssertFalse(VoiceMindModels.agentNote(engines: nil, chosen: .pi).contains("so a call follows"))
+        XCTAssertFalse(VoiceMindModels.agentNote(engines: [.claude, .pi], chosen: .pi).contains("can\u{2019}t start"))
+        XCTAssertFalse(VoiceMindModels.agentNote(engines: nil, chosen: .pi).contains("can\u{2019}t start"))
         XCTAssertTrue(VoiceMindModels.agentNote(engines: [], chosen: nil).contains("Install"))
         for text in [note, VoiceMindModels.agentNote(engines: [.claude], chosen: nil), VoiceMindModels.agentNote(engines: [], chosen: nil)] {
             XCTAssertFalse(text.contains("\u{2014}"))
@@ -526,7 +634,7 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertEqual(VoiceMindLaunch.codexSignIn(routing: needsLogin, hasLoginFile: false, environment: [:]),
                        VoiceMindLaunch.codexSignedOutMessage)
         for message in [VoiceMindLaunch.codexKeychainMessage, VoiceMindLaunch.codexSignedOutMessage,
-                        VoiceMindEngine.noneMessage(cant: .codex, because: VoiceMindLaunch.codexKeychainMessage)] {
+                        VoiceMindEngine.noneMessage(cant: .codex, .notSignedIn(VoiceMindLaunch.codexKeychainMessage))] {
             XCTAssertFalse(message.contains("\u{2014}") || message.contains("\u{2013}"), message)
         }
     }
@@ -905,9 +1013,9 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertFalse(VoiceMindLaunch.openCodeSignedIn(authList: "[]\n"))
         XCTAssertFalse(VoiceMindLaunch.openCodeSignedIn(authList: "No authenticated integrations\n"))
         XCTAssertFalse(VoiceMindLaunch.openCodeSignedIn(authList: ""))
-        let message = VoiceMindEngine.noneMessage(cant: .opencode, because: VoiceMindLaunch.openCodeSignedOutMessage)
-        XCTAssertEqual(message, "OpenCode isn\u{2019}t signed in. A call needs Claude Code, Pi, Codex or Gemini CLI then. Install one, then call again.")
-        for text in [message, VoiceMindEngine.noneMessage, VoiceMindEngine.opencode.unavailableReason,
+        let message = VoiceMindEngine.noneMessage(cant: .opencode, .notSignedIn(VoiceMindLaunch.openCodeSignedOutMessage))
+        XCTAssertEqual(message, "OpenCode isn\u{2019}t signed in. Sign in to OpenCode, or install Claude Code, Pi, Codex or Gemini CLI, then call again.")
+        for text in [message, VoiceMindEngine.noneMessage,
                      VoiceMindModels.agentNote(engines: [.claude], chosen: .opencode)] {
             XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)
         }
@@ -1016,9 +1124,9 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertTrue(VoiceMindLaunch.geminiSignedIn(authType: "vertex-ai", environment: ["GOOGLE_CLOUD_PROJECT": "p", "GOOGLE_CLOUD_LOCATION": "l"], hasCredentials: false))
         XCTAssertFalse(VoiceMindLaunch.geminiSignedIn(authType: "vertex-ai", environment: ["GOOGLE_CLOUD_PROJECT": "p"], hasCredentials: false))
         XCTAssertFalse(VoiceMindLaunch.geminiSignedIn(authType: nil, environment: ["GEMINI_API_KEY": "k"], hasCredentials: true))
-        let message = VoiceMindEngine.noneMessage(cant: .gemini, because: VoiceMindLaunch.geminiSignedOutMessage)
-        XCTAssertEqual(message, "Gemini CLI isn\u{2019}t signed in. A call needs Claude Code, Pi, Codex or OpenCode then. Install one, then call again.")
-        for text in [message, VoiceMindEngine.gemini.unavailableReason, VoiceMindModels.agentNote(engines: [.claude], chosen: .gemini),
+        let message = VoiceMindEngine.noneMessage(cant: .gemini, .notSignedIn(VoiceMindLaunch.geminiSignedOutMessage))
+        XCTAssertEqual(message, "Gemini CLI isn\u{2019}t signed in. Sign in to Gemini CLI, or install Claude Code, Pi, Codex or OpenCode, then call again.")
+        for text in [message, VoiceMindModels.agentNote(engines: [.claude], chosen: .gemini),
                      VoiceMindModels.agentNote(engines: [], chosen: nil)] {
             XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)
         }

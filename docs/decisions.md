@@ -6111,3 +6111,14 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   panes treat it as the session's own folder (commit and branch switching
   work, unlike a worktree picked from the chip, which stays a glance), and
   the terminal doesn't move. `macos/docs/architecture/git-panel.md`.
+- **2026-12-15. An agent chosen for the voice call that can't run starts
+  no call; it no longer falls back.** On the work laptop, with Pi picked in
+  Settings, Voice, Pi's version check failed and the call quietly thought
+  with Claude Code, which answered "not logged in". Nobody was told, and
+  the conversation went to a provider the user hadn't picked, which at
+  work is the part that matters. Now the call doesn't start and says why
+  and what to do (installed, too old, no version, not signed in, each in
+  its own words), and Settings' Agent row says the same. "Same as the
+  session" keeps falling back, and its ready line says which agent it
+  thinks with and why. `macos/docs/voice-call.md`, "No fallback from a
+  chosen agent".

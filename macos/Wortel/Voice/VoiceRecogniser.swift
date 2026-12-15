@@ -384,7 +384,7 @@ final class AppleRecogniser: VoiceRecogniser {
             try await request.downloadAndInstall()
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
-            throw VoiceCallError("Speech recognition has no audio format for \(supported.identifier).")
+            throw VoiceCallError("Speech recognition has no audio format for \(supported.identifier). Pick another language in Settings, Voice, then call again.")
         }
         let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
         let context = AnalysisContext()

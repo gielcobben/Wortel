@@ -56,7 +56,10 @@ for simplicity and consistency; it was one Model menu grouped by agent). Agent:
 Gemini CLI, only those that can run here (Pi older than 1.9, a Codex signed in
 through the keychain and a Gemini CLI with no key or sign-in file are not
 offered). A choice that can't run any more stays shown, with
-a line saying why, and a call falls back as "Same as the session" does. Model:
+a line saying why (not installed, the version found and the one needed,
+no version, not signed in), and no call starts until it can run or
+another is picked: until 2026-12-15 a call fell back as "Same as the
+session" does, and at work sent its words to another provider. Model:
 the chosen agent's own default first, then its models (Claude Code's
 Haiku, Sonnet and Opus; the others' lists as the agent gives them, Gemini
 CLI's the models it offers a new session); with

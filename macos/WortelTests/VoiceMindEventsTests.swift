@@ -320,7 +320,7 @@ final class VoiceMindEventsTests: XCTestCase {
             // No pieces is no input: `{}`.
             "input 2 0",
             "done ok",
-            "done The reply stopped (error_during_execution).",
+            "done The reply stopped. Say it again.",
         ])
         if case .toolInput(_, let input) = events[2] {
             XCTAssertEqual(input?["message"] as? String, "From the voice call: run the tests")
@@ -437,7 +437,7 @@ final class VoiceMindEventsTests: XCTestCase {
         let call = #"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a","update":{"sessionUpdate":"tool_call","toolCallId":"mcp_wortel_ask_agent__call_9","title":"ask_agent"}}}"#
         XCTAssertEqual(summary(line(call)), ["tool 1 ask_agent nil"])
         XCTAssertTrue(line(call).isEmpty)
-        XCTAssertEqual(summary(line(#"{"jsonrpc":"2.0","id":7,"result":{"stopReason":"max_tokens"}}"#)), ["done The reply was cut off."])
+        XCTAssertEqual(summary(line(#"{"jsonrpc":"2.0","id":7,"result":{"stopReason":"max_tokens"}}"#)), ["done The reply was cut off. Ask again for a shorter answer."])
         // Its end is counted once.
         XCTAssertTrue(line(#"{"jsonrpc":"2.0","id":7,"result":{"stopReason":"end_turn"}}"#).isEmpty)
     }

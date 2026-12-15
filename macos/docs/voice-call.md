@@ -3206,19 +3206,20 @@ with Pi or Codex and no Claude Code couldn't call. Now it thinks with the
 user's own agent, and every engine works the same way
 (`../../docs/decisions.md`, 2026-12-14).
 
-- **Which.** The agent chosen in Settings, Voice, Agent, when it runs
-  here, whatever the session runs. With "Same as the session" (the
-  default), or when the one chosen can't run any more: the session's own
+- **Which.** The agent chosen in Settings, Voice, Agent, whatever the
+  session runs; when it can't run here, no call at all, never another
+  (2026-12-15, "No fallback from a chosen agent", below). With "Same as
+  the session" (the default): the session's own
   agent when it is Claude Code, Pi, Codex, OpenCode or Gemini CLI and runs
   here; otherwise the first of those five that does, in that order (the
   last added is last, so no one's call moved)
-  (`VoiceMindEngine.choose`, tested with a chosen agent and with one that can't run). None: the call doesn't start, and says "A
+  (`VoiceMindEngine.pick`, `choose`, tested with a chosen agent and with one that can't run). None: the call doesn't start, and says "A
   call needs Claude Code, Pi, Codex, OpenCode or Gemini CLI installed.
   Install one, then call again." "Runs here" is the command found and its
   `--version` answering, at least Pi 1.9.0 (built-in MCP; "Pi in general",
   below), Codex 0.174.0, OpenCode 2.4.3 (the V2 server; the 1.x line has
   none) and Gemini CLI 0.73.0 (`--acp` with HTTP MCP servers)
-  (`VoiceMinds.runnable`; a version good enough is kept by the file, its
+  (`VoiceMinds.lookUp`; a version good enough is kept by the file, its
   links followed, and its date, one too old is asked again). The command
   of the session's own agent is the file its process runs
   (`VoiceCall.agentExecutable`, `VoiceMindEngine.agentCommand`: the
@@ -3236,14 +3237,16 @@ user's own agent, and every engine works the same way
   Pi's wrapper is Pi's setup, and Gemini's settings and key are read from
   its files and the shell's environment either way. Codex
   whose login can't be used, and OpenCode and Gemini CLI not signed in (below), are
-  passed over, and when nothing else runs the card says why.
+  passed over, and when nothing else runs the card says why and what to
+  do.
 - **Which model.** The agent's own default: no `--model` is passed, for
   Claude Code too, which was held to Sonnet 5.5. Settings, Voice has two
   rows (the owner, 2026-12-14: simplicity and consistency). **Agent**:
   "Same as the session" (default), then Claude Code, Pi, Codex, OpenCode and
   Gemini CLI, only those that run here; a stored one that doesn't is still shown, with a line
-  saying why ("Pi isn't here, or is older than 1.9, so a call follows the
-  session's agent."), and the call follows "Same as the session". **Model**:
+  saying why and that no call starts until it is fixed or another is
+  picked (2026-12-15; until then it said "Pi isn't here, or is older than
+  1.9, so a call follows the session's agent.", and the call did). **Model**:
   the chosen agent's models, "<Agent>'s default" first: Claude Code's are
   the aliases haiku, sonnet and opus; Pi's are `pi --list-models` on an
   agent folder, flags and environment as a call's (below), so a model a
@@ -3255,8 +3258,8 @@ user's own agent, and every engine works the same way
   default". A list that can't be read leaves the agent its default
   (`VoiceMindModels.modelMenu`, tested). Stored as one agent and one model
   (`VoiceCallMindAgent`, `VoiceCallMindModel`, `VoiceMindStore`); the model
-  is cleared when the agent changes, and a call that fell back from the
-  chosen agent uses the engine's default. An explicit model chosen before
+  is cleared when the agent changes; a call on "Same as the session" uses
+  the engine's default. An explicit model chosen before
   agents were (`VoiceCallModel`, Claude's) became Claude Code with that
   model on first read; the per-agent keys of the day's first step
   (`VoiceCallModel.pi`, `.codex`) were dropped, nothing else moved.
@@ -3677,6 +3680,57 @@ shell's environment is kept five seconds (`recentShellEnvironment`, never
 a failed answer), so the check and the start right after it ask the shell
 once. Found and fixed on that Mac by an agent there; compiled and tested
 here.
+
+### No fallback from a chosen agent (2026-12-15)
+
+Beta 5 on the work laptop again: Pi was chosen in Settings, Voice, its
+version check failed (above), and the call thought with Claude Code
+instead, which answered "not logged in". Nothing said so. At work that is
+worse than a failed call: the conversation went to another provider than
+the one picked. The owner's decision, the same day:
+
+- **A chosen agent that can't run starts no call.** The card says what
+  stands in the way and what to do, ending "or pick another agent in
+  Settings, Voice.", the way any call that can't start ends
+  (`VoiceCall.fail`: the card, and VoiceOver). Nothing else is looked for
+  (`VoiceMinds.choose` takes the chosen one alone, `VoiceMindEngine.pick`).
+- **"Same as the session" still falls back**, and says so once a call:
+  when the session's agent is one of the five and couldn't be used, the
+  ready line's label is "Thinking with Claude Code" for 6 s in place of
+  "Voice: …", its tooltip ending "thinking with Claude Code's default
+  model, because Pi here didn't say its version." (beside a downloaded
+  recogniser not ready yet, that line's tooltip carries the sentence). A
+  plain shell or another agent says nothing new.
+- **The reason is specific** (`VoiceMindProblem`): not installed, too old
+  (the version found and the one needed), no version (the command failed
+  or printed none), not signed in (Codex's, OpenCode's and Gemini CLI's
+  sentences as before). Met as the command is looked for
+  (`VoiceMinds.lookUp`, `versionProblem`, the first problem in the search's
+  order that is more than "not found"), and kept per engine for the app's
+  run (`VoiceMinds.problems`), so Settings' Agent row says the same:
+  "Pi here is version 1.8, and a call needs 1.9 or later. A call can't
+  start until that's fixed or another agent is picked." Never a path or a
+  file name: a path holds the user's name.
+- **Every error says what, then what to do.** The chosen agent's: "Pi, the
+  agent picked in Settings, isn't installed here. Install it, or pick
+  another agent in Settings, Voice."; "Pi here is version 1.8, and a call
+  needs 1.9 or later. Update Pi, or …"; "Pi didn't say its version when
+  Wortel asked, so a call can't use it. Check that pi --version works in a
+  new terminal, or …"; "Codex isn't signed in. Sign in to Codex, or …".
+  Nothing running at all, with one that is there but unusable: its words,
+  then "or install Claude Code, Codex, OpenCode or Gemini CLI, then call
+  again." An engine that was found but didn't start gets its adapter's
+  words, then "Call again. If it happens again, check that codex works in
+  a new terminal." (`VoiceMindEngine.startFailure`); an error that isn't
+  the adapter's own (a launch's, which can name a folder) is logged
+  privately and shown as "Codex couldn't be started." The errors a turn
+  can end in got their second half too ("The reply was cut off. Ask again
+  for a shorter answer.", "OpenCode didn't take the message. Say it
+  again."), and the Dutch line for a stopped mind no longer says "claude".
+
+Tested: the choice, the words for each reason, the note
+(`VoiceMindEngineTests`). Not tried in a call: the card's words, the
+ready line, Settings' row; and the work laptop itself.
 
 ### Pi in general (2026-12-14)
 

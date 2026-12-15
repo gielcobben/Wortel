@@ -87,29 +87,43 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         (prefersLoginShell ? [.loginShell] : []) + (isSessionAgent ? [.sessionAgent] : []) + [.places]
     }
 
-    /// The engine a call thinks with. The one chosen in Settings (`chosen`)
-    /// when it can run here, whatever the session runs. Otherwise, with
-    /// none chosen or the chosen one gone (Pi older than 1.9, Codex signed
-    /// in through the keychain), the rule of "Same as the session": the
-    /// agent of a session running `agent` when it can be a mind here, else
-    /// the first in `order` that can. Nil when none can: the call doesn't
-    /// start (`noneMessage`).
-    static func choose(agent: String?, chosen: VoiceMindEngine? = nil, canRun: (VoiceMindEngine) -> Bool) -> VoiceMindEngine? {
-        if let chosen, canRun(chosen) { return chosen }
+    /// The rule of "Same as the session": the agent of a session running
+    /// `agent` when it can be a mind here, else the first in `order` that
+    /// can. Nil when none can: the call doesn't start (`noneMessage`). An
+    /// agent chosen in Settings never comes here (`pick`).
+    static func choose(agent: String?, canRun: (VoiceMindEngine) -> Bool) -> VoiceMindEngine? {
         if let agent, let own = VoiceMindEngine(rawValue: agent), canRun(own) { return own }
         return order.first(where: canRun)
     }
 
-    /// Why an engine may not be one a call can think with here, in a
-    /// sentence's first half ("Pi isn't here, or is older than 1.9").
-    var unavailableReason: String {
-        switch self {
-        case .claude: "Claude Code isn\u{2019}t installed here"
-        case .pi: "Pi isn\u{2019}t here, or is older than 1.9"
-        case .codex: "Codex isn\u{2019}t here, is older than 0.174, or keeps its sign-in in the keychain"
-        case .opencode: "OpenCode isn\u{2019}t here, is older than 2.4.3, or isn\u{2019}t signed in"
-        case .gemini: "Gemini CLI isn\u{2019}t here, is older than 0.73, or isn\u{2019}t signed in"
+    /// The engine a call thinks with, or the words that say why it can't
+    /// start. The one chosen in Settings (`chosen`) when it can run here,
+    /// whatever the session runs; when it can't, no other: the call
+    /// doesn't start, and says why and what to do (`VoiceMindProblem`).
+    /// Until 2026-12-15 a chosen agent that couldn't run fell back to the
+    /// session's rule, saying nothing, and a call at work sent its words to
+    /// another provider than the one picked. With none chosen, the rule of
+    /// "Same as the session" (`choose`), and when the session's agent is
+    /// one of the five and couldn't be used, why (`because`), for the
+    /// call's ready line. `problems`: why each engine looked for couldn't
+    /// be used.
+    static func pick(agent: String?, chosen: VoiceMindEngine?, canRun: (VoiceMindEngine) -> Bool,
+                     problems: [VoiceMindEngine: VoiceMindProblem]) -> VoiceMindPick {
+        if let chosen {
+            guard canRun(chosen) else {
+                return .refuse((problems[chosen] ?? .notFound).chosenMessage(chosen))
+            }
+            return .think(chosen, because: nil)
         }
+        let own = agent.flatMap(VoiceMindEngine.init(rawValue:))
+        guard let engine = choose(agent: agent, canRun: canRun) else {
+            // The problem worth telling: the session's agent's, else the
+            // first in `order` that is more than "not installed".
+            let told = ([own].compactMap { $0 } + order).first { problems[$0].map { $0 != .notFound } ?? false }
+            return .refuse(told.flatMap { engine in problems[engine].map { noneMessage(cant: engine, $0) } } ?? noneMessage)
+        }
+        guard let own, own != engine, let problem = problems[own] else { return .think(engine, because: nil) }
+        return .think(engine, because: problem.clause(own))
     }
 
     /// The engines' names as a sentence lists them, in `order`: "Claude Code,
@@ -125,10 +139,22 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     }
 
     /// What the card says when none can run and one that is here couldn't
-    /// sign in (Codex, `VoiceMindLaunch.codexSignIn`; OpenCode,
-    /// `openCodeSignedOutMessage`, Gemini CLI's): why first, then the others.
-    static func noneMessage(cant engine: VoiceMindEngine, because reason: String) -> String {
-        "\(reason) A call needs \(nameList(excluding: engine, last: "or")) then. Install one, then call again."
+    /// be used (`problem`: too old, no version, not signed in): what
+    /// happened, how to fix it, or which others to install.
+    static func noneMessage(cant engine: VoiceMindEngine, _ problem: VoiceMindProblem) -> String {
+        "\(problem.fact(engine)) \(problem.fix(engine)), or install \(nameList(excluding: engine, last: "or")), then call again."
+    }
+
+    /// What the card says when this engine was found but didn't start
+    /// (`VoiceBrain.start`): `what` went wrong, as its adapter says it,
+    /// then what to do. A sign-in found missing only then
+    /// (`OpenCodeMind.start`) gets the sign-in's words.
+    func startFailure(_ what: String) -> String {
+        let signIns = [VoiceMindLaunch.codexSignedOutMessage, VoiceMindLaunch.codexKeychainMessage,
+                       VoiceMindLaunch.openCodeSignedOutMessage, VoiceMindLaunch.geminiSignedOutMessage]
+        if signIns.contains(what) { return VoiceMindProblem.notSignedIn(what).chosenMessage(self) }
+        let ended = (what.last.map { ".?!".contains($0) } ?? true) ? what : what + "."
+        return "\(ended) Call again. If it happens again, check that \(command) works in a new terminal."
     }
 
     /// The package a script-run agent's file lives in, once its links are
@@ -236,6 +262,95 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         }
         return true
     }
+}
+
+/// Why an engine can't think for a call here, found as it was looked for
+/// (`VoiceMinds.lookUp`) and kept for the app's run (`VoiceMinds.problems`),
+/// so the call and Settings can each say it. Until 2026-12-15 there was one
+/// line per engine for all of these ("Pi isn't here, or is older than
+/// 1.9"), and on a work laptop nobody could tell which it was. Never a
+/// path, a user name or a file name: a path holds the user's name.
+enum VoiceMindProblem: Error, Equatable, Sendable {
+    /// The command wasn't found anywhere a call may take it from.
+    case notFound
+    /// Its `--version` said `version`, older than `minimum`.
+    case tooOld(version: [Int], minimum: [Int])
+    /// Its `--version` failed, or said no version.
+    case versionUnreadable
+    /// Found and new enough, but it can't sign in for a call: the sign-in's
+    /// own sentence (`VoiceMindLaunch.codexSignedOutMessage` and the rest).
+    case notSignedIn(String)
+
+    /// Of two problems met in turn looking for one engine, the one to tell:
+    /// the first, unless it was only "not found" there.
+    func then(_ later: VoiceMindProblem) -> VoiceMindProblem {
+        self == .notFound ? later : self
+    }
+
+    /// A version as it is said: "1.9", "0.174", "2.4.3", "1.8.1". Zeros
+    /// at the end are left off, down to two parts.
+    static func spoken(_ version: [Int]) -> String {
+        var parts = version
+        while parts.count > 2, parts.last == 0 { parts.removeLast() }
+        return parts.map(String.init).joined(separator: ".")
+    }
+
+    /// What happened, in a sentence.
+    func fact(_ engine: VoiceMindEngine) -> String {
+        switch self {
+        case .notFound:
+            "\(engine.name) isn\u{2019}t installed here."
+        case .tooOld(let version, let minimum):
+            "\(engine.name) here is version \(Self.spoken(version)), and a call needs \(Self.spoken(minimum)) or later."
+        case .versionUnreadable:
+            "\(engine.name) didn\u{2019}t say its version when Wortel asked, so a call can\u{2019}t use it."
+        case .notSignedIn(let sentence):
+            sentence
+        }
+    }
+
+    /// What to do about it, without its full stop: "Update Pi".
+    func fix(_ engine: VoiceMindEngine) -> String {
+        switch self {
+        case .notFound: "Install \(engine.name)"
+        case .tooOld: "Update \(engine.name)"
+        case .versionUnreadable: "Check that \(engine.command) --version works in a new terminal"
+        case .notSignedIn(let sentence) where sentence == VoiceMindLaunch.codexKeychainMessage:
+            "Set Codex to keep its sign-in in a file and sign in again"
+        case .notSignedIn: "Sign in to \(engine.name)"
+        }
+    }
+
+    /// Why, after "because", as the ready line says it when a call thinks
+    /// with another agent than the session's (`VoiceMindEngine.pick`).
+    func clause(_ engine: VoiceMindEngine) -> String {
+        switch self {
+        case .versionUnreadable: return "\(engine.name) here didn\u{2019}t say its version"
+        default:
+            let fact = fact(engine)
+            return fact.hasSuffix(".") ? String(fact.dropLast()) : fact
+        }
+    }
+
+    /// What the card says when `engine`, the agent chosen in Settings,
+    /// can't be used: what happened, how to fix it, and where to pick
+    /// another.
+    func chosenMessage(_ engine: VoiceMindEngine) -> String {
+        let elsewhere = "or pick another agent in Settings, Voice."
+        if self == .notFound {
+            return "\(engine.name), the agent picked in Settings, isn\u{2019}t installed here. Install it, \(elsewhere)"
+        }
+        return "\(fact(engine)) \(fix(engine)), \(elsewhere)"
+    }
+}
+
+/// What a call thinks with (`VoiceMindEngine.pick`), or why it can't start.
+enum VoiceMindPick: Equatable {
+    /// This engine. `because`: why it isn't the session's own agent, when
+    /// that is one of the five and couldn't be used; said on the ready line.
+    case think(VoiceMindEngine, because: String?)
+    /// No call: what happened and what to do.
+    case refuse(String)
 }
 
 // MARK: Models
@@ -373,14 +488,16 @@ enum VoiceMindModels {
     }
 
     /// The Agent row's line under its name: what it does, or why the
-    /// stored choice isn't used. `engines` is nil until Settings has looked
-    /// for the agents here.
-    static func agentNote(engines: [VoiceMindEngine]?, chosen: VoiceMindEngine?) -> String {
+    /// stored choice can't be used (`problem`, as last looked for:
+    /// `VoiceMinds.problems`), and that no call starts until it can.
+    /// `engines` is nil until Settings has looked for the agents here.
+    static func agentNote(engines: [VoiceMindEngine]?, chosen: VoiceMindEngine?, problem: VoiceMindProblem? = nil) -> String {
         guard let engines else { return "Which agent thinks for a call." }
-        if engines.isEmpty { return "No agent here can think for a call. Install \(VoiceMindEngine.nameList(last: "or"))." }
         if let chosen, !engines.contains(chosen) {
-            return "\(chosen.unavailableReason), so a call follows the session\u{2019}s agent."
+            let fact = problem?.fact(chosen) ?? "\(chosen.name) can\u{2019}t think for a call here."
+            return "\(fact) A call can\u{2019}t start until that\u{2019}s fixed or another agent is picked."
         }
+        if engines.isEmpty { return "No agent here can think for a call. Install \(VoiceMindEngine.nameList(last: "or"))." }
         return "With Same as the session, a call uses the session\u{2019}s agent, else the first of \(VoiceMindEngine.nameList(last: "and")) here."
     }
 

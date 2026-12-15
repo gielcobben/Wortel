@@ -7,9 +7,10 @@ import SwiftUI
 /// recogniser, the language, the pause before it answers), how it speaks
 /// (the engine, the voice, and whether it speaks up when the agent
 /// finishes), what it thinks with, and On this Mac: the models it has
-/// downloaded, what each takes, and Move to Trash. It thinks with the
-/// session's agent, or the first of Claude Code, Pi, Codex, OpenCode and Gemini CLI
-/// here (`VoiceMinds.choose`), on the user's own login; the one Model row holds
+/// downloaded, what each takes, and Move to Trash. It thinks with the agent
+/// chosen, and no other; else the session's agent, or the first of Claude
+/// Code, Pi, Codex, OpenCode and Gemini CLI here (`VoiceMinds.choose`), on
+/// the user's own login; the one Model row holds
 /// a model for each, the agent's own default unless one is chosen.
 /// Interrupting it has no setting: it is meant to just work.
 ///
@@ -412,7 +413,9 @@ struct VoiceRows: View {
 
     private var agentNote: String {
         _ = modelsChanged
-        return VoiceMindModels.agentNote(engines: mindEngines, chosen: VoiceSettings.mindAgent)
+        let chosen = VoiceSettings.mindAgent
+        return VoiceMindModels.agentNote(engines: mindEngines, chosen: chosen,
+                                         problem: chosen.flatMap { VoiceMinds.problems[$0] })
     }
 
     /// "Same as the session", then each agent that can think here

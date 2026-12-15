@@ -58,7 +58,7 @@ final class VoiceToolServer {
             }
             listener.start(queue: .main)
         }
-        guard port != 0 else { throw VoiceCallError("The call's tools couldn't get a port.") }
+        guard port != 0 else { throw VoiceCallError("The call's tools couldn't get a port. Call again.") }
         self.port = port
     }
 

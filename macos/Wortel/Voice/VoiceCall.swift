@@ -121,6 +121,11 @@ final class VoiceCall {
     /// all it was set up with, for the label's tooltip.
     private var readyVoice = ""
     private var readyDetail = ""
+    /// With "Same as the session", when the session's agent couldn't be
+    /// used and the call thinks with another: the label said in place of
+    /// the ready line's ("Thinking with Claude Code"), and the sentence
+    /// that says why (`VoiceBrain.notSessionsAgent`).
+    private var thinkingInstead: (label: String, sentence: String)?
     private let manager: SessionManager
     private let audio = VoiceAudio()
     private let listener = VoiceListener()
@@ -530,7 +535,11 @@ final class VoiceCall {
         let voiceDetail = chosenVoice == nil ? "\(readyVoice) (\(Self.qualityName(speaker.voice)))"
             : "\(readyVoice) once it has loaded, \(speaker.voice?.name ?? "Apple's voice") until then"
         let until = modelLoading.map { " until \($0.name) has loaded" } ?? modelNotReady.map { " until \($0.name) is downloaded" } ?? ""
-        readyDetail = "Hearing \(VoiceRecognition.name(used.identifier)) with \(recogniserKind.inSentence)\(until), speaking with \(voiceDetail), thinking with \(mind)."
+        let because = brain.notSessionsAgent.map { ", because \($0)" } ?? ""
+        readyDetail = "Hearing \(VoiceRecognition.name(used.identifier)) with \(recogniserKind.inSentence)\(until), speaking with \(voiceDetail), thinking with \(mind)\(because)."
+        thinkingInstead = brain.notSessionsAgent.flatMap { why in
+            brain.engine.map { ("Thinking with \($0.name)", "Thinking with \($0.name), because \(why).") }
+        }
         prepared = true
         // Ringing: the rest waits for Answer (`answer`).
         guard state != .ended, state != .ringing else { return }
@@ -618,7 +627,13 @@ final class VoiceCall {
         try await audio.start()
         guard state != .ended else { return audio.stop() }
         if let notReady = modelNotReady {
-            panel.status("\(notReady.name) isn\u{2019}t ready yet", detail: "Hearing with \(recogniserKind.inSentence) until it is downloaded, in Settings, Voice.", for: 4)
+            let instead = thinkingInstead.map { " \($0.sentence)" } ?? ""
+            panel.status("\(notReady.name) isn\u{2019}t ready yet", detail: "Hearing with \(recogniserKind.inSentence) until it is downloaded, in Settings, Voice.\(instead)", for: 4)
+        } else if let thinkingInstead {
+            // Once a call, in place of the ready line, and a while longer:
+            // which agent it thinks with, the session's agent being one
+            // that couldn't be used. Why, in the tooltip.
+            panel.status(thinkingInstead.label, detail: readyDetail, for: 6)
         } else {
             panel.status("Voice: \(readyVoice)", detail: readyDetail, for: 3)
         }
@@ -869,7 +884,7 @@ final class VoiceCall {
             statusBeforeSwitch = nil
             VoiceAudio.log.notice("audio: the call carries on \(self.state.rawValue, privacy: .public)")
         case .failed:
-            fail("The microphone or speakers changed and the call could not carry on.", by: .deviceFailed)
+            fail("The microphone or speakers changed and the call couldn\u{2019}t carry on. Call again.", by: .deviceFailed)
         }
     }
 

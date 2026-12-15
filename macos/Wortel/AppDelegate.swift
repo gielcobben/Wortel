@@ -383,6 +383,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             session.browserAddresses[id] = url.absoluteString
             self.manager.sessionStateChanged()
         }
+        // Open in Your Browser moves the page: its tab closes as ⌘W closes
+        // it, onto the reopen stack, in whichever session holds it, through
+        // that session's window (a file's open can finish after another
+        // window has come forward).
+        BrowserTabs.shared.onHandedOff = { [weak self] id in
+            guard let self, let session = self.manager.sessions.first(where: {
+                $0.workspace.region(of: .browser(id)) != nil
+            }) else { return }
+            let git = self.controller(for: self.manager.window(of: session))?.gitPanel ?? self.gitPanel
+            git.close(.browser(id), in: session)
+        }
         // What a browser's address field suggests: every server on this Mac,
         // the selected session's first, the others by their session's name.
         BrowserTabs.shared.servers = { [weak self] in

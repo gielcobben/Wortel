@@ -158,6 +158,12 @@ Progress is read by a quarter-second timer that exists only while something
 is downloading, so a hidden tab's download costs a few property writes a
 second and a redraw of whichever button is on screen.
 
+Open in Your Browser, beside it, moves the page rather than copying it:
+once the default browser has the address, the tab closes as ⌘W closes it,
+onto the reopen stack (`BrowserPage.openInBrowser`, `onHandedOff`). A
+failed open keeps the tab, and so does a file shown in the Finder, which
+is not the page.
+
 Measured off screen 2026-11-25 (macOS 27.0): WebKit sets
 `com.apple.quarantine` on the saved file itself, and hands over a file name
 that is already one path component. A stopped download leaves its partial

@@ -6067,3 +6067,13 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the environment the command will run in (the login shell's for Pi),
   and only a command that succeeded gives a version.
   `macos/docs/voice-call.md`, "The wrapper's own environment".
+- **2026-12-15. Open in Your Browser closes the tab it came from.** The
+  page went to the default browser and stayed open beside the terminal
+  too: two copies, the one left behind still running its scripts and
+  holding its dev server's socket. It closes once the browser has it, as
+  ⌘W does, so ⇧⌘T brings it back. Waiting until the browser was in front
+  (Wortel resigning active) was tried and taken out: Wortel resigns
+  before the browser's window has drawn, so the close was seen all the
+  same, and closing at once feels instant. Not when the open fails, and not when a
+  file has no browser to go to and is shown in the Finder.
+  `macos/docs/architecture/workspace-tabs.md`.

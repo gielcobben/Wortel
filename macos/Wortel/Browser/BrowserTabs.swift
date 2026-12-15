@@ -32,6 +32,9 @@ final class BrowserTabs {
     @ObservationIgnored var address: (UUID) -> URL? = { _ in nil }
     /// A browser tab went somewhere: record it on its session.
     @ObservationIgnored var onNavigate: (UUID, URL) -> Void = { _, _ in }
+    /// A browser tab's page went to the default browser: close the tab,
+    /// as ⌘W would, so the page is in one place.
+    @ObservationIgnored var onHandedOff: (UUID) -> Void = { _ in }
     /// What's serving on this Mac, the selected session's first: what an
     /// address field offers.
     @ObservationIgnored var servers: () -> [BrowserServer] = { [] }
@@ -44,6 +47,7 @@ final class BrowserTabs {
         if let page = pages[id] { return page }
         let page = BrowserPage(address: address(id))
         page.onNavigate = { [weak self] url in self?.onNavigate(id, url) }
+        page.onHandedOff = { [weak self] in self?.onHandedOff(id) }
         pages[id] = page
         // So a tab row that read no page for this tab reads it now.
         DispatchQueue.main.async { [weak self] in self?.revision += 1 }
@@ -225,6 +229,8 @@ final class BrowserPage: NSObject {
     @ObservationIgnored private let watch = BrowserPageWatch()
 
     @ObservationIgnored var onNavigate: (URL) -> Void = { _ in }
+    /// The page opened in the default browser: its tab closes.
+    @ObservationIgnored var onHandedOff: () -> Void = {}
     /// The view the web view is in, or should be: the newest place showing
     /// this page. See `WebViewHost`.
     @ObservationIgnored fileprivate weak var host: NSView?
@@ -679,6 +685,11 @@ final class BrowserPage: NSObject {
 
     /// A file goes to the default browser by name, never to its own app,
     /// which for a `.command` is Terminal, running it (`BrowserOpenElsewhere`).
+    ///
+    /// Once the browser has it, the tab closes: the page has moved, and a
+    /// copy left behind keeps running its scripts and holding its dev
+    /// server's socket. Only once it's there: a failed open keeps the tab,
+    /// and so does the Finder, which shows the file rather than the page.
     func openInBrowser() {
         guard let location else { return }
         let workspace = NSWorkspace.shared
@@ -687,9 +698,14 @@ final class BrowserPage: NSObject {
                                            browserID: browser.flatMap { Bundle(url: $0)?.bundleIdentifier },
                                            ownID: Bundle.main.bundleIdentifier) {
         case .open(let url):
-            workspace.open(url)
+            if workspace.open(url) { onHandedOff() }
         case .openWith(let url, let app):
-            workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            Task { [weak self] in
+                guard (try? await workspace.open([url], withApplicationAt: app,
+                                                 configuration: NSWorkspace.OpenConfiguration())) != nil
+                else { return }
+                self?.onHandedOff()
+            }
         case .showInFinder(let url):
             workspace.activateFileViewerSelecting([url])
         case .nothing:

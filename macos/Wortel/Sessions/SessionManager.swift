@@ -4205,9 +4205,19 @@ final class SessionManager {
         }
         let line = sleeper.input.hasSuffix("\n") ? String(sleeper.input.dropLast()) : sleeper.input
         // Being moved: into the new directory first, on a line of its own.
-        if let path = sleeper.moveTo, let cd = SessionMove.cdLine(path) {
+        // Or back into the agent's own folder under `~/Wortel`, if the shell
+        // left it when the agent ended: it goes home when an agent there is
+        // quit (`ChatFolder.environment`), which an agent that answers
+        // SIGTERM with a status of its own would look like, and the resume
+        // was built for that folder (and at home, Claude asks for trust).
+        var into = sleeper.moveTo
+        if into == nil, let folder = sleeper.marker.cwd, let here = session.cwd,
+           !SessionMove.samePath(here, folder), ChatFolder.isAgentFolder(folder) {
+            into = folder
+        }
+        if let path = into, let cd = SessionMove.cdLine(path) {
             guard view.typeCommand(cd) else { return .shellBusy }
-            pendingMoves[session.id]?.typed = true
+            if sleeper.moveTo != nil { pendingMoves[session.id]?.typed = true }
         }
         guard view.typeCommand(line) else { return .shellBusy }
         sleeper.typedAt = now

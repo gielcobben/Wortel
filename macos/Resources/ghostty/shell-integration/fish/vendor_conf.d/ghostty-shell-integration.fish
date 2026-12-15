@@ -622,6 +622,16 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
         set --global __ghostty_wortel_stopped
         echo (command date +%s) session=$WORTEL_SESSION_ID agent=$agent status=$last shellpid=$fish_pid >> $_ghostty_wortel_agent_dir/exits.log 2>/dev/null
         command rm -f $marker 2>/dev/null
+        __ghostty_wortel_leave_agent_folder $last
+    end
+
+    # Wortel: back to where the session started when its agent is quit; see
+    # the zsh copy. The PWD handler below reports the new directory.
+    function __ghostty_wortel_leave_agent_folder
+        test -n "$WORTEL_AGENT_FOLDER"; and test -n "$WORTEL_RETURN_FOLDER"; or return
+        test "$argv[1]" -gt 128 2>/dev/null; and test "$argv[1]" -ne 130; and return
+        test "$PWD" = "$WORTEL_AGENT_FOLDER"; or return
+        builtin cd -- "$WORTEL_RETURN_FOLDER" 2>/dev/null
     end
 
     function __ghostty_mark_output_start --on-event fish_preexec

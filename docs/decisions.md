@@ -3617,6 +3617,27 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   nothing is told the new version is a new install (`npm i -g
   @opencode/cli`): its own `opencode upgrade` stays on 1.x, and
   `npm i -g opencode-ai` still installs 1.19.6.
+- **2026-12-15. Quitting an agent in its folder under `~/Wortel` goes back
+  home.** Someone who starts a session at home and quits the agent with
+  Ctrl+C was left in `~/Wortel/2026-12-15/1`, a place they never chose,
+  while the same quit in `~/Developer` leaves them in `~/Developer`. The
+  folder exists only for Claude's trust question, so the shell now goes
+  back to where the session started (the start folder, when one is set)
+  when an agent ends there, unless the person or `wortel cd` moved it
+  first. Done in the shell integration, at the prompt that
+  already notices an agent ended, so it works for every agent and shell
+  with no `cd` typed into the terminal. Wortel's own endings are told
+  apart by status: in one Mac's exit log on 2026-12-15 (Claude Code
+  2.1.347), Claude quit with 0 (129 times) or 1, Ctrl-C included, and
+  Wortel's sleeps, moves and repaints ended it with 143 (257 times); after any signal but Ctrl-C (a status above 128, 130 aside) the
+  shell stays, since a resume is typed where it stands. Considered and left: one shared `~/Wortel` instead of
+  `<day>/<n>`, so every chat would share a conversations folder. Resume
+  falls back on "the newest conversation in this folder" when no id is
+  known, and a shared folder would make that guess wrong more often, for
+  no gain the person sees once quitting takes them home. Also left:
+  keeping every agent's conversations in one place of Wortel's own, which
+  Wortel can't do: each agent files its conversations itself, Claude by
+  the folder it runs in.
 
 ## Keeper
 

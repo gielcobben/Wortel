@@ -82,6 +82,27 @@ final class ChatFolderTests: XCTestCase {
         XCTAssertFalse(ChatFolder.isProject(wortel + "/2026-11-19/3", home: home, root: wortel))
     }
 
+    // MARK: - Quitting the agent in one
+
+    /// The shell of a session in an agent's folder is told the folder and
+    /// where the session started, so quitting the agent goes back there; a
+    /// shell anywhere else is told nothing.
+    func testTheShellInAnAgentsFolderKnowsWhereToGoBack() {
+        let wortel = home + "/Wortel"
+        let day = wortel + "/2026-12-15/1"
+        XCTAssertEqual(ChatFolder.environment(day, home: home, root: wortel),
+                       ["WORTEL_AGENT_FOLDER": day, "WORTEL_RETURN_FOLDER": home])
+        XCTAssertEqual(ChatFolder.environment(wortel, home: home, root: wortel),
+                       ["WORTEL_AGENT_FOLDER": wortel, "WORTEL_RETURN_FOLDER": home],
+                       "the first one, started in the parent for the trust question")
+        XCTAssertEqual(ChatFolder.environment(day, home: home + "/Developer", root: wortel)["WORTEL_RETURN_FOLDER"],
+                       home + "/Developer", "a start folder is where it started")
+        XCTAssertEqual(ChatFolder.environment(home, home: home, root: wortel), [:])
+        XCTAssertEqual(ChatFolder.environment(home + "/Developer/app", home: home, root: wortel), [:])
+        XCTAssertEqual(ChatFolder.environment(home + "/Wortel-site", home: home, root: wortel), [:])
+        XCTAssertEqual(ChatFolder.environment(nil, home: home, root: wortel), [:])
+    }
+
     // MARK: - A plain terminal beside one
 
     /// A terminal opened from an agent in `~/Wortel/<day>/1` starts at home,

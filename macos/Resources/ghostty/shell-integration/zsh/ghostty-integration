@@ -575,6 +575,34 @@ _ghostty_deferred_init() {
         builtin print -r -- "${EPOCHSECONDS:-$(command date +%s)} session=$WORTEL_SESSION_ID agent=$agent status=${1:-?} shellpid=$$" \
             >> "$_ghostty_wortel_agent_dir/exits.log" 2>/dev/null
         command rm -f "$marker" 2>/dev/null
+        _ghostty_wortel_leave_agent_folder $1
+    }
+
+    # Wortel: back to where the session started when its agent is quit.
+    #
+    # An agent session started at home runs in a folder of its own under
+    # `~/Wortel` (ChatFolder: Claude never keeps its trust answer for home).
+    # That folder is the agent's, not the person's: quitting the agent left
+    # them in `~/Wortel/<day>/<n>`, a place they never chose. So the app
+    # names the folder and where the session stands in for
+    # (`WORTEL_AGENT_FOLDER`, `WORTEL_RETURN_FOLDER`, ChatFolder.environment),
+    # and when an agent ends there, the shell goes back. The variables stay:
+    # a wake that finds the shell gone home `cd`s it back into the folder to
+    # resume (SessionManager), and the agent's next quit goes home again.
+    #
+    # Not when the shell is somewhere else (moved by the person, or by
+    # `wortel cd`), and not when a signal ended the agent (129 and up), Ctrl-C
+    # (130) aside: SIGTERM (143) is the app ending it to sleep, move or
+    # repaint it, SIGHUP (129) a relaunch, and anything else no quit of the
+    # person's. Then a resume is typed into this shell, which must still be
+    # in the agent's folder. Claude itself quits with 0, even on Ctrl-C.
+    _ghostty_wortel_leave_agent_folder() {
+        [[ -n ${WORTEL_AGENT_FOLDER-} && -n ${WORTEL_RETURN_FOLDER-} ]] || return
+        (( ${1:-0} > 128 && ${1:-0} != 130 )) && return
+        # Quoted: unquoted, the right side is a pattern, and a `(` or `[` in
+        # the path would never match.
+        [[ $PWD == "$WORTEL_AGENT_FOLDER" ]] || return
+        builtin cd -- "$WORTEL_RETURN_FOLDER" 2>/dev/null
     }
 
     _ghostty_preexec() {

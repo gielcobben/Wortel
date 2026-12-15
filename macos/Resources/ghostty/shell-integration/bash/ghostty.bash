@@ -299,21 +299,8 @@ function __ghostty_precmd() {
     builtin printf "\e]7;kitty-shell-cwd://localhost%s\a" "${PWD//[[:cntrl:]]/}"
   fi
 
-  # Title (working directory), as `\w` would show it. Wortel prints it here
-  # rather than putting `\[\e]2;\w\a\]` in PS1, upstream's way: bash copies
-  # a raw ESC or BEL in a directory name straight through `\w` (measured on
-  # 3.2), so a directory could inject a sequence of its own, the hole closed
-  # for OSC 7 above. Printed at every prompt, as the PS1 version was.
-  if [[ "${GHOSTTY_SHELL_FEATURES-}" == *"title"* ]]; then
-    builtin local title="$PWD"
-    if [[ -n "${HOME-}" ]]; then
-      case "$title" in
-        "$HOME")   title="~" ;;
-        "$HOME"/*) title="~${title:${#HOME}}" ;;
-      esac
-    fi
-    builtin printf "\e]2;%s\a" "${title//[[:cntrl:]]/}"
-  fi
+  # Title (working directory); see __ghostty_wortel_title.
+  __ghostty_wortel_title
 
   # Wortel: clear this session's agent marker at every prompt. See
   # __ghostty_wortel_clear_agent.
@@ -391,6 +378,39 @@ function __ghostty_wortel_clear_agent() {
     "$REPLY" "$WORTEL_SESSION_ID" "$agent" "${1-?}" "$$" \
     >> "$_ghostty_wortel_agent_dir/exits.log" 2>/dev/null
   command rm -f "$marker" 2>/dev/null
+  __ghostty_wortel_leave_agent_folder "${1-}"
+  return 0
+}
+
+# Wortel: the title (working directory), as `\w` would show it. Wortel prints
+# it here rather than putting `\[\e]2;\w\a\]` in PS1, upstream's way: bash
+# copies a raw ESC or BEL in a directory name straight through `\w` (measured
+# on 3.2), so a directory could inject a sequence of its own, the hole closed
+# for OSC 7 above. Printed at every prompt, as the PS1 version was, and again
+# when the shell leaves an agent's folder.
+function __ghostty_wortel_title() {
+  [[ "${GHOSTTY_SHELL_FEATURES-}" == *"title"* ]] || return 0
+  builtin local title="$PWD"
+  if [[ -n "${HOME-}" ]]; then
+    case "$title" in
+      "$HOME")   title="~" ;;
+      "$HOME"/*) title="~${title:${#HOME}}" ;;
+    esac
+  fi
+  builtin printf "\e]2;%s\a" "${title//[[:cntrl:]]/}"
+}
+
+# Wortel: back to where the session started when its agent is quit; see the
+# zsh copy. bash has no hook for a changed directory and the prompt's OSC 7
+# and title have already been written, so the new ones are written here.
+function __ghostty_wortel_leave_agent_folder() {
+  [[ -n "${WORTEL_AGENT_FOLDER-}" && -n "${WORTEL_RETURN_FOLDER-}" ]] || return 0
+  [[ "$1" =~ ^[0-9]+$ ]] && (( $1 > 128 && $1 != 130 )) && return 0
+  [[ "$PWD" == "$WORTEL_AGENT_FOLDER" ]] || return 0
+  builtin cd -- "$WORTEL_RETURN_FOLDER" 2>/dev/null || return 0
+  _ghostty_last_reported_cwd="$PWD"
+  builtin printf "\e]7;kitty-shell-cwd://localhost%s\a" "${PWD//[[:cntrl:]]/}"
+  __ghostty_wortel_title
   return 0
 }
 

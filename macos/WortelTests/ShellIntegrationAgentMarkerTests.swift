@@ -212,6 +212,79 @@ final class ShellIntegrationAgentMarkerTests: XCTestCase {
         XCTAssertEqual(log.count, 2, "\(shell): one exit per agent, none for the stop: \(log)")
     }
 
+    // MARK: - Leaving the agent's folder
+
+    /// An agent session started at home runs in a folder of its own under
+    /// `~/Wortel`, and quitting the agent left the person standing there. The
+    /// shell goes back to where the session started: only from that folder, and not after a signal other than Ctrl-C (the SIGTERM the app
+    /// ends an agent with to sleep, move or repaint it, a relaunch's SIGHUP,
+    /// a kill), since then a resume is typed into this shell where it stands.
+    func testZshLeavesTheAgentsFolderWhenTheAgentIsQuit() throws {
+        try assertLeave("zsh", write: "_ghostty_preexec claude claude claude >/dev/null",
+                        clear: "_ghostty_wortel_clear_agent")
+    }
+
+    func testBashLeavesTheAgentsFolderWhenTheAgentIsQuit() throws {
+        try assertLeave("bash", write: "__ghostty_preexec claude >/dev/null",
+                        clear: "__ghostty_wortel_clear_agent")
+    }
+
+    private func assertLeave(_ shell: String, write: String, clear: String) throws {
+        // fish is not exercised here: it has no lifecycle harness yet, and
+        // none of the Macs this runs on has it installed.
+        // Not sent to /dev/null: bash writes the new directory's report there.
+        let end: (Int) -> String = { "\(clear) \($0)" }
+        let setVars = "export WORTEL_AGENT_FOLDER=\"$HOME/agent\" WORTEL_RETURN_FOLDER=\"$HOME\""
+        let run = try runShell(shell, """
+            mkdir "$HOME/agent" "$HOME/other"
+            \(setVars)
+            cd "$HOME/agent"
+            \(write)
+            \(end(143))
+            echo "sleep: $PWD" >> "$WT_OUT"
+            \(write)
+            \(end(129))
+            echo "hang-up: $PWD" >> "$WT_OUT"
+            \(write)
+            \(end(137))
+            echo "killed: $PWD" >> "$WT_OUT"
+            cd "$HOME/other"
+            \(write)
+            \(end(0))
+            echo "moved: $PWD" >> "$WT_OUT"
+            cd "$HOME/agent"
+            \(write)
+            \(end(130))
+            echo "quit: $PWD" >> "$WT_OUT"
+            cd "$HOME/agent"
+            \(write)
+            \(end(0))
+            echo "again: $PWD" >> "$WT_OUT"
+            mkdir "$HOME/a(b)[c]" && export WORTEL_AGENT_FOLDER="$HOME/a(b)[c]"
+            cd "$WORTEL_AGENT_FOLDER"
+            \(write)
+            \(end(0))
+            echo "brackets: $PWD" >> "$WT_OUT"
+            """)
+        let home = run.home.path
+        XCTAssertEqual(run.out.split(separator: "\n").map(String.init), [
+            "sleep: \(home)/agent",
+            "hang-up: \(home)/agent",
+            "killed: \(home)/agent",
+            "moved: \(home)/other",
+            "quit: \(home)",
+            "again: \(home)",
+            "brackets: \(home)",
+        ], shell)
+        // The app is told where the shell went, and the title follows. zsh's
+        // `cd` reports itself; bash has no hook for it, and nothing else here
+        // reports a directory or a title.
+        if shell == "bash" {
+            XCTAssertTrue(run.terminal.contains("\u{1B}]7;kitty-shell-cwd://localhost\(home)\u{07}"), shell)
+            XCTAssertTrue(run.terminal.contains("\u{1B}]2;~\u{07}"), shell)
+        }
+    }
+
     /// The hooks run inside the user's own shell, options and all. Under `set
     /// -u` an unguarded expansion ends the hook halfway: no prompt mark, no
     /// marker cleared, and on bash 4.4+ no preexec at all.

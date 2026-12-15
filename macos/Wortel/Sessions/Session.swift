@@ -490,12 +490,16 @@ final class Session: Identifiable {
     @discardableResult
     func ensureSurfaceView(runtime: GhosttyRuntime) -> SurfaceView {
         if let surfaceView { return surfaceView }
+        let folder = SavedAgent.shellFolder(cwd: cwd, owed: pendingResumeInput == nil ? nil : owedResume,
+                                            asleep: sleep.agent)
+        // In an agent's folder under `~/Wortel`, the shell is told where the
+        // session stands in for, so quitting the agent goes back there
+        // (`ChatFolder.environment`).
+        let environment = shellEnvironment.merging(ChatFolder.environment(folder, home: StartFolder.home)) { $1 }
         let view = SurfaceView(runtime: runtime,
-                               workingDirectory: SavedAgent.shellFolder(
-                                   cwd: cwd, owed: pendingResumeInput == nil ? nil : owedResume,
-                                   asleep: sleep.agent),
+                               workingDirectory: folder,
                                sessionID: id, initialInput: pendingResumeInput ?? startupInput,
-                               environment: shellEnvironment, isSessionTerminal: true,
+                               environment: environment, isSessionTerminal: true,
                                // A session made with a line to run opens on an
                                // empty page until that line's program is up
                                // (`StartCover`). Not a resume: it comes back

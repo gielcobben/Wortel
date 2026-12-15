@@ -271,8 +271,19 @@ plain terminal.
   folder. Such a folder only stands in for home, so a plain terminal opened
   from a session in it (a terminal tab, or ⌃⌘N with it selected) starts at
   home, not in `<day>/<n>` (`ChatFolder.terminalDirectory`); a `wortel split
-  -- <command>` still runs in the agent's folder. In a project nothing
-  changes.
+  -- <command>` still runs in the agent's folder. For the same reason,
+  quitting the agent takes the session's own shell back home (the start
+  folder, when one is set): the shell is told the agent's folder and
+  where to go back to (`ChatFolder.environment`, `WORTEL_AGENT_FOLDER` and
+  `WORTEL_RETURN_FOLDER`), and the shell integration goes back whenever
+  an agent ends there by its own hand. Not when
+  the shell was moved elsewhere, and not when a signal other than Ctrl-C
+  ended the agent (status above 128, 130 aside): SIGTERM is how sleep,
+  `wortel cd` and a repaint end it, SIGHUP a relaunch, and after any of
+  them a resume is typed into the shell where it stands. Should a shell
+  have gone home anyway (an agent that answers SIGTERM with a status of
+  its own), the resume `cd`s back into the agent's folder first. In a
+  project nothing changes.
 - **New Terminal** (⌃⌘N) is hidden unless the field holds a command, in the
   Session menu (shown and hidden from `AppSettings.onNewSessionCommandChange`,
   as Restart to Update is by the updater), the sidebar's New row's menu

@@ -53,6 +53,27 @@ enum ChatFolder {
         return home
     }
 
+    /// What the shell of a session started in an agent's folder here is
+    /// told, so quitting the agent takes the person back to where they
+    /// started: the folder is the agent's, there for Claude's trust question,
+    /// and the person never chose to stand in `~/Wortel/<day>/<n>`. The shell
+    /// integration goes back whenever an agent ends in that folder by its
+    /// own hand (`_ghostty_wortel_leave_agent_folder`): not after a
+    /// signal other than Ctrl-C (the SIGTERM that sleep, `wortel cd` and a
+    /// repaint end it with, a relaunch's SIGHUP, a kill), since then a resume
+    /// is typed into that shell where it stands. Nothing for any other
+    /// folder, as with `terminalDirectory`.
+    static func environment(_ directory: String?, home: String = NSHomeDirectory(),
+                            root: String = root) -> [String: String] {
+        guard let directory, isAgentFolder(directory, root: root) else { return [:] }
+        return ["WORTEL_AGENT_FOLDER": directory, "WORTEL_RETURN_FOLDER": home]
+    }
+
+    /// Whether `directory` is the parent or a folder in it, made by Wortel.
+    static func isAgentFolder(_ directory: String, root: String = root) -> Bool {
+        FolderRoot.root(standard(root), contains: standard(directory)) && isOurs(root)
+    }
+
     /// Whether a session started in `directory` from somewhere else (`wortel
     /// new --cwd`) is in a project, and so gets that project's folder in the
     /// sidebar, made if there's none, as ⌘O would. Not the home folder or

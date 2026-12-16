@@ -1135,6 +1135,8 @@ final class VoiceCallCard {
         }
         model.state = state
         model.muted = muted
+        // Muted, paused or over, nothing is heard for a turn: held words go.
+        if muted || state == .paused || state == .ended { model.dropHeld() }
         if state != .paused { model.newsWaiting = false }
         // An ended call has no history to read; paused, it has. Nor does
         // it hear.
@@ -1145,6 +1147,9 @@ final class VoiceCallCard {
         place()
     }
     func heard(_ words: String) { model.youSaid(words, final: false) }
+    /// Words heard over the voice, not yet decided (`VoiceCallModel.heldWords`).
+    func heardHeld(_ words: String) { model.youHeld(words) }
+    func heldDropped() { model.dropHeld() }
     func you(_ turn: String) { model.youSaid(turn, final: true) }
     /// Talked to while paused: a soft pulse, and how to resume.
     func hintPaused() {
@@ -1699,6 +1704,41 @@ final class VoiceCallModel {
     var leftLine: Int?
     /// The turn being shown, if it has not left.
     var shownLines: [Line] { lines.suffix(1).filter { $0.id != leftLine } }
+    /// What the words area draws: the turn shown, and under it the user's
+    /// words that came over it. Words held (`heldWords`) go under the voice's
+    /// reply, or alone when nothing is shown, never in the reply's place:
+    /// a "yeah" that took the reply's place had it come in again when the
+    /// voice carried on (2026-12-12). Once decided they stay where they
+    /// are, now the user's turn, under the reply they came over
+    /// (`underReply`), until another turn comes or theirs leaves.
+    var shownTurn: (line: Line, under: Line?)? {
+        let live = shownLines.first
+        if let heldWords {
+            guard let live else { return (heldWords, nil) }
+            return live.who == .claude ? (live, heldWords) : (live, nil)
+        }
+        if let live, live.who == .you, let pair = underReply, pair.you == live.id,
+           lines.count >= 2, lines[lines.count - 2].id == pair.reply {
+            return (lines[lines.count - 2], live)
+        }
+        return live.map { ($0, nil) }
+    }
+    /// The user's words heard over the voice while the call hasn't decided
+    /// whether they are the user's turn (echo, a backchannel, a guess that
+    /// waits for its final): shown at once, greyer than a turn, so the
+    /// person sees they were heard (the owner, 2026-12-16: snappy, and the
+    /// speaker in control). Decided theirs, they become their turn in place
+    /// (`youSaid`); not, they go (`dropHeld`). Only what the card shows: the
+    /// call decides as it did.
+    private(set) var heldWords: Line?
+    private var heldWordsAt: Date?
+    /// How long held words stay with nothing new heard: the call decides
+    /// within a second or two, and a turn's end drops them anyway; this is
+    /// the net under a path that forgets to.
+    static let heldLasts: TimeInterval = 5
+    /// The reply the user's turn came over as held words, and that turn,
+    /// shown together (`shownTurn`).
+    private var underReply: (reply: Int, you: Int)?
     /// The turns before `lines`, oldest first, for the history: each as its
     /// words in one string, not their word-by-word timing, so an old turn
     /// costs what its text does. With `lines`, at most `historyLimit`.
@@ -1936,6 +1976,9 @@ final class VoiceCallModel {
         let who: Who
         var words: [Word]
         var final: Bool
+        /// The user's words heard over the voice and not yet decided
+        /// (`VoiceCallModel.heldWords`): shown greyer than their turns.
+        var held = false
     }
 
     private var nextID = 0
@@ -1951,9 +1994,59 @@ final class VoiceCallModel {
             let updated = merged(last.words, words)
             if updated != last.words { lines[lines.count - 1].words = updated }
             if final != last.final { lines[lines.count - 1].final = final }
+            dropHeld()
+        } else if let pending = heldWords {
+            // Held words decided the user's: the same line, its words where
+            // they were, now a turn, under the reply they came over.
+            let reply = shownLines.first.flatMap { $0.who == .claude ? $0.id : nil }
+            if let last = lines.last, !last.final { lines[lines.count - 1].final = true }
+            var line = pending
+            line.held = false
+            line.words = merged(pending.words, words)
+            line.final = final
+            heldWords = nil
+            heldWordsAt = nil
+            underReply = reply.map { ($0, line.id) }
+            lines.append(line)
+            trimLines()
         } else {
             append(.you, words, final: final)
         }
+    }
+
+    /// Words heard over the voice, not yet decided (`heldWords`).
+    func youHeld(_ text: String) {
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        // A guess taken back to nothing, or only echo left of it: nothing
+        // is held now.
+        guard !words.isEmpty else { return dropHeld() }
+        // The user's turn already on the card: their words are there.
+        if let last = lines.last, last.who == .you, !last.final { return }
+        lastActivity = Date()
+        heldWordsAt = Date()
+        if var line = heldWords {
+            let updated = merged(line.words, words)
+            if updated != line.words {
+                line.words = updated
+                heldWords = line
+            }
+            return
+        }
+        // At once, under the reply: no lead for a turn sliding away.
+        let now = Date()
+        let times = VoiceText.pacedWords(words.count, after: nil, now: now, from: now)
+        nextID += 1
+        let id = nextID
+        heldWords = Line(id: id, who: .you, words: words.enumerated().map { index, word in
+            nextID += 1
+            return Word(id: nextID, text: word, appeared: times[index])
+        }, final: false, held: true)
+    }
+
+    /// Held words not the user's after all, or the call no longer hearing.
+    func dropHeld() {
+        if heldWords != nil { heldWords = nil }
+        heldWordsAt = nil
     }
 
     /// What Claude has said of its reply so far.
@@ -1994,6 +2087,7 @@ final class VoiceCallModel {
         let quiet = state == .paused
             || (state == .listening && now.timeIntervalSince(lastActivity) > Self.quietAfter)
         if quiet != self.quiet { self.quiet = quiet }
+        if let heldWordsAt, now.timeIntervalSince(heldWordsAt) > Self.heldLasts { dropHeld() }
         settleHistory(now: now)
         settleTurn(now: now)
     }
@@ -2037,6 +2131,10 @@ final class VoiceCallModel {
             return Word(id: nextID, text: word, appeared: times[index])
         }, final: final)
         lines.append(line)
+        trimLines()
+    }
+
+    private func trimLines() {
         if lines.count > 6 {
             // An older turn keeps only its text, for the history.
             let gone = lines.prefix(lines.count - 6)
@@ -2186,6 +2284,7 @@ struct VoiceCallCardView: View {
             // Reduce Motion the row appears with its first word and the
             // turns cross-fade (`turnOut`), nothing slides.
             .animation(reduceMotion ? nil : Self.flow, value: model.lines)
+            .animation(reduceMotion ? nil : Self.flow, value: model.heldWords)
             .animation(moving(Self.flow), value: model.leftLine)
             .animation(moving(Self.settle), value: model.status)
             .animation(moving(Self.settle), value: model.hearing)
@@ -2433,12 +2532,13 @@ struct VoiceCallCardView: View {
     /// new turn takes the place of the last.
     private var transcript: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(model.shownLines) { line in
+            ForEach(model.shownTurn.map { [$0] } ?? [], id: \.line.id) { shown in
                 // A new turn's words blur in one by one (`BlurIn`), so the
                 // turn itself just arrives; the one before steps out, and
                 // so does a turn whose time is up (`VoiceCallModel.settleTurn`).
-                Turn(line: line, height: Self.wordsHeight, bleed: Self.wordsBleed,
-                     onRows: { model.turnRows = (line.id, $0) })
+                // The user's words over a reply go under it (`shownTurn`).
+                Turn(line: shown.line, under: shown.under, height: Self.wordsHeight, bleed: Self.wordsBleed,
+                     onRows: { model.turnRows = (shown.line.id, $0) })
                     .transition(.asymmetric(insertion: .identity, removal: turnOut))
             }
         }
@@ -2685,6 +2785,9 @@ struct VoiceCallCardView: View {
 @available(macOS 26.0, *)
 private struct Turn: View {
     let line: VoiceCallModel.Line
+    /// The user's words that came over it (`VoiceCallModel.shownTurn`),
+    /// held or their turn, under it after a turn's gap.
+    var under: VoiceCallModel.Line?
     let height: CGFloat
     /// How far past the text, left and right, the clip and fade reach.
     let bleed: CGFloat
@@ -2697,7 +2800,10 @@ private struct Turn: View {
         // its top while it fits, so a short turn starts at the top left;
         // taller, the text's own height, held to the bottom below.
         VStack(alignment: .leading, spacing: 0) {
-            CaptionLine(line: line)
+            VStack(alignment: .leading, spacing: History.gap) {
+                CaptionLine(line: line)
+                if let under { CaptionLine(line: under) }
+            }
                 // Its whole height, however tall, not the height offered.
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: Bool.self) { $0.size.height > height + 0.5 } action: { overflows = $0 }
@@ -3126,9 +3232,13 @@ private struct CaptionLine: View {
     }
     /// A turn's colour, by who said it: the voice's whole, the user's at
     /// `youOpacity` of it.
-    static func style(_ who: VoiceCallModel.Line.Who) -> some ShapeStyle {
-        HierarchicalShapeStyle.primary.opacity(who == .claude ? 1 : youOpacity)
+    static func style(_ who: VoiceCallModel.Line.Who, held: Bool = false) -> some ShapeStyle {
+        HierarchicalShapeStyle.primary.opacity(who == .claude ? 1 : held ? heldOpacity : youOpacity)
     }
+    /// The user's words while the call decides whether they are their turn
+    /// (`VoiceCallModel.heldWords`): clearly fainter than a turn of theirs, so
+    /// firming up to `youOpacity` reads as a change.
+    static let heldOpacity = 0.32
     /// The user's turns against the voice's (the owner, 2026-12-16): about
     /// 5.6:1 on the light card and 6:1 on the dark, by working out the
     /// label colour over the popover material's grey, above the 4.5:1 body
@@ -3170,7 +3280,7 @@ private struct CaptionLine: View {
             let shown = line.words.prefix(while: { $0.appeared <= context.date })
             text(of: shown)
                 .font(Self.font(line.who))
-                .foregroundStyle(Self.style(line.who))
+                .foregroundStyle(Self.style(line.who, held: line.held))
                 .lineSpacing(Self.spacing)
                 .textRenderer(BlurIn(now: context.date.timeIntervalSinceReferenceDate, still: reduceMotion))
                 // A word coming in is the renderer's to show: the text itself

@@ -1155,6 +1155,27 @@ talking. For Claude Code, the whole last message is read from its transcript
   9pt down, inside its clear margin: the 16%, 12pt one before was at most
   4% darker than the desktop and gone 16pt under the card, and read as no
   shadow (measured 2026-12-11 by rendering the card off screen).
+- **Words held, shown at once** (2026-12-16, the owner: the voice must
+  feel snappy and the speaker in control). Words the call hasn't decided
+  are the user's turn used to show nothing until it had: a guess over the
+  ducked voice waiting for its final (`echoUndecided`), words while a
+  reply is held that don't take it back, a backchannel over the reply,
+  a guess the voice paused for until its final. Now they show at once,
+  at 32% of the text colour (`CaptionLine.heldOpacity`; a turn of the
+  user's is 60%), under the reply they came over, a turn's gap below it,
+  never in its place (`VoiceCallModel.shownTurn`): a "yeah" that took the
+  reply's place had the reply come in again when the voice went on
+  (2026-12-12). Decided the user's, the same line firms up to 60% where
+  it is, its words staying put, and stays under that reply until another
+  turn comes or its time is up (`youSaid`, `underReply`). Not the user's
+  (echo, the turn over without them being sent, a mute, a pause, the
+  call's end), they go (`dropHeld`), and the reply settles back; held
+  words with nothing new for 5 s go too (`heldLasts`), the net under a
+  path that forgets to. Words with the gate shut over the voice are not
+  shown held: most of them are the voice's echo misheard, and they
+  would flicker under every reply on a setup with more echo. Only the
+  card changed: what the call decides, and when, is as it was. Not
+  shown in the open history. Not yet seen in a call.
 - Every status is the row's one label, in place of the state (`VoiceCallCard.status`):
   "Preparing speech recognition", "Starting Claude", "Voice: Ava" (for
   3 s), "Ending the call", "Sleeping. Say Hey Claude to wake", "Muted.

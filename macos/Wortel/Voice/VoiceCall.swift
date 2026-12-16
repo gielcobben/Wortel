@@ -1359,6 +1359,8 @@ final class VoiceCall {
             shadowWords?.echo = true
             guessOverSince = nil
             logEcho("words", words)
+            // Shown held on the card, they go from it too.
+            panel.heldDropped()
             // A stop word in them with the gate shut: the ungated stop was
             // never asked. Counted, to see whether a real "stop" is lost here.
             if !listener.isTalking, VoiceText.hasStopWord(words) {
@@ -1379,9 +1381,11 @@ final class VoiceCall {
         }
         // Ducked, a guess only the any-word test would drop: neither the
         // user's nor echo until its final says where it began
-        // (`VoiceText.echoVerdict`). Nothing shown, the voice stays down.
+        // (`VoiceText.echoVerdict`). Shown held on the card, the voice
+        // stays down.
         if listener.echoUndecided {
             shadowWords = nil
+            if state != .paused { panel.heardHeld(words) }
             return
         }
         // Words held undecided and then joined by the user's own in the same
@@ -1432,6 +1436,8 @@ final class VoiceCall {
                 VoiceAudio.log.notice("hold: words while it thought, the reply is taken back")
                 show()
                 takeBack()
+            } else {
+                panel.heardHeld(words)
             }
             return
         }
@@ -1445,6 +1451,9 @@ final class VoiceCall {
         guard speaker.isInReply || speaker.isGivingWay else { return show() }
         guard VoiceText.takesTurn(words) else {
             guessOverSince = nil
+            // A backchannel, most likely: shown held under the reply until
+            // the turn's end says what it was.
+            panel.heardHeld(words)
             return
         }
         // Given way already, a guess only keeps it down, paused, until its
@@ -1462,6 +1471,9 @@ final class VoiceCall {
                 speaker.pause()
                 listener.mark("pause")
             }
+            // Shown held until the final decides: the voice already
+            // stopped for them, and the person sees why.
+            panel.heardHeld(words)
             return
         }
         if speaker.isGivingWay || listener.isTalking {
@@ -1521,6 +1533,9 @@ final class VoiceCall {
     }
 
     private func turnEnded(_ turn: String, end: VoiceListener.TurnEnd) {
+        // Words still held on the card when the turn ends weren't shown as
+        // the turn (that firms them, `VoiceCallModel.youSaid`): they go.
+        defer { panel.heldDropped() }
         let tell = { [shadow] (judged: VoiceCallCore.Turn) in shadow.drive(.turn(judged), from: .turnEnded) }
         guard state != .ended, let speaker, let brain else {
             return tell(.init(words: VoiceText.words(turn).count, late: end.late, trailedOff: end.trailedOff))

@@ -22,8 +22,8 @@ struct WelcomeMenu {
 }
 
 /// The choice a page asks for, in the words' column: what is chosen, large,
-/// and the others in a menu under it. The owner asked for the field on
-/// page 2 to be "bigger and dropdown" (2026-12-04): nobody had seen that
+/// and the others in a menu under it. The owner asked for the agent's field
+/// (then on page 2) to be "bigger and dropdown" (2026-12-04): nobody had seen that
 /// the list on the photo could be clicked.
 ///
 /// Only the box is drawn here. The click is an AppKit view the window

@@ -1415,12 +1415,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     ) {
         MainActor.assumeIsolated {
             // "Wortel … is ready": come forward, where the update icon is.
-            // Restarting is still yours to click. The welcome's test banner:
-            // back to the welcome.
-            if response.notification.request.identifier == "welcome.test", let welcomeWindow {
-                NSApp.activate(ignoringOtherApps: true)
-                welcomeWindow.bringForward()
-            } else if [Updater.notificationID, "welcome.test"].contains(response.notification.request.identifier) {
+            // Restarting is still yours to click.
+            if response.notification.request.identifier == Updater.notificationID {
                 bringForward(activating: true)
             }
             if let idString = response.notification.request.content.userInfo[Self.sessionKey] as? String,
@@ -3344,26 +3340,16 @@ extension AppDelegate: WelcomeHost {
         return session.runningAgent != nil || manager.isAtPrompt(session)
     }
 
-    func welcomeAskForNotifications(_ answered: @escaping (Bool) -> Void) {
+    /// macOS's question, as the welcome ends with page 1's switch on: over
+    /// the window it leads to.
+    func welcomeAskForNotifications() {
         Task { @MainActor in
             let granted = (try? await UNUserNotificationCenter.current()
                 .requestAuthorization(options: [.alert, .sound, .badge])) ?? false
             Self.notificationsAuthorized = granted
             Self.notificationsDecided = true
             Permissions.shared.refresh()
-            answered(granted)
         }
-    }
-
-    /// What a notification from Wortel looks like, once, silently. Clicking
-    /// it does nothing more than bring Wortel forward.
-    func welcomeSendTestNotification() {
-        let content = UNMutableNotificationContent()
-        content.title = "Update the readme"
-        content.body = "An agent waiting on you looks like this."
-        content.sound = nil
-        let request = UNNotificationRequest(identifier: "welcome.test", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
     }
 
     func welcomeEnded(_ model: WelcomeModel, folder: String?, skipped: Bool) {

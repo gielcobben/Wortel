@@ -203,11 +203,15 @@ enum TelemetryEvent: Equatable {
 
     /// The welcome ended: finished or skipped, on which page, and what it left
     /// set up. `agent` is what new sessions now start, from the fixed list
-    /// (`none` for a terminal). `notifications` is macOS's answer at the end,
-    /// and `asked` whether the welcome put the question.
+    /// (`none` for a terminal). `notifications` is where macOS's answer
+    /// stood as it ended, and `asked` whether the welcome then put the
+    /// question (its switch on, and macOS never asked). Until 2026-12-16 it
+    /// also carried `skill`, the skill page's answer; the page is gone, and
+    /// nothing about the voice took its place: the privacy page says calls
+    /// are not reported, and `welcome_page` already says who reached the
+    /// voice page.
     case welcomeEnded(outcome: WelcomeOutcome, page: WelcomePage, mode: WelcomeMode, agent: AgentName,
-                      folderFrom: WelcomeFolderSource, notifications: NotificationState, asked: Bool,
-                      skill: WelcomeSkill)
+                      folderFrom: WelcomeFolderSource, notifications: NotificationState, asked: Bool)
 
     /// The event name in PostHog. Snake case, one vocabulary with the website
     /// and the updates Worker, so `app_downloaded` and `app_launched` sit
@@ -313,11 +317,10 @@ enum TelemetryEvent: Equatable {
             return ["via": via.rawValue]
         case let .welcomePage(page, mode):
             return ["page": page.rawValue, "mode": mode.rawValue]
-        case let .welcomeEnded(outcome, page, mode, agent, folderFrom, notifications, asked, skill):
+        case let .welcomeEnded(outcome, page, mode, agent, folderFrom, notifications, asked):
             return ["outcome": outcome.rawValue, "page": page.rawValue, "mode": mode.rawValue,
                     "agent": agent.rawValue, "folder_from": folderFrom.rawValue,
-                    "notifications": notifications.rawValue, "asked": asked ? "true" : "false",
-                    "skill": skill.rawValue]
+                    "notifications": notifications.rawValue, "asked": asked ? "true" : "false"]
         }
     }
 }
@@ -736,13 +739,13 @@ struct CalVer: Equatable {
     var rawValue: String { "\(year).\(week).\(release)" + (beta.map { "b\($0)" } ?? "") }
 }
 
-/// The welcome's pages, in their order.
+/// The welcome's pages, in their order. Until 2026-12-16 there were five:
+/// `welcome`, `agent`, `notify`, `skill`, `folder`; the agent and the
+/// notifications are on `welcome` since, and the skill is the Setup
+/// popover's.
 enum WelcomePage: String, CaseIterable {
     case welcome
-    case agent
-    /// Short: a value is twelve characters at most (`TelemetryTests`).
-    case notifications = "notify"
-    case skill
+    case voice
     case folder
 }
 
@@ -768,15 +771,6 @@ enum WelcomeFolderSource: String, CaseIterable {
     case none
 }
 
-/// The skill page's answer.
-enum WelcomeSkill: String, CaseIterable {
-    case installed
-    case declined
-    /// The page was left out, or the welcome ended before it.
-    case notOffered = "not_offered"
-    /// Both copies were already there.
-    case already
-}
 
 /// Mirrors `Permissions.State` for notifications.
 enum NotificationState: String, CaseIterable {

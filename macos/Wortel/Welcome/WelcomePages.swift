@@ -1,10 +1,9 @@
 import AppKit
 import SwiftUI
 
-// The welcome's five pages. Each shows the real thing it is about, standing
-// on its photo: the app's own icon, the agents on this Mac, sidebar rows with
-// the dots the sidebar draws, the skill and what it lets an agent do, the
-// folders the agents worked in.
+// The welcome's three pages (`docs/decisions.md`, 2026-12-16). Each shows
+// the real thing it is about, standing on its photo: the app's own icon,
+// the call card over the app's window, the folders the agents worked in.
 
 // MARK: - 1. Welcome
 
@@ -19,8 +18,16 @@ struct WelcomeFirstPage: View {
         WelcomePageLayout(model: model,
                           title: "Welcome to Wortel",
                           tone: "A terminal for your agents",
-                          lead: "Each agent gets a row in the sidebar, and a dot tells you which one needs you. Answer a few questions and your agent is running in\u{00A0}your\u{00A0}folder.") {
-            if model.showsUsageData { usageData }
+                          lead: "Each agent gets a row in the sidebar, and a dot tells you which one needs you. Pick the one you work with, and every new session starts\u{00A0}with\u{00A0}it.") {
+            VStack(alignment: .leading, spacing: 20) {
+                WelcomeAgentChooser(model: model)
+                if model.showsUsageData || model.showsNotificationsSwitch {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if model.showsUsageData { usageData }
+                        if model.showsNotificationsSwitch { notifications }
+                    }
+                }
+            }
         } stage: {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
@@ -32,12 +39,22 @@ struct WelcomeFirstPage: View {
                 .opacity(shown ? 1 : 0)
                 .accessibilityHidden(true)
         } buttons: {
-            WelcomeMainButton(title: "Continue") { model.next() }
+            if let agent = installChoice {
+                WelcomeMainButton(title: "Install \(agent.name)") { model.install(agent) }
+            } else {
+                WelcomeMainButton(title: "Continue", enabled: model.commandProblem == nil) { model.next() }
+            }
             WelcomeQuietButton(title: "Skip") { model.skip() }
         }
         .onAppear {
             withAnimation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.6)) { shown = true }
         }
+    }
+
+    /// With no agent on the Mac, the agent picked to install.
+    private var installChoice: AgentInstall.Agent? {
+        guard model.agentsFound == [] else { return nil }
+        return AgentInstall.offered.first { $0.command == model.trimmedCommand }
     }
 
     /// The usage-data notice: what the ⓘ popover says on any other first
@@ -57,68 +74,78 @@ struct WelcomeFirstPage: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+
+    /// Notifications, drawn as the usage-data line is: on until switched
+    /// off, and macOS's own question put as the welcome ends
+    /// (`WelcomeModel.asksForNotifications`). The words flip the switch too.
+    private var notifications: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Toggle("Send notifications", isOn: $model.wantsNotifications)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+            Text("Send a notification when an agent finishes or has a question, and you\u{2019}re in another\u{00A0}app.")
+                .foregroundStyle(WelcomeStyle.ink2)
+                .font(.system(size: 12))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentShape(Rectangle())
+                .onTapGesture { model.wantsNotifications.toggle() }
+                .accessibilityHidden(true)
+        }
+    }
 }
 
-// MARK: - 2. The agent
-
-struct WelcomeAgentPage: View {
+/// What new sessions start with, on page 1: the agent chosen, in a pop-up,
+/// or a command typed as Settings takes one (`claude --model opus` works).
+/// With no agent on the Mac, the agents Wortel can install.
+struct WelcomeAgentChooser: View {
     @Bindable var model: WelcomeModel
     @FocusState private var fieldFocused: Bool
-    /// The chosen row's pill, so it glides from one agent to the next.
-    @Namespace private var pill
 
     private var noAgent: Bool { model.agentsFound == [] }
+    /// The quick look found nothing and the login shell hasn't answered.
+    private var looking: Bool { model.agentsFound == nil && model.trimmedCommand.isEmpty }
 
     var body: some View {
-        WelcomePageLayout(model: model,
-                          title: noAgent ? "First, an agent" : "Which agent do you use?",
-                          tone: noAgent ? "Pick one to install" : "Every new session starts it",
-                          lead: noAgent
-                            ? "Pick one, and its own install command is typed into a terminal for you to read and run. This page comes back when it\u{00A0}is\u{00A0}done."
-                            : "",
-                          leadParts: noAgent ? nil : [
-                            .words("Pick the agent you work with, and every new session opens with it already running."),
-                            .keys(["\u{2318}", "N"], spoken: "Command N"),
-                            .words("starts one, and"),
-                            .keys(["\u{2303}", "\u{2318}", "N"], spoken: "Control Command N"),
-                            .words("gives you a plain terminal\u{00A0}instead."),
-                          ]) {
-            chooser
-        } stage: {
-            WelcomeCardBox {
-                VStack(alignment: .leading, spacing: 0) {
-                    WelcomeSidebarHeader(title: noAgent ? "To install" : "On this Mac")
-                    if model.agentsFound == nil {
-                        ProgressView().controlSize(.small)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 120)
-                    } else {
-                        ForEach(choices, id: \.command) { choice in
-                            WelcomeSidebarItem(symbol: choice.command.isEmpty ? "terminal" : "sparkle",
-                                               title: choice.name,
-                                               selected: isSelected(choice.command),
-                                               pill: pill,
-                                               pick: { pick(choice.command) }) {
-                                WelcomeSidebarNote(text: choice.command.isEmpty ? "No command" : choice.command,
-                                                   mono: !choice.command.isEmpty)
-                            }
+        VStack(alignment: .leading, spacing: 8) {
+            if showsField {
+                field
+            } else {
+                WelcomePopUp(model: model, page: .welcome) {
+                    HStack(spacing: 10) {
+                        if looking {
+                            ProgressView()
+                                .controlSize(.small)
+                                .frame(width: 20)
+                            Text("Looking for agents\u{2026}")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(WelcomeStyle.ink2)
+                                .lineLimit(1)
+                        } else {
+                            Image(systemName: model.trimmedCommand.isEmpty ? "terminal" : "sparkle")
+                                .font(.system(size: 15))
+                                .foregroundStyle(WelcomeStyle.ink2)
+                                .frame(width: 20)
+                            Text(currentName)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(WelcomeStyle.ink)
+                                .lineLimit(1)
                         }
+                        Spacer(minLength: 8)
+                        Text(model.trimmedCommand)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(WelcomeStyle.tone)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
             }
-        } buttons: {
-            if noAgent, let agent = installChoice {
-                WelcomeMainButton(title: "Install \(agent.name)") { model.install(agent) }
-            } else {
-                WelcomeMainButton(title: "Continue", enabled: model.commandProblem == nil) { model.next() }
-            }
-            WelcomeQuietButton(title: "Not Now") { model.skipAgent() }
+            Text(problemText ?? hint)
+                .font(.system(size: 12))
+                .foregroundStyle(problemText == nil ? WelcomeStyle.tone : Color(nsColor: .systemRed))
         }
-    }
-
-    /// With no agent on the Mac, the agent picked to install.
-    private var installChoice: AgentInstall.Agent? {
-        AgentInstall.offered.first { $0.command == model.trimmedCommand }
     }
 
     private var choices: [(command: String, name: String)] {
@@ -135,11 +162,9 @@ struct WelcomeAgentPage: View {
             || (AgentCommands.agent(in: model.trimmedCommand) == command && !noAgent)
     }
 
-    /// The pill on the photo glides to the one picked, from the card or
-    /// from the pop-up.
     private func pick(_ command: String) {
         model.typesCommand = false
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28)) { model.pick(command) }
+        model.pick(command)
     }
 
     /// A command typed by hand that is none of the choices, flags aside.
@@ -156,7 +181,9 @@ struct WelcomeAgentPage: View {
     }
 
     /// The pop-up's menu: the agents, Terminal, and a command of your own.
-    var popUpMenu: WelcomeMenu {
+    /// None while the agents are still being looked for.
+    var popUpMenu: WelcomeMenu? {
+        guard !looking else { return nil }
         var items = choices.map { choice in
             WelcomeMenuItem(title: choice.name, symbol: choice.command.isEmpty ? "terminal" : "sparkle",
                             selected: !showsField && isSelected(choice.command)) { pick(choice.command) }
@@ -172,40 +199,8 @@ struct WelcomeAgentPage: View {
                            value: showsField ? "Custom Command" : currentName, items: items)
     }
 
-    /// What new sessions start with: the agent chosen, in a pop-up, or a
-    /// command typed as Settings takes one (`claude --model opus` works).
-    private var chooser: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if showsField {
-                field
-            } else {
-                WelcomePopUp(model: model, page: .agent) {
-                    HStack(spacing: 10) {
-                        Image(systemName: model.trimmedCommand.isEmpty ? "terminal" : "sparkle")
-                            .font(.system(size: 15))
-                            .foregroundStyle(WelcomeStyle.ink2)
-                            .frame(width: 20)
-                        Text(currentName)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(WelcomeStyle.ink)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(model.trimmedCommand)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(WelcomeStyle.tone)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-            }
-            Text(problemText ?? hint)
-                .font(.system(size: 12))
-                .foregroundStyle(problemText == nil ? WelcomeStyle.tone : Color(nsColor: .systemRed))
-        }
-    }
-
     private var hint: String {
-        if noAgent { return "Or pick Terminal, and add an agent later in Settings." }
+        if noAgent { return "No agent on this Mac yet. Pick one to install\u{00A0}it." }
         if showsField { return "Typed into each new session, as written." }
         return "Change it any time in Settings."
     }
@@ -228,7 +223,7 @@ struct WelcomeAgentPage: View {
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(model.menuHovered ? WelcomeStyle.quiet : .clear)
                     .padding(4))
-                .welcomeMenuPlace(model, page: .agent)
+                .welcomeMenuPlace(model, page: .welcome)
                 .accessibilityHidden(true)
         }
         .onAppear {
@@ -245,80 +240,184 @@ struct WelcomeAgentPage: View {
 
     private var problemText: String? {
         switch model.commandProblem {
-        case .controlCharacter: return "A command can't hold a Tab or a Return."
+        case .controlCharacter: return "A command can\u{2019}t hold a Tab or a Return."
         case .tooLong: return "That is too long for one line in a shell."
         case nil: return nil
         }
     }
 }
 
-// MARK: - 3. Notifications
+// MARK: - 2. The voice
 
-struct WelcomeNotificationsPage: View {
+struct WelcomeVoicePage: View {
     @Bindable var model: WelcomeModel
 
     var body: some View {
+        let phase = model.voicePhase
+        let buttons = WelcomeVoiceText.buttons(phase)
         WelcomePageLayout(model: model,
-                          title: "Know when one needs you",
-                          tone: "A dot, and then a banner",
-                          lead: "When an agent finishes or has a question, its row gets a dot. If you are in another app, a notification tells you too. Never for an answer you have already\u{00A0}read.") {
-            if let line = stateLine {
-                Text(line)
-                    .font(.system(size: 13))
-                    .foregroundStyle(WelcomeStyle.ink)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+                          title: "Talk to your agents",
+                          tone: "Hands off the keyboard",
+                          lead: "",
+                          leadParts: [
+                            .words("Press"),
+                            .keys(["\u{2303}", "\u{2318}", "T"], spoken: "Control Command T"),
+                            .words("and talk. Your agent answers out loud. Speech is recognised on\u{00A0}this\u{00A0}Mac."),
+                          ]) {
+            WelcomeVoiceDownload(model: model, phase: phase)
         } stage: {
-            // The one waiting on you is not the one selected: Wortel sends
-            // no banner for the session you are looking at.
-            // Kept to what the page says, after five rows, three terminal
-            // lines and Recents read as busy (2026-12-05): one with a
-            // question, one that finished, and the one you are in.
-            WelcomeAppWindow(origin: CGPoint(x: 40, y: 120),
-                             tabSymbol: "sparkle", tabTitle: "Bump the version",
-                             lines: [.prompt(place: "my-app", command: "claude")]) {
-                VStack(alignment: .leading, spacing: 0) {
-                    WelcomeSidebarHeader(title: "my-app", chevron: true)
-                    WelcomeSidebarRow(name: "Update the readme", status: .attention(.needsInput))
-                    WelcomeSidebarRow(name: "Rename the API", status: .attention(.turnDone))
-                    WelcomeSidebarRow(name: "Bump the version", status: .idle, selected: true)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                WelcomeBanner(model: model, title: "Update the readme",
-                              message: "Should I also add the new flags to the changelog?")
-                    .padding(12)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Wortel's window with three sessions, one waiting on you, and its notification.")
+            WelcomeVoicePicture()
         } buttons: {
-            switch model.notifications {
-            case .notAsked, .unknown:
-                WelcomeMainButton(title: "Allow Notifications", busy: model.askingNotifications) {
-                    model.allowNotifications()
+            WelcomeMainButton(title: buttons.main.title) {
+                switch buttons.main {
+                case .download: model.downloadVoice()
+                case .continue: model.next()
                 }
-                WelcomeQuietButton(title: "Not Now") { model.next() }
-            case .granted:
-                WelcomeMainButton(title: "Continue") { model.next() }
-                WelcomeQuietButton(title: model.testSent ? "Send Another" : "Send a Test") { model.sendTest() }
-            case .denied:
-                WelcomeMainButton(title: "Continue") { model.next() }
-                WelcomeQuietButton(title: "Open System Settings") { model.allowNotifications() }
+            }
+            if let quiet = buttons.quiet {
+                WelcomeQuietButton(title: quiet.title) {
+                    switch quiet {
+                    case .notNow: model.declineVoice()
+                    case .tryAgain: model.downloadVoice()
+                    }
+                }
             }
         }
     }
+}
 
-    private var stateLine: String? {
-        switch model.notifications {
-        case .granted:
-            return model.testSent ? "That banner is what an agent waiting on you looks like."
-                : "Notifications are on."
-        case .denied:
-            return "Notifications are off for Wortel in System Settings. The dots still show."
-        case .notAsked, .unknown:
-            return nil
+/// What the voice's download is doing, in one place under the paragraph:
+/// before it, what Download Voice fetches and the voice's licence; once
+/// pressed, a thin bar with how far and how long under it; paused or
+/// stopped, why, in the bar's place or under it; done, that it is ready.
+/// The words change in place, so nothing on the page moves but the bar.
+private struct WelcomeVoiceDownload: View {
+    let model: WelcomeModel
+    let phase: VoiceSetupPhase
+
+    var body: some View {
+        let fraction = WelcomeVoiceText.bar(phase)
+        VStack(alignment: .leading, spacing: 10) {
+            if let fraction {
+                WelcomeProgressBar(fraction: fraction, waits: WelcomeVoiceText.barWaits(phase))
+                    .transition(.opacity)
+            }
+            Text(words)
+                .font(.system(size: 13))
+                .monospacedDigit()
+                .foregroundStyle(strong ? WelcomeStyle.ink : WelcomeStyle.ink2)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .id(kind)
+                .transition(.opacity)
         }
+        .animation(.easeOut(duration: 0.2), value: kind)
+    }
+
+    /// The offer, or the line for where the download is: markdown, for the
+    /// licence's link.
+    private var words: AttributedString {
+        let text = WelcomeVoiceText.status(phase)
+            ?? WelcomeVoiceText.offer(modelsLeft: model.voiceLeft.models, bytes: model.voiceLeft.bytes,
+                                      licenceLink: model.voiceLicenceLink)
+        return (try? AttributedString(markdown: text)) ?? AttributedString(text)
+    }
+
+    /// A stop or the end is said in ink; how far, in grey.
+    private var strong: Bool {
+        switch phase {
+        case .failed, .ready: return true
+        case .notDownloaded, .checkingSpace, .downloading, .paused: return false
+        }
+    }
+
+    /// Which kind of line it is: a change of kind cross-fades, a new count
+    /// in the same line doesn't.
+    private var kind: Int {
+        switch phase {
+        case .notDownloaded: return 0
+        case .checkingSpace: return 1
+        case .downloading: return 2
+        case .paused: return 3
+        case .failed: return 4
+        case .ready: return 5
+        }
+    }
+}
+
+/// The download's bar: 4pt, the column's width, the accent filling a faint
+/// track and gliding between counts; grey while it waits for the network.
+struct WelcomeProgressBar: View {
+    let fraction: Double
+    let waits: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(WelcomeStyle.quiet)
+                Capsule()
+                    .fill(waits ? WelcomeStyle.tone : WelcomeStyle.accent)
+                    .frame(width: fraction > 0 ? max(4, proxy.size.width * min(fraction, 1)) : 0)
+            }
+        }
+        .frame(height: 4)
+        .animation(.linear(duration: 0.5), value: fraction)
+        .animation(.easeOut(duration: 0.2), value: waits)
+        .accessibilityElement()
+        .accessibilityLabel("Voice download")
+        .accessibilityValue("\(Int((min(max(fraction, 0), 1) * 100).rounded())) percent")
+    }
+}
+
+/// The voice page's picture: the app's window, a session in it, and over it
+/// the card a call shows, at its own size, the agent answering. The card is
+/// the call's own view (`VoiceCallCardView`) on a model of its own: no
+/// call, no microphone, nothing to click.
+private struct WelcomeVoicePicture: View {
+    var body: some View {
+        WelcomeAppWindow(origin: CGPoint(x: 40, y: 64),
+                         tabSymbol: "sparkle", tabTitle: "Fix the login test",
+                         lines: [.prompt(place: "my-app", command: "claude"),
+                                 .step("Timeout raised"),
+                                 .good("12 tests pass")]) {
+            VStack(alignment: .leading, spacing: 0) {
+                WelcomeSidebarHeader(title: "my-app", chevron: true)
+                WelcomeSidebarRow(name: "Fix the login test", status: .idle, selected: true)
+                WelcomeSidebarRow(name: "Update the readme", status: .working)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if #available(macOS 26.0, *) {
+                WelcomeCallCardPicture()
+                    .padding(.bottom, 32)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Wortel\u{2019}s window, with a voice call\u{2019}s card over it: the agent answering out loud.")
+    }
+}
+
+@available(macOS 26.0, *)
+private struct WelcomeCallCardPicture: View {
+    @State private var model = Self.made()
+
+    var body: some View {
+        // The card pads itself with its window's clear margin, for its
+        // shadow, and sits at that frame's bottom left: given back here,
+        // so it lines up as a card does.
+        VoiceCallCardView(model: model)
+            .frame(width: VoiceCallCardView.width + 2 * CardHostingView.margin, height: 260)
+            .padding(-CardHostingView.margin)
+            .allowsHitTesting(false)
+    }
+
+    private static func made() -> VoiceCallModel {
+        let model = VoiceCallModel()
+        model.title = "Fix the login test"
+        model.state = .speaking
+        model.shown = true
+        model.claudeSaid("The login test passes now. Its timeout was too short for the new server.")
+        return model
     }
 }
 
@@ -353,78 +452,7 @@ struct WelcomeSidebarRow: View {
     }
 }
 
-// MARK: - 4. The skill
-
-struct WelcomeSkillPage: View {
-    @Bindable var model: WelcomeModel
-
-    var body: some View {
-        WelcomePageLayout(model: model,
-                          title: "Let your agent use Wortel",
-                          tone: "One skill teaches it how",
-                          lead: "Your agent can work Wortel by itself with the `wortel` command: open a terminal, start another agent, tell you when it is done. A skill is a short file that teaches\u{00A0}it\u{00A0}how.") {
-            Text(detail)
-                .font(.system(size: 13))
-                .foregroundStyle(model.skill == .installed ? WelcomeStyle.ink : WelcomeStyle.ink2)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-        } stage: {
-            WelcomeCardBox {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 0) {
-                        WelcomeSidebarHeader(title: "The wortel skill")
-                        Spacer(minLength: 8)
-                        if model.skill == .installed {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(WelcomeStyle.accent)
-                                .padding(.trailing, 10)
-                                .accessibilityLabel("Installed")
-                        }
-                    }
-                    WelcomeSidebarItem(symbol: "rectangle.split.2x1", title: "Open a terminal beside itself") { EmptyView() }
-                    WelcomeSidebarItem(symbol: "plus", title: "Start another agent") { EmptyView() }
-                    WelcomeSidebarItem(symbol: "bell", title: "Tell you when it is done") { EmptyView() }
-                    Rectangle().fill(Color(nsColor: Chrome.hairline)).frame(height: 1)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                    VStack(alignment: .leading, spacing: 4) {
-                        WelcomeSidebarNote(text: "~/.claude/skills/wortel", mono: true)
-                        WelcomeSidebarNote(text: "~/.agents/skills/wortel", mono: true)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                }
-            }
-        } buttons: {
-            switch model.skill {
-            case .offered, .claudeHasIt, .declined:
-                WelcomeMainButton(title: "Install") { model.installSkill() }
-                WelcomeQuietButton(title: "Not Now") {
-                    model.answerSkill(false)
-                    model.next()
-                }
-            case .installed, .failed:
-                WelcomeMainButton(title: "Continue") { model.next() }
-            }
-        }
-    }
-
-    private var detail: String {
-        switch model.skill {
-        case .offered, .declined:
-            return "Install writes it to two folders: the one Claude Code reads, and the one Codex, Pi, OpenCode and others\u{00A0}share."
-        case .claudeHasIt:
-            return "Claude Code has it already. Install adds it to the folder Codex, Pi, OpenCode and others\u{00A0}share."
-        case .installed:
-            return "Installed. It stays up to date until you edit it. After that it\u{00A0}is\u{00A0}yours."
-        case .failed:
-            return "It could not be written. The Setup section in the sidebar offers it again."
-        }
-    }
-}
-
-// MARK: - 5. The folder
+// MARK: - 3. The folder
 
 struct WelcomeFolderPage: View {
     @Bindable var model: WelcomeModel
@@ -453,7 +481,7 @@ struct WelcomeFolderPage: View {
         } stage: {
             // The app as Open leaves it: the folder at the top of the
             // sidebar, open on the session that starts in it with the agent
-            // from page 2. Under it a second folder with work going on, so
+            // from page 1. Under it a second folder with work going on, so
             // the sidebar shows what it is for.
             WelcomeAppWindow(origin: CGPoint(x: 40, y: 64),
                              tabSymbol: chosen == nil ? "sparkle" : startingSymbol,
@@ -572,7 +600,7 @@ struct WelcomeFolderPage: View {
         return [.prompt(place: chosen, command: model.trimmedCommand)]
     }
 
-    /// The command chosen on page 2, as the session's row will name it.
+    /// The command chosen on page 1, as the session's row will name it.
     private var startsAgent: Bool { !model.trimmedCommand.isEmpty }
     private var startingSymbol: String { startsAgent ? "sparkle" : "terminal" }
     private var startingName: String {

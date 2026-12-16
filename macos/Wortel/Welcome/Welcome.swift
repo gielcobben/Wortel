@@ -5,7 +5,7 @@ import Foundation
 ///
 /// This half is pure, so the rule has tests: it is read once, in `main.swift`,
 /// before the app delegate exists, and a wrong answer either hides the app
-/// from a new person or puts five pages in front of someone who has used it
+/// from a new person or puts three pages in front of someone who has used it
 /// for a month.
 ///
 /// **Who meets it.**
@@ -24,22 +24,23 @@ import Foundation
 /// folder of their own (`DataDirectory.custom`) and never meet it by itself;
 /// `WORTEL_WELCOME=1` applies the rule to one anyway.
 enum Welcome {
-    /// The pages, in order.
+    /// The pages, in order: what Wortel is, with the agent new sessions
+    /// start and the two switches; the voice; a folder to begin in
+    /// (`docs/decisions.md`, 2026-12-16). The numbers are what a quit half
+    /// way stores (`pageKey`), kept from the five pages before: a page saved
+    /// by an older build that is gone now (1 the agent, 3 the skill) reads
+    /// as none, and the welcome opens on its first page.
     enum Page: Int, CaseIterable, Comparable {
-        case welcome
-        case agent
-        case notifications
-        case skill
-        case folder
+        case welcome = 0
+        case voice = 2
+        case folder = 4
 
         static func < (a: Page, b: Page) -> Bool { a.rawValue < b.rawValue }
 
         var telemetry: WelcomePage {
             switch self {
             case .welcome: return .welcome
-            case .agent: return .agent
-            case .notifications: return .notifications
-            case .skill: return .skill
+            case .voice: return .voice
             case .folder: return .folder
             }
         }
@@ -105,17 +106,17 @@ enum Welcome {
         }
     }
 
-    /// The pages this welcome shows, in order. The folder page is left out
-    /// when the app was opened with a folder (dropped on it, or `open -a`):
-    /// that folder is where it begins. The skill page is left out when both
-    /// copies are already there, and for someone who chose a terminal on a
-    /// Mac with no agent: nothing would read it.
-    static func pages(openedWithFolder: Bool, skillInstalled: Bool, terminalWithoutAgent: Bool) -> [Page] {
+    /// The pages this welcome shows, in order. The voice page only on a Mac
+    /// that is offered the voice (`VoiceSetupRules.isOffered`: macOS 26 and
+    /// Apple silicon). The folder page is left out when the app was opened
+    /// with a folder (dropped on it, or `open -a`): that folder is where it
+    /// begins.
+    static func pages(openedWithFolder: Bool, voiceOffered: Bool) -> [Page] {
         Page.allCases.filter { page in
             switch page {
+            case .welcome: return true
+            case .voice: return voiceOffered
             case .folder: return !openedWithFolder
-            case .skill: return !skillInstalled && !terminalWithoutAgent
-            default: return true
             }
         }
     }
@@ -160,7 +161,8 @@ enum Welcome {
         let now = Self.stored(for: mode)
         if now != stored { defaults.set(now.rawValue, forKey: stateKey) }
         if mode == .firstRun, defaults.object(forKey: AgentSkill.Destination.claude.allowedKey) == nil {
-            // Asked on the skill page, so not written at launch before it.
+            // Offered in the Setup popover, so not written at launch before
+            // the person has said yes there.
             defaults.set(false, forKey: AgentSkill.Destination.claude.allowedKey)
         }
         launchMode = mode

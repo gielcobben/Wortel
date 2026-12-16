@@ -11,10 +11,9 @@ protocol WelcomeHost: AnyObject {
     /// Whether `session` is still open, and back at its prompt or running
     /// an agent: the installer has finished.
     func welcomeInstallSettled(_ session: Session) -> Bool?
-    /// Put macOS's notification question, and answer whether it was allowed.
-    func welcomeAskForNotifications(_ answered: @escaping (Bool) -> Void)
-    /// The banner that shows what a notification from Wortel looks like.
-    func welcomeSendTestNotification()
+    /// Put macOS's notification question, as the welcome ends with its
+    /// switch on.
+    func welcomeAskForNotifications()
     /// The welcome ended. `folder` is where to begin (nil: none chosen),
     /// `skipped` whether it was Skip or the window's close button.
     func welcomeEnded(_ model: WelcomeModel, folder: String?, skipped: Bool)
@@ -27,16 +26,6 @@ protocol WelcomeHost: AnyObject {
 @MainActor
 @Observable
 final class WelcomeModel {
-    enum SkillState: Equatable {
-        /// Neither copy, or not both: Install writes both.
-        case offered
-        /// Claude Code's copy is there, the shared one is not.
-        case claudeHasIt
-        case installed
-        case declined
-        case failed
-    }
-
     let mode: Welcome.Mode
     /// The folder the app was opened with at a first launch (dropped on it):
     /// where it begins, so the folder page is left out.
@@ -59,16 +48,19 @@ final class WelcomeModel {
 
     /// The person picked or typed a command here, and it is not saved yet.
     @ObservationIgnored private var commandTouched = false
-    /// The agent page was answered (Continue, or Not Now): nothing chooses
-    /// for them after that.
+    /// The first page was left forward: nothing chooses an agent for them
+    /// after that.
     @ObservationIgnored private var commandSettled = false
 
+    /// Page 1's notifications switch: on until switched off. macOS's
+    /// question is put as the welcome ends, if it is still on
+    /// (`asksForNotifications`).
+    var wantsNotifications = true
+    /// The question was put as the welcome ended.
     private(set) var askedNotifications = false
-    private(set) var testSent = false
 
-    private(set) var skill: SkillState = .offered
-    /// Whether the skill page put its question and got an answer.
-    private(set) var skillAnswered = false
+    /// Whether this Mac is offered the voice, read once: the voice page.
+    let voiceOffered: Bool
 
     /// The folders found in the agents' histories. nil while reading.
     private(set) var folders: [String]?
@@ -99,29 +91,18 @@ final class WelcomeModel {
         self.openedWithFolder = openedWithFolder
         commandDraft = (settings ?? .shared).newSessionCommand
         page = .welcome
-        skill = Self.readSkill()
-        skillWasThereAtStart = !AgentSkill.isOffered()
+        voiceOffered = VoiceSetupRules.isOffered
         page = Welcome.resume(at: mode == .replay ? nil : Welcome.savedPage(), in: pages)
     }
 
     // ---- pages -----------------------------------------------------------------
 
-    /// The pages shown, in order. Worked out again as answers come in: the
-    /// skill page goes for someone who chose a terminal on a Mac with no
-    /// agent.
-    /// The page on screen is always among them: it can stop applying while
-    /// it is up (the agent search comes back empty), and without its place
-    /// in the list no button would move.
+    /// The pages shown, in order. The page on screen is always among them,
+    /// so a button always has somewhere to go.
     var pages: [Welcome.Page] {
-        let shown = Welcome.pages(openedWithFolder: openedWithFolder != nil,
-                                  skillInstalled: skillWasThereAtStart,
-                                  terminalWithoutAgent: agentsFound == [] && trimmedCommand.isEmpty)
+        let shown = Welcome.pages(openedWithFolder: openedWithFolder != nil, voiceOffered: voiceOffered)
         return shown.contains(page) ? shown : (shown + [page]).sorted()
     }
-
-    /// Read once: the page should not vanish under the person after they
-    /// press Install.
-    @ObservationIgnored private let skillWasThereAtStart: Bool
 
     func next() {
         guard let index = pages.firstIndex(of: page) else { return }
@@ -130,8 +111,8 @@ final class WelcomeModel {
     }
 
     /// → : the next page, as its dot would take you there. Never the main
-    /// button's answer (it would ask for notifications, or install), and
-    /// never past the last page.
+    /// button's answer (it would install, or download), and never past the
+    /// last page.
     func stepForward() {
         guard let index = pages.firstIndex(of: page), index + 1 < pages.count else { return }
         jump(to: pages[index + 1])
@@ -150,7 +131,7 @@ final class WelcomeModel {
     var menuPlaces: [Welcome.Page: CGRect] = [:]
     /// The pointer is over the pop-up (it darkens).
     var menuHovered = false
-    /// Custom Command… was picked on page 2: the pop-up gives way to the
+    /// Custom Command… was picked on page 1: the pop-up gives way to the
     /// field, which takes the keyboard once (`focusesField`).
     var typesCommand = false
     var focusesField = false
@@ -158,9 +139,9 @@ final class WelcomeModel {
     /// The menu of the page you are on, if it has one.
     var menu: WelcomeMenu? {
         switch page {
-        case .agent: return WelcomeAgentPage(model: self).popUpMenu
+        case .welcome: return WelcomeAgentChooser(model: self).popUpMenu
         case .folder: return WelcomeFolderPage(model: self).popUpMenu
-        default: return nil
+        case .voice: return nil
         }
     }
 
@@ -170,7 +151,7 @@ final class WelcomeModel {
     func canJump(to target: Welcome.Page) -> Bool {
         guard target != page, pages.contains(target) else { return false }
         // Forward past a command Continue would refuse: no.
-        return !(target > page && page == .agent && commandProblem != nil)
+        return !(target > page && page == .welcome && commandProblem != nil)
     }
 
     /// A click on a dot. Going forward leaves this page as Continue would
@@ -197,11 +178,12 @@ final class WelcomeModel {
             // The line at its foot is the usage-data notice: shown, so the
             // popover off the sidebar's ⓘ need not open as well.
             if TelemetrySettings.needsNotice { TelemetrySettings.markNoticeShown() }
-        case .notifications:
+            // Whether macOS has been asked: the switch is only for a
+            // question not put yet.
             Permissions.shared.refresh()
         case .folder:
             if folders == nil { readFolders() }
-        default:
+        case .voice:
             break
         }
     }
@@ -209,15 +191,17 @@ final class WelcomeModel {
     /// Leaving a page forward: what it was told is kept.
     private func leave(_ page: Welcome.Page) {
         switch page {
-        case .agent: confirmCommand()
-        case .skill: if !skillAnswered, skill == .offered || skill == .claudeHasIt { answerSkill(false) }
-        default: break
+        case .welcome: confirmCommand()
+        case .voice, .folder: break
         }
     }
 
-    // ---- 1: usage data ---------------------------------------------------------
+    // ---- 1: usage data, the agent, notifications -------------------------------
 
-    var showsUsageData: Bool { TelemetrySettings.isSwitchable }
+    /// Never in a Debug build, so a picture of the page stages it
+    /// (`WelcomeSnapshots`) to show the page as a release has it.
+    var showsUsageData: Bool { stagedUsageData ?? TelemetrySettings.isSwitchable }
+    @ObservationIgnored var stagedUsageData: Bool?
     var sharesUsageData: Bool {
         get {
             access(keyPath: \.sharesUsageData)
@@ -227,8 +211,6 @@ final class WelcomeModel {
             withMutation(keyPath: \.sharesUsageData) { Telemetry.setReporting(newValue) }
         }
     }
-
-    // ---- 2: the agent ----------------------------------------------------------
 
     /// Look for agents: the usual folders at once, then the login shell,
     /// which also knows aliases and version managers.
@@ -284,7 +266,7 @@ final class WelcomeModel {
         pick(command)
     }
 
-    /// Leaving the agent page forward: what it shows is the answer. An agent
+    /// Leaving the first page forward: what its pop-up shows is the answer. An agent
     /// that is only on offer to install is no answer: saved, every new
     /// session would type a command the Mac does not have.
     private func confirmCommand() {
@@ -295,16 +277,6 @@ final class WelcomeModel {
         }
         commandTouched = false
         commandSettled = true
-    }
-
-    /// Not Now on the agent page: new sessions keep starting what they did.
-    func skipAgent() {
-        commandDraft = AppSettings.shared.newSessionCommand
-        typesCommand = false
-        commandTouched = false
-        commandSettled = true
-        guard let index = pages.firstIndex(of: page), index + 1 < pages.count else { return }
-        go(to: pages[index + 1], forward: true)
     }
 
     private func saveCommand() {
@@ -361,63 +333,58 @@ final class WelcomeModel {
         onInstallFinished()
     }
 
-    // ---- 3: notifications ------------------------------------------------------
-
+    /// macOS's answer for notifications, or the state staged for a picture
+    /// (`WelcomeSnapshots`).
     var notifications: Permissions.State { stagedNotifications ?? Permissions.shared.notifications }
-    /// A state set for a picture of the page (`WelcomeSnapshots`).
     @ObservationIgnored var stagedNotifications: Permissions.State?
 
-    /// The system's question is up and not answered yet: the button waits.
-    private(set) var askingNotifications = false
+    /// The switch is for a question macOS hasn't been asked: once it has an
+    /// answer, the Setup popover and System Settings are where it changes.
+    var showsNotificationsSwitch: Bool { notifications == .notAsked || notifications == .unknown }
 
-    func allowNotifications() {
-        switch notifications {
-        case .notAsked, .unknown:
-            askedNotifications = true
-            askingNotifications = true
-            host?.welcomeAskForNotifications { [weak self] granted in
-                guard let self else { return }
-                self.askingNotifications = false
-                if granted { self.sendTest() }
-            }
-        case .denied:
-            Permissions.shared.fixNotifications()
-        case .granted:
-            sendTest()
-        }
+    /// The welcome ends with the switch on and macOS not asked yet: its
+    /// question is put then, over the window the welcome leads to, not in
+    /// the middle of the pages (`docs/decisions.md`, 2026-12-16).
+    var asksForNotifications: Bool { wantsNotifications && showsNotificationsSwitch }
+
+    // ---- 2: the voice ----------------------------------------------------------
+
+    /// Where the voice's download is, over both models (`VoiceSetup`), or
+    /// the phase staged for a picture.
+    var voicePhase: VoiceSetupPhase {
+        if let stagedVoice { return stagedVoice }
+        guard #available(macOS 26.0, *) else { return .notDownloaded }
+        return VoiceSetup.shared.phase
+    }
+    @ObservationIgnored var stagedVoice: VoiceSetupPhase?
+
+    /// What Download Voice fetches: the models not on this Mac yet, how
+    /// many and how large.
+    var voiceLeft: (models: Int, bytes: Int64) {
+        guard #available(macOS 26.0, *) else { return (0, 0) }
+        let left = stagedVoice != nil ? VoiceSetupRules.models : VoiceSetupRules.models.filter { $0.state != .ready }
+        return (left.count, left.reduce(0) { $0 + $1.downloadBytes })
     }
 
-    func sendTest() {
-        host?.welcomeSendTestNotification()
-        testSent = true
+    /// Supertonic's licence, which downloading it agrees to: the link
+    /// Settings ▸ Speech Models shows.
+    var voiceLicenceLink: String {
+        guard #available(macOS 26.0, *) else { return "" }
+        return VoiceModel.supertonic.licenceLink
     }
 
-    // ---- 4: the skill ----------------------------------------------------------
-
-    private static func readSkill() -> SkillState {
-        let claude = AgentSkill.isInstalled(.claude), agents = AgentSkill.isInstalled(.agents)
-        if claude && agents { return .installed }
-        if claude { return .claudeHasIt }
-        return .offered
+    /// Download Voice, and Try Again: both models, in the background. The
+    /// page stays, with the bar, and Continue goes on at once.
+    func downloadVoice() {
+        guard #available(macOS 26.0, *) else { return }
+        VoiceSetup.shared.start()
     }
 
-    func installSkill() {
-        skillAnswered = true
-        skill = AgentSkill.answer(true) ? .installed : .failed
-    }
+    /// Not Now on the voice page: nothing fetched. The call card offers it
+    /// at the first call, and Settings ▸ Speech Models has it.
+    func declineVoice() { next() }
 
-    func answerSkill(_ yes: Bool) {
-        if yes { return installSkill() }
-        skillAnswered = true
-        // A no to the copies not yet written. Claude Code's, written before
-        // the welcome, stays as it was.
-        for destination in AgentSkill.Destination.allCases where !AgentSkill.isInstalled(destination) {
-            UserDefaults.standard.set(false, forKey: destination.allowedKey)
-        }
-        skill = .declined
-    }
-
-    // ---- 5: the folder ---------------------------------------------------------
+    // ---- 3: the folder ---------------------------------------------------------
 
     /// The histories, read off the main thread, never looking at a folder in
     /// Documents, Desktop or Downloads (`RecentFolders`).
@@ -450,7 +417,7 @@ final class WelcomeModel {
         }
     }
 
-    /// Read early, so the agent page can choose the agent last used and the
+    /// Read early, so the first page can choose the agent last used and the
     /// folder page is ready before anyone reaches it.
     func prepare() {
         findAgents()
@@ -502,12 +469,8 @@ final class WelcomeModel {
 
     /// Not Now on the last page: no folder.
     func notNow() {
-        if page == .folder {
-            selectedFolder = nil
-            finish()
-        } else {
-            next()
-        }
+        selectedFolder = nil
+        finish()
     }
 
     /// The start folder on offer beside the folder chosen: the folder it is
@@ -537,26 +500,29 @@ final class WelcomeModel {
         // the agent the folder page showed starting when its button opened
         // the folder. A replay with nothing picked changes nothing.
         if commandTouched || (mode == .firstRun && folder != nil && !commandSettled) { confirmCommand() }
-        host?.welcomeEnded(self, folder: folder ?? openedWithFolder, skipped: false)
+        end(folder: folder ?? openedWithFolder, skipped: false)
     }
 
     func skip() {
         guard !ended else { return }
         ended = true
         installWatch?.cancel()
-        host?.welcomeEnded(self, folder: nil, skipped: true)
+        end(folder: nil, skipped: true)
+    }
+
+    /// Finished or skipped: the switch on page 1 was seen either way, and
+    /// on by default, so macOS's question follows both.
+    private func end(folder: String?, skipped: Bool) {
+        let ask = asksForNotifications
+        askedNotifications = ask
+        host?.welcomeEnded(self, folder: folder, skipped: skipped)
+        if ask { host?.welcomeAskForNotifications() }
     }
 
     var hasEnded: Bool { ended }
 
     /// The event for its end.
     func endedEvent(skipped: Bool, folder: String?) -> TelemetryEvent {
-        let skillAnswer: WelcomeSkill
-        switch skill {
-        case .installed: skillAnswer = skillWasThereAtStart ? .already : .installed
-        case .declined, .failed: skillAnswer = .declined
-        case .offered, .claudeHasIt: skillAnswer = .notOffered
-        }
         let command = AppSettings.shared.newSessionCommand
         let agent: AgentName = NewSessionCommand.line(for: command) == nil
             ? .noAgent : AgentCommands.agent(in: command).map { AgentName(command: $0) } ?? .other
@@ -570,7 +536,7 @@ final class WelcomeModel {
         return .welcomeEnded(outcome: skipped ? .skipped : .finished, page: page.telemetry,
                              mode: mode.telemetry, agent: agent,
                              folderFrom: folder == nil ? .none : folderSource,
-                             notifications: notificationState, asked: askedNotifications, skill: skillAnswer)
+                             notifications: notificationState, asked: askedNotifications)
     }
 
     // ---- words ---------------------------------------------------------------
@@ -596,14 +562,15 @@ final class WelcomeModel {
 extension WelcomeModel {
     /// A page in a given state, for `WelcomeSnapshots`. Debug builds only.
     func stage(page: Welcome.Page, agents: [String]? = nil, command: String = "",
-               notifications: Permissions.State? = nil, testSent: Bool = false,
-               skill: SkillState = .offered, folders: [String]? = nil) {
+               notifications: Permissions.State? = nil, wantsNotifications: Bool = true,
+               voice: VoiceSetupPhase? = nil, folders: [String]? = nil) {
         self.page = page
         agentsFound = agents
         commandDraft = command
         stagedNotifications = notifications
-        self.testSent = testSent
-        self.skill = skill
+        stagedUsageData = true
+        self.wantsNotifications = wantsNotifications
+        stagedVoice = voice
         self.folders = folders
         selectedFolder = folders?.first
     }

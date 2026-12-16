@@ -92,33 +92,6 @@ struct WelcomeStage: View {
     }
 }
 
-/// What stands on the photo: a piece of the app's own sidebar, drawn as the
-/// sidebar draws itself (`DESIGN.md`, Sidebar): the window's frosted glass
-/// washed as the session list is (`Chrome.sidebar`), grey section headers,
-/// 34pt rows with a 14pt glyph, and the neutral pill for the one chosen.
-/// So what someone picks here already looks like where it will live.
-struct WelcomeCardBox<Content: View>: View {
-    var width: CGFloat = 272
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        content
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
-            .frame(width: width, alignment: .leading)
-            .background {
-                ZStack {
-                    Rectangle().fill(.regularMaterial)
-                    Color(nsColor: Chrome.sidebar)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color(nsColor: Chrome.hairlineStrong), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.22), radius: 24, x: 0, y: 16)
-    }
-}
-
 /// A section header, as the sidebar's folders are: 13pt in their own grey,
 /// lined up with the glyphs of the rows under it.
 struct WelcomeSidebarHeader: View {
@@ -141,8 +114,7 @@ struct WelcomeSidebarHeader: View {
 }
 
 /// A sidebar row: its glyph, its name, and at its end something grey (a
-/// command, a folder, a dot). The neutral pill under the one chosen, the
-/// hover fill under the pointer, as in the sidebar.
+/// dot). The neutral pill under the one chosen, as in the sidebar.
 struct WelcomeSidebarItem<Trailing: View>: View {
     let symbol: String
     let title: String
@@ -151,26 +123,9 @@ struct WelcomeSidebarItem<Trailing: View>: View {
     /// colour (`DESIGN.md`, Sidebar).
     var glyphSize: CGFloat = 14
     var strongGlyph = false
-    /// Given, the chosen row's pill is one shape that glides between rows.
-    var pill: Namespace.ID?
-    var pick: (() -> Void)?
     @ViewBuilder var trailing: Trailing
-    @State private var hovered = false
 
     var body: some View {
-        if let pick {
-            Button(action: pick) { row }
-                .buttonStyle(.plain)
-                .onHover { hovered = $0 }
-                .welcomeClickable()
-                .accessibilityLabel(title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-        } else {
-            row
-        }
-    }
-
-    private var row: some View {
         HStack(spacing: 8) {
             // The glyph centred 27pt in, the name at 44, as the sidebar has
             // them (8 to the pill, 10 into it).
@@ -187,30 +142,8 @@ struct WelcomeSidebarItem<Trailing: View>: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 34)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-            if selected, let pill {
-                shape.fill(Color(nsColor: Chrome.selectedFill))
-                    .matchedGeometryEffect(id: "pill", in: pill)
-            } else {
-                shape.fill(Color(nsColor: selected ? Chrome.selectedFill : (hovered ? Chrome.hoverFill : .clear)))
-            }
-        }
-        .contentShape(Rectangle())
-    }
-}
-
-extension View {
-    /// The pointing hand over something on the photo that can be clicked:
-    /// the cards there look like the sidebar, and nobody saw that their
-    /// rows could be picked (2026-12-04).
-    @ViewBuilder
-    func welcomeClickable() -> some View {
-        if #available(macOS 15.0, *) {
-            pointerStyle(.link)
-        } else {
-            self
-        }
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color(nsColor: selected ? Chrome.selectedFill : .clear)))
     }
 }
 
@@ -245,20 +178,6 @@ struct WelcomeSidebarRecents: View {
             }
         }
         .padding(.top, 14)
-    }
-}
-
-/// The grey at a row's end: a command, a folder's place, a shortcut.
-struct WelcomeSidebarNote: View {
-    let text: String
-    var mono = false
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: mono ? 12 : 13, design: mono ? .monospaced : .default))
-            .foregroundStyle(Color(nsColor: Chrome.faintOnGlass))
-            .lineLimit(1)
-            .truncationMode(.head)
     }
 }
 

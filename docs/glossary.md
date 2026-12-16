@@ -196,10 +196,10 @@ when the person says yes, and kept up to date while it is unchanged.
 
 ## First launch
 
-**The welcome.** The five pages a new install opens on, in a window of their
-own, and Help ▸ Welcome to Wortel. It asks which agent new sessions start,
-asks for notifications and the skill, and ends in a folder with the agent
-running (its last page also offers the start folder). Not "onboarding", "the tour" (that is `/learn`) or "wizard". In code
+**The welcome.** The three pages a new install opens on, in a window of
+their own, and Help ▸ Welcome to Wortel. It asks which agent new sessions
+start and whether to send notifications, offers the voice, and ends in a
+folder with the agent running (its last page also offers the start folder). Not "onboarding", "the tour" (that is `/learn`) or "wizard". In code
 `Welcome`, in events `welcome_*`.
 
 **Setup.** The section of the sidebar's permissions popover for what this Mac

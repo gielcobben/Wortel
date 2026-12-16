@@ -83,9 +83,7 @@ struct WelcomeView: View {
     private func page(_ page: Welcome.Page) -> some View {
         switch page {
         case .welcome: WelcomeFirstPage(model: model)
-        case .agent: WelcomeAgentPage(model: model)
-        case .notifications: WelcomeNotificationsPage(model: model)
-        case .skill: WelcomeSkillPage(model: model)
+        case .voice: WelcomeVoicePage(model: model)
         case .folder: WelcomeFolderPage(model: model)
         }
     }
@@ -200,9 +198,7 @@ extension Welcome.Page {
     var photo: WelcomePhoto {
         switch self {
         case .welcome: return .lake
-        case .agent: return .skye
-        case .notifications: return .haze
-        case .skill: return .hills
+        case .voice: return .haze
         case .folder: return .lake
         }
     }

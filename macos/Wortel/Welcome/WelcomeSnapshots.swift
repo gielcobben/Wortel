@@ -26,19 +26,23 @@ enum WelcomeSnapshots {
         let folders = ["\(home)/Developer/wortel", "\(home)/Developer/opmaak", "\(home)/Developer/site",
                        "\(home)/Documents/thesis"]
         let states: [(String, (WelcomeModel) -> Void)] = [
-            ("1-welcome", { $0.stage(page: .welcome) }),
-            ("2-agent", { $0.stage(page: .agent, agents: ["claude", "codex", "pi", "opencode"], command: "claude") }),
-            ("2-agent-typed", { $0.stage(page: .agent, agents: ["claude", "codex"], command: "claude --model opus") }),
-            ("2-agent-looking", { $0.stage(page: .agent, agents: nil) }),
-            ("2-no-agent", { $0.stage(page: .agent, agents: [], command: "claude") }),
-            ("3-notifications", { $0.stage(page: .notifications, notifications: .notAsked) }),
-            ("3-notifications-sent", { $0.stage(page: .notifications, notifications: .granted, testSent: true) }),
-            ("3-notifications-off", { $0.stage(page: .notifications, notifications: .denied) }),
-            ("4-skill", { $0.stage(page: .skill, skill: .offered) }),
-            ("4-skill-claude", { $0.stage(page: .skill, skill: .claudeHasIt) }),
-            ("4-skill-installed", { $0.stage(page: .skill, skill: .installed) }),
-            ("5-folder", { $0.stage(page: .folder, command: "claude", folders: folders) }),
-            ("5-folder-none", { $0.stage(page: .folder, folders: []) }),
+            ("1-welcome", { $0.stage(page: .welcome, agents: ["claude", "codex", "pi", "opencode"], command: "claude",
+                                     notifications: .notAsked) }),
+            ("1-welcome-typed", { $0.stage(page: .welcome, agents: ["claude", "codex"], command: "claude --model opus",
+                                           notifications: .notAsked) }),
+            ("1-welcome-looking", { $0.stage(page: .welcome, agents: nil, notifications: .notAsked) }),
+            ("1-welcome-no-agent", { $0.stage(page: .welcome, agents: [], command: "claude", notifications: .notAsked) }),
+            ("1-welcome-asked", { $0.stage(page: .welcome, agents: ["claude"], command: "claude", notifications: .granted) }),
+            ("2-voice", { $0.stage(page: .voice, voice: .notDownloaded) }),
+            ("2-voice-checking", { $0.stage(page: .voice, voice: .checkingSpace) }),
+            ("2-voice-downloading", { $0.stage(page: .voice, voice: .downloading(progress(312, left: 130))) }),
+            ("2-voice-starting", { $0.stage(page: .voice, voice: .downloading(progress(4, left: nil))) }),
+            ("2-voice-setting-up", { $0.stage(page: .voice, voice: .downloading(progress(843, left: 10, settingUp: true))) }),
+            ("2-voice-paused", { $0.stage(page: .voice, voice: .paused(progress(512, left: nil))) }),
+            ("2-voice-failed", { $0.stage(page: .voice, voice: .failed(.filesGone)) }),
+            ("2-voice-ready", { $0.stage(page: .voice, voice: .ready) }),
+            ("3-folder", { $0.stage(page: .folder, command: "claude", folders: folders) }),
+            ("3-folder-none", { $0.stage(page: .folder, folders: []) }),
         ]
         for (name, stage) in states {
             for dark in [false, true] {
@@ -64,6 +68,12 @@ enum WelcomeSnapshots {
             card.close()
         }
         exit(0)
+    }
+
+    /// The voice's download, `megabytes` of 843 down.
+    private static func progress(_ megabytes: Int64, left: Double?, settingUp: Bool = false) -> VoiceSetupProgress {
+        VoiceSetupProgress(model: megabytes < 222 ? .supertonic : .nemotron, settingUp: settingUp,
+                           bytesDone: megabytes * 1_000_000, bytesTotal: 843_000_000, secondsLeft: left)
     }
 
     private static func settle(_ seconds: TimeInterval) {

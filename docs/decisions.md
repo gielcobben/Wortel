@@ -159,6 +159,26 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   who tried Wortel and never found "New sessions start with" are who it is
   for; everyone can replay it from the Help menu. In that case and in a
   replay it starts nothing unless a folder is opened on its last page.
+- **2026-12-16. The welcome is three pages, and the voice is one of
+  them.** What Wortel is, with the agent pop-up, the usage-data switch and
+  a notifications switch (on until switched off) on one page; the voice
+  ("Talk to your agents"), only on macOS 26 with Apple silicon; the folder
+  to begin in. The owner asked for the welcome to be simplified heavily
+  and for the voice to be part of it, and decided each point one at a
+  time. Dropped: the agent's page of its own (its pop-up and its install
+  offer moved to page 1), the notifications page (macOS's question is put
+  as the welcome ends, finished or skipped, if the switch is on, over the
+  window it leads to; no test banner), and the skill page (the Setup
+  popover still offers the skill). The microphone is not asked in the
+  welcome: the first call asks. The voice page's Download Voice needs a
+  click, as the privacy page promises, shows Supertonic's licence before
+  it, and fetches both models in the background with a bar on the page:
+  Continue works at once, and the download carries on after the welcome
+  (`VoiceSetup`). Not Now fetches nothing. Amends "A first launch opens
+  the welcome" and "The welcome asks for notifications, on its third page"
+  (both 2026-12-04) and the skill's "The welcome's fourth page asks". The
+  telemetry's pages changed with it, and `welcome_ended` lost `skill` with
+  nothing about the voice in its place (calls are not reported).
 - **2026-12-05. Settings has Start folder: where a session at Home
   starts.** Asked for by a user whose first command in every terminal was
   `cd sites`. Who differs: where someone keeps their work (`~/Sites`,

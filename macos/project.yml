@@ -906,9 +906,13 @@ targets:
       - path: Wortel/Telemetry/HangReport.swift
       # Who meets the welcome, which pages it shows, and the folders its last
       # page offers. Read once at launch: a wrong answer hides the app from a
-      # new person, or puts five pages in front of someone who has used it.
+      # new person, or puts three pages in front of someone who has used it.
       - path: Wortel/Welcome/Welcome.swift
       - path: Wortel/Welcome/RecentFolders.swift
+      # What the welcome's voice page says as the download goes, and its
+      # buttons: a wrong one says it is downloading when it stopped. Foundation,
+      # VoiceSetupRules and VoiceModelText only.
+      - path: Wortel/Welcome/WelcomeVoiceText.swift
       # Process survival. The keeper is the one part of Wortel that has to
       # outlive the app, so it is tested for real — a server on a temp socket,
       # a client over a socket pair, actual ptys with actual shells on them.

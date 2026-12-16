@@ -1,7 +1,7 @@
 import XCTest
 
 /// Who meets the welcome, which pages it shows, and the folders its last page
-/// offers. A wrong answer hides the app from a new person, puts five pages in
+/// offers. A wrong answer hides the app from a new person, puts three pages in
 /// front of someone who has used Wortel for a month, or asks macOS for access
 /// to Documents in the middle of it.
 final class WelcomeTests: XCTestCase {
@@ -51,27 +51,37 @@ final class WelcomeTests: XCTestCase {
 
     // ---- which pages -----------------------------------------------------------
 
-    func testAllFivePagesByDefault() {
-        XCTAssertEqual(Welcome.pages(openedWithFolder: false, skillInstalled: false, terminalWithoutAgent: false),
-                       Welcome.Page.allCases)
+    func testThreePagesWhereTheVoiceIsOffered() {
+        XCTAssertEqual(Welcome.pages(openedWithFolder: false, voiceOffered: true), [.welcome, .voice, .folder])
+        XCTAssertEqual(Welcome.Page.allCases, [.welcome, .voice, .folder])
     }
 
+    /// No voice page on a Mac that can't have the voice (before macOS 26,
+    /// or Intel), and no folder page when the app was opened with one.
     func testPagesLeftOut() {
-        XCTAssertEqual(Welcome.pages(openedWithFolder: true, skillInstalled: false, terminalWithoutAgent: false),
-                       [.welcome, .agent, .notifications, .skill])
-        XCTAssertEqual(Welcome.pages(openedWithFolder: false, skillInstalled: true, terminalWithoutAgent: false),
-                       [.welcome, .agent, .notifications, .folder])
-        XCTAssertEqual(Welcome.pages(openedWithFolder: false, skillInstalled: false, terminalWithoutAgent: true),
-                       [.welcome, .agent, .notifications, .folder])
+        XCTAssertEqual(Welcome.pages(openedWithFolder: false, voiceOffered: false), [.welcome, .folder])
+        XCTAssertEqual(Welcome.pages(openedWithFolder: true, voiceOffered: true), [.welcome, .voice])
+        XCTAssertEqual(Welcome.pages(openedWithFolder: true, voiceOffered: false), [.welcome])
     }
 
     func testResumesOnThePageLeft() {
         let all = Welcome.Page.allCases
         XCTAssertEqual(Welcome.resume(at: nil, in: all), .welcome)
-        XCTAssertEqual(Welcome.resume(at: .notifications, in: all), .notifications)
-        XCTAssertEqual(Welcome.resume(at: .skill, in: [.welcome, .agent, .notifications, .folder]), .folder,
+        XCTAssertEqual(Welcome.resume(at: .voice, in: all), .voice)
+        XCTAssertEqual(Welcome.resume(at: .voice, in: [.welcome, .folder]), .folder,
                        "a page left out since is passed over")
-        XCTAssertEqual(Welcome.resume(at: .folder, in: [.welcome, .agent, .notifications]), .notifications)
+        XCTAssertEqual(Welcome.resume(at: .folder, in: [.welcome, .voice]), .voice)
+    }
+
+    /// The numbers a quit half way stored before the welcome had three
+    /// pages: the welcome and the folder keep theirs, the agent's and the
+    /// skill's read as none, so the welcome opens on its first page.
+    func testAPageSavedByTheFivePageWelcome() {
+        XCTAssertEqual(Welcome.Page(rawValue: 0), .welcome)
+        XCTAssertNil(Welcome.Page(rawValue: 1))
+        XCTAssertNil(Welcome.Page(rawValue: 3))
+        XCTAssertEqual(Welcome.Page(rawValue: 4), .folder)
+        XCTAssertEqual(Welcome.resume(at: Welcome.Page(rawValue: 3), in: Welcome.Page.allCases), .welcome)
     }
 
     // ---- recent folders --------------------------------------------------------

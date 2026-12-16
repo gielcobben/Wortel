@@ -660,37 +660,42 @@ dimmed, as it never was: the cursor says where you are.
   ends alone. Evening out every line was tried and was too much. A shortcut
   in it is a keycap, as the site's `kbd` (21pt, 13pt type), in a paragraph
   laid out word by word so the caps don't push lines apart.
+- **Three pages** (2026-12-16): what Wortel is, with the agent new sessions
+  start and two switches (1); the voice, only where it can run (2); the
+  folder to begin in (3).
 - **What a welcome page asks is asked in the words' column**, in a pop-up:
   44pt, 10pt corners, the choice in 15pt medium, the command or the folder's
   place in grey, the system's menu under it. Nobody saw that the card on the
   photo could be clicked, so the question is not left to it. The whole box
-  takes the click, from an AppKit view over the page. Page 2's menu ends in
+  takes the click, from an AppKit view over the page. Page 1's menu ends in
   "Custom Command…", which turns the box into the command field. A yes or
   no that goes with a page is a mini switch and a 12pt line under the
-  pop-up, never a second pop-up: usage data on page 1, the start folder on
-  page 5.
+  pop-up, never a second pop-up: usage data and notifications on page 1
+  (10 apart, 20 under the pop-up's line), the start folder on page 3.
+- **The voice's download is one place under the paragraph** (page 2): the
+  13pt line saying what Download Voice fetches, with the licence's link;
+  pressed, a 4pt bar the column's width (the accent on a faint track,
+  gliding between counts, grey while it waits for the network) with the
+  13pt line under it, its digits monospaced so the line doesn't shimmer as
+  they count. Paused, stopped or done, the words change in that place, in
+  ink when it stopped or is done. Nothing else on the page moves, and
+  Continue replaces Download Voice the moment it is pressed.
 - **On the photo stands the real thing the page is about**, at the app's
-  own sizes, never scaled: the app's icon in the middle (1); the agents on
-  this Mac as a piece of the sidebar, which can also be clicked (2); the
-  app's window from its top-left corner, running off the photo's right and
-  bottom (3 and 5), with its titlebar row, New, Open, Search and Settings,
-  34pt rows with the sidebar's real dots, and the terminal's own type; the
-  skill and what it lets an agent do (4). Page 3 keeps to three sessions
-  and a prompt: five rows and three lines of output read as busy. A scene
+  own sizes, never scaled: the app's icon in the middle (1); the app's
+  window from its top-left corner, running off the photo's right and
+  bottom (2 and 3), with its titlebar row, New, Open, Search and Settings,
+  34pt rows with the sidebar's real dots, and the terminal's own type; on
+  page 2 the call's own card over it (`VoiceCallCardView`, 420 wide, on a
+  model of its own, nothing in it clickable), the agent answering. A scene
   per page that played the app was tried and turned down (2026-12-04).
 - **The welcome's buttons are the site's pills**: ink for the main one
-  (what Return presses), the quiet grey for the rest. A main button waiting
-  on the system (Allow Notifications, until the question is answered) shows
-  a small turning ring before its title and takes no second press.
+  (what Return presses), the quiet grey for the rest.
 - **Its dots**: one a page, the one you are on a short ink pill, every other
   one a click away, back or ahead, darkening under the pointer. A click on
   the row goes to the nearest dot it can, never the one you are on. ← and →
   go a page back and on, as the dots do (→ never presses the main button),
   except while typing in the command field. The window does not move by its
   background: clicks on rows were taken as drags.
-- **Page 3's banner is a small window of its own** over the photo, as a
-  real one is: the system's glass, lightly frosted, text drawn sharp by
-  AppKit, with the card's hairline and shadow.
 - **Between welcome pages only what changes moves**: the buttons and the
   dots stay put (their words cross-fade, the pill glides). The old words
   leave in 0.14s, softening as they fade; the new heading, paragraph and

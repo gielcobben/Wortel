@@ -27,4 +27,4 @@ Worktrees, Changes and History need git, which comes with Apple’s command line
 
 ## The welcome
 
-The first time Wortel opens, a short welcome asks which agent new sessions start, offers notifications and the skill that teaches your agent the `wortel` command, and ends in a folder you pick, with your agent running. With no agent on the Mac yet, pick one and it types that agent’s own install command into a terminal, for you to read and run. Help ▸ Welcome to Wortel shows it again, and starts nothing unless you open a folder.
+The first time Wortel opens, a short welcome asks which agent new sessions start and whether to send notifications, offers the voice (on macOS 26 with Apple silicon: one click downloads it while you carry on), and ends in a folder you pick, with your agent running. With no agent on the Mac yet, pick one and it types that agent’s own install command into a terminal, for you to read and run. Help ▸ Welcome to Wortel shows it again, and starts nothing unless you open a folder.

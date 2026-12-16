@@ -205,7 +205,7 @@ Until that date there was a memory. A file or a browser opened where you had
 last *moved* one of its kind in that session, or dropped one from a list
 (`habits`, `learnHome`). It was taken out on the owner's instruction: where
 the next one opened depended on something done a while ago, and a browser
-followed a rule no pane had. The released app still has it. What is left of
+followed a rule no pane had. Releases up to 2026.48.1 still have it. What is left of
 it in the code is inert: `WorkspaceTabs.habits` is neither read nor written
 and stays so that a saved session still decodes, and the `recordsHabit`
 parameters of `move`, `split` and their callers do nothing. Do not read
@@ -237,8 +237,8 @@ shown, the keyboard, saving). Change a rule there, not in the model.
 
 **One tree of splits** (`SplitLayout`, `WorkspaceTabs`, `TabRegion`,
 `Wortel/UI/MainArea.swift`, `SplitTreeView.swift`, `SplitLeaf.swift`,
-`SplitPane.swift`, `BottomStrip.swift`). Since 2026-11-26, on `main`, not in a
-release yet. It reversed "No splits", and the same day the side
+`SplitPane.swift`, `BottomStrip.swift`). Since 2026-11-26, released in
+2026.50.1. It reversed "No splits", and the same day the side
 column and the strip became splits too (`../../../docs/decisions.md`, the two
 entries of that date). A person reads "split". The code says "pane" for a
 split somebody made (`TabRegion.pane(id)`, `panes`, `PaneBar`,
@@ -478,7 +478,8 @@ The model:
   shaped as 2026.48.1 writes it, a second session out of sight with a
   400pt column, a launch, a quit, a launch and a switch to it. Its column
   came up at 400pt, and at 293 (a third) with the field not read back.
-- Three kinds of older build. The released app drops both fields and saves
+- Three kinds of older build. A release before the splits (2026.48.1 and
+  earlier) drops both fields and saves
   without them: the column and the strip are as they were, and a made
   split's terminal is then a shell in the keeper that no session claims,
   which the next launch treats as any unclaimed shell

@@ -6,8 +6,8 @@ Paths are relative to `macos/`.
 **UI shell** (`Wortel/UI/`) — two AppKit split panes (`MainSplitViewController`)
 hosting SwiftUI content, in an AppKit window (`AppDelegate`): the sidebar, and
 everything beside it (`MainAreaController`, the tree of splits,
-`workspace-tabs.md`). There were three until 2026-11-26 (and there still are in the
-released app): the side column was a pane of its own here and the strip a
+`workspace-tabs.md`). There were three until 2026-11-26 (and in releases up to
+2026.48.1): the side column was a pane of its own here and the strip a
 pane inside the middle one. Both are splits of the tree now, so what is left
 for AppKit's split view is the one thing that isn't a split. The content
 pane has the lower holding priority, so it takes a sidebar drag and every

@@ -1281,7 +1281,7 @@ paragraph's edge and showed half of two words.
 
 ## The screen (a prototype)
 
-On `main` since 2026-12-02 and in no release yet. ⇧⌘M is taken system-wide
+On `main` since 2026-12-02, in the beta 2026.49.1b1 the same day, and released in 2026.50.1. ⇧⌘M is taken system-wide
 (`GlobalHotkey.startMarkUp`, a Carbon hot key like ⌃⌥⌘., so no
 Accessibility), on the key that types an m in the layout in use, and again
 when the layout changes: by position, a French keyboard's was ",". While Wortel is in front and View ▸ Mark Up can act, it

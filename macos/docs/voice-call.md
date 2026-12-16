@@ -615,7 +615,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   (`VoiceCall.turnEnded`, `TurnEnd.wordsPeak` from
   `VoiceListener.turnWordsPeak`) such a turn is dropped as echo: it
   can't take the turn or cut the reply, and it counts in the scorecard's
-  `echoDrops` as any echo turn. Live, with the gate shut
+  `echoDrops` as any echo turn. A backchannel ("yeah") is left to the nod
+  rule, as the text rule leaves it (`takesTurn`). Live, with the gate shut
   (`VoiceCall.wordsArrived`), words `ungatedStop` would have let stop the
   voice don't. Logged as `echo: a turn far under the user's level with
   the gate shut, dropped (peak -39, user -15, N words)`, and `echo: words

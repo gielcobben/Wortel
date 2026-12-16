@@ -1575,9 +1575,10 @@ final class VoiceCall {
         let textEcho = ungatedOverVoice && VoiceText.ungatedTurnIsEcho(turn, said: said)
         // Or, whatever its words, its sound far under the user's level
         // (`VoiceText.quietEchoUnderTheUser`): the echo, misheard into
-        // words of its own (2026-12-16, 14:05:43).
+        // words of its own (2026-12-16, 14:05:43). A backchannel is left
+        // to the nod rule, as `ungatedTurnIsEcho` leaves it.
         let user = listener.knownUserLevel
-        let quietEcho = ungatedOverVoice && !textEcho && end.wordsPeak.map { peak in
+        let quietEcho = ungatedOverVoice && !textEcho && VoiceText.takesTurn(turn) && end.wordsPeak.map { peak in
             VoiceText.quietEchoUnderTheUser(peak: peak, userLevel: user, asksToStop: VoiceText.asksToStop(VoiceText.words(turn)))
         } == true
         let ungatedEcho = textEcho || quietEcho

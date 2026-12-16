@@ -548,10 +548,10 @@ final class VoiceListener {
 
     /// Whether `heard` is the voice's own words heard back: anywhere in what
     /// it said while it plays; once it is quiet, its last words, unless the
-    /// words began after the user opened the gate; ducked (`duckedSince`,
-    /// what it said since the duck, nil when not ducked), a run of what it
-    /// said since, for words that began with the sound that ducked it
-    /// (`VoiceText.echoVerdict`).
+    /// words began after the user opened the gate; ducked, or paused since
+    /// (`duckedSince`, what it said since the duck, nil when it isn't
+    /// giving way), a run of what it said since, for words that began with
+    /// the sound that ducked it (`VoiceText.echoVerdict`).
     ///
     /// `turnOver` when the turn has ended: its words are as final as they
     /// will get, and nothing is left undecided.

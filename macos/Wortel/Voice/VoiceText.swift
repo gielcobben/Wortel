@@ -1721,7 +1721,8 @@ enum VoiceText {
     }
 
     /// Whether `heard` is the voice's echo once the voice is quiet
-    /// (finished, or paused by someone talking over it): what recognition
+    /// (finished; paused by the sound that ducked it, the run rule holds
+    /// instead, `echoVerdict`): what recognition
     /// still makes of its last words, so the last words of what it `said`,
     /// in order, three in four matching. Not `isEcho`, which asks only
     /// whether each word is somewhere in the reply: a first word heard alone
@@ -1835,32 +1836,51 @@ enum VoiceText {
     /// end of a turn is judged, its words as final as they will be.
     /// `undecided`, the turn as it stood when last undecided: words added
     /// to it since are judged on their own too (`addedAfterUndecided`).
+    ///
+    /// Paused by the sound that ducked it (quiet, `ducked` still given:
+    /// `VoiceSpeaker.saidSinceDuck`), the same, with what played from the
+    /// duck to the pause as what it said since: the words of its echo come
+    /// up to a second after the sound, so most come once it has paused,
+    /// and they are a run of what it played, not its tail (the voice is cut
+    /// mid-sentence, and what it said reaches a little past the pause). The
+    /// tail test kept the echo of a reply's first words as the user's and
+    /// stopped the reply (2026-12-15). Paused, a run is dropped only by a
+    /// final; a guess that is one is `undecidedDucked`, so a first word of
+    /// the user's that the voice happened to say isn't thrown away before
+    /// the rest comes. An opening since it went quiet still counts first
+    /// (`skippedTail`): words after it are the user's.
     static func echoVerdict(_ heard: String, of said: String, voiceAudible: Bool, gateOpenedSince: Bool,
                             wordsStart: Double?, openingStart: Double?, margin: Double,
                             ducked: (since: String, runStart: Double)? = nil,
                             latest: (start: Double, isFinal: Bool)? = nil,
                             undecided: String? = nil) -> EchoVerdict {
-        if voiceAudible {
-            if let ducked {
-                let afterRun = { (start: Double?) in start.map { $0 >= ducked.runStart - margin } ?? false }
-                let verdict: EchoVerdict
-                if afterRun(wordsStart) || (latest?.isFinal == true && afterRun(latest?.start)) {
-                    verdict = isRunEcho(heard, of: ducked.since) ? .droppedDucked : .keptDucked
-                } else if !isEcho(heard, of: said) {
-                    verdict = .kept
+        let afterOpening = !voiceAudible && gateOpenedSince
+            && wordsStart.flatMap { start in openingStart.map { start >= $0 - margin } } == true
+        if let ducked, !afterOpening {
+            let afterRun = { (start: Double?) in start.map { $0 >= ducked.runStart - margin } ?? false }
+            let verdict: EchoVerdict
+            if afterRun(wordsStart) || (latest?.isFinal == true && afterRun(latest?.start)) {
+                if !isRunEcho(heard, of: ducked.since) {
+                    verdict = .keptDucked
                 } else {
-                    verdict = latest?.isFinal == false ? .undecidedDucked : .droppedAny
+                    verdict = !voiceAudible && latest?.isFinal == false ? .undecidedDucked : .droppedDucked
                 }
-                // Words held undecided, then more: the added ones on their
-                // own decide, and when they are the user's, the held ones
-                // are left out (`keptAdded`), whatever the whole would be.
-                guard let undecided, addedAfterUndecided(heard, undecided: undecided, since: ducked.since) != nil
-                else { return verdict }
-                return .keptAdded
+            } else if !isEcho(heard, of: said) {
+                verdict = .kept
+            } else {
+                verdict = latest?.isFinal == false ? .undecidedDucked : .droppedAny
             }
+            // Words held undecided, then more: the added ones on their
+            // own decide, and when they are the user's, the held ones
+            // are left out (`keptAdded`), whatever the whole would be.
+            guard let undecided, addedAfterUndecided(heard, undecided: undecided, since: ducked.since) != nil
+            else { return verdict }
+            return .keptAdded
+        }
+        if voiceAudible {
             return isEcho(heard, of: said) ? .droppedAny : .kept
         }
-        if gateOpenedSince, let wordsStart, let openingStart, wordsStart >= openingStart - margin {
+        if afterOpening {
             return .skippedTail
         }
         return isTailEcho(heard, of: said) ? .droppedTail : .kept

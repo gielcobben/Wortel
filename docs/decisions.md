@@ -6130,3 +6130,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   agent and model chosen now; changing either in Settings ends the kept
   ones, or a kept Claude Code went on answering after Pi was picked.
   `macos/docs/voice-call.md`, "No fallback from a chosen agent".
+- **2026-12-15. Paused by a sound, the voice's echo is judged as when
+  ducked: a run of what it played since the duck, not its tail.** A
+  reply's first words, said before the echo canceller of a new call's
+  engine had settled, opened the gate with their own echo; the voice
+  ducked, paused half a second later, and recognition's words for the echo
+  ("You're right. I said the") came after the pause. Paused, the voice got
+  the tail test, and what it had said ran a word past the echo, so the
+  words were kept as the user's and the reply stopped after 6 characters.
+  The log has the same shape at the first sounded reply of calls on
+  2026-12-14 and 2026-12-15. Now the run rule holds while the voice gives
+  way, ducked or paused; paused, a guess that is a run waits for its final
+  rather than being dropped, so a user's first word the voice also said
+  isn't thrown away. An opening since the voice went quiet still makes
+  the words the user's. `macos/docs/voice-call.md`, "Ducked, what each
+  reader sees".

@@ -527,6 +527,33 @@ talking. For Claude Code, the whole last message is read from its transcript
   it is silent from the start of the fade and not audible; `playedFrames`
   is held at the pause. The card's state stays Speaking throughout, as it
   did while paused.
+- **Paused, its echo is still a run** (2026-12-15). Paused by the sound
+  that ducked it, the voice keeps the run rule: `saidSinceDuck` is what
+  played from `duckLookBack` before the duck to the pause (plus the 0.3 s
+  `playedSoFar` reaches ahead), and words that began with or after the
+  run are echo only as a run of it. A guess that is a run is
+  `undecidedDucked` until its final, which drops it (`droppedDucked`); a
+  guess that isn't is kept, as ducked. An opening since the voice went
+  quiet still comes first (`skippedTail`), and words that began before the
+  run get the any-word test. The `echo:` line says `test=paused`. Until
+  then a paused voice got the tail test, and in the owner's call of
+  2026-12-15 that let the voice's own words through as the user's: its
+  reply's first words opened the gate with their echo, the voice ducked
+  0.3 s into the reply and paused 0.5 s later (`barge-in: the sound went
+  on, paused the voice 513 ms after the gate opened`), the words came
+  after the pause ("You're right. I said the", every `echo-result` line
+  `voice=off rule=kept`, `turnStart` 0.05 s after `duckRun`), and what
+  the voice had said ran past them, so they weren't its tail; they
+  stopped the reply (`interrupted: 6 characters heard`) and went to the
+  mind as a turn. The log has the same shape at the first sounded reply
+  of the first call of 2026-12-15 (6 characters) and of 2026-12-14 (4
+  characters), and in another of 2026-12-14 the ducked rule dropped the
+  same kind of echo while the voice still played: the first reply of a
+  call, while the echo canceller of the call's new engine hasn't settled,
+  is where the voice's echo is loud enough to open the gate (the stopped
+  turn peaked at -17 dBFS). That part isn't changed; the echo test is the
+  net under it. Pinned by `testPausedAfterADuckItsEchoIsARunOfWhatItSaidSince`;
+  not tried in a call.
 - **No clicks** (2026-12-11). The mixer fades every change of the player's
   volume itself, at a fixed pace, with nothing more on the audio thread:
   1 to 0.2 in about 20 ms, 0 to 1 in about 25 ms, with no step between two

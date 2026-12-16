@@ -1501,17 +1501,20 @@ final class VoiceCall {
     }
 
     /// Whether words are the voice's own, heard back (`VoiceListener.isEcho`),
-    /// with what it said since a duck while it is ducked.
+    /// with what it said since a duck while it gives way (ducked, or paused
+    /// since).
     private func isEcho(_ words: String, of said: String, turnOver: Bool = false) -> Bool {
         listener.isEcho(words, of: said, duckedSince: speaker?.saidSinceDuck, turnOver: turnOver)
     }
 
     /// Words dropped as the voice's own: which test (anywhere in what it
-    /// said while it plays, its last words once quiet), whether the gate
+    /// said while it plays, its last words once quiet, a run of what it
+    /// said since the duck while ducked or paused), whether the gate
     /// was open, and whether it had opened since the voice went quiet.
     /// Counts only, never the words.
     private func logEcho(_ what: String, _ text: String) {
-        let test = !listener.voiceAudible ? "tail" : speaker?.saidSinceDuck != nil ? "ducked" : "any"
+        let givingWay = speaker?.saidSinceDuck != nil
+        let test = givingWay ? (listener.voiceAudible ? "ducked" : "paused") : !listener.voiceAudible ? "tail" : "any"
         let gate = listener.isTalking ? "open" : "shut"
         let since = listener.gateOpenedSinceVoice ? "yes" : "no"
         VoiceAudio.log.notice("echo: dropped \(what, privacy: .public) (test=\(test, privacy: .public) gate=\(gate, privacy: .public) openedSince=\(since, privacy: .public) words=\(VoiceText.words(text).count, privacy: .public))")

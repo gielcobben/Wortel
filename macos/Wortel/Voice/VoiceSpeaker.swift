@@ -765,11 +765,21 @@ final class VoiceSpeaker {
     }
 
     /// What the voice said from `VoiceText.duckLookBack` before it ducked
-    /// to now, while it is ducked and playing on: the ducked echo test's
-    /// words (`VoiceListener.isEcho`). Nil when not ducked, or paused: a
-    /// paused voice is quiet and gets the tail test.
+    /// to now, while it gives way to the sound that ducked it, ducked and
+    /// playing on or paused since: the ducked echo test's words
+    /// (`VoiceListener.isEcho`). Paused, "now" is where it stopped
+    /// (`playedFrames` holds there), so it is all that played from the
+    /// duck. Nil when it isn't giving way.
+    ///
+    /// It used to be nil once paused too, and a paused voice got the tail
+    /// test, which takes only the last words of what it said. A reply's
+    /// first words opened the gate with their own echo, the voice ducked,
+    /// paused half a second later, and recognition's words for that echo
+    /// came after the pause: "You're right. I said the" against said words
+    /// that ran on a word past them, not the tail, so they were kept as the
+    /// user's and stopped the reply after 6 characters (2026-12-15).
     var saidSinceDuck: String? {
-        guard isDucked, !isPaused, let duck = gaveWay.last, duck.to == nil else { return nil }
+        guard isGivingWay, let duck = gaveWay.last, duck.to == nil else { return nil }
         let now = playedSoFar()
         let before = heard(upTo: max(0, duck.from - frames(VoiceText.duckLookBack)), margin: 0).heard
         return now.split(separator: " ").dropFirst(before.split(separator: " ").count).joined(separator: " ")

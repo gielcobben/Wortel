@@ -2026,13 +2026,54 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(ducked("the build", since: "or the whole build.", start: 10.6 - VoiceText.openingMargin), .keptDucked)
         // No start known: the any-word test, the safe side.
         XCTAssertEqual(ducked("the build", since: "or the whole build.", start: nil), .droppedAny)
-        // Quiet (paused), the duck changes nothing: the tail test.
+        // Quiet (paused since the duck), the run rule still: a run of what
+        // it played from the duck to the pause (2026-12-15).
         XCTAssertEqual(VoiceText.echoVerdict("whole build", of: said + " the whole build", voiceAudible: false, gateOpenedSince: false,
                                              wordsStart: 10.7, openingStart: nil, margin: VoiceText.openingMargin,
                                              ducked: (since: "the whole build", runStart: 10.6)),
-                       .droppedTail)
+                       .droppedDucked)
         XCTAssertFalse(VoiceText.isRunEcho("the build", of: "the"))
         XCTAssertFalse(VoiceText.isRunEcho("", of: "the build"))
+    }
+
+    /// Paused by the sound that ducked it, the voice's echo is a run of
+    /// what it played since the duck, not its tail. The owner's call of
+    /// 2026-12-15: a reply's first words opened the gate with their own
+    /// echo (its run began at 19.279 s, the words at 19.332 s), the voice
+    /// ducked and paused half a second later, and the words came after the
+    /// pause. What it said reached a word past them ("goodbye"), so the
+    /// tail test kept them as the user's and they stopped the reply.
+    func testPausedAfterADuckItsEchoIsARunOfWhatItSaidSince() {
+        let said = "You're right, I said the goodbye"
+        let echo = "You're right. I said the"
+        func paused(_ heard: String, start: Double? = 19.332, latest: (Double, Bool)?,
+                    opened: Bool = false, opening: Double? = nil) -> VoiceText.EchoVerdict {
+            VoiceText.echoVerdict(heard, of: said, voiceAudible: false, gateOpenedSince: opened,
+                                  wordsStart: start, openingStart: opening, margin: VoiceText.openingMargin,
+                                  ducked: (since: said, runStart: 19.279),
+                                  latest: latest.map { (start: $0.0, isFinal: $0.1) })
+        }
+        // What the tail test alone made of it: the user's.
+        XCTAssertEqual(VoiceText.echoVerdict(echo, of: said, voiceAudible: false, gateOpenedSince: false,
+                                             wordsStart: 19.332, openingStart: nil, margin: VoiceText.openingMargin),
+                       .kept)
+        // Its guesses wait, and its final is dropped; at the turn's end too.
+        XCTAssertEqual(paused("You're", latest: (19.332, false)), .undecidedDucked)
+        XCTAssertEqual(paused(echo, latest: (19.332, false)), .undecidedDucked)
+        XCTAssertEqual(paused(echo, latest: (19.332, true)), .droppedDucked)
+        XCTAssertEqual(paused(echo, latest: nil), .droppedDucked)
+        // The user talking over it: kept, guess or final.
+        XCTAssertEqual(paused("wait, stop", latest: (19.4, false)), .keptDucked)
+        XCTAssertEqual(paused("no that's fine", latest: (19.4, true)), .keptDucked)
+        // A first word of theirs the voice also said waits for the rest,
+        // rather than being thrown away as echo.
+        XCTAssertEqual(paused("I", latest: (19.5, false)), .undecidedDucked)
+        XCTAssertEqual(paused("I meant the other one", latest: (19.5, false)), .keptDucked)
+        // Words after an opening since it went quiet are the user's.
+        XCTAssertEqual(paused("you're right", start: 21.0, latest: (21.0, true), opened: true, opening: 21.0), .skippedTail)
+        // Words that began before the duck's run: the any-word test.
+        XCTAssertEqual(paused("you're right", start: 19.0, latest: (19.0, true)), .droppedAny)
+        XCTAssertEqual(paused("hold on", start: 19.0, latest: (19.0, true)), .kept)
     }
 
     /// Ducked, as recognition really sends it: a guess whose start is

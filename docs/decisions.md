@@ -174,7 +174,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   click, as the privacy page promises, shows Supertonic's licence before
   it, and fetches both models in the background with a bar on the page:
   Continue works at once, and the download carries on after the welcome
-  (`VoiceSetup`). Not Now fetches nothing. Amends "A first launch opens
+  (`VoiceSetup`). Once Supertonic is here (it comes down first), Hear It
+  plays one sentence in Female 4 through a player of its own: no call, no
+  microphone, nothing of the call's audio. Not Now fetches nothing. Amends "A first launch opens
   the welcome" and "The welcome asks for notifications, on its third page"
   (both 2026-12-04) and the skill's "The welcome's fourth page asks". The
   telemetry's pages changed with it, and `welcome_ended` lost `skill` with

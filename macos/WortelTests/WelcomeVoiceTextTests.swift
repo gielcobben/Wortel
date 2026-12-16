@@ -70,16 +70,30 @@ final class WelcomeVoiceTextTests: XCTestCase {
     /// Continue from the moment Download Voice is pressed: people carry on
     /// while it comes down.
     func testTheButtons() {
-        XCTAssertEqual(WelcomeVoiceText.buttons(.notDownloaded).main, .download)
-        XCTAssertEqual(WelcomeVoiceText.buttons(.notDownloaded).quiet, .notNow)
+        XCTAssertEqual(WelcomeVoiceText.buttons(.notDownloaded, supertonicReady: false).main, .download)
+        XCTAssertEqual(WelcomeVoiceText.buttons(.notDownloaded, supertonicReady: false).quiet, .notNow)
+        XCTAssertEqual(WelcomeVoiceText.buttons(.notDownloaded, supertonicReady: true).quiet, .notNow,
+                       "the recogniser still to fetch: the offer comes first")
         for phase: VoiceSetupPhase in [.checkingSpace, .downloading(progress(1, left: nil)),
-                                       .paused(progress(1, left: nil)), .ready] {
-            XCTAssertEqual(WelcomeVoiceText.buttons(phase).main, .continue, "\(phase)")
-            XCTAssertNil(WelcomeVoiceText.buttons(phase).quiet, "\(phase)")
+                                       .paused(progress(1, left: nil))] {
+            XCTAssertEqual(WelcomeVoiceText.buttons(phase, supertonicReady: false).main, .continue, "\(phase)")
+            XCTAssertNil(WelcomeVoiceText.buttons(phase, supertonicReady: false).quiet, "\(phase)")
         }
-        XCTAssertEqual(WelcomeVoiceText.buttons(.failed(.filesGone)).main, .continue)
-        XCTAssertEqual(WelcomeVoiceText.buttons(.failed(.filesGone)).quiet, .tryAgain)
+        XCTAssertEqual(WelcomeVoiceText.buttons(.failed(.filesGone), supertonicReady: false).main, .continue)
+        XCTAssertEqual(WelcomeVoiceText.buttons(.failed(.filesGone), supertonicReady: true).quiet, .tryAgain)
         XCTAssertEqual(WelcomeVoiceText.Main.download.title, "Download Voice")
+    }
+
+    /// Supertonic comes down first: it can be heard while Nemotron still
+    /// comes down, and once both are here.
+    func testHearItOnceTheVoiceIsHere() {
+        XCTAssertEqual(WelcomeVoiceText.buttons(.downloading(progress(400_000_000, left: 60)), supertonicReady: true).quiet,
+                       .hearIt)
+        XCTAssertEqual(WelcomeVoiceText.buttons(.paused(progress(400_000_000, left: nil)), supertonicReady: true).quiet,
+                       .hearIt)
+        XCTAssertEqual(WelcomeVoiceText.buttons(.ready, supertonicReady: true).main, .continue)
+        XCTAssertEqual(WelcomeVoiceText.buttons(.ready, supertonicReady: true).quiet, .hearIt)
+        XCTAssertEqual(WelcomeVoiceText.Quiet.hearIt.title, "Hear It")
     }
 
     /// No dash in anything the page says.

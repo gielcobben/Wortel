@@ -38,6 +38,7 @@ enum WelcomeSnapshots {
             ("2-voice-downloading", { $0.stage(page: .voice, voice: .downloading(progress(312, left: 130))) }),
             ("2-voice-starting", { $0.stage(page: .voice, voice: .downloading(progress(4, left: nil))) }),
             ("2-voice-setting-up", { $0.stage(page: .voice, voice: .downloading(progress(843, left: 10, settingUp: true))) }),
+            ("2-voice-hear-it", { $0.stage(page: .voice, voice: .downloading(progress(420, left: 50)), supertonic: true) }),
             ("2-voice-paused", { $0.stage(page: .voice, voice: .paused(progress(512, left: nil))) }),
             ("2-voice-failed", { $0.stage(page: .voice, voice: .failed(.filesGone)) }),
             ("2-voice-ready", { $0.stage(page: .voice, voice: .ready) }),

@@ -679,7 +679,10 @@ dimmed, as it never was: the cursor says where you are.
   13pt line under it, its digits monospaced so the line doesn't shimmer as
   they count. Paused, stopped or done, the words change in that place, in
   ink when it stopped or is done. Nothing else on the page moves, and
-  Continue replaces Download Voice the moment it is pressed.
+  Continue replaces Download Voice the moment it is pressed. Once the voice
+  that speaks is here, Hear It sits beside Continue: the quiet pill with
+  the speaker's glyph, its waves running while the sentence plays, and the
+  small turning ring in the glyph's place while the model loads.
 - **On the photo stands the real thing the page is about**, at the app's
   own sizes, never scaled: the app's icon in the middle (1); the app's
   window from its top-left corner, running off the photo's right and

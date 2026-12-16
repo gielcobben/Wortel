@@ -358,6 +358,20 @@ final class WelcomeModel {
     }
     @ObservationIgnored var stagedVoice: VoiceSetupPhase?
 
+    /// The voice that speaks is here: Hear It plays it.
+    var supertonicReady: Bool {
+        if let stagedVoice { return stagedVoice == .ready || stagedSupertonic }
+        guard #available(macOS 26.0, *) else { return false }
+        return VoiceSetup.shared.supertonicReady
+    }
+    @ObservationIgnored var stagedSupertonic = false
+
+    /// Hear It: a sentence in the voice, once (`WelcomeVoiceSample`).
+    func hearVoice() {
+        guard #available(macOS 26.0, *) else { return }
+        WelcomeVoiceSample.shared.play()
+    }
+
     /// What Download Voice fetches: the models not on this Mac yet, how
     /// many and how large.
     var voiceLeft: (models: Int, bytes: Int64) {
@@ -563,7 +577,7 @@ extension WelcomeModel {
     /// A page in a given state, for `WelcomeSnapshots`. Debug builds only.
     func stage(page: Welcome.Page, agents: [String]? = nil, command: String = "",
                notifications: Permissions.State? = nil, wantsNotifications: Bool = true,
-               voice: VoiceSetupPhase? = nil, folders: [String]? = nil) {
+               voice: VoiceSetupPhase? = nil, supertonic: Bool = false, folders: [String]? = nil) {
         self.page = page
         agentsFound = agents
         commandDraft = command
@@ -571,6 +585,7 @@ extension WelcomeModel {
         stagedUsageData = true
         self.wantsNotifications = wantsNotifications
         stagedVoice = voice
+        stagedSupertonic = supertonic
         self.folders = folders
         selectedFolder = folders?.first
     }

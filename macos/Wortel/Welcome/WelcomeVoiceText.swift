@@ -107,22 +107,27 @@ enum WelcomeVoiceText {
     enum Quiet: Equatable {
         case notNow
         case tryAgain
+        /// A sentence in the voice (`WelcomeVoiceSample`).
+        case hearIt
 
         var title: String {
             switch self {
             case .notNow: return "Not Now"
             case .tryAgain: return "Try Again"
+            case .hearIt: return "Hear It"
             }
         }
     }
 
     /// The foot: Download Voice and Not Now until it is pressed; Continue
     /// from then on, at once, while it comes down; Try Again beside it when
-    /// it stopped.
-    static func buttons(_ phase: VoiceSetupPhase) -> (main: Main, quiet: Quiet?) {
+    /// it stopped. Hear It once the voice that speaks is here
+    /// (`supertonicReady`): it comes down first, so it can be heard while
+    /// the recogniser still comes down.
+    static func buttons(_ phase: VoiceSetupPhase, supertonicReady: Bool) -> (main: Main, quiet: Quiet?) {
         switch phase {
         case .notDownloaded: return (.download, .notNow)
-        case .checkingSpace, .downloading, .paused, .ready: return (.continue, nil)
+        case .checkingSpace, .downloading, .paused, .ready: return (.continue, supertonicReady ? .hearIt : nil)
         case .failed: return (.continue, .tryAgain)
         }
     }

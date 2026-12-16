@@ -5275,7 +5275,11 @@ card and Settings read the same. Its rules are `VoiceSetupRules`
   comes down stops the same way.
 - **Supertonic first**, being smaller (222 MB): the welcome can play it
   (`VoiceSetup.supertonicReady`) while Nemotron (621 MB) comes down. 843 MB
-  in all (`VoiceSetup.downloadBytes`).
+  in all (`VoiceSetup.downloadBytes`). The welcome's Hear It
+  (`WelcomeVoiceSample`) loads the model, makes one sentence in Female 4,
+  lets the model go and plays the sound through an `AVAudioPlayer` of its
+  own, kept for a second press: never during a call, and with no
+  microphone or call audio.
 - **The network.** A download stopped by the network (offline, a timeout,
   a stall, a rate limit, a 5xx) waits (`VoiceModelState.waiting`) and goes
   on by itself, from the files and partial files that came down: once the

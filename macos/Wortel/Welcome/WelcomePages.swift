@@ -254,7 +254,7 @@ struct WelcomeVoicePage: View {
 
     var body: some View {
         let phase = model.voicePhase
-        let buttons = WelcomeVoiceText.buttons(phase)
+        let buttons = WelcomeVoiceText.buttons(phase, supertonicReady: model.supertonicReady)
         WelcomePageLayout(model: model,
                           title: "Talk to your agents",
                           tone: "Hands off the keyboard",
@@ -274,16 +274,60 @@ struct WelcomeVoicePage: View {
                 case .continue: model.next()
                 }
             }
-            if let quiet = buttons.quiet {
+            if buttons.quiet == .hearIt {
+                WelcomeHearItButton(model: model)
+            } else if let quiet = buttons.quiet {
                 WelcomeQuietButton(title: quiet.title) {
-                    switch quiet {
-                    case .notNow: model.declineVoice()
-                    case .tryAgain: model.downloadVoice()
-                    }
+                    if quiet == .notNow { model.declineVoice() } else { model.downloadVoice() }
                 }
             }
         }
     }
+}
+
+/// Hear It: the quiet pill, with the speaker's glyph, whose waves run while
+/// the sentence plays (still with Reduce Motion), and the small turning
+/// ring in its place while the model loads to make it. A press meanwhile
+/// does nothing.
+private struct WelcomeHearItButton: View {
+    let model: WelcomeModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let state = sampleState
+        Button { model.hearVoice() } label: {
+            HStack(spacing: 8) {
+                if state == .making {
+                    WelcomeSpinner(colour: WelcomeStyle.ink)
+                        .frame(width: 16)
+                } else {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.system(size: 12))
+                        .symbolEffect(.variableColor.iterative, isActive: state == .playing && !reduceMotion)
+                        .frame(width: 16)
+                        .accessibilityHidden(true)
+                }
+                Text(WelcomeVoiceText.Quiet.hearIt.title)
+            }
+            .fixedSize()
+        }
+        .buttonStyle(WelcomePillStyle(prominent: false))
+        .accessibilityValue(state == .idle ? "" : (state == .making ? "Loading" : "Playing"))
+    }
+
+    private var sampleState: WelcomeSampleState {
+        guard #available(macOS 26.0, *) else { return .idle }
+        switch WelcomeVoiceSample.shared.state {
+        case .idle: return .idle
+        case .making: return .making
+        case .playing: return .playing
+        }
+    }
+}
+
+/// `WelcomeVoiceSample.State`, which is macOS 26 only, for the button.
+private enum WelcomeSampleState {
+    case idle, making, playing
 }
 
 /// What the voice's download is doing, in one place under the paragraph:

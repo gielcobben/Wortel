@@ -408,15 +408,16 @@ struct WelcomeMainButton: View {
     }
 }
 
-/// The spinner on the ink pill: an open ring in the pill's own text colour,
-/// turning.
+/// The spinner on a pill: an open ring in the pill's own text colour
+/// (fog on the ink pill, ink on the quiet one), turning.
 struct WelcomeSpinner: View {
+    var colour = WelcomeStyle.fog
     @State private var turning = false
 
     var body: some View {
         Circle()
             .trim(from: 0.2, to: 1)
-            .stroke(WelcomeStyle.fog, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            .stroke(colour, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
             .frame(width: 12, height: 12)
             .rotationEffect(.degrees(turning ? 360 : 0))
             .animation(.linear(duration: 0.8).repeatForever(autoreverses: false), value: turning)

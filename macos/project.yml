@@ -791,6 +791,10 @@ targets:
       # whole JSON blob on a banner is worse than the fixed text it replaced,
       # and nothing about that throws. Foundation only.
       - path: Wortel/Sessions/AgentAnswer.swift
+      # Which repository an agent is working in, read from its transcript's
+      # tail, for the git panes of a session started above it. Foundation
+      # only.
+      - path: Wortel/Sessions/AgentWorkFolder.swift
       # The voice call's text rules: where a streamed reply is cut into pieces
       # to speak, what is taken out before one is spoken, what was heard of an
       # interrupted piece. Every miss is heard, not seen. Foundation only.

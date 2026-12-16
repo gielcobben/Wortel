@@ -73,6 +73,41 @@ staying behind would commit to the one you left; a session started outside
 any repository follows its shell too. Same repository or not is read off
 the disk (`GitWorktree.commonDir(containing:)`), no git per prompt.
 
+**A folder can be picked for the panes** (`Session.panesFolder`, saved with
+the session, `GitPanelModel.openFolder`). A session started above its
+project (an agent in `~/Developer`, working in `~/Developer/wortel`) left
+Changes at "Not a git repository", with no way to see the changes it was
+making short of moving the session. Under that line the pane now offers
+the repository the agent is working in by name ("Open wortel", the path
+in its tooltip), and Choose Folder… (⌘O's panel), side by side (stacked only when the
+pane is too narrow; stacked always read as a form, links were worse); a folder in no repository's tree has Open
+in Changes and Files in its menu in Files, as does a repository nested in
+one. The picked folder takes the place of where the session started
+(`homeFolder`; `ownFolder` is the start, and stays what closing a session
+archives). History and Files follow it, and it holds wherever the shell
+goes, a different repository too (`shownFolder`): it was asked for by name,
+and with the shell already in another repository, Choose Folder… did
+nothing you could see. It is the session's own, not a glance: branches switch and Commit works, unlike a
+worktree picked from the chip, which picking a folder takes down. A folder
+inside a repository is taken as its checkout's root. Choose Folder… is
+also in the session's menu (its row's, and the titlebar's "···"), as the
+pick belongs to the session, not to Changes; it was in the Changes
+header's "…" as Open Folder… for a day, a name ⌘O already has for a new
+session. There is no Back: choosing the folder the session started in
+puts its own back, and a second item for that was one too many. A
+picked folder gone at launch is forgotten, as a picked
+worktree is. The terminal never moves: that is `wortel cd`.
+
+**Which repository the agent is in** is read from its transcript
+(`AgentWorkFolder`, Claude Code only so far): the newest path in the last
+256 KB that is in a repository, from each tool call's `file_path`,
+`notebook_path` or `path` and each entry's `cwd`, each folder looked up off
+the disk (no git). Only while the empty pane is up, when it appears, when
+another session is focused and when the agent starts or ends a turn; no
+watch. On 15 transcripts of sessions started in `~/Developer` (2026-12-15)
+it named the repository the agent had worked in for 12; the other 3 had
+touched none, and offer only Choose Folder….
+
 **Only the repo on screen does git work.** `GitPanelModel` caches a model per
 root it has shown, and each keeps its watch, but only the shown one scans on a
 write (`GitRepoModel.setActive`); the rest mark themselves `isStale`, and a

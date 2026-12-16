@@ -6098,3 +6098,16 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   same, and closing at once feels instant. Not when the open fails, and not when a
   file has no browser to go to and is shown in the Finder.
   `macos/docs/architecture/workspace-tabs.md`.
+- **2026-12-15. A folder can be picked for the panes, apart from the
+  terminal.** A session started in `~/Developer` with its agent working in
+  one repository there showed "Not a git repository" in Changes; moving the
+  session (`wortel cd`) was the only way to see its changes. Now the empty
+  pane offers the repository the agent works in, read from its transcript
+  (Claude Code only so far), and Choose Folder…; Files offers a nested
+  project from its folder menu, and the session's menu has Choose Folder…
+  (no Back: choosing the session's own folder is the way back). The
+  buttons sit side by side with the bare repository name; stacked they
+  read as a form, and links were tried and were worse. The pick is per session and saved, the
+  panes treat it as the session's own folder (commit and branch switching
+  work, unlike a worktree picked from the chip, which stays a glance), and
+  the terminal doesn't move. `macos/docs/architecture/git-panel.md`.

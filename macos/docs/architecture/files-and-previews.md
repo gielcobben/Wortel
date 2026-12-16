@@ -5,7 +5,8 @@ Paths are relative to `macos/`.
 
 **Files pane** (`Wortel/Files/`) — the project as a tree, rooted at the repo
 work-tree root (the session's cwd outside a repo, which therefore re-roots as you
-`cd`, since outside a repo there's no project to hold still for). Read-only by
+`cd`, since outside a repo there's no project to hold still for; a folder
+picked for the panes holds still like a repo, `git-panel.md`). Read-only by
 design: it opens, reveals, copies paths and feeds them to the prompt, because the
 shell beside it does `mv` and `rm` better. Dragging a row into the terminal needs
 nothing new — `SurfaceView` already registers `.fileURL` and inserts the escaped

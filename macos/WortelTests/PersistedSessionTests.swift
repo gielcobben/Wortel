@@ -223,7 +223,7 @@ final class PersistedSessionTests: XCTestCase {
             mainTabs: [SideTab.session.rawValue, browser.rawValue], activeMainTab: browser.rawValue,
             sideColumnLeading: true,
             browserAddresses: [browser.browserID!.uuidString: "http://localhost:4321/"],
-            gitCheckout: "/tmp/worktree", tabHabits: ["browser": "main"])
+            gitCheckout: "/tmp/worktree", panesFolder: "/tmp/project", tabHabits: ["browser": "main"])
         let data = try JSONEncoder().encode([original])
         let decoded = try XCTUnwrap(JSONDecoder().decode([PersistedSession].self, from: data).first)
         XCTAssertEqual(decoded.bottomTabs?.compactMap(SideTab.init(rawValue:)), [strip, file])
@@ -235,6 +235,7 @@ final class PersistedSessionTests: XCTestCase {
         XCTAssertEqual(decoded.sideColumnLeading, true)
         XCTAssertEqual(decoded.browserAddresses, [browser.browserID!.uuidString: "http://localhost:4321/"])
         XCTAssertEqual(decoded.gitCheckout, "/tmp/worktree")
+        XCTAssertEqual(decoded.panesFolder, "/tmp/project")
         XCTAssertEqual(decoded.tabHabits, ["browser": "main"])
     }
 
@@ -246,6 +247,7 @@ final class PersistedSessionTests: XCTestCase {
         XCTAssertNil(session.bottomTabs)
         XCTAssertNil(session.browserAddresses)
         XCTAssertNil(session.gitCheckout)
+        XCTAssertNil(session.panesFolder)
         XCTAssertNil(session.tabHabits)
         XCTAssertNil(session.colour)
     }

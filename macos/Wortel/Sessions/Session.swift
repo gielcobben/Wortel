@@ -105,6 +105,13 @@ final class Session: Identifiable {
     /// worktree of the same repository, where an agent in this session is
     /// actually working. nil follows the terminal. Persisted.
     var gitCheckout: String?
+    /// The folder Changes, History and Files show in place of the session's
+    /// own (`originCwd`), picked under "Not a git repository" or from a
+    /// folder's menu in Files: a session started above the project its agent
+    /// works in (`~/Developer`, an agent busy in one of the repositories
+    /// there). The panes treat it as the session's own folder; the terminal
+    /// stays where it is. nil is the session's own. Persisted.
+    var panesFolder: String?
     /// How wide this session's side column is, the same for every tab in it;
     /// nil until its divider is first dragged, which leaves it at the last width
     /// chosen anywhere. Persisted. See `MainSplitViewController.ColumnWidth`.

@@ -87,9 +87,50 @@ struct SourceControlPanel: View {
                 Text(panel.resolvedNonRepo ? "Not a git repository" : "No repository")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                if panel.resolvedNonRepo {
+                    folderButtons
+                }
             }
+            .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Asked again as the agent starts or ends a turn: where it works
+            // is in its own file by then.
+            .task(id: SuggestionKey(session: panel.sessionSerial,
+                                    busy: panel.session?.isBusy ?? false,
+                                    nonRepo: panel.resolvedNonRepo)) {
+                guard panel.resolvedNonRepo else { return }
+                await panel.readSuggestedFolder()
+            }
         }
+    }
+
+    /// A session started above its project (`~/Developer`) shows that
+    /// project here: the one its agent is working in, by name, or one chosen.
+    /// The terminal stays where it is (`GitPanelModel.openFolder`).
+    /// Buttons side by side, stacked only when the pane is too narrow for
+    /// the row. Stacked always read as a form; links in the accent colour
+    /// were tried and were worse (2026-12-15).
+    private var folderButtons: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { folderButtonList }
+            VStack(spacing: 6) { folderButtonList }
+        }
+        .controlSize(.small)
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder private var folderButtonList: some View {
+        if let suggested = panel.suggestedFolder {
+            Button("Open \(AgentWorkFolder.title(of: suggested))") { panel.openFolder(suggested) }
+                .help((suggested as NSString).abbreviatingWithTildeInPath)
+        }
+        Button("Choose Folder\u{2026}") { panel.chooseFolder() }
+    }
+
+    private struct SuggestionKey: Equatable {
+        let session: Int
+        let busy: Bool
+        let nonRepo: Bool
     }
 }
 

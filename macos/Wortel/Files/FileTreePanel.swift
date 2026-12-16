@@ -249,6 +249,12 @@ struct FileTreePanel: View {
         menu.autoenablesItems = false
 
         if node.isDirectory {
+            // A project inside the folder the session started in: Changes,
+            // History and this tree move to it, the terminal stays.
+            if model.opensInPanes(node) {
+                menu.addItem(ClosureMenuItem(title: "Open in Changes and Files") { model.openInPanes(node) })
+                menu.addItem(.separator())
+            }
             // The discoverable form of the ⌥ gesture — the shortcut is shown so
             // the menu teaches it rather than replacing it.
             let expand = ClosureMenuItem(title: "Expand All") { model.expandRecursively(node) }

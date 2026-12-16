@@ -1314,6 +1314,10 @@ final class SessionManager {
         session.gitCheckout = entry.gitCheckout.flatMap {
             FileManager.default.fileExists(atPath: $0) ? $0 : nil
         }
+        // So is a picked folder: the panes show the session's own again.
+        session.panesFolder = entry.panesFolder.flatMap {
+            FileManager.default.fileExists(atPath: $0) ? $0 : nil
+        }
         for (key, address) in entry.browserAddresses ?? [:] {
             if let id = UUID(uuidString: key) { session.browserAddresses[id] = address }
         }
@@ -6399,6 +6403,7 @@ final class SessionManager {
             sideColumnLeading: session.sideColumnLeading,
             browserAddresses: Self.persistedBrowserAddresses(of: session),
             gitCheckout: session.gitCheckout,
+            panesFolder: session.panesFolder,
             tabHabits: session.tabHabits.isEmpty ? nil
                 : Dictionary(uniqueKeysWithValues: session.tabHabits.map { ($0.key.rawValue, $0.value.rawValue) }),
             // Only when there is more than the main row: a session with no

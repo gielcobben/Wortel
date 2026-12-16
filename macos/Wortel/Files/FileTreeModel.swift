@@ -163,7 +163,8 @@ final class FileTreeModel {
         }
         rerootPending = false
         syncRepoRoot()
-        let path = repoRoot ?? session?.cwd
+        // A folder picked for the panes holds still as a repository does.
+        let path = repoRoot ?? session?.panesFolder ?? session?.cwd
         guard let path, !path.isEmpty else {
             root = nil
             rows = []
@@ -191,6 +192,21 @@ final class FileTreeModel {
         refreshDecorations()
         rebuildRows()
         Task { await load(node) }
+    }
+
+    /// Whether a folder's menu offers to show it in Changes, History and
+    /// Files (`openInPanes`): any folder below the root of a tree that is in
+    /// no repository, and inside one, a folder that is a repository of its
+    /// own. Any other folder in a repository is in the one already shown.
+    func opensInPanes(_ node: FileNode) -> Bool {
+        guard node.isDirectory, node.url.path != root?.url.path else { return false }
+        return repoRoot == nil
+            || FileManager.default.fileExists(atPath: node.url.appendingPathComponent(".git").path)
+    }
+
+    /// Show a folder in Changes, History and Files, as the session's own.
+    func openInPanes(_ node: FileNode) {
+        git?.openFolder(node.url.path)
     }
 
     /// The work-tree root the tree currently sits in, or nil outside a repo.

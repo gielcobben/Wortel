@@ -2509,6 +2509,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         gitPanel.split(on: edge)
     }
 
+    /// The session menu's Choose Folder…: a folder for `session`'s Changes,
+    /// History and Files, through the panel of the window it is in.
+    func chooseFolder(for session: Session) {
+        let git = controller(for: manager.window(of: session))?.gitPanel ?? gitPanel
+        git.chooseFolder(for: session)
+    }
+
     /// `wortel split`: a split on `edge` of `session`'s main row, holding
     /// `tab`, through the panel of the window the session is in. No window
     /// comes forward and the keyboard stays where it is

@@ -165,7 +165,7 @@ final class SessionFileTests: XCTestCase {
             mainTabs: r.maybe { r in [r.pick(tabs)] }, activeMainTab: r.maybe { $0.pick(tabs) },
             sideColumnLeading: r.maybe { $0.chance(0.5) },
             browserAddresses: r.maybe { r in [UUID().uuidString: "https://example.com/" + r.text()] },
-            gitCheckout: r.maybe { $0.text() },
+            gitCheckout: r.maybe { $0.text() }, panesFolder: r.maybe { $0.text() },
             tabHabits: r.maybe { r in [r.pick(tabs): r.pick(["side", "main"])] },
             runningAgent: r.maybe { $0.pick(agents) }, runningModel: r.maybe { $0.text(max: 8) },
             runningArgv: r.maybe { $0.text() }, runningConversationID: r.maybe { _ in UUID().uuidString },

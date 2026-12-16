@@ -19,8 +19,8 @@ func promptFolderName(title: String, confirm: String, initial: String = "") -> S
     return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
 }
 
-/// Pick a directory. The whole of ⌘O and of the worktree sheet's Location,
-/// and the only part of Wortel that ever opens a file panel.
+/// Pick a directory. The whole of ⌘O, of the worktree sheet's Location and
+/// of the git panes' Choose Folder…
 ///
 /// Directories only, and no "New Folder" button unless asked (`canCreate`):
 /// mostly this points at a project that already exists. Modal rather than a sheet for the same reason the name
@@ -617,6 +617,12 @@ enum SessionActions {
             _ = item("Show in Finder", "folder.badge.gearshape") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: cwd)])
             }
+        }
+        // The folder Changes, History and Files show for this session
+        // (`GitPanelModel.openFolder`); the terminal stays. Choosing where
+        // the session started puts its own back.
+        _ = item("Choose Folder\u{2026}", "folder") {
+            (NSApp.delegate as? AppDelegate)?.chooseFolder(for: session)
         }
 
         windowItems(for: [session], manager: manager).forEach(menu.addItem)
@@ -1831,6 +1837,9 @@ private struct TerminalPages: View {
             // or a session would show its cwd where its repo root belongs until
             // something else moved.
             .onChange(of: git.repo?.root) { _, _ in files.reroot() }
+            // A folder picked for the panes that is in no repository moves
+            // no repo root, and the tree roots on it all the same.
+            .onChange(of: git.panesFolder) { _, _ in files.reroot() }
             // The tree does no work while it's off screen, so it catches up
             // when it comes back however it does (the column reshown keeps the
             // pane mounted, so its own `onAppear` isn't enough).

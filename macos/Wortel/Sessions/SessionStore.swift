@@ -90,6 +90,8 @@ struct PersistedSession: Codable {
     let browserAddresses: [String: String]?
     /// `Session.gitCheckout`. nil in older files: follow the terminal.
     let gitCheckout: String?
+    /// `Session.panesFolder`. nil in older files: the session's own folder.
+    let panesFolder: String?
     /// `Session.tabHabits`, kind to region, raw values. nil in older files:
     /// everything opens in the column.
     let tabHabits: [String: String]?
@@ -203,7 +205,7 @@ struct PersistedSession: Codable {
         case id, name, title, cwd, originCwd, selected, nameSource, worktreeBranch, colour, windowID
         case gitPanelVisible, inspectorPane, sideTabs, activeSideTab, sideColumnWidth
         case bottomTabs, activeBottomTab, bottomVisible, closedTabs
-        case mainTabs, activeMainTab, sideColumnLeading, browserAddresses, gitCheckout, tabHabits
+        case mainTabs, activeMainTab, sideColumnLeading, browserAddresses, gitCheckout, panesFolder, tabHabits
         case splitLayout, paneTabs, unsizedLeaves
         case runningAgent, runningModel, runningArgv, runningConversationID, runningStartedAt, runningCwd
         case lastConversationID, portBase, remindAt, agentAsleep, lastTypedAt
@@ -227,6 +229,7 @@ struct PersistedSession: Codable {
          sideColumnLeading: Bool? = nil,
          browserAddresses: [String: String]? = nil,
          gitCheckout: String? = nil,
+         panesFolder: String? = nil,
          tabHabits: [String: String]? = nil,
          splitLayout: SplitLayout? = nil,
          paneTabs: [String: PersistedPaneTabs]? = nil,
@@ -258,6 +261,7 @@ struct PersistedSession: Codable {
         self.sideColumnLeading = sideColumnLeading
         self.browserAddresses = browserAddresses
         self.gitCheckout = gitCheckout
+        self.panesFolder = panesFolder
         self.tabHabits = tabHabits
         self.splitLayout = splitLayout
         self.paneTabs = paneTabs
@@ -339,6 +343,7 @@ struct PersistedSession: Codable {
         sideColumnLeading = c.lenient(Bool.self, .sideColumnLeading)
         browserAddresses = c.lenient([String: String].self, .browserAddresses)
         gitCheckout = c.lenient(String.self, .gitCheckout)
+        panesFolder = c.lenient(String.self, .panesFolder)
         tabHabits = c.lenient([String: String].self, .tabHabits)
         // Not `try`: a damaged tree, or one from a build that splits in a
         // way this one doesn't know, must not cost the whole session list.

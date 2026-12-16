@@ -380,11 +380,89 @@ final class GitPanelModel {
         resolveCurrent()
     }
 
+    /// The folder the panes take as the session's own: one picked for them
+    /// (`panesFolder`), else where the session was started (`ownFolder`).
+    static func homeFolder(of session: Session) -> String? {
+        session.panesFolder ?? ownFolder(of: session)
+    }
+
     /// The session's own folder: where it was started (`originCwd`), so
     /// its worktree for a worktree session (New Worktree Session, Fork, Open
     /// Branch all start one there), else its repository.
-    static func homeFolder(of session: Session) -> String? {
+    static func ownFolder(of session: Session) -> String? {
         session.originCwd ?? session.cwd
+    }
+
+    // MARK: A folder picked for the panes
+
+    /// Mirrors the focused session's `panesFolder`: the folder Changes,
+    /// History and Files show in place of the session's own, nil for its own.
+    private(set) var panesFolder: String?
+    /// The repository the session's agent is working in, offered under "Not
+    /// a git repository" (`readSuggestedFolder`). nil when there is none, or
+    /// it hasn't been read.
+    private(set) var suggestedFolder: String?
+    /// Counts the sessions the panel has been pointed at, so a view can
+    /// ask again about the one now focused (`session` isn't observed).
+    private(set) var sessionSerial = 0
+
+    /// Show `path` in Changes, History and Files for `target` (the focused
+    /// session when nil), as its own folder: the root of the checkout it is
+    /// in, else the folder itself. nil, or the session's own folder, puts
+    /// its own back: there is no Back item, choosing where the session
+    /// started is the way back. Takes down a worktree picked from the chip,
+    /// which belonged to the folder shown before. The terminal stays where
+    /// it is.
+    func openFolder(_ path: String?, for target: Session? = nil) {
+        guard let target = target ?? session else { return }
+        let folder = path.map { AgentWorkFolder.checkoutRoot(containing: $0) ?? ($0 as NSString).standardizingPath }
+        let own = Self.ownFolder(of: target).map(GitWorktree.realPath)
+        let picked = folder.flatMap { GitWorktree.realPath($0) == own ? nil : $0 }
+        guard target.panesFolder != picked || target.gitCheckout != nil else { return }
+        target.panesFolder = picked
+        target.gitCheckout = nil
+        onStateChanged?()
+        // Another session's panes are drawn from it when it comes on screen
+        // (`focus(session:)`).
+        guard target === session else { return }
+        if pinnedCheckout != nil { pinnedCheckout = nil }
+        if panesFolder != picked { panesFolder = picked }
+        currentCwd = shownFolder(of: target)
+        resolveCurrent()
+    }
+
+    /// Ask for a folder to show (Choose Folder…, in the empty pane and the
+    /// session's menu), starting where its panes are, and show it.
+    func chooseFolder(for target: Session? = nil) {
+        guard let target = target ?? session else { return }
+        let start = target === session ? repo?.root ?? Self.homeFolder(of: target) : Self.homeFolder(of: target)
+        guard let path = chooseDirectory(title: "Choose a folder to show in Changes, History and Files.",
+                                         startingAt: start) else { return }
+        openFolder(path, for: target)
+    }
+
+    /// Find the repository the focused session's agent is working in, for
+    /// `suggestedFolder`: the newest path in one that its conversation names
+    /// (`AgentWorkFolder`). Read off main, from the tail of the file, when
+    /// the empty pane appears or the agent starts or ends a turn; never on a
+    /// watch. Claude Code's transcript only, for now.
+    func readSuggestedFolder() async {
+        guard let session, let cwd = session.runningCwd ?? session.cwd,
+              let id = session.liveConversationID ?? session.lastConversationID
+        else {
+            if suggestedFolder != nil { suggestedFolder = nil }
+            return
+        }
+        let found = await Task.detached(priority: .utility) {
+            AgentResumeStore.claudeTranscript(id: id, cwd: cwd)
+                .flatMap(ClaudeTranscriptTail.readTail(of:))
+                .map { AgentWorkFolder.claudePaths($0) }
+                .flatMap { AgentWorkFolder.repository(among: $0) }
+        }.value
+        guard self.session === session else { return }
+        // The folder already on screen is no suggestion.
+        let shown = found.flatMap { $0 == repo?.root ? nil : $0 }
+        if shown != suggestedFolder { suggestedFolder = shown }
     }
 
     /// The folder the panes follow when none is picked: the session's own
@@ -397,7 +475,13 @@ final class GitPanelModel {
     /// then. So is a home known not to be in a repository at all (started in
     /// `~`), without asking `rev-parse` about `~` again at every prompt. A
     /// shell outside any repository keeps the session's own.
+    ///
+    /// A folder picked for the panes (`panesFolder`) is shown wherever the
+    /// shell is: it was asked for by name, and following a `cd` away from it
+    /// made Choose Folder look as if it did nothing in a session whose shell
+    /// was in another repository.
     private func shownFolder(of session: Session) -> String? {
+        if let picked = session.panesFolder { return picked }
         let home = Self.homeFolder(of: session)
         guard let home, let shell = session.cwd, shell != home else { return home }
         if nonRepoCwds.contains(home) { return shell }
@@ -664,7 +748,7 @@ final class GitPanelModel {
     var closingPutsAwayShownCheckout: Bool {
         guard pinnedCheckout == nil, let session, let root = repo?.root else { return false }
         let home = session.homeCheckout
-            ?? Self.homeFolder(of: session).flatMap(GitWorktree.linked(containing:))
+            ?? Self.ownFolder(of: session).flatMap(GitWorktree.linked(containing:))
         return home?.root == root
     }
 
@@ -675,7 +759,14 @@ final class GitPanelModel {
         let root = model.root
         if model !== repo { cache[root] = nil }
         scans[root] = nil
-        guard let session, let pinned = session.gitCheckout,
+        guard let session else { return }
+        // A folder picked for the panes that is gone: the session's own.
+        if let picked = session.panesFolder,
+           picked == root || !FileManager.default.fileExists(atPath: picked) {
+            openFolder(nil)
+            return
+        }
+        guard let pinned = session.gitCheckout,
               pinned == root || !FileManager.default.fileExists(atPath: pinned) else { return }
         session.gitCheckout = nil
         pinnedCheckout = nil
@@ -758,6 +849,11 @@ final class GitPanelModel {
         }
         currentCwd = session.flatMap { $0.gitCheckout ?? shownFolder(of: $0) }
         if session?.gitCheckout != pinnedCheckout { pinnedCheckout = session?.gitCheckout }
+        if session?.panesFolder != panesFolder { panesFolder = session?.panesFolder }
+        if switched {
+            if suggestedFolder != nil { suggestedFolder = nil }
+            sessionSerial += 1
+        }
         // Only write `isVisible`/`pane` when they actually move: @Observable
         // fires its observers on every assignment, same value or not, and this
         // runs on each cwd report — i.e. every shell prompt — so an unguarded
@@ -1858,8 +1954,10 @@ final class GitPanelModel {
                 return
             }
             // Started outside any repository: the shell's folder, if that's
-            // in one (`homeFolder`).
-            if let session, cwd == Self.homeFolder(of: session), let shell = session.cwd, shell != cwd {
+            // in one (`homeFolder`). Not a folder picked for the panes,
+            // which holds wherever the shell is (`shownFolder`).
+            if let session, session.panesFolder == nil,
+               cwd == Self.homeFolder(of: session), let shell = session.cwd, shell != cwd {
                 currentCwd = shell
                 await resolve(cwd: shell)
                 return

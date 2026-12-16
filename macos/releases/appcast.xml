@@ -3,6 +3,44 @@
     <channel>
         <title>Wortel</title>
         <item>
+            <title>2026.51.1 beta 6</title>
+            <pubDate>Tue, 15 Dec 2026 23:16:07 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2026.51.1b6</sparkle:version>
+            <sparkle:shortVersionString>2026.51.1 beta 6</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    margin: 0; padding: 12px 14px;
+    color: #16171b; background: transparent;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0 0 10px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  strong { font-weight: 600; }
+  code {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  a { color: #0070f5; }
+</style>
+<h1>A call uses the agent you picked, and says what's wrong when it can't</h1>
+<p class="date">Wortel 2026.51.1 beta 6 &middot; 2026-12-15</p>
+<p><strong>Only the agent you picked.</strong> When you pick an agent in Settings ▸ Voice, a call now thinks with that agent and no other. Until now, if it couldn’t be used, the call quietly took another one, so your words could go to a provider you hadn’t chosen. Now the call doesn’t start, and it says aloud and on its card what’s wrong and what to do, for example “Pi didn’t say its version when Wortel asked, so a call can’t use it. Check that <code>pi --version</code> works in a new terminal, or pick another agent in Settings, Voice.” Settings ▸ Voice gives the same reason under the Agent row. A call that carries on from the last one starts fresh when you’ve changed the agent or model since.</p>
+<p><strong>When you haven’t picked one.</strong> With Same as the session, a call still follows the session’s agent, and falls back to another one when it can’t be used. It now says so once, as the call opens: “Thinking with Claude Code, because Pi here didn’t say its version.”</p>
+<p><strong>Pi is found when your pi is a wrapper.</strong> Before a call thinks with Pi, Wortel asks <code>pi --version</code>. It asked without your shell’s settings, and a wrapper that needs another tool from your shell couldn’t answer, so Pi was left out. Wortel now asks the way typing <code>pi --version</code> in a new terminal does, without going online.</p>
+<p><strong>Errors say what to do.</strong> Every problem the call tells you about now ends with what to do about it, like “Say it again” or “End the call and start it again”.</p>
+<p><strong>Pick a folder for Changes, History and Files.</strong> A session started in a folder holding many projects, like ~/Developer, showed “Not a git repository” in Changes even while its agent worked in one of them. The empty pane now offers the repository the agent is working in (Claude Code for now), and Choose Folder… in the session’s menu picks any other. The terminal stays where it is. Choose the session’s own folder to go back.</p>
+<p><strong>Smaller things.</strong> Open in Your Browser now closes the tab it came from, as ⌘W does, so ⇧⌘T brings it back. Quitting an agent that Wortel started in its ~/Wortel folder takes you back to the folder the session started in.</p>]]></description>
+            <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b6.zip" length="67911117" type="application/octet-stream" sparkle:edSignature="n+hkWF/TY03E1FhaLuomR9AOD68vrRhzT4KXSmJhFJY04ymFGrjeA+G2Zrp8phCy1eFOvyNqbPYs1vqG+UIWAw=="/>
+        </item>
+        <item>
             <title>2026.51.1 beta 5</title>
             <pubDate>Tue, 15 Dec 2026 12:07:51 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -70,40 +108,6 @@
 <p><strong>Pi starts the way your terminal does.</strong> A call now runs the same <code>pi</code> your terminal runs, so a Pi you start through your own script or toolchain works in a call too. A Pi package that asked a question at startup made the call wait for ever. Its question is now declined at once and the call goes on. Pi 1.9 is now enough for a call, where it used to need 1.10.</p>
 <p><strong>Gemini sessions come back as they were.</strong> When Wortel had to start Gemini CLI again, every Gemini session in a folder came back with that folder’s newest conversation. Each one now comes back with its own. An unnamed Gemini session also no longer takes “Ready” or “Working” as its name.</p>]]></description>
             <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b4.zip" length="67789523" type="application/octet-stream" sparkle:edSignature="ulLg/gcTVkBOy8gseHqgVSm04cWQzWhmu2ns7n2y0yf67TLve8DQJeBg9G9rXSKFLRyGYkHwIPMLqSR6C+7zCg=="/>
-        </item>
-        <item>
-            <title>2026.51.1 beta 3</title>
-            <pubDate>Mon, 14 Dec 2026 16:21:16 -0500</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>2026.51.1b3</sparkle:version>
-            <sparkle:shortVersionString>2026.51.1 beta 3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    margin: 0; padding: 12px 14px;
-    color: #16171b; background: transparent;
-  }
-  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
-  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
-  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
-  p { margin: 0 0 10px; }
-  ul { margin: 0 0 10px; padding-left: 18px; }
-  li { margin-bottom: 5px; }
-  strong { font-weight: 600; }
-  code {
-    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
-    padding: 1px 4px; border-radius: 4px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  a { color: #0070f5; }
-</style>
-<h1>Your call's agent comes as you set it up</h1>
-<p class="date">Wortel 2026.51.1 beta 3 &middot; 2026-12-14</p>
-<p><strong>OpenCode joins the call.</strong> A call in an OpenCode session now hears what OpenCode answers and what it is working on, as it does for Claude Code, Pi and Codex, and “Hey OpenCode” hands a request to it. OpenCode is also a fourth choice under Settings ▸ Voice ▸ Agent, offered once you have logged in to it, with its models under Model. OpenCode keeps its login in its own database, so a call that thinks with it writes its conversation there while the call lasts and deletes it when the call ends. If Wortel quits during a call, it deletes it the next time it opens. Nothing else in that database is touched.</p>
-<p><strong>Pi comes as you set it up.</strong> A call that thought with Pi said “not logged in” when your Pi reaches its model through a package, an extension or a key in your shell, as a company setup often does. The call’s Pi now uses your Pi’s packages, extensions and settings, and the keys from your shell, as it does in your terminal. Your MCP servers still don’t start, and the call’s Pi can still use only the call’s own tools.</p>]]></description>
-            <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b3.zip" length="67634153" type="application/octet-stream" sparkle:edSignature="5dCuu8yBg3PWUsZRL2YtMhRZxRJCzZfrrldjzkIqWk+y1X7ZxHVvMiOeTYeSNQuXAwDrSjbvL0XM5ag/PnhaBg=="/>
         </item>
         <item>
             <title>2026.50.1</title>

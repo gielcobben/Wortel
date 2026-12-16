@@ -117,6 +117,11 @@ final class VoiceListener {
         /// (`VoiceText.smartTurnHold`), and it ran out with the words still
         /// unfinished: the user trailed off (`VoiceText.trailedOffNote`).
         var trailedOff = false
+        /// Some of the turn's sound opened the gate. False when all of it
+        /// stayed under the gate: what was heard came with the gate shut
+        /// (`VoiceText.ungatedTurnIsEcho`). A turn handed on again for its
+        /// late words says true, as it did the first time.
+        var openedGate = true
     }
 
     /// Set while the voice is speaking: raises the loudness that counts as
@@ -1931,6 +1936,7 @@ final class VoiceListener {
                           quietBeforeGate: first?.quietBeforeGate ?? timing.quietBeforeGate, endedAt: Date())
         end.late = timing.lateWords != nil
         end.trailedOff = trailedOff
+        end.openedGate = handingOnAgain || level != nil
         let fed = fedSeconds
         // Where its audio ends: as far as its end waited for, or now.
         let through = catchUpPoint ?? fed

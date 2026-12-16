@@ -13,7 +13,8 @@ import os
 ///
 /// The microphone tap runs on the audio thread, which is the one place a call
 /// leaves the main thread: each buffer is cut to its first channel (voice
-/// processing hands over several, the first being the processed voice),
+/// processing hands over several, the processed voice in each: on a
+/// Studio Display all 10 were the same, measured 2026-12-16),
 /// measured for loudness (the whole, for the meter, and window by window, for
 /// the gate) and handed on through `onMicBuffer`, which must not touch
 /// main-thread state. Everything else is main-thread only, but for a

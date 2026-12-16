@@ -557,6 +557,28 @@ talking. For Claude Code, the whole last message is read from its transcript
   turn peaked at -17 dBFS). That part isn't changed; the echo test is the
   net under it. Pinned by `testPausedAfterADuckItsEchoIsARunOfWhatItSaidSince`;
   not tried in a call.
+- **A turn the gate never heard, over the reply, is judged as words
+  over the voice are** (2026-12-16). A turn that ends while the voice is
+  in its reply (a tool's gap included) and whose sound never opened the
+  gate (`TurnEnd.openedGate`) is dropped as the voice's echo when its
+  words couldn't have stopped the voice as they came
+  (`VoiceText.ungatedTurnIsEcho`: `ungatedStop` says short, shared or a
+  fragment). A backchannel is still kept as a nod. Logged as `echo: a turn
+  over the reply that never opened the gate, dropped (short, N words)`.
+  In the owner's call on a Studio Display at 13:39 the voice's echo,
+  misheard as two words it hadn't said, came with the gate shut
+  (median -45, peak -29 dBFS): the any-word test dropped the first
+  guesses, the voice carried on (`barge-in: words with the gate shut,
+  voice carries on (short)`), and 1.4 s later the turn ended on a guess
+  (`the turn's sound never opened the gate`), stopped the reply
+  (`interrupted: 62 characters heard`) and refused the `ask_agent` it
+  waited to run. Its final came 2.3 s after and was the voice's own
+  words (`droppedAny`), too late. The same shape stopped a reply on the
+  Mac's own microphone at 13:25 that day. The cost: a real "go ahead"
+  under the gate over the voice, under -32 dBFS, is dropped, as it
+  already couldn't stop the voice. Pinned by
+  `testATurnThatNeverOpenedTheGateOverTheReplyIsEchoUnlessItWouldStopTheVoice`;
+  not tried in a call.
 - **No clicks** (2026-12-11). The mixer fades every change of the player's
   volume itself, at a fixed pace, with nothing more on the audio thread:
   1 to 0.2 in about 20 ms, 0 to 1 in about 25 ms, with no step between two
@@ -5908,6 +5930,20 @@ call. In that call, each of these should end with a summary saying
   on, the mic side was 10 channels at 48 kHz and the engine fed the speakers
   in the hardware's 8. A standalone copy of the setup failed the same way;
   connecting the mixer to the output in mono at the mic's rate started.
+- **The Studio Display's echo, cancelled (2026-12-16).** A standalone copy
+  of the call's sound (voice processing on, the speakers fed mono, a
+  player on the same engine, `say` reading a paragraph at the usual
+  volume) on a Studio Display, its own microphone and speakers: with
+  voice processing the input is 10 channels, and all 10 carried the same
+  signal, sample for sample in every measure, so which one the tap takes
+  doesn't matter. The voice's echo was -33 dBFS (90th percentile of 20 ms
+  windows) with voice processing off and -68 with it on, under the room's
+  quiet (-64): about 35 dB taken out, once settled. The person's own
+  speech wasn't in the test (nobody counted), so whether voice processing
+  turns the user down over the voice there is not measured. In calls the
+  echo that reaches recognition is the residue the gate keeps out (peak
+  -29 dBFS with the gate shut, against the user's -12), and what made it
+  a turn was the rule above, not the channel.
 - **Crackle in the voice (2026-12-11, Ava Premium).** The synthesizer gives
   22.05 kHz mono float in buffers of 147 to 256 frames, 7 to 12 ms: 841 for
   ten seconds of speech, made in two. Its buffers are not reused after the

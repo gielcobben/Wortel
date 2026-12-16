@@ -1544,9 +1544,20 @@ final class VoiceCall {
         // before anything here goes on: muted, whether it is the call's
         // (the turn kept at the press); paused, whether it resumes the call.
         let said = speaker.recentlySaid
-        let echo = !said.isEmpty && isEcho(turn, of: said, turnOver: true)
-        let stretches = listener.stretches
+        let heardEcho = !said.isEmpty && isEcho(turn, of: said, turnOver: true)
         let pausedBefore = state == .paused
+        // Over the reply with the gate shut all through: judged as words
+        // over the voice with the gate shut are, and dropped as its echo
+        // when they couldn't have stopped it (`VoiceText.ungatedTurnIsEcho`).
+        // Paused, only the wake rule judges.
+        let ungatedEcho = !heardEcho && !end.openedGate && !pausedBefore && !said.isEmpty
+            && (speaker.isInReply || speaker.isGivingWay) && VoiceText.ungatedTurnIsEcho(turn, said: said)
+        if ungatedEcho {
+            let verdict = VoiceText.ungatedStop(turn, said: said).rawValue
+            VoiceAudio.log.notice("echo: a turn over the reply that never opened the gate, dropped (\(verdict, privacy: .public), \(VoiceText.words(turn).count, privacy: .public) words)")
+        }
+        let echo = heardEcho || ungatedEcho
+        let stretches = listener.stretches
         let mutedBefore = muted
         // Muted, the wake phrase isn't heard either: only a press unmutes.
         let wakes = pausedBefore && !mutedBefore && wakes(turn, stretches: stretches)

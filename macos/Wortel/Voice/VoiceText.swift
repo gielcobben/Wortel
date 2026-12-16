@@ -963,6 +963,27 @@ enum VoiceText {
         return .guess
     }
 
+    /// Whether a turn whose sound never opened the gate, ended over the
+    /// voice's reply (`VoiceSpeaker.isInReply`, a tool's gap included),
+    /// is taken for the voice's echo: its words, judged whole, wouldn't
+    /// have stopped the voice as they came (`ungatedStop`: short, shared,
+    /// a fragment). What can't stop the voice can't take the turn at its
+    /// end either. A backchannel isn't: it is kept as a nod, as before.
+    ///
+    /// In the owner's call on a Studio Display (2026-12-16, 13:39) a
+    /// guess of two words that weren't in what the voice said, its echo
+    /// misheard, came with the gate shut; the voice carried on (`short`),
+    /// and 1.4 s later the turn ended on that guess, before the final
+    /// came, stopped the reply and refused the tool it waited to run. The
+    /// final, 2.3 s after, was the voice's own words and was dropped as
+    /// echo, too late.
+    static func ungatedTurnIsEcho(_ turn: String, said: String) -> Bool {
+        switch ungatedStop(turn, said: said) {
+        case .short, .shared, .fragment: true
+        case .stops, .backchannel, .guess: false
+        }
+    }
+
     // MARK: - The wake phrase
 
     /// What resumes a paused call (the card's pause, the `pause_call` tool),

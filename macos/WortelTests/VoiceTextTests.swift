@@ -318,6 +318,24 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.ungatedStop("tests", said: ""), .short)
     }
 
+    /// A turn over the reply whose sound never opened the gate goes by
+    /// the same test as words that would stop the voice with the gate
+    /// shut: what couldn't stop it can't take the turn at its end. The
+    /// owner's Studio Display call (2026-12-16): two words of the echo
+    /// misheard, none of them the voice's, ended a turn on their guess.
+    func testATurnThatNeverOpenedTheGateOverTheReplyIsEchoUnlessItWouldStopTheVoice() {
+        let said = "I'll ask Claude Code to look at the failing test now."
+        // The echo misheard: short, or the voice's own words.
+        XCTAssertTrue(VoiceText.ungatedTurnIsEcho("clog c", said: said))
+        XCTAssertTrue(VoiceText.ungatedTurnIsEcho("failing test", said: said))
+        XCTAssertTrue(VoiceText.ungatedTurnIsEcho("ask cloud code to look at the", said: said))
+        // The user's: a stop, or a longer turn of words of their own.
+        XCTAssertFalse(VoiceText.ungatedTurnIsEcho("wait", said: said))
+        XCTAssertFalse(VoiceText.ungatedTurnIsEcho("actually don't do that please", said: said))
+        // A backchannel stays a nod, judged at the reply's end.
+        XCTAssertFalse(VoiceText.ungatedTurnIsEcho("yeah", said: said))
+    }
+
     /// A stop word counts as said when the voice said a form of it, a word
     /// it begins, or a word recognition could make it of: its echo.
     /// With the gate shut, a guess stops the voice only with a word that

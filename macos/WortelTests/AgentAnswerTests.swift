@@ -24,6 +24,14 @@ final class AgentAnswerTests: XCTestCase {
             "Fixed the flaky test in Watcher.swift, see shot and https://x.dev. Old new.")
     }
 
+    /// An HTML line break inside a line is a space; one in a code span names
+    /// the tag and stays.
+    func testLineBreakTagsInsideALineAreSpaces() {
+        XCTAssertEqual(summary("Fixed the test.<br>Docs next.<BR/>Then the build."),
+                       "Fixed the test. Docs next. Then the build.")
+        XCTAssertEqual(summary("Replaced each `<br>` with a newline."), "Replaced each <br> with a newline.")
+    }
+
     /// Underscores inside words and stars inside code spans are not emphasis.
     func testSnakeCaseAndCodeSpansSurvive() {
         XCTAssertEqual(summary("Renamed `a*b*c` to snake_case_name, 2*3*4 stays."),

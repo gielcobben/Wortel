@@ -719,6 +719,16 @@ talking. For Claude Code, the whole last message is read from its transcript
     ("in 2026 — 5 more") is between clauses. A space is taken out
     before punctuation only where a space or the end follows: ".env" and
     ".5" are words, and "Add .env" became "Add.env" (review, 2026-12-12).
+  - An HTML line break (`<br>`, `<br/>`, `<br />`) the mind writes is a
+    line break (`VoiceText.lineBreaks`, 2026-12-15): in the reply as it
+    streams, before it is cut into pieces, in `speakable`, and in the
+    reply the record keeps. A reply of only `<br>`, which the mind wrote
+    after a tool that acts where the prompt tells it to stop, was shown on
+    the card and sent to the voice as a piece: twice in one of the owner's
+    recorded calls (its voice file has `said <br>` right after "I'll put
+    that to it now"). Now it is no piece at all, and one between sentences
+    ends a piece there. One in a code span names the tag and stays. Pinned
+    by `VoiceTextTests`; not yet heard in a call.
   - A backchannel is up to three words, every one of them from a list of
     English and Dutch ones ("got it", "I see", "oh", "right, right",
     "okay okay", "ja ja", "precies", "klopt", "ik snap het"), alone or in

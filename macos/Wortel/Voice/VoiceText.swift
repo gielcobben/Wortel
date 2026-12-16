@@ -95,15 +95,30 @@ enum VoiceText {
 
     // MARK: - Making a piece speakable
 
+    /// `text` with each HTML line break (`<br>`, `<br/>`, `<br />`, any case)
+    /// made the line break it stands for. Not one in a code span (`` `<br>` ``),
+    /// which names the tag.
+    ///
+    /// The mind wrote a reply of nothing but `<br>` after a tool that acts,
+    /// where it is told to stop with no more words: the card showed `<br>`
+    /// as a line of the voice's, and it was "said" (twice in the owner's
+    /// recorded call of 2026-12-15, each right after "I'll put that to it
+    /// now"). Made a line break, a tag alone is an empty piece and nothing,
+    /// and one between sentences ends a piece there as a line does.
+    static func lineBreaks(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?<!`)<br\s*/?>(?!`)"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+    }
+
     /// `piece` with what a voice would read out wrongly taken out: Markdown's
     /// emphasis, headings, list markers and code marks, a link's address (its
-    /// words stay), and a bare address altogether. A dash between clauses
+    /// words stay), a bare address altogether, and an HTML line break
+    /// (`lineBreaks`, a space here). A dash between clauses
     /// becomes a comma, one between numbers with no space a range in the
     /// call's `language` ("to", "tot"), an arrow "to" ("naar"), and emoji
     /// go. The model is asked not to write any of it; this is for what gets
     /// through, and the card shows what is spoken.
     static func speakable(_ piece: String, language: String = "en") -> String {
-        var text = piece
+        var text = lineBreaks(piece)
         // A link keeps its words: [the docs](https://…) is "the docs".
         text = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         text = text.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression)

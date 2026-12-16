@@ -637,7 +637,8 @@ A finished turn (`announceFinishedTurn`) is announced with the start of the
 agent's last answer, not a fixed "Finished, your move": with three agents
 going, the fixed text said a turn ended and not which one or how it went.
 `AgentAnswer` makes the first paragraph of prose of the final message into
-plain text: code blocks, tables, rules, JSON and HTML lines skipped, headings
+plain text: code blocks, tables, rules, JSON and HTML lines skipped (an HTML
+line break inside a line is a space), headings
 skipped unless nothing else is left, list markers dropped (each item made a
 sentence), emphasis, links, images and code spans unwrapped, whitespace
 collapsed, cut to 180 characters at a word with an ellipsis.

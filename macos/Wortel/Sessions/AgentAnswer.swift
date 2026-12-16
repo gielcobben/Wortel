@@ -181,13 +181,17 @@ enum AgentAnswer {
     ])
 
     /// `**` before `*`, and `_` only at the edges of a word, so snake_case
-    /// keeps its underscores.
+    /// keeps its underscores. An HTML line break inside a line (agents write
+    /// them in table cells and between sentences) is a space; a line that is
+    /// only one is skipped above. Here, outside code spans, so `` `<br>` ``
+    /// keeps the tag it names.
     private static let emphasis = rules([
         ("\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*", "$1"),                  // **bold**
         ("(?<![\\w_])__(?=\\S)(.+?)(?<=\\S)__(?![\\w_])", "$1"),     // __bold__
         ("~~(?=\\S)(.+?)(?<=\\S)~~", "$1"),                          // ~~struck~~
         ("(?<![\\w*])\\*(?=\\S)(.+?)(?<=\\S)\\*(?![\\w*])", "$1"),   // *em*
         ("(?<![\\w_])_(?=\\S)(.+?)(?<=\\S)_(?![\\w_])", "$1"),       // _em_
+        ("(?i)<br\\s*/?>", " "),                                      // <br>, <br/> inside a line
     ])
 
     private static func rules(_ patterns: [(String, String)]) -> [(NSRegularExpression, String)] {

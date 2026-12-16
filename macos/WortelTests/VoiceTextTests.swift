@@ -98,6 +98,25 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.speakable("Open https://example.com now"), "Open now")
     }
 
+    /// An HTML line break is never read out or shown. The mind wrote a
+    /// reply of only `<br>` after a tool that acts (the owner's recorded call
+    /// of 2026-12-15): alone it is no piece at all, and between sentences it
+    /// ends a piece as a line does. One in a code span names the tag.
+    func testLineBreakTagsAreNeitherSaidNorShown() {
+        XCTAssertEqual(VoiceText.speakable("<br>"), "")
+        XCTAssertEqual(VoiceText.speakable("<BR />"), "")
+        XCTAssertEqual(VoiceText.speakable("Two of them<br/>both green."), "Two of them both green.")
+        XCTAssertEqual(VoiceText.lineBreaks("It is the `<br>` tag."), "It is the `<br>` tag.")
+
+        let (pieces, rest) = VoiceText.pieces(from: VoiceText.lineBreaks("I'll ask it now.<br>It is busy<br>"), isFirstOfReply: false)
+        XCTAssertEqual(pieces, ["I'll ask it now.", "It is busy"])
+        XCTAssertEqual(VoiceText.lastPiece(rest), nil)
+        // A tag cut across two deltas is made whole by the next.
+        let first = VoiceText.lineBreaks("Done.<b")
+        XCTAssertEqual(first, "Done.<b")
+        XCTAssertEqual(VoiceText.lineBreaks(first + "r>"), "Done.\n")
+    }
+
     /// A dash between clauses is said as a pause, an arrow and a range as
     /// "to", and emoji not at all; a hyphen in a word stays.
     func testDashesArrowsAndEmojiAreSpeakable() {

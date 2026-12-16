@@ -2101,7 +2101,10 @@ final class VoiceCall {
             return
         }
         if clock?.firstTextAt == nil { clock?.firstTextAt = Date() }
-        unspoken += text
+        // A `<br>` the mind writes is a line break (`VoiceText.lineBreaks`):
+        // made one here, a tag alone is no piece, and one between sentences
+        // ends a piece. One cut across two deltas is made whole by the next.
+        unspoken = VoiceText.lineBreaks(unspoken + text)
         replyText += text
         let (pieces, rest) = VoiceText.pieces(from: unspoken, isFirstOfReply: firstPieceOfReply)
         unspoken = rest
@@ -2137,7 +2140,7 @@ final class VoiceCall {
             unsaidAfterQuiet = 0
         }
         if let last = VoiceText.lastPiece(unspoken) { speaker.say(last) }
-        let said = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = VoiceText.lineBreaks(replyText).trimmingCharacters(in: .whitespacesAndNewlines)
         if speculation != nil {
             // Recorded at the commit, after the turn; never, if it is
             // thrown away.

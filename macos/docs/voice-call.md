@@ -1162,7 +1162,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   reply is held that don't take it back, a backchannel over the reply,
   a guess the voice paused for until its final. Now they show at once,
   at 32% of the text colour (`CaptionLine.heldOpacity`; a turn of the
-  user's is 60%), under the reply they came over, a turn's gap below it,
+  user's is 60%), under the reply they came over (or, while the mind
+  thinks, under the user's own turn), a turn's gap below it,
   never in its place (`VoiceCallModel.shownTurn`): a "yeah" that took the
   reply's place had the reply come in again when the voice went on
   (2026-12-12). Decided the user's, the same line firms up to 60% where
@@ -1175,7 +1176,8 @@ talking. For Claude Code, the whole last message is read from its transcript
   shown held: most of them are the voice's echo misheard, and they
   would flicker under every reply on a setup with more echo. Only the
   card changed: what the call decides, and when, is as it was. Not
-  shown in the open history. Not yet seen in a call.
+  shown in the open history; VoiceOver reads the turn and the words
+  under it. Not yet seen in a call.
 - Every status is the row's one label, in place of the state (`VoiceCallCard.status`):
   "Preparing speech recognition", "Starting Claude", "Voice: Ava" (for
   3 s), "Ending the call", "Sleeping. Say Hey Claude to wake", "Muted.

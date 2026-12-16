@@ -1713,10 +1713,9 @@ final class VoiceCallModel {
     /// (`underReply`), until another turn comes or theirs leaves.
     var shownTurn: (line: Line, under: Line?)? {
         let live = shownLines.first
-        if let heldWords {
-            guard let live else { return (heldWords, nil) }
-            return live.who == .claude ? (live, heldWords) : (live, nil)
-        }
+        // Under the user's own turn too: words said while the mind thinks
+        // (the reply is held for them) are shown as at once as any.
+        if let heldWords { return live.map { ($0, heldWords) } ?? (heldWords, nil) }
         if let live, live.who == .you, let pair = underReply, pair.you == live.id,
            lines.count >= 2, lines[lines.count - 2].id == pair.reply {
             return (lines[lines.count - 2], live)
@@ -2473,7 +2472,7 @@ struct VoiceCallCardView: View {
                 if let failure = model.failure {
                     Self.large(Text(failure), color: .secondary)
                         .transition(.opacity)
-                } else if let outdated = model.outdated, model.shownLines.isEmpty {
+                } else if let outdated = model.outdated, model.shownTurn == nil {
                     // Between turns, so it never covers what is said.
                     OutdatedAgentLine(outdated: outdated)
                         .transition(swap)
@@ -2511,8 +2510,10 @@ struct VoiceCallCardView: View {
         switch model.phase {
         case .call:
             if let failure = model.failure { return failure }
-            if let outdated = model.outdated, model.shownLines.isEmpty { return outdated.says }
-            return model.shownLines.first.map { $0.words.map(\.text).joined(separator: " ") } ?? ""
+            if let outdated = model.outdated, model.shownTurn == nil { return outdated.says }
+            guard let turn = model.shownTurn else { return "" }
+            return ([turn.line] + (turn.under.map { [$0] } ?? [])).map { $0.words.map(\.text).joined(separator: " ") }
+                .joined(separator: "\n")
         case .incoming, .missed:
             return model.caller?.headline ?? ""
         }

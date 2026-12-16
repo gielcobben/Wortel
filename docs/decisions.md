@@ -6161,3 +6161,11 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   isn't thrown away. An opening since the voice went quiet still makes
   the words the user's. `macos/docs/voice-call.md`, "Ducked, what each
   reader sees".
+
+- **2026-12-16. A held turn waits 4 s, not 12.** Finished turns stayed
+  listening: of 51 holds in two days of the owner's calls, 49 went on
+  within 2.9 s, and the two that ran long (7.3 and 9.1 s) were finished
+  sentences the owner had to speak again to send. Every other
+  end-of-turn system caps the wait between 1.3 and 8 s. Fillers alone
+  keep 12 s, and the note to the mind says they may have stopped, so a
+  finished turn is answered. `macos/docs/voice-call.md`, "Four seconds".

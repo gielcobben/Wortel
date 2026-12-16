@@ -4112,8 +4112,8 @@ user waiting less (`../../docs/decisions.md`, 2026-12-12).
 where the words sound unfinished (the word rule's long pause, 1.5 s times
 the setting, after "and", "so", "um" or a comma) and the model heard the
 turn not complete, before that pause ran out, the pause is a long wait
-instead (12 s since the owner's fourth call, 6 s from the second,
-`VoiceText.smartTurnHoldWait`; "Twelve seconds, and a way out" below,
+instead (4 s since 2026-12-16, 12 s from the owner's fourth call, 6 s
+from the second, `VoiceText.smartTurnHoldWait`; "Four seconds" below,
 or the rule's pause if the setting makes that longer; the policy's own
 3 s, `smartTurnWait`, stays what the watching lines report), by the same
 sum as deciding (`VoiceText.smartTurnHold`, tested; `Judged.hold`).
@@ -4159,8 +4159,8 @@ and seen on the full replay of its recording):
   words), 6.429 s after the last sound`).
 - **Fillers alone are never a turn** (`VoiceText.onlyFillers`: um, uh,
   uhm, er, erm, eh, ehm, hmm, so, well, and euh, nou, dus, hè, tja, eeh).
-  A turn of nothing else waits as long as a hold (12 s since the fourth
-  call) for the words after it, the model or
+  A turn of nothing else waits 12 s (`VoiceText.fillersHoldWait`, as long
+  as a hold was from the fourth call to 2026-12-16) for the words after it, the model or
   not, while the call listens and no reply is playing or giving way
   (`VoiceListener.mayHoldFillers`; over a reply a filler is a
   backchannel, as before). If none come it is dropped: `turn: fillers
@@ -4169,9 +4169,10 @@ and seen on the full replay of its recording):
   reply taken back for it, dropping it would leave the call silent, so
   the mind gets the note alone instead (`turn: fillers alone that cut
   in, ...`). Never speculated on.
-- **The mind is told they trailed off.** A held turn whose hold runs out
-  with the words still unfinished goes with ` (They trailed off
-  mid-sentence.)` after it (`VoiceText.trailedOffNote`,
+- **The mind is told they may have trailed off.** A held turn whose hold runs out
+  with the words still unfinished goes with ` (They may have stopped
+  mid-sentence.)` after it (until 2026-12-16 "They trailed off
+  mid-sentence.") (`VoiceText.trailedOffNote`,
   `TurnEnd.trailedOff`; `turn: held for the user to go on, they didn't`,
   `turn trailed off` and `trailed off sent` in the events). The system
   prompt says what to do with it: one short prompt to go on, a few words,
@@ -4429,6 +4430,33 @@ or a click sends it.
   its pause said `not answered yet`. A change of device while a pause was
   pending made its line say `a device change held its end, not counted`.
 
+
+**Four seconds** (2026-12-16). The owner reported finished turns that
+stayed listening, "as if ending on a certain word makes it think I'm not
+done". The log of 2026-12-15 and 16 holds 51 holds (`held:` lines): in 47
+the owner went on within 1.2 s of the close, in two more at 2.1 and 2.9 s,
+and in the last two, at 23:26 and at 10:56 (the turn asking for the
+sidebar's call-back dot), they had finished, waited, and spoke again 7.3
+and 9.1 s after the close to get an answer. Both times Smart Turn heard
+the turn incomplete (p 0.009 and 0.115) and the words ended on a word of
+`cannotEnd`: a finished sentence the word list and the model both took
+for unfinished, the case the 21:22 call of 2026-12-12 showed four times
+(prodded 4.2 to 7.4 s after the close). Every other end-of-turn system
+caps such a wait: Pipecat's Smart Turn forces the turn complete after 3 s
+of silence (`stop_secs`), LiveKit's detector after 2.5 to 3 s
+(`max_delay`), Deepgram Flux after 5 s (`eot_timeout_ms`), OpenAI's
+semantic VAD after 2 to 8 s by eagerness, AssemblyAI after 1.3 s.
+So the hold is 4 s (`smartTurnHoldWait`, tested on those pauses:
+`testTheHoldKeepsTheOwnersPausesAndEndsTheFinishedTurns`). It keeps every
+pause the owner went on from by themselves in the logs and recordings,
+3.5 s the longest, but one at 9.7 s on 2026-12-12; words that come after
+it, while the mind thinks (about 2.5 s more), still take the reply back
+and join the turn, and later ones break in on the reply. Fillers alone
+keep 12 s (`fillersHoldWait`): nothing is sent if no words follow them,
+so the wait keeps no one from an answer. The note the mind gets is softer
+("They may have stopped mid-sentence."), and the system prompt now says
+to answer what can be answered and to ask them to go on only when the
+words make no sense alone: most turns a hold runs out on were finished.
 ### Smart Turn decides the unsure pauses (2026-12-13)
 
 `VoiceListener.smartTurnWaits` is true: where the model is sure the turn

@@ -2149,13 +2149,28 @@ enum VoiceText {
     }
 
     /// How long a held turn waits for the user to go on
-    /// (`smartTurnHold`), and a turn of fillers alone (`onlyFillers`).
+    /// (`smartTurnHold`), counted from where its pause began.
     /// 6 s held the owner's own mid-sentence test in their third call
-    /// (2026-12-12), but they think while they talk and pause for longer,
-    /// and like that Claude Code's own voice mode simply waits: 12, with
-    /// the card saying it waits (`VoiceCall`) and a way out when a turn
-    /// that was finished is held (`closesHeldTurn`, or a click).
-    static let smartTurnHoldWait: TimeInterval = 12
+    /// (2026-12-12), and it was 12 s from that day to 2026-12-16, with the
+    /// card saying it waits (`VoiceCall`) and a way out (`closesHeldTurn`,
+    /// or a click). 12 s left finished turns listening: of the 51 holds in
+    /// the log of 2026-12-15 and 16 the owner went on within 1.2 s in 47,
+    /// at 2.1 and 2.9 s in two more, and in the last two (7.3 and 9.1 s)
+    /// they had finished and spoke again to get an answer; on 2026-12-12
+    /// four more were prodded 4.2 to 7.4 s after the close. The longest
+    /// pause the owner went on from by themselves in a recording was 3.5 s,
+    /// one at 9.7 s aside. Others cap such a wait at 2.5 to 8 s (Pipecat's
+    /// Smart Turn 3 s, LiveKit 2.5 to 3 s, Deepgram Flux 5 s, OpenAI's
+    /// semantic VAD 2 to 8 s). 4 s keeps every pause but the 9.7 s one,
+    /// and the take-back still catches words that come while the mind
+    /// thinks, about 2.5 s more (`docs/voice-call.md`, "Four seconds").
+    static let smartTurnHoldWait: TimeInterval = 4
+
+    /// How long a turn of fillers alone ("um", "so") waits for the words
+    /// after it (`onlyFillers`, `VoiceListener`): the 12 s a hold was until
+    /// 2026-12-16. Nothing is sent if none come (`VoiceCall.turnOfFillers`),
+    /// so the long wait keeps no one waiting for an answer.
+    static let fillersHoldWait: TimeInterval = 12
 
     /// Below this probability that the turn is complete, Smart Turn's
     /// "not complete" is sure enough to wait longer than the word rule
@@ -2253,9 +2268,11 @@ enum VoiceText {
 
     /// Said with a turn that a hold kept open and that ended with its words
     /// still unfinished (`VoiceListener.TurnEnd.trailedOff`): the user
-    /// stopped mid-sentence and didn't go on. The system prompt says what
-    /// to do with it: one short prompt to go on, no guess at the rest.
-    static let trailedOffNote = "(They trailed off mid-sentence.)"
+    /// stopped mid-sentence and didn't go on, or so the words and Smart
+    /// Turn heard it: most turns held as long as a hold lasts were finished
+    /// (`smartTurnHoldWait`). The system prompt says what to do with it:
+    /// answer what can be answered, else one short prompt to go on.
+    static let trailedOffNote = "(They may have stopped mid-sentence.)"
 
     /// A probability as the log and a recording's events write it: whole
     /// thousandths.
@@ -4860,7 +4877,7 @@ extension VoiceText {
     /// its start. Longer than the pauses a turn ends on (`longTurnPause`
     /// from the close, itself `Gate.closeAfter` after the sound), so a
     /// turn's own end finalizes first. A turn held for more words
-    /// (`smartTurnHoldWait`) may get one meanwhile: it only ends the
+    /// (`smartTurnHoldWait`, `fillersHoldWait`) may get one meanwhile: it only ends the
     /// stretch, the words after it start the next, and the turn takes both
     /// (`Heard`).
     static let ownFinalGap: Double = 3.0

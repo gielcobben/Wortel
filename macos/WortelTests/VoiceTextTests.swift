@@ -681,7 +681,7 @@ final class VoiceTextTests: XCTestCase {
         // The long pause ("so", a comma) is already 1.5 s: the rule's.
         XCTAssertEqual(end(0.009, rule: VoiceText.longTurnPause, unfinished: true),
                        VoiceText.TurnPauseEnd(seconds: VoiceText.longTurnPause, by: .rule))
-        // Words that can't end a sentence and not complete: the hold, 12 s.
+        // Words that can't end a sentence and not complete: the hold, 4 s.
         XCTAssertEqual(end(0.005, rule: VoiceText.longTurnPause, unfinished: true, midSentence: true),
                        VoiceText.TurnPauseEnd(seconds: VoiceText.smartTurnHoldWait, by: .hold))
         // The Settings pause scales the wait as it scales the rule.
@@ -863,8 +863,8 @@ final class VoiceTextTests: XCTestCase {
     /// is the long one (1.5 s). A turn goes on when its next sound comes
     /// before the hold runs out, counted from where its pause began: the
     /// close, or the words that restarted it.
-    func testAHeldTurnWaitsTwelveSecondsAndARestartedPauseKeepsItsAnswer() {
-        XCTAssertEqual(VoiceText.smartTurnHoldWait, 12)
+    func testAHeldTurnWaitsFourSecondsAndARestartedPauseKeepsItsAnswer() {
+        XCTAssertEqual(VoiceText.smartTurnHoldWait, 4)
         let rule = VoiceText.longTurnPause
         func hold(_ probability: Float?, answeredAfterClose: TimeInterval?, pauseFrom: TimeInterval) -> TimeInterval {
             let policy = VoiceText.smartTurnPause(probability: probability, wordsUnfinished: true, speechHeard: true,
@@ -876,8 +876,8 @@ final class VoiceTextTests: XCTestCase {
             return pauseFrom + end.seconds
         }
         // 11:21:05, three unfinished words, p 0.057 answered 0.123 s after
-        // the close: held 12 s (3 s in the call), then sent, trailed off.
-        XCTAssertEqual(hold(0.057, answeredAfterClose: 0.123, pauseFrom: 0), 12, accuracy: 1e-9)
+        // the close: held 4 s (3 s in the call), then sent, trailed off.
+        XCTAssertEqual(hold(0.057, answeredAfterClose: 0.123, pauseFrom: 0), 4, accuracy: 1e-9)
         // 11:21:21, three words, p 0.029 at 0.127 s; the next sound 3.49 s
         // after the close: inside the hold, the turn goes on (in the call,
         // 0.4 s too late, and the reply was taken back).
@@ -885,14 +885,16 @@ final class VoiceTextTests: XCTestCase {
         // 11:21:25, a filler alone, its words 0.605 s after the close, which
         // restarted the pause: asked now (in the call: not asked, "no
         // answer", 2.1 s); the replay's model said p 0.006. Its next sound
-        // came 5.59 s after its close: inside the hold from the restart.
-        XCTAssertEqual(hold(0.006, answeredAfterClose: 0.62, pauseFrom: 0.605), 12.605, accuracy: 1e-9)
-        XCTAssertLessThan(5.59, hold(0.006, answeredAfterClose: 0.62, pauseFrom: 0.605))
+        // came 5.59 s after its close: past a hold from the restart
+        // (4.605 s), but a turn of fillers alone waits its own longer wait
+        // (`fillersHoldWait`, from the restart too), and that keeps it.
+        XCTAssertEqual(hold(0.006, answeredAfterClose: 0.62, pauseFrom: 0.605), 4.605, accuracy: 1e-9)
+        XCTAssertLessThan(5.59, 0.605 + VoiceText.fillersHoldWait)
         // 11:21:32, four words ending in a filler, p 0.005 answered at the
         // close, its last words 0.625 s after it: the answer is kept (in
-        // the call it was dropped, "no answer", 2.1 s), held to 12.625 s.
+        // the call it was dropped, "no answer", 2.1 s), held to 4.625 s.
         // Nothing came for 12.8 s: sent then, trailed off.
-        XCTAssertEqual(hold(0.005, answeredAfterClose: 0.011, pauseFrom: 0.625), 12.625, accuracy: 1e-9)
+        XCTAssertEqual(hold(0.005, answeredAfterClose: 0.011, pauseFrom: 0.625), 4.625, accuracy: 1e-9)
         // With no answer at all it is still the rule's: never a hold on the
         // words alone.
         XCTAssertEqual(hold(nil, answeredAfterClose: nil, pauseFrom: 0.625), 0.625 + rule, accuracy: 1e-9)
@@ -910,6 +912,22 @@ final class VoiceTextTests: XCTestCase {
         // They end on the long pause already; the hold is what makes them wait.
         XCTAssertEqual(VoiceText.pauseToEndTurn(after: "Um,"), VoiceText.longTurnPause)
         XCTAssertGreaterThan(VoiceText.smartTurnHoldWait, VoiceText.smartTurnWait)
+        XCTAssertGreaterThan(VoiceText.fillersHoldWait, VoiceText.smartTurnHoldWait)
+    }
+
+    /// The holds of the owner's calls of 2026-12-15 and 16 (the log's
+    /// `went on at`, seconds after the close): every pause they went on
+    /// from by themselves is inside the hold, and the two finished turns
+    /// they had to prod (7.3 and 9.1 s) are sent before they spoke again.
+    func testTheHoldKeepsTheOwnersPausesAndEndsTheFinishedTurns() {
+        let wentOn: [TimeInterval] = [0.096, 0.203, 0.299, 0.5, 0.799, 1.003, 1.206, 2.101, 2.901, 3.49]
+        let prodded: [TimeInterval] = [4.2, 7.295, 9.099]
+        let held = VoiceText.smartTurnHold(rule: VoiceText.longTurnPause,
+                                           policy: VoiceText.smartTurnPause(probability: 0.01, wordsUnfinished: true, speechHeard: true,
+                                                                            languageHeard: true, scale: 1),
+                                           wordsUnfinished: true, answeredAfter: 0.01).seconds
+        for pause in wentOn { XCTAssertLessThan(pause, held, "\(pause)") }
+        for pause in prodded { XCTAssertLessThan(held, pause, "\(pause)") }
     }
 
     /// Muted, paused, or back by the card: a result whose audio begins
@@ -1023,7 +1041,7 @@ final class VoiceTextTests: XCTestCase {
     /// What the mind is told with a turn that trailed off: short, in
     /// brackets, without a dash.
     func testTheTrailedOffNote() {
-        XCTAssertEqual(VoiceText.trailedOffNote, "(They trailed off mid-sentence.)")
+        XCTAssertEqual(VoiceText.trailedOffNote, "(They may have stopped mid-sentence.)")
         XCTAssertFalse(VoiceText.trailedOffNote.contains("\u{2014}"))
         XCTAssertFalse(VoiceText.trailedOffNote.contains("\u{2013}"))
     }

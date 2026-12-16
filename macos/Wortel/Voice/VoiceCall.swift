@@ -1734,7 +1734,7 @@ final class VoiceCall {
     }
 
     /// A turn of fillers alone (`VoiceText.onlyFillers`): the listener held
-    /// it for the words after them (`VoiceText.smartTurnHoldWait`) and none
+    /// it for the words after them (`VoiceText.fillersHoldWait`) and none
     /// came. Dropped, and the mind is told nothing; unless the voice was
     /// stopped or its reply taken back for it (`cutInThisTurn`), when the
     /// call would otherwise fall silent: then the mind is told only that
@@ -3718,9 +3718,10 @@ final class VoiceCall {
         and never ask the same way twice. \
         A message that opens with a note in brackets saying you were cut off means the user interrupted you. \
         Answer what they said, and pick up what you were saying only if it still matters. \
-        A message that ends with \(VoiceText.trailedOffNote) means they stopped partway and didn't go on: \
-        don't guess the rest or answer what they might have meant. Give one short prompt to go on, a few words, \
-        and nothing more.
+        A message that ends with \(VoiceText.trailedOffNote) means they paused on a word a sentence rarely ends on \
+        and didn't go on. Often they had finished: if what they said can be answered or done as it is, do that. \
+        Only if it makes no sense without the rest, give one short prompt to go on, a few words, and nothing more. \
+        Never guess the rest.
 
         A message that is only \(VoiceBrain.warmUpMessage) comes from Wortel as the line opens, before the user has said anything. \
         Reply with the single word ok and use no tool. The user never hears or sees it and it is not part of the call: \

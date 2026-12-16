@@ -1589,11 +1589,11 @@ final class VoiceListener {
         var pause = Self.smartTurnActs ? smart?.seconds ?? rule : call?.seconds ?? rule
         var by: VoiceText.TurnPauseBy = Self.smartTurnActs ? (pause > rule + 1e-6 ? .smart : .rule) : call?.by ?? .rule
         // A turn of fillers alone ("um", "so") is the start of something:
-        // it waits as a held turn does for the words after it, and is
+        // it waits longer than a held turn for the words after it, and is
         // dropped if none come (`VoiceCall.turnOfFillers`). Not over a
         // reply, where a filler is a backchannel (`mayHoldFillers`).
         if VoiceText.onlyFillers(currentTurn), mayHoldFillers?() ?? true {
-            pause = max(pause, VoiceText.smartTurnHoldWait)
+            pause = max(pause, VoiceText.fillersHoldWait)
             by = .fillers
         }
         pauseBy = by

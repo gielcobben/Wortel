@@ -200,6 +200,9 @@ final class FileTreeModel {
     /// own. Any other folder in a repository is in the one already shown.
     func opensInPanes(_ node: FileNode) -> Bool {
         guard node.isDirectory, node.url.path != root?.url.path else { return false }
+        // Not the folder the panes already have: that would change nothing.
+        if let shown = session.flatMap(GitPanelModel.homeFolder(of:)),
+           GitWorktree.realPath(shown) == GitWorktree.realPath(node.url.path) { return false }
         return repoRoot == nil
             || FileManager.default.fileExists(atPath: node.url.appendingPathComponent(".git").path)
     }

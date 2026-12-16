@@ -4552,6 +4552,9 @@ final class SessionManager {
         pendingMoves[session.id] = nil
         moveChecks.removeValue(forKey: session.id)?.cancel()
         session.originCwd = path
+        // The panes go with it: a folder picked for them was picked from
+        // where the session was.
+        session.panesFolder = nil
         let folder = folder(forDirectory: path)
         if folder != session.folderPath {
             // Not a second "Claude" beside one already there.

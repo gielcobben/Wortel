@@ -64,6 +64,12 @@ final class AgentWorkFolderTests: XCTestCase {
 
     func testNoRepositoryIsNoSuggestion() {
         XCTAssertNil(AgentWorkFolder.repository(among: ["/tmp", "/Users/me"], checkout: { _ in nil }))
+        // A dotfiles repository at ~ holds the session's own folder: the
+        // project is the one below it, even when a note in ~ is newer.
+        let roots = ["/Users/me/.claude/plans/x.md": "/Users/me", "/Users/me/Developer/app/a.swift": "/Users/me/Developer/app"]
+        XCTAssertEqual(AgentWorkFolder.repository(among: ["/Users/me/.claude/plans/x.md", "/Users/me/Developer/app/a.swift"],
+                                                  passingOverOneHolding: "/Users/me/Developer",
+                                                  checkout: { roots[$0] }), "/Users/me/Developer/app")
     }
 
     /// Off the disk: a file in a repository's sub-folder is that

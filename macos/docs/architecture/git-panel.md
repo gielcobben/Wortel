@@ -94,7 +94,12 @@ also in the session's menu (its row's, and the titlebar's "···"), as the
 pick belongs to the session, not to Changes; it was in the Changes
 header's "…" as Open Folder… for a day, a name ⌘O already has for a new
 session. There is no Back: choosing the folder the session started in
-puts its own back, and a second item for that was one too many. A
+puts its own back, and a second item for that was one too many. Moving
+the session (`wortel cd`) forgets the pick, which was made from where the
+session was, and a picked folder found gone when a session comes on
+screen is forgotten there and then: one in no repository has no watch
+to say so. A suggestion passes over a repository holding the session's
+own folder (a dotfiles repository at `~`). A
 picked folder gone at launch is forgotten, as a picked
 worktree is. The terminal never moves: that is `wortel cd`.
 

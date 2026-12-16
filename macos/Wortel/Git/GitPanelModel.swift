@@ -427,6 +427,8 @@ final class GitPanelModel {
         guard target === session else { return }
         if pinnedCheckout != nil { pinnedCheckout = nil }
         if panesFolder != picked { panesFolder = picked }
+        // Read again for the folder now shown, not offered from the last.
+        if suggestedFolder != nil { suggestedFolder = nil }
         currentCwd = shownFolder(of: target)
         resolveCurrent()
     }
@@ -453,11 +455,12 @@ final class GitPanelModel {
             if suggestedFolder != nil { suggestedFolder = nil }
             return
         }
+        let own = Self.homeFolder(of: session)
         let found = await Task.detached(priority: .utility) {
             AgentResumeStore.claudeTranscript(id: id, cwd: cwd)
                 .flatMap(ClaudeTranscriptTail.readTail(of:))
                 .map { AgentWorkFolder.claudePaths($0) }
-                .flatMap { AgentWorkFolder.repository(among: $0) }
+                .flatMap { AgentWorkFolder.repository(among: $0, passingOverOneHolding: own) }
         }.value
         guard self.session === session else { return }
         // The folder already on screen is no suggestion.
@@ -845,6 +848,12 @@ final class GitPanelModel {
         // Only a `stat`, and only while pinned.
         if let session, let pinned = session.gitCheckout, !FileManager.default.fileExists(atPath: pinned) {
             session.gitCheckout = nil
+            onStateChanged?()
+        }
+        // So is a picked folder: one in no repository has no watch to say
+        // it went (`checkoutVanished`).
+        if let session, let picked = session.panesFolder, !FileManager.default.fileExists(atPath: picked) {
+            session.panesFolder = nil
             onStateChanged?()
         }
         currentCwd = session.flatMap { $0.gitCheckout ?? shownFolder(of: $0) }

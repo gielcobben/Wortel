@@ -42,15 +42,20 @@ enum AgentWorkFolder {
 
     /// The checkout the first of `paths` that is in one belongs to: its work
     /// tree's root (`checkoutRoot`). nil when none of them is in a
-    /// repository. Each folder is looked up once; `checkout` is the lookup,
-    /// passed in by the tests.
-    static func repository(among paths: [String],
+    /// repository. A repository that holds `own`, the session's folder, is
+    /// passed over: a dotfiles repository at `~` takes in every note an
+    /// agent writes under `~/.claude`, and it is not the project. Each
+    /// folder is looked up once; `checkout` is the lookup, passed in by the
+    /// tests.
+    static func repository(among paths: [String], passingOverOneHolding own: String? = nil,
                            checkout: (String) -> String? = checkoutRoot(containing:)) -> String? {
+        let own = own.map { ($0 as NSString).standardizingPath }
         var asked = Set<String>()
         for path in paths {
             let standard = (path as NSString).standardizingPath
-            guard asked.insert(standard).inserted else { continue }
-            if let root = checkout(standard) { return root }
+            guard asked.insert(standard).inserted, let root = checkout(standard) else { continue }
+            if let own, own == root || own.hasPrefix(root.hasSuffix("/") ? root : root + "/") { continue }
+            return root
         }
         return nil
     }

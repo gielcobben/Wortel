@@ -4512,6 +4512,41 @@ nothing:
 Numbers and fixed words only, as every line. Seen in the owner's second
 call (2026-12-12), which is what the next section is built on.
 
+### Steady background noise (2026-12-15)
+
+The owner felt the voice struggled more, with its echo and with hearing
+them, with the heating on. Measured on the 33 recordings of 2026-12-12 to
+2026-12-15 (the microphone after voice processing, 100 ms RMS, the
+stretches with the gate shut and the voice quiet for a second either
+side), nothing changed:
+
+- **The floor.** Quiet calls (2026-12-13, evening) sit at -77 to -83 dBFS;
+  the noisy ones (2026-12-12 21:22, 2026-12-14, 2026-12-15) at -55 to -62.
+  The extra is mostly low: 25 to 40 dB more under 250 Hz, 15 to 20 dB
+  more from 250 Hz to 2 kHz, about 10 dB more above 4 kHz. Every call ran
+  voice processing with its gain control on, not bypassed, microphone mode
+  standard (the `audio:` line): Voice Isolation, the system's stronger
+  noise removal, was never chosen.
+- **It doesn't open the gate.** In the noisy calls 0.4 to 0.6% of those
+  100 ms windows pass -42 dBFS, about as many as in quiet ones. The 108
+  openings with no words on 2026-12-14 and 2026-12-15 all peaked above
+  -40 dBFS (99 above -30), and in the recordings they are short and
+  sharp (above -15 dB under their peak for 6 to 50% of the time, where
+  speech is 45 to 80%): knocks, typing and the like, not the noise. The
+  noisy calls have more of them (10 to 17 a call, against 2 to 4).
+- **Nor the echo.** While the voice plays, the microphone's level tracks
+  the floor (90th percentile -52 to -54 dBFS in the noisy calls), and
+  windows above the gate's -32 over the voice are no more common than in
+  quiet calls (1.1 to 2.6% against 0.9 to 5.5%). The loud echo at a
+  call's first reply comes in quiet calls too (2026-12-13 21:02, floor
+  -83: 40% of the voice's windows above -32, 90th percentile -17).
+- **The owner** speaks at -26 to -40 dBFS (medians), 20 to 30 dB over the
+  loudest floor; the gate's -42 sits 13 to 20 dB over it.
+
+Not measured: whether recognition gets words wrong under the noise (no
+transcript to check against). Worth trying first: Mic Mode, Voice
+Isolation, in Control Center during a call (not tried).
+
 ## The gate knows the user (2026-12-12)
 
 In the owner's second recorded call someone else talked in the room. Their

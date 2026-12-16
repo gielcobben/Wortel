@@ -369,6 +369,9 @@ final class AppleRecogniser: VoiceRecogniser {
     }
 
     func prepare(locale: Locale, hints: [String], downloading: @escaping () -> Void) async throws -> (locale: Locale, format: AVAudioFormat) {
+        // Mid-call, a fall back from Nemotron is where the permission is
+        // asked first (`VoiceRecognition.speechAuthorized`).
+        guard await VoiceRecognition.speechAuthorized() else { throw VoiceCallError(VoiceRecognition.notAuthorized) }
         let module: any SpeechModule
         let supported: Locale
         switch kind {
@@ -504,6 +507,26 @@ enum VoiceRecognition {
         let index = VoiceText.recogniser(for: locale.identifier, preferred: kinds.firstIndex(of: preferred) ?? 0, supported: lists)
         return kinds[index]
     }
+
+    /// Apple's Speech Recognition permission, asked the first time one of
+    /// Apple's recognisers is to hear a call: at a call's start when it
+    /// hears with one, or when a call on Nemotron has to fall back to one.
+    /// A call on Nemotron alone never asks.
+    @MainActor
+    static func speechAuthorized() async -> Bool {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: return true
+        case .denied, .restricted: return false
+        case .notDetermined: break
+        @unknown default: break
+        }
+        let status = await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
+        }
+        return status == .authorized
+    }
+
+    static let notAuthorized = "Wortel may not use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition."
 
     /// A recogniser of `kind`, not yet prepared.
     @MainActor

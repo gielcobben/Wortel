@@ -482,10 +482,9 @@ final class VoiceCall {
             startFailure = .permission
             throw VoiceCallError("Wortel may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone.")
         }
-        guard await Self.speechAuthorized() else {
-            startFailure = .permission
-            throw VoiceCallError("Wortel may not use speech recognition. Allow it in System Settings, Privacy & Security, Speech Recognition.")
-        }
+        // Apple's Speech Recognition permission is asked only when the call
+        // hears with one of Apple's recognisers (`prepareRecognition`): a
+        // call on Nemotron never needs it.
         panel.status("Preparing speech recognition\u{2026}", detail: "The first time downloads its model.")
         // The mind starts beside speech recognition, not after it, and warms
         // up while the call opens (`VoiceBrain.warm`), unless the last call's
@@ -583,6 +582,7 @@ final class VoiceCall {
         self.speaker = speaker
         self.brain = brain
         wire(speaker, brain)
+        watchVoiceSetup()
         let audio = self.audio
         // The voice as it comes out: ducked, it is a fifth as loud.
         panel.levels = { (audio.micLevel.withLock { $0 }, audio.voiceLevelHeard) }
@@ -3921,7 +3921,21 @@ final class VoiceCall {
     private func prepareRecognition() async throws -> Locale {
         let locale = Locale(identifier: language)
         var kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser)
-        if kind.isDownloaded {
+        if kind == .nemotron {
+            // Ready, and it hears the language: the call starts on it, with
+            // no hand-over from Apple's. It loads in under a tenth of a
+            // second once Core ML has set it up (`docs/voice-call.md`,
+            // "Nemotron"). If it can't, the call hears with Apple's.
+            recogniserKind = kind
+            VoiceAudio.log.notice("call: hearing \(locale.identifier, privacy: .public) with nemotron from the start")
+            do {
+                return try await listener.prepare(locale: locale, hints: hints(), kind: kind)
+            } catch {
+                VoiceAudio.log.error("call: nemotron couldn't start (\(VoiceNemotronModel.reason(error), privacy: .public)), hearing with Apple's")
+                fellBehind.insert(.nemotron)
+                kind = await VoiceRecognition.choose(for: locale, preferred: .speech, without: [.nemotron, .parakeet])
+            }
+        } else if kind.isDownloaded {
             // Its model loads beside the rest of the call's start and never
             // holds it up: the call hears with one of Apple's until then
             // (`takeDownloaded`), never the other downloaded one, whose
@@ -3935,18 +3949,15 @@ final class VoiceCall {
             modelNotReady = VoiceSettings.recogniser
         }
         recogniserKind = kind
+        guard await VoiceRecognition.speechAuthorized() else {
+            startFailure = .permission
+            throw VoiceCallError(VoiceRecognition.notAuthorized)
+        }
         let name = VoiceRecognition.shortName(locale.identifier)
         VoiceAudio.log.notice("call: hearing \(locale.identifier, privacy: .public) with \(kind.rawValue, privacy: .public)")
         return try await listener.prepare(locale: locale, hints: hints(), kind: kind) { [weak self] in
             self?.panel.status("Downloading \(name)\u{2026}", detail: "Speech recognition for \(name), the first time only.")
         }
-    }
-
-    private static func speechAuthorized() async -> Bool {
-        let status = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
-        }
-        return status == .authorized
     }
 
     private static func qualityName(_ voice: AVSpeechSynthesisVoice?) -> String {
@@ -4148,6 +4159,59 @@ extension VoiceCall {
                 self.panel.status("Couldn\u{2019}t switch to \(name)", detail: error.localizedDescription, for: 4)
             }
         }
+    }
+
+    /// The voice's download (`VoiceSetup`) finishing while this call goes
+    /// on: once Nemotron is ready, and it is what the call would hear with
+    /// now (nothing else chosen, the language one it hears, not fallen
+    /// behind), it is loaded and takes the call between turns
+    /// (`takeDownloaded`); once Supertonic 3 is, and it is what the call
+    /// would speak with, it speaks from the first reply after the one in
+    /// progress (`adoptVoice`). Read each second for as long as the call
+    /// lasts and one of them is still to come; nothing when both are here.
+    private func watchVoiceSetup() {
+        let setup = VoiceSetup.shared
+        let heard = setup.nemotronReady || recogniserKind == .nemotron
+        let spoken = setup.supertonicReady || speaker?.chosenEngine != nil
+        guard !(heard && spoken) else { return }
+        Task { [weak self] in
+            var hearing = heard, speaking = spoken
+            while !(hearing && speaking) {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, self.state != .ended else { return }
+                if !hearing, setup.nemotronReady {
+                    hearing = true
+                    await self.takeNemotronIfDue()
+                }
+                if !speaking, setup.supertonicReady {
+                    speaking = true
+                    self.adoptVoice()
+                }
+            }
+        }
+    }
+
+    /// Nemotron, ready mid-call: the call hears with it from the next quiet
+    /// moment when it is what a call starting now would hear with.
+    private func takeNemotronIfDue() async {
+        guard state != .ended, recogniserKind != .nemotron, modelLoading == nil, pendingLanguage == nil else { return }
+        let locale = Locale(identifier: language)
+        let kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser, without: fellBehind)
+        guard kind == .nemotron, state != .ended, recogniserKind != .nemotron, modelLoading == nil else { return }
+        VoiceAudio.log.notice("call: nemotron downloaded mid-call, taking over between turns")
+        takeDownloaded(kind, locale)
+    }
+
+    /// Supertonic 3, ready mid-call: made and loaded now, and speaking from
+    /// the first reply that begins once it has loaded. A reply in progress
+    /// stays Apple's to its end (`VoiceSpeaker.beginReply`), so no reply is
+    /// in two voices.
+    private func adoptVoice() {
+        guard state != .ended, let speaker, speaker.chosenEngine == nil,
+              let engine = VoiceSpeaking.shared.engineForCall() else { return }
+        speaker.adopt(engine)
+        readyVoice = speaker.voiceName
+        VoiceAudio.log.notice("call: supertonic downloaded mid-call, speaking with it from the next reply")
     }
 
     /// Nemotron or Parakeet for this call, chosen in Settings and its model

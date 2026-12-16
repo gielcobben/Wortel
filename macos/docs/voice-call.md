@@ -2303,7 +2303,9 @@ defaults delete com.gielcobben.Wortel VoiceCallSpeakingEngine                  #
 
 The download is still asked for (the welcome's Download Voice, or
 Settings): a call that starts with Supertonic chosen and not downloaded
-fetches nothing and speaks with Apple's voice (the log says so).
+fetches nothing and speaks with Apple's voice (the log says so). One
+whose download ends during the call speaks with it from the next reply
+("The voice's download", below).
 
 **In a call, changing things.** A language chosen on the card's menu
 (`VoiceCall.chooseLanguage`) reaches the speaker between replies
@@ -5303,13 +5305,27 @@ card and Settings read the same. Its rules are `VoiceSetupRules`
   once their marks say ready, Apple's until then. A choice stored in
   Settings stays, Apple's too; nothing was migrated. Supertonic's voice is
   Female 4 unless one was chosen.
+- **A call started mid-download** runs on Apple's from its start. Once
+  Nemotron is ready, and it is what a call starting then would hear with,
+  it is loaded and takes the call at the first moment no turn is in hand
+  and the voice is quiet (`VoiceCall.watchVoiceSetup`, `takeDownloaded`);
+  once Supertonic is, it is made and loaded, and speaks from the first
+  reply that begins after it has loaded (`VoiceSpeaker.adopt`: each reply's
+  engine is decided as it begins, so the one in progress stays Apple's).
+  Read once a second while one of them is still to come.
+- **Apple's Speech Recognition permission** is asked only when a call
+  hears with one of Apple's recognisers: at the start of one that does, or
+  when a call on Nemotron falls back (`VoiceRecognition.speechAuthorized`,
+  asked in `AppleRecogniser.prepare` too). A call on Nemotron never asks.
+  The microphone is still asked at the first call.
 - **The Settings language never moves** for a fall back: a language
   Nemotron doesn't hear is heard by Apple's for that call
   (`VoiceRecognition.choose`), and the stored default stays as it is.
 
 **Checked**: the rules' tests and the build. **Not checked**: a real
 download through it (the models were not fetched for this), the network
-dropping mid-download, a revision really gone.
+dropping mid-download, a revision really gone, a call taking either model
+mid-call, and a first call on Nemotron with Speech Recognition never asked.
 
 ## Nemotron, a third recogniser (2026-12-12)
 
@@ -5457,12 +5473,14 @@ isn't caught: the check comes at a step's end. The card's path was not
 seen in a call.
 
 **A call with it.** Nemotron is chosen, or nothing is and its model is
-ready (the default since 2026-12-16): the call
-starts at once with the recogniser it would otherwise use, loads Nemotron
-beside it (`VoiceCall.takeDownloaded`), and hands it the call at the first
-moment no turn is in hand and the voice is quiet, as a change of language
-does; the card says "Hearing with Nemotron". It loads in under a tenth
-of a second once Core ML has set it up, within the call's first second.
+ready (the default since 2026-12-16), and it hears the session's
+language: the call starts on it, with no hand-over
+(`VoiceCall.prepareRecognition`); it loads in under a tenth of a second once Core ML
+has set it up. If it can't start, the call hears with Apple's and doesn't
+try it again. Until 2026-12-16 the call started on Apple's recogniser and
+handed over to Nemotron between turns once it had loaded beside it
+(`VoiceCall.takeDownloaded`, still how Parakeet takes a call, and how
+Nemotron does when its download ends during one).
 Not ready: the call hears with Apple's, the start's detail says "until Nemotron is
 downloaded", and the card "Nemotron isn't ready yet". It hears only once
 its model is ready (`VoiceRecogniserKind.usableLocales`), so the session

@@ -28,7 +28,7 @@ final class VoiceSpeaker {
     /// The engine chosen in Settings, when it isn't Apple's
     /// (`VoiceSpeaking`): it speaks once it has loaded, a reply at a time,
     /// so a reply is never in two voices.
-    private let chosen: VoiceSupertonicEngine?
+    private var chosen: VoiceSupertonicEngine?
     /// The chosen engine, for the card's menu to list and change its voice.
     var chosenEngine: VoiceSupertonicEngine? { chosen }
     /// Whether the reply in progress is the chosen engine's: decided as
@@ -218,6 +218,16 @@ final class VoiceSpeaker {
         if chosen != nil, chosen?.language == nil {
             VoiceAudio.log.notice("voice: \(VoiceSpeaking.supertonic, privacy: .public) has no voice for the call's language, Apple's voice speaks")
         }
+    }
+
+    /// The engine downloaded while the call went on (`VoiceCall.adoptVoice`),
+    /// made and loading: it speaks from the first reply that begins once it
+    /// has loaded, as `beginReply` decides each reply's engine, so the one
+    /// in progress stays Apple's to its end. Nothing when one is here.
+    func adopt(_ engine: VoiceSupertonicEngine) {
+        guard chosen == nil else { return engine.release() }
+        engine.language = VoiceSupertonicModel.language(for: language)
+        chosen = engine
     }
 
     /// The call is over: the chosen engine lets its model go. What is

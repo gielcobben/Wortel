@@ -6171,7 +6171,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   finished turn is answered. `macos/docs/voice-call.md`, "Four seconds".
 
 - **2026-12-16. With nothing chosen, a voice call hears with Nemotron and
-  speaks with Supertonic 3 once they are downloaded.** This supersedes "Apple's stays the default" (2026-12-12, the
+  speaks with Supertonic 3 once they are downloaded, and starts on
+  Nemotron.** This supersedes "Apple's stays the default" (2026-12-12, the
   second voice) and "It is a choice, not the default" (2026-12-12,
   Nemotron). The owner: the voice should be part of the welcome, and
   Apple's should not be what people hear. The default is now the best one
@@ -6182,6 +6183,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   card's offer, Settings), as the privacy page promises, and is one owner
   for both models (`VoiceSetup`): 5 GB free first, Supertonic first, a
   lost connection waits and goes on by itself, files gone from Hugging
-  Face say so. Supertonic's default voice is Female 4, the owner's pick.
+  Face say so. A call with Nemotron ready starts on it rather than on
+  Apple's with a hand-over: it loads in under a tenth of a second once set
+  up, so the hand-over only cost the first turn its better recogniser.
+  Apple's Speech Recognition permission is asked only when a call hears
+  with Apple's. Supertonic's default voice is Female 4, the owner's pick.
   Only on macOS 26 with Apple silicon: on Intel the speed check would mark
   both slow. `macos/docs/voice-call.md`, "The voice's download".

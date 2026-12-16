@@ -336,6 +336,25 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.ungatedTurnIsEcho("yeah", said: said))
     }
 
+    /// A turn whose words began while the voice was heard is judged as
+    /// over the reply though it ends after the reply did. The owner's
+    /// Studio Display call (2026-12-16): the echo's turns began at 254.590
+    /// and 383.634 s, the voice went quiet at 260.168 and 385.209 s, and
+    /// each turn ended 1.2 s after its reply, never having opened the gate.
+    func testATurnBegunOverTheVoiceCountsAsOverTheReplyAfterItEnds() {
+        XCTAssertTrue(VoiceText.turnBeganOverVoice(wordsStart: 254.590, voiceAudible: false, voiceWentQuietAt: 260.168))
+        XCTAssertTrue(VoiceText.turnBeganOverVoice(wordsStart: 383.634, voiceAudible: false, voiceWentQuietAt: 385.209))
+        // Still playing: over it.
+        XCTAssertTrue(VoiceText.turnBeganOverVoice(wordsStart: 383.634, voiceAudible: true, voiceWentQuietAt: nil))
+        // Begun after the voice went quiet (the turn at 14:05:35, 0.1 s
+        // after): the user's, judged as before.
+        XCTAssertFalse(VoiceText.turnBeganOverVoice(wordsStart: 278.505, voiceAudible: false, voiceWentQuietAt: 278.407))
+        // No words placed, or the voice never played.
+        XCTAssertFalse(VoiceText.turnBeganOverVoice(wordsStart: nil, voiceAudible: false, voiceWentQuietAt: 260.168))
+        XCTAssertFalse(VoiceText.turnBeganOverVoice(wordsStart: 254.590, voiceAudible: false, voiceWentQuietAt: nil))
+        XCTAssertFalse(VoiceText.turnBeganOverVoice(wordsStart: .nan, voiceAudible: true, voiceWentQuietAt: nil))
+    }
+
     /// A stop word counts as said when the voice said a form of it, a word
     /// it begins, or a word recognition could make it of: its echo.
     /// With the gate shut, a guess stops the voice only with a word that

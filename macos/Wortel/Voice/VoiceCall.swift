@@ -1549,12 +1549,21 @@ final class VoiceCall {
         // Over the reply with the gate shut all through: judged as words
         // over the voice with the gate shut are, and dropped as its echo
         // when they couldn't have stopped it (`VoiceText.ungatedTurnIsEcho`).
-        // Paused, only the wake rule judges.
+        // Paused, only the wake rule judges. A turn whose words began while
+        // the voice was heard counts as over the reply though it ends just
+        // after it (`VoiceText.turnBeganOverVoice`); `said` still holds the
+        // finished reply's words for 3 s (`recentlySaid`).
+        let inReply = speaker.isInReply || speaker.isGivingWay
         let ungatedEcho = !heardEcho && !end.openedGate && !pausedBefore && !said.isEmpty
-            && (speaker.isInReply || speaker.isGivingWay) && VoiceText.ungatedTurnIsEcho(turn, said: said)
+            && (inReply || end.beganOverVoice) && VoiceText.ungatedTurnIsEcho(turn, said: said)
         if ungatedEcho {
             let verdict = VoiceText.ungatedStop(turn, said: said).rawValue
-            VoiceAudio.log.notice("echo: a turn over the reply that never opened the gate, dropped (\(verdict, privacy: .public), \(VoiceText.words(turn).count, privacy: .public) words)")
+            let count = VoiceText.words(turn).count
+            if inReply {
+                VoiceAudio.log.notice("echo: a turn over the reply that never opened the gate, dropped (\(verdict, privacy: .public), \(count, privacy: .public) words)")
+            } else {
+                VoiceAudio.log.notice("echo: a turn begun over the reply that never opened the gate, ended after it, dropped (\(verdict, privacy: .public), \(count, privacy: .public) words)")
+            }
         }
         let echo = heardEcho || ungatedEcho
         let stretches = listener.stretches

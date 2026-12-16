@@ -984,6 +984,33 @@ enum VoiceText {
         }
     }
 
+    /// Whether a turn's words began while the voice could be heard: their
+    /// start in the fed audio (`VoiceListener`'s `turnStart`, the earliest
+    /// start of the results they came from) before where the voice last
+    /// went quiet, or the voice still plays. A turn that never opened the
+    /// gate and began so is judged as over the reply
+    /// (`ungatedTurnIsEcho`) even when it ends after the reply did.
+    ///
+    /// In the owner's call on a Studio Display (2026-12-16, 14:05:17 and
+    /// 14:07:22) the voice's echo, with the gate shut, made a turn whose
+    /// words began at 254.59 s and 383.63 s, the voice went quiet at
+    /// 260.17 s and 385.21 s, and the turn ended 1.2 s after the reply
+    /// did: not over the reply any more, so its echo went to the mind as
+    /// the user's turn. The voice answered the first; the mind answered
+    /// the second with silence, and the user's next words took that back.
+    ///
+    /// No earlier bound: the voice also goes quiet for a moment when its
+    /// player runs dry inside a piece, so where it last began to play can
+    /// be after the echo's words began. Words begun before the reply
+    /// that never opened the gate and run on past its end would count too,
+    /// which a turn ending on a pause doesn't do.
+    static func turnBeganOverVoice(wordsStart: Double?, voiceAudible: Bool, voiceWentQuietAt: Double?) -> Bool {
+        guard let wordsStart, wordsStart.isFinite else { return false }
+        if voiceAudible { return true }
+        guard let quiet = voiceWentQuietAt else { return false }
+        return wordsStart < quiet
+    }
+
     // MARK: - The wake phrase
 
     /// What resumes a paused call (the card's pause, the `pause_call` tool),

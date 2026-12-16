@@ -122,6 +122,10 @@ final class VoiceListener {
         /// (`VoiceText.ungatedTurnIsEcho`). A turn handed on again for its
         /// late words says true, as it did the first time.
         var openedGate = true
+        /// The turn's words began while the voice could be heard
+        /// (`VoiceText.turnBeganOverVoice`): a turn that never opened the
+        /// gate is judged as over the reply though it ends after it.
+        var beganOverVoice = false
     }
 
     /// Set while the voice is speaking: raises the loudness that counts as
@@ -1937,6 +1941,8 @@ final class VoiceListener {
         end.late = timing.lateWords != nil
         end.trailedOff = trailedOff
         end.openedGate = handingOnAgain || level != nil
+        end.beganOverVoice = VoiceText.turnBeganOverVoice(wordsStart: turnStart, voiceAudible: voiceAudible,
+                                                         voiceWentQuietAt: voiceQuietAudio)
         let fed = fedSeconds
         // Where its audio ends: as far as its end waited for, or now.
         let through = catchUpPoint ?? fed

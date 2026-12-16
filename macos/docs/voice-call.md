@@ -579,6 +579,29 @@ talking. For Claude Code, the whole last message is read from its transcript
   already couldn't stop the voice. Pinned by
   `testATurnThatNeverOpenedTheGateOverTheReplyIsEchoUnlessItWouldStopTheVoice`;
   not tried in a call.
+  A turn whose words began while the voice could be heard counts as over
+  the reply even when it ends after the reply did
+  (`TurnEnd.beganOverVoice`, `VoiceText.turnBeganOverVoice`: the turn's
+  `turnStart` before where the voice last went quiet in the fed audio).
+  `recentlySaid` keeps a finished reply's words for 3 s, so `said` still
+  holds them. Logged as `echo: a turn begun over the reply that never
+  opened the gate, ended after it, dropped (short, N words)`. In the
+  owner's next call on the Studio Display (14:00, Nemotron, Supertonic)
+  two turns of the echo, the gate shut all through (peaks -36 and -40
+  dBFS, the user's level -15 to -17), began at 254.59 s and 383.63 s,
+  the voice went quiet at 260.17 s and 385.21 s, and each turn ended
+  1.2 s after its reply was over (`the turn's sound never opened the
+  gate`, no `echo:` line): neither `isInReply` nor `isGivingWay` held, so
+  they went to the mind as the user's. The voice answered the first
+  (14:05:17); the mind answered the second with silence (14:07:22), and
+  the user's next words took that back. The log has no words, so
+  whether `ungatedStop` would have called them short, shared or a
+  fragment isn't shown. The cost: a quiet turn
+  of the user's under the gate (with the voice quiet it opens near
+  -42 dBFS) whose words began before the voice went quiet and that
+  `ungatedStop` doesn't call a stop is dropped. Pinned by
+  `testATurnBegunOverTheVoiceCountsAsOverTheReplyAfterItEnds`; not tried
+  in a call.
 - **No clicks** (2026-12-11). The mixer fades every change of the player's
   volume itself, at a fixed pace, with nothing more on the audio thread:
   1 to 0.2 in about 20 ms, 0 to 1 in about 25 ms, with no step between two

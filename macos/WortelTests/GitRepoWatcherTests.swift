@@ -37,6 +37,14 @@ final class GitRepoWatcherTests: XCTestCase {
     ///
     /// The staging happens *before* either watcher starts, so the only thing
     /// left to observe is the commit — which writes no file under the work tree.
+    ///
+    /// "Before" was not enough on its own: the blind watcher fired about one
+    /// run in five of this suite alone on 2026-12-16, and once in a release
+    /// run. The likely cause, not caught in the act (32 probed runs passed):
+    /// FSEvents numbers events when fseventsd gets to them, so under load the
+    /// staging's own writes can reach a stream started after them. So both
+    /// watchers only count from once the work tree has been quiet for a
+    /// moment, and a failure lists the paths the blind one got.
     func testAWorktreeCommitIsInvisibleFromTheWorkTreeAlone() async {
         let tree = URL(fileURLWithPath: worktree)
         GitFixture.sh("printf 'b\\n' >> a.txt && git add a.txt", in: tree)
@@ -45,21 +53,25 @@ final class GitRepoWatcherTests: XCTestCase {
             return XCTFail("a linked worktree keeps its git state outside its work tree")
         }
 
-        let blind = expectation(description: "work tree alone saw the commit")
-        blind.isInverted = true
-        blind.assertForOverFulfill = false
-        let rootOnly = GitRepoWatcher(paths: [worktree]) { blind.fulfill() }
+        let blind = EventLog()
+        let rootOnly = GitRepoWatcher(paths: [worktree]) { paths, _ in blind.note(paths) }
+        let sighted = EventLog()
+        let withGitDir = GitRepoWatcher(paths: [worktree, gitDir]) { paths, _ in sighted.note(paths) }
 
-        let sighted = expectation(description: "work tree plus gitdir saw the commit")
-        sighted.assertForOverFulfill = false
-        let withGitDir = GitRepoWatcher(paths: [worktree, gitDir]) { sighted.fulfill() }
+        // Whatever the setup left in flight arrives now, before anything counts.
+        await blind.settle(quietFor: 1, within: 10)
+        await sighted.settle(quietFor: 1, within: 10)
+        blind.arm()
+        sighted.arm()
 
         GitFixture.sh("git commit -q -m 'committed in the worktree'", in: tree)
 
-        await fulfillment(of: [sighted], timeout: 5)
+        let seen = await sighted.waitForArmedEvent(within: 5)
+        XCTAssertTrue(seen, "work tree plus gitdir saw the commit")
         // Long enough to be a real answer rather than a race with FSEvents'
         // coalescing window (0.25s), which the positive half has already cleared.
-        await fulfillment(of: [blind], timeout: 2)
+        try? await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(blind.armedPaths, [], "work tree alone saw the commit")
 
         withExtendedLifetime((rootOnly, withGitDir)) {}
     }
@@ -200,5 +212,43 @@ final class GitRepoWatcherExclusionTests: XCTestCase {
         GitFixture.sh("printf 'c\\n' >> a.txt", in: repo)
         wait(for: [seen], timeout: 5)
         withExtendedLifetime(second) {}
+    }
+}
+
+/// What one watcher was told, from the moment it is armed. The watcher calls
+/// in on a background queue; the test reads on its own task.
+private final class EventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var armed = false
+    private var lastEvent = Date()
+    private var afterArming: [String] = []
+
+    func note(_ paths: [String]) {
+        lock.withLock {
+            lastEvent = Date()
+            if armed { afterArming += paths }
+        }
+    }
+
+    func arm() { lock.withLock { armed = true } }
+
+    var armedPaths: [String] { lock.withLock { afterArming } }
+
+    /// Returns once nothing has arrived for `quiet` seconds, or after `limit`.
+    func settle(quietFor quiet: TimeInterval, within limit: TimeInterval) async {
+        let start = Date()
+        while Date().timeIntervalSince(start) < limit {
+            if Date().timeIntervalSince(lock.withLock { lastEvent }) >= quiet { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    func waitForArmedEvent(within limit: TimeInterval) async -> Bool {
+        let start = Date()
+        while Date().timeIntervalSince(start) < limit {
+            if !armedPaths.isEmpty { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return !armedPaths.isEmpty
     }
 }

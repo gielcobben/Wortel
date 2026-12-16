@@ -143,6 +143,12 @@ final class VoiceCallCard {
         model.onLater = { [weak self] in self?.onLater?() }
         model.onDrag = { [weak self] _ in self?.drag() }
         model.onDragEnded = { [weak self] in self?.dragEnded() }
+        // The voice's offer, for someone who has not been offered it yet
+        // (the welcome's Voice page, or an earlier call's card).
+        model.voiceOfferOpen = VoiceSetupLook.offersDownload(
+            offered: VoiceSetupCardLine.offered,
+            alreadyOffered: UserDefaults.standard.bool(forKey: VoiceSetupLook.offeredKey),
+            phase: VoiceSetup.shared.phase)
         let screen = area?.window?.screen ?? NSApp.keyWindow?.screen ?? NSScreen.main
         // The size it was left at, as far as the screen it opens on allows.
         let defaults = UserDefaults.standard
@@ -1664,6 +1670,15 @@ final class VoiceCallModel {
     /// call (`VoiceCall.checkAgentVersion`): said where the words go while
     /// no turn is shown, with a button that opens the update popover.
     var outdated: Outdated?
+
+    /// The voice's one-time offer on this card, "Get the better voice"
+    /// (`VoiceSetupLook.offersDownload`): decided as the card opens, and
+    /// closed by its Download or Not Now. Shown where the words go while no
+    /// turn is (`VoiceSetupCardLine`).
+    var voiceOfferOpen = false
+    /// Download was pressed on this card's offer: if the download stops,
+    /// the card says why, as this person is waiting for it.
+    var voiceOfferTaken = false
     struct Outdated: Equatable {
         /// "Pi 0.82.1 can't take messages from a call."
         var says: String
@@ -2351,6 +2366,10 @@ struct VoiceCallCardView: View {
         VStack(alignment: .leading, spacing: 6) {
             words
                 .modifier(CardDim())
+                // The voice's offer, or how its download is going, where the
+                // words go while no turn is: over them, as their own
+                // element, so its buttons can be reached and pressed.
+                .overlay { setupLine }
             row
         }
         .padding(.horizontal, 16)
@@ -2360,6 +2379,19 @@ struct VoiceCallCardView: View {
         // The words run up through the padding above them to the card's
         // edge, under its fade (`topFade`): cut there, by its rounding.
         .clipShape(shape)
+    }
+
+    /// The voice's offer or its download's line, between turns: never over
+    /// what is said, a failure or an agent too old to take messages. It
+    /// waits for a turn going out to have gone, and goes at once for one
+    /// coming in.
+    @ViewBuilder
+    private var setupLine: some View {
+        if model.phase == .call, model.failure == nil, model.outdated == nil, model.shownTurn == nil, !model.historyShown {
+            VoiceSetupCardLine(model: model)
+                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.3).delay(0.3)),
+                                        removal: .opacity.animation(.easeOut(duration: 0.12))))
+        }
     }
 
     /// The card's padding above the words: where the first row starts, and
@@ -3897,6 +3929,80 @@ private struct OutdatedAgentLine: View {
             .help("Which version it needs, and its release notes")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The voice's download on the call card (`VoiceSetupLook.cardLine`),
+/// where the words go while no turn is. For someone not offered the voice
+/// yet, once: "Get the better voice (843 MB)" in the turn's large type and
+/// grey, as an agent too old is, Supertonic's licence under it (shown
+/// before it is downloaded), then Download, the card's grey pill, and Not
+/// Now, plain as Later is. While the voice comes down: one quiet line at
+/// the foot of the area, "Better voice downloading, 64%", in the row
+/// label's type, its number rolling on; gone once it is here, as the call
+/// takes the voice between turns. Reads `VoiceSetup` itself, so a new count
+/// draws this line again and not the card.
+@available(macOS 26.0, *)
+private struct VoiceSetupCardLine: View {
+    let model: VoiceCallModel
+    @ReduceMotion private var reduceMotion
+
+    /// Whether this Mac is offered the voice, read once.
+    static let offered = VoiceSetupRules.isOffered
+
+    var body: some View {
+        let setup = VoiceSetup.shared
+        let left = VoiceSetupLook.bytesToGet([(ready: setup.supertonicReady, bytes: VoiceModel.supertonic.downloadBytes),
+                                              (ready: setup.nemotronReady, bytes: VoiceModel.nemotron.downloadBytes)])
+        switch VoiceSetupLook.cardLine(setup.phase, offered: Self.offered, offerOpen: model.voiceOfferOpen,
+                                       pressedHere: model.voiceOfferTaken, bytesToGet: left) {
+        case .offer(let bytes):
+            offer(bytes)
+        case .text(let text):
+            Text(text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .contentTransition(reduceMotion ? .opacity : .numericText())
+                .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: text)
+                .modifier(CardDim())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func offer(_ bytes: Int64) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Group {
+                Text(VoiceSetupLook.offerTitle(bytes: bytes))
+                    .font(CaptionLine.font)
+                    .lineLimit(1)
+                Text(LocalizedStringKey(VoiceSetupLook.offerNote(licenceLink: VoiceModel.supertonic.licenceLink)))
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(.secondary)
+            .modifier(CardDim())
+            HStack(spacing: 12) {
+                CallPill(title: "Download", symbol: "arrow.down", color: Color.primary.opacity(0.1), foreground: .primary,
+                         hint: "Downloads the voice from Hugging Face. Calls take it between turns once it is here") {
+                    model.voiceOfferTaken = true
+                    model.voiceOfferOpen = false
+                    VoiceSetup.shared.start()
+                }
+                Button("Not Now") { model.voiceOfferOpen = false }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Offered once: from now on no card offers it again, answered or
+        // not (Settings, the Setup popover and the titlebar still have it).
+        .onAppear { UserDefaults.standard.set(true, forKey: VoiceSetupLook.offeredKey) }
     }
 }
 

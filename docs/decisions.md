@@ -6229,5 +6229,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   upper-right and both can show. Monochrome, the glyph's own colour, as
   progress is not a state that needs anyone. A call on, ringing and a
   missed call keep their looks: the card says how the download goes during
-  a call, and a missed call is louder news. `macos/docs/voice-call.md`,
+  a call, and a missed call is louder news. Alongside: the call card's one
+  quiet line while the voice comes down, its one-time offer for people who
+  already did the welcome (never again once shown, key
+  `voice.downloadOffered`, which the welcome's Not Now sets too), and an
+  optional Voice row in the Setup popover. `macos/docs/voice-call.md`,
   "The voice's download".

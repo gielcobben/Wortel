@@ -5357,12 +5357,46 @@ are `VoiceSetupLook` and `VoiceCallBackLook` (Foundation only, tested).
   around it); a call on, ringing and a missed call keep their own looks
   (`VoiceCallBackLook.wearsDownload`). Only on a Mac the voice is offered
   on; a refused Move to Trash is not the download's, and shows nothing.
+- **The call card** (`VoiceSetupCardLine`). Where the words go while no
+  turn is shown, never over a turn, a failure or an agent too old: while
+  the voice comes down, one quiet line at the foot of the area in the row
+  label's type, "Better voice downloading, 64%" (rounded down, so never
+  100 before it is), "Better voice paused at 64%" while it waits for the
+  network, "Better voice setting up" at the end; gone once it is here,
+  when the call takes it between turns. A failure is said there only to
+  someone who pressed the card's Download ("Better voice not ready." and
+  the reason); otherwise the card stays quiet about it.
+- **The one-time offer** (`VoiceSetupLook.offersDownload`). At a call,
+  where the voice is offered, nothing of it is under way, failed or here
+  (one model here and the other not counts as not downloaded, offered for
+  what is left), and it has not been offered before: "Get the better voice
+  (843 MB)" in the turn's large grey type, "Hears and speaks on this Mac.
+  Supertonic’s licence rules out some uses." under it with the licence's
+  link, then Download (the card's grey pill; `VoiceSetup.start`) and Not
+  Now. It is decided as the card opens and shown for the rest of that call
+  between turns, until Download or Not Now closes it. Once it has been on
+  the card, it is never offered again, answered or not: the UserDefaults
+  key `voice.downloadOffered` (`VoiceSetupLook.offeredKey`, a Bool) is set
+  then. The welcome's Voice page sets the same key when it is answered
+  (Download Voice or Not Now), so someone who said Not Now there isn't
+  offered it again at their first call. Who already did the welcome needs
+  no flag of its own: for them the key is simply not set.
+- **The Setup popover** (`PermissionsView`, `VoiceSetupRow`). An optional
+  Voice row while the voice isn't here, read as the popover opens: its
+  size and the licence with Download, then how far and about how long is
+  left with the system's small ring, a spinner while the space is read or
+  it is set up, the waiting line with the ring stepped back, the reason
+  with Try Again, or the checkmark once it is ready while the popover is
+  open. It never raises the permissions icon's dot.
+
 **Checked** (2026-12-16): the rules' tests and the build; the ring (at
 38%, paused, turning, with the blue dot's gap, in a flipped and an
 unflipped view) and the "!" with and without the dot, drawn offscreen by
-`VoiceDownloadRing` itself in light and dark at 2x and 8x. **Not
-checked**: any of it in the running app (the ring's motion, the
-titlebar's glass under it), and a real download behind it.
+`VoiceDownloadRing` itself in light and dark at 2x and 8x; the offer's
+note (381 of the card's 388 points) and the Voice row's detail (two lines
+at 212 points) measured. **Not checked**: any of it in the running app
+(the ring's motion, the titlebar's glass under it, the card's offer and
+line, the popover's row), and a real download behind them.
 
 ## Nemotron, a third recogniser (2026-12-12)
 

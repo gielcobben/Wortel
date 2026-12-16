@@ -132,12 +132,22 @@ private struct PermissionsView: View {
     /// are not watched. Listed quietly: it never raises the icon's dot.
     @State private var skillOffered = AgentSkill.applies && AgentSkill.isOffered()
     @State private var skillInstalled = false
+    /// The voice, while it is not here, on a Mac it is offered on
+    /// (`VoiceSetupRules.isOffered`). Read once as the popover opens, so a
+    /// download that ends while it is open stays, with its checkmark.
+    /// Listed quietly, as the skill is: it never raises the icon's dot.
+    @State private var voiceOffered = PermissionsView.voiceMissing()
+
+    private static func voiceMissing() -> Bool {
+        guard #available(macOS 26.0, *) else { return false }
+        return VoiceSetupRules.isOffered && !VoiceSetup.shared.isReady
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // What a new Mac lacks that is not a permission, each only while
             // it is missing: on a Mac that has both, this section is not here.
-            if permissions.needsSetup || skillOffered {
+            if permissions.needsSetup || skillOffered || voiceOffered {
                 Text("Setup")
                     .font(.system(size: 13, weight: .semibold))
                 if permissions.agent == .denied {
@@ -184,6 +194,9 @@ private struct PermissionsView: View {
                         action: "Install",
                         fix: { skillInstalled = AgentSkill.answer(true) })
                 }
+                if voiceOffered {
+                    if #available(macOS 26.0, *) { VoiceSetupRow() }
+                }
                 Divider()
             }
             Text("Permissions")
@@ -222,7 +235,17 @@ private struct PermissionRow: View {
     var action = "Grant"
     /// More than one way to fix it: the button becomes a pull-down of these.
     var choices: [Choice] = []
+    /// Under way: the system's small ring at how far, or its spinner, in
+    /// the button's place (the voice's download).
+    var busy: Busy?
+    /// The detail is Markdown: a link in it (the voice's licence).
+    var markdown = false
     let fix: () -> Void
+
+    enum Busy: Equatable {
+        case progress(Double, paused: Bool)
+        case spinner
+    }
 
     struct Choice: Identifiable {
         let title: String
@@ -263,15 +286,17 @@ private struct PermissionRow: View {
                 Spacer(minLength: 8)
                 trailing
             }
-            Text(detail)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                // Stops short of the buttons' column, the same in every row
-                // whatever its button's width: the text has one right edge
-                // and each button has air under it. The details are written
-                // to fit two lines at this width.
-                .padding(.trailing, Self.buttonColumn)
+            Group {
+                if markdown { Text(LocalizedStringKey(detail)) } else { Text(detail) }
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            // Stops short of the buttons' column, the same in every row
+            // whatever its button's width: the text has one right edge
+            // and each button has air under it. The details are written
+            // to fit two lines at this width.
+            .padding(.trailing, Self.buttonColumn)
         }
     }
 
@@ -284,6 +309,19 @@ private struct PermissionRow: View {
                 .font(.system(size: 15))
                 .foregroundStyle(.white, .green)
                 .accessibilityLabel("Granted")
+        } else if let busy {
+            switch busy {
+            case .progress(let done, let paused):
+                ProgressView(value: min(max(done, 0), 1))
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                    // Waiting for the network: where it stopped, stepped back.
+                    .opacity(paused ? 0.5 : 1)
+                    .accessibilityLabel(paused ? "Paused" : "Downloading")
+            case .spinner:
+                ProgressView()
+                    .controlSize(.small)
+            }
         } else if !choices.isEmpty {
             Menu(action) {
                 ForEach(choices) { choice in
@@ -298,5 +336,35 @@ private struct PermissionRow: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
         }
+    }
+}
+
+/// The Setup popover's Voice row (`VoiceSetupLook.setupRow`): optional, as
+/// the voice is, with what it costs and Supertonic's licence before the
+/// download, then how far and about how long is left, setting it up, why it
+/// stopped with Try Again, or the checkmark. The same download the welcome,
+/// the call card, the titlebar's phone and Settings show (`VoiceSetup`).
+@available(macOS 26.0, *)
+private struct VoiceSetupRow: View {
+    var body: some View {
+        let setup = VoiceSetup.shared
+        let left = VoiceSetupLook.bytesToGet([(ready: setup.supertonicReady, bytes: VoiceModel.supertonic.downloadBytes),
+                                              (ready: setup.nemotronReady, bytes: VoiceModel.nemotron.downloadBytes)])
+        let row = VoiceSetupLook.setupRow(setup.phase, bytesToGet: left, licenceLink: VoiceModel.supertonic.licenceLink)
+        let busy: PermissionRow.Busy? = switch row.control {
+        case .progress(let done, let paused): .progress(done, paused: paused)
+        case .spinner: .spinner
+        case .download, .tryAgain, .done: nil
+        }
+        PermissionRow(
+            symbol: "waveform",
+            title: "Voice",
+            detail: row.detail,
+            optional: true,
+            state: row.control == .done ? .granted : .denied,
+            action: row.control == .tryAgain ? "Try Again" : "Download",
+            busy: busy,
+            markdown: true,
+            fix: { row.control == .tryAgain ? setup.retry() : setup.start() })
     }
 }

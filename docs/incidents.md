@@ -470,7 +470,8 @@ conditional state"); nobody was reading it. Wortel's own appearance handling
 was right throughout, and `try-appearance.sh` passed, because its probes
 are answered by the keeper.
 
-**Changed:** Ghostty patch `0102` reads `environ` as it is each time.
+**Changed:** Ghostty patch `0102` makes libghostty keep its own copy of the
+environment from init.
 `try-appearance.sh` grows a copy's environment and checks libghostty's log.
 `macos/docs/appearance.md`.
 

@@ -121,7 +121,9 @@ the light theme. The OutOfMemory came from reading the process environment
   malloc'd array. That copy is the one libghostty kept.
 - A later new variable, set by anything in the process, grows the array with
   `realloc`; when it moves, the old block is freed. With Apple's libc the
-  tenth new variable moved it.
+  tenth new variable moved it in that app; in a process with five
+  variables, the first did (measured 2026-12-16). It depends on where
+  malloc's block for the array ends, so count on any one doing it.
 
 Nothing of Wortel's sets one after launch. Core ML does: when it compiles a
 model on the device, Espresso sets `ESPRESSO_ENABLE_VALUE_INFERENCE=1` for
@@ -133,17 +135,18 @@ The first light terminal that evening was woken during the first call
 after the update. A Debug build started from a shell has `LANG` and keeps
 libc's original array, which is why only the installed app was hit.
 
-What the patch leaves: it reads `environ` without libc's lock, so a walk on
-the main thread at the same moment as Core ML's set or unset on another can
-still read a moved array. That is microseconds, during a cold compile only;
-before, one compile broke every later change for good. Setting the variable
-ourselves at launch would make Core ML's set and unset an overwrite in
-place, but it would reach every shell and the keeper, so it is not done. Reproduced on a
-copy by setting 40 variables in it: the next change to dark crashed it inside
-`ghostty_surface_update_config`, the same failure reading other memory.
+Reproduced on a copy by setting 40 variables in it: the next change to dark
+crashed it inside `ghostty_surface_update_config`, the same failure reading
+other memory.
 
-Fixed in Ghostty by patch `0102`: the environment is read from `environ` as
-it is each time, not from the slice kept at init. `try-appearance.sh` grows a
+Fixed in Ghostty by patch `0102`: at init libghostty copies the environment,
+the array and its strings, into memory of its own that nothing frees, and
+reads only that from then on. Reading libc's `environ` afresh on each call
+was the first version of the fix (2026-12-15): it would still race a set or
+unset on another thread, with no lock to take (libc's is not in the SDK). A
+copy from init sees what upstream's slice was meant to: nothing in Wortel
+sets a variable after `ghostty_init` that a shell should get, and a
+framework's passing one (Core ML's) is better left out. `try-appearance.sh` grows a
 copy's environment (`AppearanceTestHook`, `grow-environment`) and checks that
 dark still reaches the app's own terminals. Its probes cannot see this: they
 are answered by the keeper, whose terminals were never wrong.

@@ -396,13 +396,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         // What a browser's address field suggests: every server on this Mac,
         // the selected session's first, the others by their session's name.
+        // The running popover's servers, so neither an agent's own port nor
+        // a Node inspector's is offered.
         BrowserTabs.shared.servers = { [weak self] in
             guard let self else { return [] }
             let selected = self.manager.selectedID
-            let snapshot = self.processes.snapshot
             var seen = Set<URL>()
-            return (snapshot.jobs + snapshot.orphans)
-                .filter { $0.localURL != nil }
+            return self.processes.snapshot.servers
                 .sorted { ($0.sessionID == selected ? 0 : 1) < ($1.sessionID == selected ? 0 : 1) }
                 .compactMap { job in
                     guard let url = job.localURL, seen.insert(url).inserted else { return nil }

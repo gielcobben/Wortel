@@ -609,7 +609,7 @@ final class RunningButton: BadgedGlyphButton {
     convenience init() {
         self.init(frame: .zero)
         // The badge (`GlyphBadge`): there is no `list.bullet.badge` to use.
-        setGlyph(NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "Running")?
+        setGlyph(NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "Servers")?
             .withSymbolConfiguration(Chrome.glyph))
         toolTip = "Servers in this session"
         translatesAutoresizingMaskIntoConstraints = false

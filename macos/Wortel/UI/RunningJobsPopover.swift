@@ -40,8 +40,8 @@ struct RunningJobsList: View {
 
     /// The card's margin around the rows; their pills sit this far in.
     static let margin: CGFloat = 5
-    /// Where text starts inside a row's pill, which the heading and the
-    /// footer line up on too.
+    /// Where text starts inside a row's pill, which the heading lines up on
+    /// too.
     static let textInset: CGFloat = 10
 
     /// The row under the pointer, by job id.
@@ -59,7 +59,7 @@ struct RunningJobsList: View {
             header
 
             if rows.isEmpty {
-                Text("No servers running in this session")
+                Text("None in this session")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)

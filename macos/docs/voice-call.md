@@ -1131,12 +1131,16 @@ talking. For Claude Code, the whole last message is read from its transcript
 - Claude Code's permission prompts are answered in the terminal, not by voice.
 - The card is words first, as Live Voicemail shows a message being left,
   with one row under them (picked from sketches 2026-12-11): the turn being
-  spoken, 20pt, one speaker's turn at a time (both in the text colour,
-  Claude's semibold and the user's regular: the two read apart by weight;
-  the grey the user's turns had until 2026-12-12 was 3.8:1 on the light
-  card, below the 4.5:1 body text needs, and the owner found it faded after
-  a call; a bar beside them and a medium weight were tried in renders, the
-  bar one thing too many on a small card, medium too close to semibold),
+  spoken, 20pt, one speaker's turn at a time (Claude's semibold in the
+  text colour, the user's regular at 60% of it. The grey the user's turns
+  had until 2026-12-12 was 3.8:1 on the light card, below the 4.5:1 body
+  text needs, and the owner found it faded after a call, so both were the
+  text colour, apart by weight alone; a bar beside them and a medium
+  weight were tried in renders, the bar one thing too many on a small
+  card, medium too close to semibold. On 2026-12-16 the owner found the
+  two read as the same black in the history and asked for the voice's
+  whole and theirs at about 60%: worked out at about 5.6:1 in light and
+  6:1 in dark, not measured on screen. No tint: colour means a state),
   in a window three lines high: from the top
   left while the turn fits, then held to its bottom, earlier lines sliding
   up and out under a fade at the top that is there only then (at first it
@@ -1474,7 +1478,7 @@ talking. For Claude Code, the whole last message is read from its transcript
   card, it grows upwards into the call's earlier turns (`History`): nine
   rows at most, or the whole rows there is room for under the menu bar
   (it doesn't open for fewer than four), the user's turns in regular weight
-  and the voice's semibold, a 14pt gap between turns, the live turn still coming in at the bottom; scrolled
+  at 60% and the voice's semibold and whole, a 14pt gap between turns, the live turn still coming in at the bottom; scrolled
   up, new words don't move what is being read, and scrolled back to within
   2pt of the bottom it follows the call again, new words and turns
   scrolling along as they do at rest (`History` keeps whether it is

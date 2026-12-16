@@ -3084,7 +3084,7 @@ private struct PastTurnText: View {
     var body: some View {
         Text(turn.text)
             .font(CaptionLine.font(turn.who))
-            .foregroundStyle(.primary)
+            .foregroundStyle(CaptionLine.style(turn.who))
             .lineSpacing(CaptionLine.spacing)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -3096,8 +3096,8 @@ private struct PastTurnText: View {
 }
 
 /// One turn of the conversation, large, its words fading in from when each
-/// was heard: Claude's semibold, the user's regular, both in the text
-/// colour, so the two sides read apart without names. 20pt, as Live
+/// was heard: Claude's semibold in the text colour, the user's regular at
+/// 60% of it, so the two sides read apart without names. 20pt, as Live
 /// Voicemail's text is large; the stream of 14pt lines it replaced
 /// (2026-12-11) read as small print.
 ///
@@ -3108,6 +3108,11 @@ private struct PastTurnText: View {
 /// well as the grey did, in the history and at rest. A bar beside the
 /// user's turns, and a medium weight, were tried in the harness: the bar
 /// was one thing more on a small card, and medium too near semibold.
+///
+/// Weight alone was too little in the history (the owner, 2026-12-16:
+/// scrolled up, both sides read as the same black). The user's turns are
+/// now 60% of the text colour: the voice's replies are what is read back.
+/// A tint was left out: colour on Wortel means a state (`DESIGN.md`).
 @available(macOS 26.0, *)
 private struct CaptionLine: View {
     let line: VoiceCallModel.Line
@@ -3119,6 +3124,16 @@ private struct CaptionLine: View {
     static func font(_ who: VoiceCallModel.Line.Who) -> Font {
         who == .claude ? font : .system(size: size, weight: .regular)
     }
+    /// A turn's colour, by who said it: the voice's whole, the user's at
+    /// `youOpacity` of it.
+    static func style(_ who: VoiceCallModel.Line.Who) -> some ShapeStyle {
+        HierarchicalShapeStyle.primary.opacity(who == .claude ? 1 : youOpacity)
+    }
+    /// The user's turns against the voice's (the owner, 2026-12-16): about
+    /// 5.6:1 on the light card and 6:1 on the dark, by working out the
+    /// label colour over the popover material's grey, above the 4.5:1 body
+    /// text wants, where the secondary grey (about half) was 3.8:1.
+    static let youOpacity = 0.6
     /// Between the lines of a turn.
     static let spacing: CGFloat = 2
     /// A line of the text, as SwiftUI lays it out: asked of SwiftUI itself,
@@ -3155,7 +3170,7 @@ private struct CaptionLine: View {
             let shown = line.words.prefix(while: { $0.appeared <= context.date })
             text(of: shown)
                 .font(Self.font(line.who))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Self.style(line.who))
                 .lineSpacing(Self.spacing)
                 .textRenderer(BlurIn(now: context.date.timeIntervalSinceReferenceDate, still: reduceMotion))
                 // A word coming in is the renderer's to show: the text itself

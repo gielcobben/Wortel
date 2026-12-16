@@ -290,8 +290,15 @@ targets:
     # id, by whether this Mac shares its data folder with Debug builds, and
     # the name shown, by WORTEL_DISPLAY_NAME.
     postBuildScripts:
+      # The built Info.plist is its input so it runs after Xcode writes that:
+      # with none, the parallel build once ran it first, Xcode's processed
+      # Info.plist then put the .dev id back, and the owner's Debug build
+      # came up with another app's (empty) settings (2026-12-16, measured
+      # in the build log).
       - name: Debug bundle id
         script: '"$SRCROOT/scripts/debug-bundle-id.sh"'
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
         basedOnDependencyAnalysis: false
       - name: Display name
         script: '"$SRCROOT/scripts/display-name.sh"'

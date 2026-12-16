@@ -99,6 +99,55 @@ Now a change sends each program `dark, dark` and nothing else, every terminal
 changes at once whether or not it has ever been shown, and a session started
 after a change comes up in the new theme.
 
+## Terminals light in a dark app (measured 2026-12-15)
+
+On 2026.51.1b6 the terminals of a running app drew the light theme while the
+Mac, the app and everything around them were dark, more of them as the
+evening went on, and Settings ▸ Appearance ▸ Dark did not bring them back. A
+relaunch did. Wortel's side was right throughout: it logged no change, told
+every terminal dark, and the keeper answered dark. libghostty logged
+`failed to apply conditional state to config err=error.OutOfMemory` for every
+terminal woken from the keeper from 23:22 on, and for every one told dark
+from Settings.
+
+That message is libghostty failing to switch a terminal's config to the dark
+side of `theme = light:…,dark:…`. It then keeps the config as loaded, which is
+the light theme. The OutOfMemory came from reading the process environment
+(theme lookup builds a map of it): libghostty keeps a slice of libc's
+`environ` array from init, and that array had been freed under it.
+
+- An app opened from Finder or by an update has no `LANG`, so libghostty's
+  init sets it, and that first new variable makes libc copy `environ` into a
+  malloc'd array. That copy is the one libghostty kept.
+- A later new variable, set by anything in the process, grows the array with
+  `realloc`; when it moves, the old block is freed. With Apple's libc the
+  tenth new variable moved it.
+
+Nothing of Wortel's sets one after launch. Core ML does: when it compiles a
+model on the device, Espresso sets `ESPRESSO_ENABLE_VALUE_INFERENCE=1` for
+the compile and unsets it after (measured on the voice call's Supertonic 3
+and Nemotron models, 2026-12-15). It compiles only when its cache is cold,
+and an update makes it cold, so the first voice call after installing a
+build adds and removes that variable once per model, off the main thread.
+The first light terminal that evening was woken during the first call
+after the update. A Debug build started from a shell has `LANG` and keeps
+libc's original array, which is why only the installed app was hit.
+
+What the patch leaves: it reads `environ` without libc's lock, so a walk on
+the main thread at the same moment as Core ML's set or unset on another can
+still read a moved array. That is microseconds, during a cold compile only;
+before, one compile broke every later change for good. Setting the variable
+ourselves at launch would make Core ML's set and unset an overwrite in
+place, but it would reach every shell and the keeper, so it is not done. Reproduced on a
+copy by setting 40 variables in it: the next change to dark crashed it inside
+`ghostty_surface_update_config`, the same failure reading other memory.
+
+Fixed in Ghostty by patch `0102`: the environment is read from `environ` as
+it is each time, not from the slice kept at init. `try-appearance.sh` grows a
+copy's environment (`AppearanceTestHook`, `grow-environment`) and checks that
+dark still reaches the app's own terminals. Its probes cannot see this: they
+are answered by the keeper, whose terminals were never wrong.
+
 ## What a program hears
 
 A program that turned on `?2031` gets `CSI ? 997 ; 1 n` (dark) or `; 2 n`
@@ -267,8 +316,10 @@ scripts/try-appearance.sh          # about a minute, on a Debug build
 It runs a throwaway copy with a probe in each session, changes that copy
 between light and dark, and reads what each terminal answered and what each
 program was told: on screen, out of sight, never shown since launch, started
-after the change, and dropped. Run it after any change here and after a
-Ghostty update.
+after the change, and dropped. Last, it sets new environment variables in the
+copy and checks that libghostty still takes dark (from its log: a probe hears
+the keeper, not the app's terminals). Run it after any change here and after
+a Ghostty update.
 
 A Debug build can be told its appearance without touching the Mac's
 (`AppearanceTestHook`), which is what the script uses. By hand, for a copy
@@ -281,7 +332,8 @@ osascript -l JavaScript -e 'ObjC.import("Foundation");
      "sh.wortel.test.appearance.<pid>", "dark", $(), true)'
 ```
 
-`dark`, `light`, or `system` to hand it back. `scripts/check-theme-reports.py`
+`dark`, `light`, or `system` to hand it back; `grow-environment` sets 40
+new variables in the copy (above, 2026-12-15). `scripts/check-theme-reports.py`
 is the probe to run by hand in a real session while changing the Mac's
 appearance; `scripts/appearance-probe.py` is the one the script uses.
 

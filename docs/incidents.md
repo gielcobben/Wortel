@@ -450,3 +450,31 @@ fix in.
 under the same lock. A second close is never harmless: it closes someone
 else's. When failures make no sense together, find who closed the
 descriptor, not who used it.
+
+## 2026-12-15. Terminals light in a dark app until a relaunch
+
+**Seen:** on 2026.51.1b6, the terminals went white one session at a time while
+the sidebar and the window stayed dark, and picking Dark in Settings did not
+bring them back. A relaunch did. Claude Code painted light in them too: it
+follows the background its terminal shows.
+
+**Cause:** libghostty keeps a slice of libc's `environ` array from init. In
+an app opened from Finder, init's own `setenv("LANG")` has made that a
+malloc'd array, and a later new variable anywhere in the process moved it
+and freed the old block. Core ML adds one for each model it compiles on the
+device, and an update makes its cache cold, so the first voice call after
+installing b6 did it. Every theme lookup after that read freed memory,
+failed with OutOfMemory, and libghostty fell back to its config as loaded,
+which is the light theme. Its log said so each time ("failed to apply
+conditional state"); nobody was reading it. Wortel's own appearance handling
+was right throughout, and `try-appearance.sh` passed, because its probes
+are answered by the keeper.
+
+**Changed:** Ghostty patch `0102` reads `environ` as it is each time.
+`try-appearance.sh` grows a copy's environment and checks libghostty's log.
+`macos/docs/appearance.md`.
+
+**Rule:** when the app and the keeper disagree about what a terminal shows,
+read libghostty's own log for the app's pid before reasoning about Wortel's
+code. A test that measures through the keeper says nothing about the app's
+surfaces.

@@ -18,7 +18,11 @@ import AppKit
 ///          "sh.wortel.test.appearance.<pid>", "dark", $(), true)'
 ///
 /// The object is `dark`, `light`, or `system` to hand it back to the Mac (or
-/// to the choice saved in Settings).
+/// to the choice saved in Settings). `grow-environment` sets 40 new
+/// variables in this process, as a system framework may at any time: enough
+/// for libc to move its `environ` array and free the old one, which is what
+/// left every terminal light until a relaunch (`docs/appearance.md`,
+/// 2026-12-15).
 /// `macos/scripts/try-appearance.sh` wraps it.
 enum AppearanceTestHook {
     private static var observer: NSObjectProtocol?
@@ -31,6 +35,8 @@ enum AppearanceTestHook {
             switch note.object as? String {
             case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
             case "light": NSApp.appearance = NSAppearance(named: .aqua)
+            case "grow-environment":
+                for n in 0..<40 { setenv("WORTEL_TEST_GROWN_\(n)", "1", 1) }
             // "system" hands the copy back to where it started: the Mac's,
             // or what Settings ▸ Appearance says.
             default: AppSettings.shared.appearance.apply()

@@ -19,6 +19,9 @@
 #   4. A terminal dropped out of sight in one appearance comes back in the
 #      other, and a program that listens is told, by the keeper, while it
 #      has no surface.
+#   5. After something in the app sets new environment variables, a change
+#      to dark still reaches the app's own terminals and a new one starts
+#      dark (libghostty's side, which the probes cannot hear).
 #
 # Needs the screen unlocked: with it locked there is no display, libghostty
 # cannot make a surface, nothing reads the ptys and nothing runs. --keep leaves
@@ -202,6 +205,34 @@ if wait_for 90 dropped $painted_id && wait_for 90 dropped $listens_id; then
 else
   print "  FAIL  nothing was dropped in a minute and a half"
   failures=$((failures + 1))
+fi
+
+# The probes hear the keeper, which never had this wrong. What went wrong on
+# 2026-12-15 was the app's own terminals: a variable set in the app after
+# launch freed libc's environment array under libghostty, every change to
+# dark then failed inside it, and each terminal drew the light theme until a
+# relaunch. Launched by `open`, like the real app, so LANG is unset and
+# libghostty's own setenv has already made that array a malloc'd one.
+print "After something in the app sets new variables"
+since=$(date '+%Y-%m-%d %H:%M:%S')
+appear light
+pause 1.5
+appear grow-environment
+pause 1
+change_to dark
+# A terminal made now takes dark the same way, in libghostty's surface init.
+kill -0 $apppid 2>/dev/null && w new --cwd "$data" --name grown -- sleep 60 >/dev/null 2>&1
+pause 2
+if ! kill -0 $apppid 2>/dev/null; then
+  print "  FAIL  the copy died"
+  failures=$((failures + 1))
+  apppid=""
+elif /usr/bin/log show --start "$since" --predicate "processID == $apppid AND eventMessage CONTAINS \"conditional state\"" \
+    2>/dev/null | grep -q "failed to apply"; then
+  print "  FAIL  libghostty could not apply dark: its terminals are light"
+  failures=$((failures + 1))
+else
+  print "  ok    its terminals took dark"
 fi
 
 if (( keep )); then

@@ -70,8 +70,10 @@ On the draft pull request's branch, or in a worktree on a branch named
    patch of theirs fails, look at their main first: move `spm.ref` to it and
    read those changes.
 3. `scripts/build-ghostty.sh`. A patch fails loudly on an anchor that moved.
-   Wortel's own are `GhosttyKit/Patches/0100` (the keeper's snapshot restore)
-   and `0101` (`system-mono`): fix the anchor, keep the hunk's meaning.
+   Wortel's own are `GhosttyKit/Patches/0100` (the keeper's snapshot restore),
+   `0101` (`system-mono`) and `0102` (the environment read live, not the
+   slice kept at init): fix the anchor, keep the hunk's meaning. If upstream
+   has stopped keeping `environ` from init, `0102` can go.
 
 ## 3. Find what changed for Wortel
 

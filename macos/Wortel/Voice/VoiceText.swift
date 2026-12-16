@@ -1782,7 +1782,7 @@ enum VoiceText {
     /// user's, dropped as echo while the voice was audible (`isEcho`) or
     /// once it was quiet (`isTailEcho`), or kept because their audio began
     /// after the user opened the gate, without the tail test. While ducked,
-    /// kept or dropped by the run rule, or `undecidedDucked`: neither yet.
+    /// or paused since, kept or dropped by the run rule, or `undecidedDucked`: neither yet.
     /// `keptAdded`: words held undecided were joined by words that take
     /// the turn and aren't the voice's (`addedAfterUndecided`).
     enum EchoVerdict: String { case kept, droppedAny, droppedTail, skippedTail, keptDucked, droppedDucked, undecidedDucked, keptAdded }
@@ -3254,8 +3254,14 @@ enum VoiceText {
     /// `call_back_when_done`: any words of it before the call. Then
     /// nothing after the call is said (`speaksAfter`), and the tool's
     /// answer says so. With none, the goodbye is still to come, after it.
+    ///
+    /// `before` is the reply as the mind wrote it, so it counts only what
+    /// the voice would say of it (`speakable`): a lone `<br>`, which the
+    /// mind writes where it has nothing to say, or an emoji, is no
+    /// goodbye. Counted as one, the call hung up without a word and the
+    /// mind was told its goodbye had been said (review, 2026-12-16).
     static func callBackGoodbyeSaid(before: String) -> Bool {
-        !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !speakable(before).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// `call_back_when_done`'s answer. It used to say "the call ends once

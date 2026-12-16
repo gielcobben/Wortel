@@ -975,6 +975,12 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.callBackGoodbyeSaid(before: "I'll call once there's something for you."))
         XCTAssertFalse(VoiceText.callBackGoodbyeSaid(before: ""))
         XCTAssertFalse(VoiceText.callBackGoodbyeSaid(before: " \n"))
+        // As the mind wrote it: what says nothing is no goodbye, or the
+        // call hangs up without a word (review, 2026-12-16).
+        XCTAssertFalse(VoiceText.callBackGoodbyeSaid(before: "<br>"))
+        XCTAssertFalse(VoiceText.callBackGoodbyeSaid(before: "\n<BR />\n"))
+        XCTAssertFalse(VoiceText.callBackGoodbyeSaid(before: "\u{1F44B}"))
+        XCTAssertTrue(VoiceText.callBackGoodbyeSaid(before: "I'll call you.<br>"))
         // Held only once the goodbye came before the call.
         XCTAssertTrue(VoiceText.speaksAfter(tools: ["ask_agent"]))
         XCTAssertFalse(VoiceText.speaksAfter(tools: ["call_back_when_done"]))

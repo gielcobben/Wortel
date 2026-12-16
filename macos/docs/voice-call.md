@@ -1251,7 +1251,10 @@ talking. For Claude Code, the whole last message is read from its transcript
   reply writes after it is spoken (`VoiceText.speaksAfter`), and the
   voice's part ends there, as after `stay_quiet`, so the hang-up comes as
   the goodbye ends, not when the mind's turn does. With none before it,
-  the answer asks for the goodbye now, and it is said. Talked over, the
+  the answer asks for the goodbye now, and it is said. Words are what the
+  voice would say of the reply (`speakable`): a lone `<br>` or an emoji
+  before the call is none, where counted as a goodbye it hung up without
+  a word (review, 2026-12-16). Talked over, the
   turn decides as it ends (the owner, 2026-12-13, after a call where
   "okay, bye" over the goodbye took the turn, called the call-back off,
   and the mind then hung up with nothing armed): a goodbye of the user's

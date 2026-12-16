@@ -226,13 +226,24 @@ struct RunningJobsSnapshot: Equatable {
         work.filter { $0.sessionID == sessionID }
     }
 
-    /// What the sessions' agents cost between them, for the one line that keeps
-    /// the numbers honest without spending a row each on them.
-    var agentFootprint: UInt64 { agents.reduce(0) { $0 + $1.footprint } }
-
-    /// Whether there is anything a person would call "running": real jobs, or
-    /// something left behind. Agents alone are just sessions being open.
-    var hasWork: Bool { !work.isEmpty || !orphans.isEmpty }
+    /// What the popover and the titlebar's button list: the work that holds a
+    /// port, lowest port first, because the port is how you find a server.
+    ///
+    /// Only these. The list used to show every process group, and most of
+    /// them were nobody's to open or to stop: on the owner's Mac on
+    /// 2026-12-16, twelve rows and not one server, `SWBBuildService` and
+    /// `DTServiceHub` left behind by an `xcodebuild`, and ten of Claude
+    /// Code's own `git fsmonitor--daemon`s, each in a group of its own under
+    /// the agent. A build or a watcher is on screen in its terminal anyway.
+    /// Closing the session still stops all of it (`workToStop`); this is only
+    /// what is shown.
+    ///
+    /// A port that is only a Node inspector's (`--inspect`, 9229 up) doesn't
+    /// make a server: it answers HTTP, but there is nothing there to open.
+    var servers: [RunningJob] {
+        (work + orphans).filter { $0.ports.contains { !RunningJobs.inspectorPorts.contains($0) } }
+            .sorted { ($0.primaryPort ?? 0, $0.rootPID) < ($1.primaryPort ?? 0, $1.rootPID) }
+    }
 
     /// What a session costs, agent included. The agent row is part of the sum
     /// on purpose: a total that excluded it would not match the rows above it.
@@ -245,26 +256,21 @@ struct RunningJobsSnapshot: Equatable {
     /// What the titlebar's running button says, at a glance and without
     /// opening anything.
     ///
-    /// The server is the headline because the server is what you come looking
-    /// for: one of them is named (`bun dev`), several are counted, and their
+    /// One server is named (`bun dev`), several are counted, and their
     /// addresses ride alongside, because `:3000` is the fact most often wanted
-    /// from this whole feature. Work that serves nothing is only counted.
+    /// from this whole feature. Work that serves nothing is not in it
+    /// (`servers`).
     var status: RunningStatus {
-        let all = work + orphans
-        let serving = all.filter { $0.primaryPort != nil }
+        let serving = servers
         let ports = Array(Set(serving.compactMap(\.primaryPort))).sorted()
         var shown = ports.prefix(RunningStatus.maxPorts).map { ":\($0)" }
         if ports.count > RunningStatus.maxPorts {
             shown.append("+\(ports.count - RunningStatus.maxPorts)")
         }
         switch serving.count {
-        case 0:
-            return RunningStatus(title: all.count == 1 ? all[0].label : "\(all.count) running",
-                                 ports: [], isServing: false)
-        case 1:
-            return RunningStatus(title: serving[0].label, ports: shown, isServing: true)
-        default:
-            return RunningStatus(title: "\(serving.count) servers", ports: shown, isServing: true)
+        case 0: return RunningStatus(title: "", ports: [], isServing: false)
+        case 1: return RunningStatus(title: serving[0].label, ports: shown, isServing: true)
+        default: return RunningStatus(title: "\(serving.count) servers", ports: shown, isServing: true)
         }
     }
 }
@@ -632,18 +638,6 @@ enum RunningJobs {
 
         return RunningJobsSnapshot(jobs: jobs.sorted { $0.footprint > $1.footprint },
                                    orphans: orphans.sorted { $0.footprint > $1.footprint })
-    }
-
-    /// Servers first, lowest port first, because the server is what you open
-    /// this list to find and its port is how you find it. Everything else after
-    /// them, biggest first, since memory is the only thing that sets one build
-    /// helper apart from another.
-    static func partitioned(_ jobs: [RunningJob]) -> (servers: [RunningJob], others: [RunningJob]) {
-        let servers = jobs.filter { $0.primaryPort != nil }
-            .sorted { ($0.primaryPort ?? 0, $0.rootPID) < ($1.primaryPort ?? 0, $1.rootPID) }
-        let others = jobs.filter { $0.primaryPort == nil }
-            .sorted { ($0.footprint, $1.rootPID) > ($1.footprint, $0.rootPID) }
-        return (servers, others)
     }
 
     /// Carry forward who started what.

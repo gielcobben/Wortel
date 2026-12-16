@@ -47,9 +47,9 @@ Two things follow, and both are why this is the model rather than a tree walk:
   handling: they are groups with nothing above them.
 
 Within a session's tree, every distinct pgid is at least one row, minus two
-groups: the session shell's own, and the agent's. The agent still gets a row,
-dimmed and not killable, because it was 409 MB of that 1.39 GB and a total that
-hid it would not match the rows above it.
+groups: the session shell's own, and the agent's. The agent's group is in the
+snapshot too, never killable, because it was 409 MB of that 1.39 GB. (It had a
+line of its own in the popover until the popover became servers only.)
 
 ## The numbers
 
@@ -222,6 +222,24 @@ across launches, because the orphan worth finding is precisely the one whose
 session closed days ago. It refuses home and anything above it: a session opened
 at `~` is ordinary, and remembering that as a project would match everything.
 
+## What is shown
+
+The titlebar's button and its popover show **servers only**: work holding a
+port that is not only a Node inspector's (`RunningJobsSnapshot.servers`),
+lowest port first. Everything above still finds and owns every job, and
+closing a session stops all of them; the list is what someone opens it to
+find. It listed every group until 2026-12-16, and a session that was
+building showed twelve rows with no server among them: Xcode's
+`SWBBuildService` and `DTServiceHub`, and Claude Code's `git
+fsmonitor--daemon`s, which it starts in groups of their own. A build or a
+watcher is on screen in its terminal. The agent's memory, a line at the
+popover's foot until then, went with them.
+
+A likely gap, not measured (there is no Docker on the Mac this was written
+on): a server in a container. A published port is held by Docker's own
+process, outside the session, so `docker compose up` would hold none and not
+be listed.
+
 ## Opening one
 
 A row holding a port is a link: clicking it opens `http://localhost:<port>`,
@@ -322,8 +340,8 @@ left to this list.
 | `Wortel/Processes/ProcessOwnersStore.swift` | Which session started which process, on disk, so a detached server is still its session's after a relaunch. |
 | `scripts/verify-running-jobs.py` | The live check: real servers, in a real login shell, in every shape agents and people start them in, scanned by this code. |
 | `Wortel/Processes/ProcessMonitor.swift` | Cadence, the published snapshot, the ownership map, and the kill. |
-| `Wortel/UI/TitleBars.swift` | `RunningButton`, in the main area's titlebar row and about the selected session only: a dot (green while something serves), and the popover's list behind it, from `RunningJobsSnapshot.status`. |
-| `Wortel/UI/RunningJobsPopover.swift` | The popover: that session's jobs as one flat list, hover Copy and Stop per row. |
+| `Wortel/UI/TitleBars.swift` | `RunningButton`, in the main area's titlebar row and about the selected session only: a green dot while something serves, and the popover's list behind it, from `RunningJobsSnapshot.status`. |
+| `Wortel/UI/RunningJobsPopover.swift` | The popover: that session's servers as one flat list, hover Copy and Stop per row. |
 
 The split exists so `RunningJobs` can be handed a fixture: the syscall layer is
 untestable by construction, and everything that can silently be wrong lives next

@@ -158,8 +158,7 @@ final class RunningJobsTests: XCTestCase {
     func testWorkExcludesTheAgent() {
         XCTAssertEqual(Set(scan().work.map(\.pgid)), [15614, 15631])
         XCTAssertEqual(scan().agents.map(\.pgid), [37616])
-        XCTAssertEqual(scan().agentFootprint, 408_700_000,
-                       "the agents still have to add up somewhere, just not in a row each")
+        XCTAssertEqual(scan().agents.map(\.footprint), [408_700_000])
     }
 
     /// The marker file is a hint, not the source of truth. On a real machine the
@@ -639,8 +638,9 @@ final class RunningJobsTests: XCTestCase {
         let quiet = [entry(37499, 37498, 37499, "zsh"), entry(37616, 37499, 37616, "2.1.267")]
         let snapshot = RunningJobs.scan(table: quiet, roots: [root], uid: 501,
                                         details: details())
-        XCTAssertFalse(snapshot.hasWork,
-                       "the toolbar item would otherwise be there permanently")
+        XCTAssertTrue(snapshot.work.isEmpty && snapshot.orphans.isEmpty)
+        XCTAssertFalse(snapshot.status.isServing,
+                       "the titlebar's dot would otherwise be there permanently")
         XCTAssertFalse(snapshot.agents.isEmpty, "the agent is still accounted for")
     }
 
@@ -1053,22 +1053,28 @@ final class RunningJobsTests: XCTestCase {
                        "a damaged file forgets ownership, it does not fail the launch")
     }
 
-    /// Servers lead, by port; everything else follows, by size.
-    func testServersAreListedBeforeOtherProcesses() {
+    /// Only what holds a port is listed, lowest port first. A build helper or
+    /// an agent's git daemon serves nothing and is not in the list, though
+    /// closing the session still stops it.
+    func testOnlyServersAreListedByPort() {
         func job(_ pid: pid_t, port: Int?, bytes: UInt64) -> RunningJob {
             RunningJob(rootPID: pid, pgid: pid, ownsGroup: true, sessionID: sessionID,
                        label: "j\(pid)", pids: [pid], footprint: bytes,
                        ports: port.map { [$0] } ?? [], startedAt: t0,
                        workingDirectory: nil, isAgent: false)
         }
-        let (servers, others) = RunningJobs.partitioned([
+        var orphan = job(5, port: 3500, bytes: 1)
+        orphan.lastSessionID = sessionID
+        let snapshot = RunningJobsSnapshot(jobs: [
             job(1, port: nil, bytes: 62_000_000),
+            job(6, port: 9229, bytes: 30_000_000),
             job(2, port: 4001, bytes: 14_000_000),
             job(3, port: 4000, bytes: 15_000_000),
             job(4, port: nil, bytes: 90_000_000),
-        ])
-        XCTAssertEqual(servers.map(\.rootPID), [3, 2], "lowest port first")
-        XCTAssertEqual(others.map(\.rootPID), [4, 1], "biggest first")
+        ], orphans: [orphan])
+        XCTAssertEqual(snapshot.servers.map(\.rootPID), [5, 3, 2],
+                       "lowest port first, orphans too, and an inspector alone is no server")
+        XCTAssertEqual(snapshot.workToStop(for: sessionID).count, 6, "closing still stops everything")
     }
 
     // MARK: - The pill
@@ -1093,17 +1099,13 @@ final class RunningJobsTests: XCTestCase {
         XCTAssertEqual(snapshot.status.ports, [":3000", ":5173", "+1"])
     }
 
-    func testThePillOnlyCountsWorkThatServesNothing() {
+    func testWorkThatServesNothingIsNotInThePill() {
         let quiet = RunningJob(rootPID: 10, pgid: 10, ownsGroup: true, sessionID: sessionID,
                                label: "tsc --watch", pids: [10], footprint: 0, ports: [],
                                startedAt: t0, workingDirectory: nil, isAgent: false)
-        let other = RunningJob(rootPID: 11, pgid: 11, ownsGroup: true, sessionID: sessionID,
-                           label: "make", pids: [11], footprint: 0, ports: [],
-                           startedAt: t0, workingDirectory: nil, isAgent: false)
-        XCTAssertEqual(RunningJobsSnapshot(jobs: [quiet], orphans: []).status.title, "tsc --watch")
-        let two = RunningJobsSnapshot(jobs: [quiet, other], orphans: []).status
-        XCTAssertEqual(two.title, "2 running")
-        XCTAssertFalse(two.isServing)
+        let status = RunningJobsSnapshot(jobs: [quiet], orphans: []).status
+        XCTAssertFalse(status.isServing)
+        XCTAssertEqual(status.title, "")
     }
 
     // MARK: - Fail-safe

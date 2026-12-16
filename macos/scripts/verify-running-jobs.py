@@ -63,10 +63,18 @@ func row(_ job: RunningJob) -> [String: Any] {
      "agent": job.isAgent, "ownsGroup": job.ownsGroup, "detached": job.detached]
 }
 let out: [String: Any] = [
-    "pill": scoped.hasWork ? ["title": scoped.status.title, "ports": scoped.status.ports] : NSNull(),
+    "pill": scoped.status.isServing ? ["title": scoped.status.title, "ports": scoped.status.ports] : NSNull(),
     "work": scoped.work.map(row), "agents": scoped.agents.map(row), "orphans": scoped.orphans.map(row)]
 print(String(data: try! JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]),
              encoding: .utf8)!)
+
+// AgentCommandLine asks it which Gemini takes a session id, a resume question
+// the scan never reaches. The real one reads versions through the login shell,
+// which pulls in the voice call's environment and GitService.
+enum AgentVersion {
+    static func isVersion(_ text: String) -> Bool { false }
+    static func isOlder(_ version: String, than other: String) -> Bool { false }
+}
 ''' % SESSION_ID
 
 SOURCES = ["Wortel/Processes/ProcessTable.swift", "Wortel/Processes/RunningJobs.swift",

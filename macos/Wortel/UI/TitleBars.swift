@@ -598,11 +598,12 @@ final class SidebarToggle: BadgedGlyphButton {
 
 // MARK: - Running jobs
 
-/// What the session on screen is still running: a plain glyph, like the
-/// ChatGPT app's Outputs button, with a small dot while something runs (green
-/// when it's serving a port). Always there, so the row never shifts when a
-/// server starts; the list it opens says when nothing is. The count is in the
-/// tooltip.
+/// What the session on screen is serving: a plain glyph, like the ChatGPT
+/// app's Outputs button, with a green dot while something holds a port. Always
+/// there, so the row never shifts when a server starts; the list it opens says
+/// when nothing is. The servers are in the tooltip. Work that serves nothing
+/// gets no dot: it was a grey one until 2026-12-16, lit for every build and
+/// every agent's git daemon (`RunningJobsSnapshot.servers`).
 @MainActor
 final class RunningButton: BadgedGlyphButton {
     convenience init() {
@@ -610,7 +611,7 @@ final class RunningButton: BadgedGlyphButton {
         // The badge (`GlyphBadge`): there is no `list.bullet.badge` to use.
         setGlyph(NSImage(systemSymbolName: "list.bullet", accessibilityDescription: "Running")?
             .withSymbolConfiguration(Chrome.glyph))
-        toolTip = "Running in this session"
+        toolTip = "Servers in this session"
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: Chrome.controlSize),
@@ -620,10 +621,9 @@ final class RunningButton: BadgedGlyphButton {
 
     func show(_ snapshot: RunningJobsSnapshot) {
         let status = snapshot.status
-        let count = snapshot.work.count + snapshot.orphans.count
-        dotColor = snapshot.hasWork ? (status.isServing ? .systemGreen : .secondaryLabelColor) : nil
-        toolTip = count == 0 ? "Nothing running in this session"
-            : "\(count) \(count == 1 ? "job" : "jobs") running: \(([status.title] + status.ports).joined(separator: " "))"
+        dotColor = status.isServing ? .systemGreen : nil
+        toolTip = status.isServing ? "Serving: \(([status.title] + status.ports).joined(separator: " "))"
+            : "No servers running in this session"
         setAccessibilityLabel(toolTip)
     }
 }

@@ -1,7 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// What the session on screen is running, and a way to stop any of it.
+/// What the session on screen is serving, and a way to open or stop it.
+///
+/// Servers only: whatever holds a port (`RunningJobsSnapshot.servers`). It
+/// listed every process group until 2026-12-16, and a session busy building
+/// showed twelve rows of Xcode's build helpers and the agent's own git
+/// daemons, with no server among them. What serves nothing is in its
+/// terminal, and closing the session stops it all the same.
 ///
 /// One flat list, no headings. Every row is this session's: it was started
 /// here, it is listed here, and closing the session stops it, so a heading
@@ -44,19 +50,16 @@ struct RunningJobsList: View {
     /// can share one, and keying the highlight on it lit both at once.
     @State private var hovered: pid_t?
 
-    /// This session's jobs, and what it started that has already been filed
-    /// as an orphan (it is still this session's to stop).
-    private var snapshot: RunningJobsSnapshot { monitor.snapshot.scoped(to: session) }
-
-    /// This session's work, detached or not.
-    private var rows: [RunningJob] { snapshot.work + snapshot.orphans }
+    /// This session's servers, detached or not, and what it started that has
+    /// already been filed as an orphan (it is still this session's to stop).
+    private var rows: [RunningJob] { monitor.snapshot.scoped(to: session).servers }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
 
             if rows.isEmpty {
-                Text("Nothing running in this session")
+                Text("No servers running in this session")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -64,25 +67,10 @@ struct RunningJobsList: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        let (servers, others) = RunningJobs.partitioned(rows)
-                        ForEach(servers) { job in row(job) }
-                        if !servers.isEmpty, !others.isEmpty {
-                            // A heading only when there are two kinds to tell
-                            // apart; a list of one kind is its own heading.
-                            heading("Other processes")
-                                .padding(.top, 6)
-                        }
-                        ForEach(others) { job in row(job) }
+                        ForEach(rows) { job in row(job) }
                     }
                 }
                 .frame(maxHeight: Self.maxListHeight)
-            }
-
-            if !snapshot.agents.isEmpty {
-                Divider()
-                    .padding(.horizontal, Self.textInset)
-                    .padding(.vertical, 3)
-                agentFooter
             }
         }
         .padding(Self.margin)
@@ -121,7 +109,7 @@ struct RunningJobsList: View {
                     .monospacedDigit()
             }
             // Only with two or more: for one, its own stop button is the same
-            // thing. The agent isn't a row, so it's never part of "all".
+            // thing.
             if stoppable.count > 1 {
                 StopAllButton { for job in stoppable { monitor.quit(job) } }
             }
@@ -136,46 +124,12 @@ struct RunningJobsList: View {
     /// What Stop All stops: every row a row's own stop button could.
     private var stoppable: [RunningJob] { rows.filter(\.isKillable) }
 
-    private func heading(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.tertiary)
-            .padding(.horizontal, Self.textInset)
-            .padding(.vertical, 3)
-    }
-
     private var headline: String {
-        let serving = rows.filter { $0.primaryPort != nil }.count
-        let other = rows.count - serving
-        switch (serving, other) {
-        case (0, 0): return "Running"
-        case (0, _): return other == 1 ? "1 job running" : "\(other) jobs running"
-        case (_, 0): return serving == 1 ? "1 server running" : "\(serving) servers running"
-        default:
-            let servers = serving == 1 ? "1 server" : "\(serving) servers"
-            let jobs = other == 1 ? "1 job" : "\(other) jobs"
-            return "\(servers), \(jobs)"
+        switch rows.count {
+        case 0: return "Servers"
+        case 1: return "1 server running"
+        default: return "\(rows.count) servers running"
         }
-    }
-
-    /// One accounting line, so leaving the agent out of the list above doesn't
-    /// quietly leave its memory unexplained.
-    private var agentFooter: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 10))
-                .frame(width: 8)
-                .accessibilityHidden(true)
-            Text(verbatim: snapshot.agents.count == 1
-                 ? "Agent" : "\(snapshot.agents.count) agents")
-            Spacer(minLength: 8)
-            Text(verbatim: RunningJobsList.size(snapshot.agentFootprint))
-                .monospacedDigit()
-        }
-        .font(.system(size: 11))
-        .foregroundStyle(.tertiary)
-        .padding(.horizontal, Self.textInset)
-        .frame(height: 22)
     }
 
     /// Show the address as a tab, or in your browser if that's where servers
@@ -227,30 +181,17 @@ private struct JobRow: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                // The dot in the name's line, so it centres on the name rather
-                // than on the two lines; the detail hangs under the name.
-                HStack(spacing: 8) {
-                    // Serving something, or merely running. The one bit of state
-                    // worth a glyph: a build and a web server look identical in
-                    // a list of names.
-                    Circle()
-                        .fill(job.primaryPort != nil
-                              ? AnyShapeStyle(Color(nsColor: .systemGreen))
-                              : AnyShapeStyle(.quaternary))
-                        .frame(width: 6, height: 6)
-                        .frame(width: 8)
-                        .accessibilityHidden(true)
-                    // Tail, not middle: a command reads from the left, and
-                    // middle truncation turned `quick.js serve dist --dir …`
-                    // into `quick.js serve di…-chat-prototype`, which names
-                    // nothing.
-                    Text(verbatim: job.label)
-                        .font(.system(size: 12))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+                // No dot before the name. It was green for a server and grey
+                // for anything else, and every row is a server now.
+                //
+                // Tail, not middle: a command reads from the left, and middle
+                // truncation turned `quick.js serve dist --dir …` into
+                // `quick.js serve di…-chat-prototype`, which names nothing.
+                Text(verbatim: job.label)
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 subtitle
-                    .padding(.leading, 16)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // One sentence for VoiceOver rather than a name, an address and a

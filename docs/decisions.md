@@ -4568,6 +4568,16 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   hangs. OpenCode's server and its `opencode-pty` daemon are the agent:
   never a row with Quit, and never an orphan or a detached server once the
   session that started them has gone, though they hold a port.
+- **2026-12-16. The running popover lists servers only.** A row is a job
+  holding a port that isn't only a Node inspector's. It listed every
+  process group, under an "Other processes" heading for what served
+  nothing, with the agents' memory on a line at the foot. On the owner's
+  Mac it showed twelve rows and not one server: `SWBBuildService` and
+  `DTServiceHub` left by an `xcodebuild`, and ten of Claude Code's own
+  `git fsmonitor--daemon`s, each in a group of its own under the agent.
+  The titlebar's dot is green for a server and absent otherwise (it was
+  grey for any other work). What is shown changed, not what is stopped:
+  closing a session still stops all its work.
 
 ## The command
 

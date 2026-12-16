@@ -189,10 +189,13 @@ Both at once: the card says "Paused and muted" (`VoiceText.quietLook`,
 resumes, the call still muted after.
 
 **The card while paused, and the controls (phase B, 2026-12-13).** The card
-stays out paused, where it was and at its size, and no longer shrinks into the titlebar's phone. It steps back to 72% as
-before, all but its buttons (`CardDim`): the red pill dimmed with the rest
+stays out paused, where it was and at its size, and no longer shrinks into the titlebar's phone. Its words, glyph and label step back to 72%
+as before (`CardDim`); its buttons don't: the red pill dimmed with the rest
 read as one that couldn't be pressed, and it, play, the mic and the
-language all work paused (review of 2026-12-13). Its label is "Paused. “Hey Claude”
+language all work paused (review of 2026-12-13). Nor do its glass and
+edge (2026-12-16): the material at 72% let what is behind the card show
+through unblurred, and on a busy background the paused card looked
+see-through. Its label is "Paused. “Hey Claude”
 resumes" (the hint of how to resume that fits beside the buttons at 420;
 talked to without the phrase it says "Say “Hey Claude” or press play" for
 4 s), pause is play, and with news waiting (`newsWaiting`) play has a still

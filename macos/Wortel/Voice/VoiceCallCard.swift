@@ -2113,7 +2113,7 @@ extension EnvironmentValues {
     }
     /// How far a paused card has stepped back: 0.72, and up to whole for
     /// a moment when talked to (`hintPaused`); 1 otherwise. Read by
-    /// `CardDim`, on everything but the row's buttons.
+    /// `CardDim`, on the card's words, glyph and label.
     var cardDim: Double {
         get { self[CardDimKey.self] }
         set { self[CardDimKey.self] = newValue }
@@ -2124,11 +2124,13 @@ private struct CardDimKey: EnvironmentKey {
     static let defaultValue = 1.0
 }
 
-/// The paused card's step back, on what it is put on (`cardDim`). The
-/// card's glass, its words, the glyph and the label, but not the row's
-/// buttons: the red pill dimmed with the rest read as one that couldn't
-/// be pressed, and it can, as can play, the mic and the language
-/// (review of 2026-12-13). It was the whole card's opacity until then.
+/// The paused card's step back, on what it is put on (`cardDim`): its
+/// words, the glyph and the label. Not the row's buttons: the red pill
+/// dimmed with the rest read as one that couldn't be pressed, and it can,
+/// as can play, the mic and the language (review of 2026-12-13). It was
+/// the whole card's opacity until then. Not the glass and its edge
+/// either: at 72% the material let what is behind the card through
+/// unblurred, and the card looked see-through (the owner, 2026-12-16).
 private struct CardDim: ViewModifier {
     @Environment(\.cardDim) private var dim
     func body(content: Content) -> some View { content.opacity(dim) }
@@ -2197,7 +2199,8 @@ struct VoiceCallCardView: View {
             .animation(moving(Self.settle), value: model.caller)
             // The label coming forward is slow and calm; going back is quick.
             .animation(model.quiet ? .smooth(duration: 1.0) : Self.flow, value: model.quiet)
-            // Paused: the card steps back, all but its buttons (`CardDim`),
+            // Paused: the card's content steps back, not its glass or its
+            // buttons (`CardDim`),
             // and comes forward for a moment when it is talked to
             // (`hintPaused`).
             .keyframeAnimator(initialValue: 0.0, trigger: model.pulse) { view, lift in
@@ -2280,8 +2283,10 @@ struct VoiceCallCardView: View {
     /// card, it read as no shadow (2026-12-11).
     private var styled: some View {
         content
-            .background { CardMaterial(radius: Self.radius).modifier(CardDim()) }
-            .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5).modifier(CardDim()) }
+            // Never dimmed: paused, the glass at 72% let what is behind the
+            // card show through sharp (the owner, 2026-12-16).
+            .background { CardMaterial(radius: Self.radius) }
+            .overlay { shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
             .shadow(color: .black.opacity(0.08), radius: 1, y: 0.5)
             .shadow(color: .black.opacity(0.12), radius: 3, y: 1.5)
             .shadow(color: .black.opacity(0.26), radius: 18, y: 9)

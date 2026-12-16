@@ -56,11 +56,48 @@ enum VoiceModels {
         try Data((revision + (mark == .slow ? "\nslow\n" : "\n")).utf8).write(to: url, options: .atomic)
     }
 
-    /// The row's words for why a model stopped (`VoiceModelText`).
-    static let slowMessage = VoiceModelText.tooSlow
-    static let connectionMessage = VoiceModelText.connection
-    static let setUpMessage = VoiceModelText.setUp
-    static let trashMessage = VoiceModelText.trashRefused
+    /// What stopped a download or a set-up, as the rules read it
+    /// (`VoiceSetupRules.outcome`): FluidAudio's errors unwrapped to the
+    /// network, an HTTP status, files that aren't there, a full disk, or
+    /// the model itself. `reason` is the model's own fixed words for it
+    /// (`VoiceDownloadedModel.reason`), which name a slow check.
+    ///
+    /// Hugging Face, asked for a pinned revision that is gone, answers the
+    /// file listing with a 404 and a JSON object (`{"error":"Invalid rev
+    /// id: …"}`), and FluidAudio, which expects a list, throws
+    /// `invalidResponse`; a file gone from a revision is a 404 for the
+    /// file (`downloadFailed` over an "HTTP" error), or, missing from the
+    /// listing, `modelNotFound` once the rest is down. A repository that
+    /// is gone answers 401. Measured with curl, 2026-12-16.
+    static func signal(_ error: Error, reason: String) -> VoiceSetupRules.Signal {
+        if error is CancellationError { return .cancelled }
+        if reason == "too slow on this Mac" { return .slow }
+        if let error = error as? DownloadError {
+            switch error {
+            case .downloadFailed(_, let underlying): return signal(underlying, reason: "")
+            case .invalidResponse, .modelNotFound, .modelMissing: return .missingFiles
+            case .rateLimited, .stalled, .invalidArtifact, .htmlErrorResponse: return .network
+            case .networkDisabled: return .setUp
+            }
+        }
+        if let error = error as? Supertonic3Error, case .downloadFailed = error { return .network }
+        if let error = error as? URLError {
+            switch error.code {
+            case .cancelled: return .cancelled
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff,
+                 .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                return .offline
+            default: return .network
+            }
+        }
+        let ns = error as NSError
+        if ns.domain == "HTTP" { return .http(ns.code) }
+        if (ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteOutOfSpaceError)
+            || (ns.domain == NSPOSIXErrorDomain && ns.code == Int(ENOSPC)) {
+            return .outOfSpace
+        }
+        return .setUp
+    }
 }
 
 /// What Settings and a call need of a recogniser's downloaded model

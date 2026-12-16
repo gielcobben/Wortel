@@ -11,19 +11,23 @@ import Foundation
 /// state ("Downloaded") and a licence line, so the one name on it was
 /// NVIDIA's.
 
-/// Where a model's download is: the same five states for a recogniser's
-/// and for the speaking voice's.
+/// Where a model's download is: the same states for a recogniser's and
+/// for the speaking voice's.
 enum VoiceModelState: Equatable {
     case notDownloaded
     /// How far, 0 to 1, when known.
     case downloading(Double?)
+    /// Stopped on the network, how far it had got: it goes on by itself,
+    /// from what came down, once the Mac is back online
+    /// (`VoiceSetupRules.retryDelay`).
+    case waiting(Double?)
     /// Down, and being loaded once so Core ML can compile it for this Mac.
     case preparing
     case ready
-    /// Stopped, with why, to show. Trying again picks up where it was.
-    case failed(String)
+    /// Stopped, with why. Trying again picks up where it was.
+    case failed(VoiceModelFailure)
 
-    /// Which of the five, without how far or why: what changes what is on
+    /// Which of them, without how far or why: what changes what is on
     /// disk.
     var phase: Int {
         switch self {
@@ -32,6 +36,48 @@ enum VoiceModelState: Equatable {
         case .preparing: 2
         case .ready: 3
         case .failed: 4
+        case .waiting: 5
+        }
+    }
+
+    var isWaiting: Bool {
+        if case .waiting = self { true } else { false }
+    }
+
+    /// Fetching, waiting to go on, or being set up: not to be started again.
+    var isUnderWay: Bool {
+        switch self {
+        case .downloading, .waiting, .preparing: true
+        case .notDownloaded, .ready, .failed: false
+        }
+    }
+}
+
+/// Why a model's download stopped, a small closed set: each has its line
+/// on the model's row (`message`), and the voice's setup tells them apart
+/// (`VoiceSetupPhase.failed`). A lost connection is not one of them: the
+/// download waits and goes on by itself (`VoiceModelState.waiting`).
+enum VoiceModelFailure: Equatable {
+    /// Less than `VoiceSetupRules.neededFreeBytes` free before it started,
+    /// or the disk filled while it came down.
+    case noSpace
+    /// Hugging Face no longer has the pinned files: a 404 or 410 for a
+    /// file, or the listing of a revision that is gone.
+    case filesGone
+    /// Down, and too slow on this Mac when it was checked.
+    case tooSlow
+    /// Down, and Core ML couldn't load it, or anything else.
+    case setUp
+    /// Move to Trash, refused: the files are still there.
+    case trashRefused
+
+    var message: String {
+        switch self {
+        case .noSpace: VoiceModelText.noSpace
+        case .filesGone: VoiceModelText.filesGone
+        case .tooSlow: VoiceModelText.tooSlow
+        case .setUp: VoiceModelText.setUp
+        case .trashRefused: VoiceModelText.trashRefused
         }
     }
 }
@@ -110,8 +156,13 @@ enum VoiceModelText {
     /// Down, and too slow on this Mac to use when it was checked: it stays,
     /// and Try Again checks it again.
     static let tooSlow = "It runs too slowly on this Mac right now, which a nearly full disk can cause. Free some space, then try again."
-    /// A download that stopped on the network: what came down stays.
-    static let connection = "The download stopped. Check the connection, then try again."
+    /// A download waiting for the network: what came down stays, and it
+    /// goes on by itself.
+    static let waiting = "The download paused: no connection. It continues when you\u{2019}re back online."
+    /// Not started, or stopped, for want of room (`VoiceSetupRules.neededFreeBytes`).
+    static let noSpace = "There isn\u{2019}t enough free space. Free at least 5 GB, then try again."
+    /// The pinned files are gone from Hugging Face.
+    static let filesGone = "It can\u{2019}t be downloaded right now: its files aren\u{2019}t on Hugging Face any more."
     /// Down, and Core ML couldn't load it.
     static let setUp = "It couldn\u{2019}t be set up on this Mac. Try again, or move it to the Trash."
     /// Move to Trash, refused (`FileManager.trashItem`): the files are still
@@ -120,8 +171,14 @@ enum VoiceModelText {
 
     /// A stopped row's buttons: the Trash, and trying again unless what
     /// failed was the Trash itself.
-    private static func stoppedControls(_ why: String) -> [VoiceModelControl] {
-        why == trashRefused ? [.moveToTrash] : [.moveToTrash, .tryAgain]
+    private static func stoppedControls(_ why: VoiceModelFailure) -> [VoiceModelControl] {
+        why == .trashRefused ? [.moveToTrash] : [.moveToTrash, .tryAgain]
+    }
+
+    /// A waiting row's controls: the bar where it stopped, if it had a
+    /// count, and Cancel.
+    private static func waitingControls(_ done: Double?) -> [VoiceModelControl] {
+        done.map { [.progress(min(max($0, 0), 1)), .cancel] } ?? [.cancel]
     }
 
     /// "620.9 MB", as Finder counts.
@@ -152,12 +209,14 @@ enum VoiceModelText {
             return VoiceModelRowText(title: name,
                                      note: "\(size(Int64(done * Double(downloadBytes)))) of \(size(downloadBytes)).",
                                      controls: [.progress(done), .cancel])
+        case .waiting(let done):
+            return VoiceModelRowText(title: name, note: waiting, controls: waitingControls(done))
         case .preparing:
             return VoiceModelRowText(title: name, note: "Setting it up for this Mac.", controls: [.spinner])
         case .ready:
             return nil
         case .failed(let why):
-            return VoiceModelRowText(title: name, note: why, controls: stoppedControls(why), isProblem: true)
+            return VoiceModelRowText(title: name, note: why.message, controls: stoppedControls(why), isProblem: true)
         }
     }
 
@@ -183,6 +242,7 @@ enum VoiceModelText {
         case downloaded
         case notDownloaded
         case downloading
+        case paused
         case settingUp
         case stopped
 
@@ -192,6 +252,7 @@ enum VoiceModelText {
             case .downloaded: "Downloaded"
             case .notDownloaded: "Not downloaded"
             case .downloading: "Downloading"
+            case .paused: "Paused"
             case .settingUp: "Setting up"
             case .stopped: "Stopped"
             }
@@ -203,6 +264,7 @@ enum VoiceModelText {
         case .ready: listed.isChosen ? .inUse : .downloaded
         case .notDownloaded: .notDownloaded
         case .downloading: .downloading
+        case .waiting: .paused
         case .preparing: .settingUp
         case .failed: .stopped
         }
@@ -247,11 +309,14 @@ enum VoiceModelText {
             return VoiceModelRowText(title: name,
                                      note: "\(purpose) \(size(Int64(done * Double(listed.downloadBytes)))) of \(size(listed.downloadBytes)).",
                                      controls: [.progress(done), .cancel], tag: tag)
+        case .waiting(let done):
+            return VoiceModelRowText(title: name, note: "\(purpose) \(waiting)", controls: waitingControls(done), tag: tag)
         case .preparing:
             return VoiceModelRowText(title: name, note: "\(purpose) Setting it up for this Mac.",
                                      controls: [.spinner], tag: tag)
         case .failed(let why):
-            return VoiceModelRowText(title: name, note: why, controls: stoppedControls(why), isProblem: true, tag: tag)
+            return VoiceModelRowText(title: name, note: why.message, controls: stoppedControls(why), isProblem: true,
+                                     tag: tag)
         }
     }
 

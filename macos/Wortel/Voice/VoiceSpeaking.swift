@@ -6,15 +6,17 @@ import Observation
 /// and its voice, and the download a voice may need, for the Voice tab's
 /// Speaking section to show and change in a few lines. Kept in the app's defaults under keys of its own.
 ///
-/// Apple's voice is the default and needs nothing downloaded. Supertonic 3
-/// may be chosen at any time; its model, about 220 MB, is fetched only when
-/// the person asks for it (`download`, the Download button under the
-/// engine, after its size and licence), and until it is down and prepared
-/// the call speaks with Apple's voice. The defaults keys may be set from
-/// the command line; the download is still asked for in Settings.
+/// With no engine chosen, a call speaks with the best one ready on this
+/// Mac: Supertonic 3 once its model is down and checked at speed, Apple's
+/// until then (`VoiceSetupRules.engine`, 2026-12-16). A choice made in
+/// Settings stays, Apple's too. Supertonic's model, about 220 MB, is
+/// fetched only when the person asks for it (the welcome's Download Voice,
+/// or the Download button under the engine, after its size and licence),
+/// and until it is down and prepared the call speaks with Apple's voice.
+/// The defaults keys may be set from the command line; the download is
+/// still asked for.
 ///
-/// Main thread. The download runs in a task; its progress comes back to
-/// main.
+/// Main thread. The download is `VoiceModelDownload.supertonic`'s.
 @available(macOS 26.0, *)
 @MainActor
 @Observable
@@ -69,23 +71,21 @@ final class VoiceSpeaking {
     /// (`VoiceModelText`).
     typealias State = VoiceModelState
 
-    private(set) var supertonicState: State
+    var supertonicState: State { VoiceModelDownload.supertonic.state }
 
-    private var task: Task<Void, Never>?
-
-    private init() {
-        supertonicState = VoiceSupertonicModel.isReady ? .ready
-            : VoiceSupertonicModel.isSlow ? .failed(VoiceModels.slowMessage) : .notDownloaded
-    }
+    private init() {}
 
     // MARK: Choosing
 
-    /// The engine the call speaks with: Apple's unless another was chosen.
+    /// The engine the call speaks with: the one chosen, else the best one
+    /// ready here (`VoiceSetupRules.engine`).
     var chosenEngine: String {
         get {
             access(keyPath: \.chosenEngine)
-            let id = UserDefaults.standard.string(forKey: Key.engine) ?? Self.apple
-            return Self.engines.contains { $0.id == id } ? id : Self.apple
+            let stored = UserDefaults.standard.string(forKey: Key.engine).flatMap { id in
+                Self.engines.contains { $0.id == id } ? id : nil
+            }
+            return VoiceSetupRules.engine(stored: stored, supertonicReady: supertonicState == .ready)
         }
         set {
             withMutation(keyPath: \.chosenEngine) {
@@ -94,17 +94,16 @@ final class VoiceSpeaking {
         }
     }
 
-    /// Choose an engine. Leaving Supertonic stops its download, which
-    /// would otherwise run on with its row gone; what came down stays.
+    /// Choose an engine. A download under way goes on: Speech Models
+    /// shows it, and the voice's setup may be fetching it.
     func choose(_ engine: String) {
-        if engine != Self.supertonic { cancelDownload() }
         chosenEngine = engine
     }
 
     /// The chosen engine's entry.
     var engine: Engine { Self.engines.first { $0.id == chosenEngine } ?? Self.engines[0] }
 
-    /// Supertonic's voice, F1 unless another was chosen: one for every
+    /// Supertonic's voice, F4 unless another was chosen: one for every
     /// language, as a person sounds the same in each.
     var supertonicVoice: String {
         get {
@@ -133,89 +132,6 @@ final class VoiceSpeaking {
         return id.hasPrefix("M") ? "Male \(number)" : "Female \(number)"
     }
 
-    // MARK: Downloading
-
-    /// Fetch what `engine` needs, then prepare it. Again after a failure,
-    /// it goes on from where it stopped. Nothing for Apple's.
-    func download(_ engine: String = VoiceSpeaking.supertonic) {
-        guard engine == Self.supertonic, task == nil else { return }
-        switch supertonicState {
-        case .notDownloaded, .failed: break
-        case .downloading, .preparing, .ready: return
-        }
-        supertonicState = .downloading(nil)
-        VoiceAudio.log.notice("voice: \(Self.supertonic, privacy: .public) download started")
-        let began = Date()
-        task = Task { [weak self] in
-            do {
-                try await VoiceSupertonicModel.download { fraction in
-                    Task { @MainActor in
-                        guard let self, case .downloading = self.supertonicState else { return }
-                        self.supertonicState = .downloading(fraction)
-                    }
-                }
-                self?.supertonicState = .preparing
-                let downloaded = Int(Date().timeIntervalSince(began))
-                VoiceAudio.log.notice("voice: \(Self.supertonic, privacy: .public) downloaded in \(downloaded, privacy: .public) s, preparing")
-                try await VoiceSupertonicModel.prepare()
-                let took = Int(Date().timeIntervalSince(began))
-                VoiceAudio.log.notice("voice: \(Self.supertonic, privacy: .public) ready, \(took, privacy: .public) s from the download's start")
-                self?.supertonicState = .ready
-            } catch {
-                let reason = VoiceSupertonicModel.reason(error)
-                VoiceAudio.log.error("voice: \(Self.supertonic, privacy: .public) download stopped (\(reason, privacy: .public))")
-                self?.supertonicState = error is CancellationError || Task.isCancelled
-                    ? .notDownloaded : .failed(Self.failureMessage(error))
-            }
-            self?.task = nil
-        }
-    }
-
-    /// Stop a download under way. What came down stays, for the next try.
-    func cancelDownload(_ engine: String = VoiceSpeaking.supertonic) {
-        guard engine == Self.supertonic else { return }
-        task?.cancel()
-    }
-
-    /// Put `engine`'s files in the Trash: chosen by the person, and kept
-    /// there rather than deleted, as everything Wortel removes for them.
-    /// Its voice goes back to Apple's if it was the chosen one.
-    func remove(_ engine: String = VoiceSpeaking.supertonic) {
-        guard engine == Self.supertonic else { return }
-        task?.cancel()
-        task = nil
-        let folder = VoiceSupertonicModel.folder
-        if FileManager.default.fileExists(atPath: folder.path) {
-            do {
-                try FileManager.default.trashItem(at: folder, resultingItemURL: nil)
-            } catch {
-                VoiceAudio.log.error("voice: \(Self.supertonic, privacy: .public) couldn't be put in the Trash")
-                supertonicState = .failed(VoiceModels.trashMessage)
-                return
-            }
-        }
-        VoiceAudio.log.notice("voice: \(Self.supertonic, privacy: .public) removed")
-        supertonicState = .notDownloaded
-    }
-
-    private static func failureMessage(_ error: Error) -> String {
-        if case VoiceSupertonicModel.Failure.slow = error { return VoiceModels.slowMessage }
-        if error is URLError || VoiceSupertonicModel.reason(error) == "download failed" {
-            return VoiceModels.connectionMessage
-        }
-        return VoiceModels.setUpMessage
-    }
-
-    /// Settings' pictures (`SettingsSnapshots`): a state shown without
-    /// fetching anything.
-    #if DEBUG
-    func stageForSnapshot(_ state: State) {
-        task?.cancel()
-        task = nil
-        supertonicState = state
-    }
-    #endif
-
     // MARK: A call
 
     /// The engine a call starting now speaks with besides Apple's, loading
@@ -232,7 +148,7 @@ final class VoiceSpeaking {
         case .notDownloaded, .failed:
             VoiceAudio.log.notice("voice: \(Self.supertonic, privacy: .public) chosen and not downloaded, Apple's voice speaks this call")
             return nil
-        case .downloading, .preparing:
+        case .downloading, .waiting, .preparing:
             VoiceAudio.log.notice("voice: \(Self.supertonic, privacy: .public) still downloading, Apple's voice speaks this call")
             return nil
         }

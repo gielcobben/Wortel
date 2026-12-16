@@ -170,7 +170,8 @@ final class VoiceSupertonicEngine: VoiceSpeechEngine {
 /// Supertonic 3's files: where they live, the pins, downloading them, and
 /// loading them for a call. Off main, apart from what is said otherwise.
 @available(macOS 26.0, *)
-enum VoiceSupertonicModel {
+enum VoiceSupertonicModel: VoiceDownloadedModel {
+    static let logName = "supertonic"
     /// The model's repository: FluidAudio's Core ML conversion of Supertone's
     /// Supertonic 3 (v1.7.3), and the commit of it this code was written
     /// against (2026-12-12, its last change 2026-10-12). FluidAudio itself
@@ -193,6 +194,8 @@ enum VoiceSupertonicModel {
     /// `~/.cache`, FluidAudio's default.
     static var root: URL { DataDirectory.file("voice-models") }
     static var folder: URL { root.appendingPathComponent(Repo.supertonic3.folderName) }
+    /// What Move to Trash puts in the Trash: the model's folder.
+    static var repositoryFolder: URL { folder }
     /// Written once the files are down and the model has loaded and spoken
     /// quickly enough (`prepare`), with the revision in it: the only sign
     /// that the folder may be used (`VoiceModels.Mark`). A download that
@@ -209,7 +212,9 @@ enum VoiceSupertonicModel {
     /// The model's voices: five female and five male presets. Not in
     /// FluidAudio's own list of what to fetch, so fetched beside it.
     static let voices = Supertonic3Voice.allCases.map(\.rawValue)
-    static let defaultVoice = Supertonic3Voice.f1.rawValue
+    /// Female 4, the owner's pick (2026-12-16): the voice of every call
+    /// until another is chosen, and of the welcome's sample.
+    static let defaultVoice = Supertonic3Voice.f4.rawValue
 
     /// FluidAudio's language code for the call's ("en", "nl"), or nil.
     static func language(for code: String) -> String? {
@@ -245,9 +250,9 @@ enum VoiceSupertonicModel {
     /// again, up to `VoiceText.readyCheckTries` in all, and marked slow and
     /// said so only when every one was (`VoiceText.runsTooSlowly`), as
     /// Nemotron's is.
-    /// Returns the time taken and the sound's length.
+    /// Returns the fastest time taken.
     @discardableResult
-    static func prepare() async throws -> (took: Double, sound: Double) {
+    static func prepare() async throws -> Double {
         _ = configured
         let (manager, style) = try await load(voice: defaultVoice, ready: false)
         defer { Task { await manager.cleanup() } }
@@ -267,7 +272,7 @@ enum VoiceSupertonicModel {
         let slow = VoiceText.runsTooSlowly(took: took, audio: sound)
         try VoiceModels.write(slow ? .slow : .ready, at: readyMark, revision: revision)
         if slow { throw Failure.slow }
-        return (took, sound)
+        return took
     }
 
     /// A sentence of the length a reply's piece usually is.

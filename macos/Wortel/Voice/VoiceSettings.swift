@@ -95,11 +95,22 @@ enum VoiceSettings {
 
     // MARK: Hearing
 
-    /// The recogniser chosen in Settings: Apple's speech recognition unless
-    /// set. A session in a language it doesn't hear is heard by the other
-    /// (`VoiceRecognition.choose`).
+    /// The recogniser chosen in Settings, else the best one ready on this
+    /// Mac: Nemotron once its model is down and checked at speed, Apple's
+    /// speech recognition until then (`VoiceSetupRules.recogniser`,
+    /// 2026-12-16). A choice made in Settings stays, Apple's too. A session
+    /// in a language it doesn't hear is heard by another
+    /// (`VoiceRecognition.choose`), and the Settings language stays as it is.
     static var recogniser: VoiceRecogniserKind {
-        UserDefaults.standard.string(forKey: Key.recogniser).flatMap(VoiceRecogniserKind.init(rawValue:)) ?? .speech
+        let nemotronReady: Bool
+        if #available(macOS 26.0, *) { nemotronReady = VoiceNemotronModel.isReady } else { nemotronReady = false }
+        return VoiceRecogniserKind(rawValue: VoiceSetupRules.recogniser(stored: storedRecogniser?.rawValue,
+                                                                       nemotronReady: nemotronReady)) ?? .speech
+    }
+
+    /// The recogniser chosen in Settings, if one was.
+    static var storedRecogniser: VoiceRecogniserKind? {
+        UserDefaults.standard.string(forKey: Key.recogniser).flatMap(VoiceRecogniserKind.init(rawValue:))
     }
 
     /// The language each session's calls hear, by session id, as chosen on

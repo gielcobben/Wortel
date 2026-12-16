@@ -6169,3 +6169,19 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   end-of-turn system caps the wait between 1.3 and 8 s. Fillers alone
   keep 12 s, and the note to the mind says they may have stopped, so a
   finished turn is answered. `macos/docs/voice-call.md`, "Four seconds".
+
+- **2026-12-16. With nothing chosen, a voice call hears with Nemotron and
+  speaks with Supertonic 3 once they are downloaded.** This supersedes "Apple's stays the default" (2026-12-12, the
+  second voice) and "It is a choice, not the default" (2026-12-12,
+  Nemotron). The owner: the voice should be part of the welcome, and
+  Apple's should not be what people hear. The default is now the best one
+  ready on this Mac: Nemotron and Supertonic once their marks say they are
+  down and ran at speed, Apple's until then (`VoiceSetupRules`). A choice
+  stored in Settings stays, Apple's too, and nothing is migrated. The
+  download still needs a click (the welcome's Download Voice, the call
+  card's offer, Settings), as the privacy page promises, and is one owner
+  for both models (`VoiceSetup`): 5 GB free first, Supertonic first, a
+  lost connection waits and goes on by itself, files gone from Hugging
+  Face say so. Supertonic's default voice is Female 4, the owner's pick.
+  Only on macOS 26 with Apple silicon: on Intel the speed check would mark
+  both slow. `macos/docs/voice-call.md`, "The voice's download".

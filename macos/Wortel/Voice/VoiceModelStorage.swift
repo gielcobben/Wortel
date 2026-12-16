@@ -94,38 +94,28 @@ extension VoiceModel {
     }
 
     /// Where it is, and its three actions. Main thread.
-    @MainActor var state: VoiceModelState {
-        switch self {
-        case .nemotron: VoiceModelDownload.nemotron.state
-        case .parakeet: VoiceModelDownload.parakeet.state
-        case .supertonic: VoiceSpeaking.shared.supertonicState
-        }
-    }
+    @MainActor var state: VoiceModelState { VoiceModelDownload.of(self).state }
 
+    /// Download and Try Again. The voice's two models go through the
+    /// voice's setup (`VoiceSetup`): the free space read first, and the
+    /// same count the welcome and the titlebar show. Try Again on either
+    /// tries the voice again, both models, where the voice is offered.
     @MainActor func download() {
-        switch self {
-        case .nemotron: VoiceModelDownload.nemotron.download()
-        case .parakeet: VoiceModelDownload.parakeet.download()
-        case .supertonic: VoiceSpeaking.shared.download()
+        if case .failed = state, VoiceSetupRules.models.contains(self), VoiceSetupRules.isOffered {
+            VoiceSetup.shared.retry()
+        } else {
+            VoiceSetup.shared.download(self)
         }
     }
 
     @MainActor func cancelDownload() {
-        switch self {
-        case .nemotron: VoiceModelDownload.nemotron.cancelDownload()
-        case .parakeet: VoiceModelDownload.parakeet.cancelDownload()
-        case .supertonic: VoiceSpeaking.shared.cancelDownload()
-        }
+        VoiceModelDownload.of(self).cancelDownload()
     }
 
     /// Into the Trash, never deleted: chosen by the person, and kept there
     /// as everything Wortel removes for them is.
     @MainActor func moveToTrash() {
-        switch self {
-        case .nemotron: VoiceModelDownload.nemotron.remove()
-        case .parakeet: VoiceModelDownload.parakeet.remove()
-        case .supertonic: VoiceSpeaking.shared.remove()
-        }
+        VoiceModelDownload.of(self).remove()
         if state == .notDownloaded { VoiceModelStorage.shared.forget(self) }
     }
 

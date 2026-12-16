@@ -77,6 +77,22 @@ the only rows in Settings that fetch something, and only on their button.
 What each row says is `VoiceModelText` (Foundation only, tested); the rows
 are `VoiceModelRow` in `Voice/VoiceRows.swift`.
 
+- **With nothing chosen, the pickers show the best one ready here**
+  (2026-12-16, `VoiceSetupRules.recogniser` and `engine`): Nemotron and
+  Supertonic 3 once they are down and checked at speed, speech recognition
+  and Apple's voice until then. The recogniser's key is read as empty
+  rather than as speech recognition, so a page open while the voice's
+  download ends shows the new default; a pick, Apple's included, is
+  stored and stays. With nothing chosen the Language row offers Apple's
+  recognisers' languages too, as a call falls back to them for a language
+  Nemotron doesn't hear; nothing moves the stored language. Choosing a
+  recogniser or an engine no longer cancels another model's download: the
+  voice's setup may be fetching it, and Speech Models shows it.
+- **Downloading the voice's two models goes through one owner**
+  (`VoiceSetup`, `docs/voice-call.md`, "The voice's download"): a
+  Download or Try Again on Nemotron's or Supertonic's row reads the free
+  space first (5 GB), and its progress is the same the welcome and the
+  titlebar show. Parakeet's row fetches on its own.
 - **A row is titled with the model's name**, in every state. The first one
   said only its state ("Downloaded") over the licence line, so the one name
   on it was NVIDIA's.
@@ -95,8 +111,8 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
   far, then the licence) and the button that fits: Download, Cancel, Try
   Again, Move to Trash. The tags are In use (on the accent, the one
   loud one, its words white or black by what is readable on the Mac's
-  accent: `AccentInk`), Downloaded, Not downloaded, Downloading, Setting up and
-  Stopped (red on a wash of it). The total on this Mac, measured
+  accent: `AccentInk`), Downloaded, Not downloaded, Downloading, Paused,
+  Setting up and Stopped (red on a wash of it). The total on this Mac, measured
   (`VoiceModelStorage`, off main, when the page is shown and when a state
   changes), is beside the list's name; every size in whole megabytes. Its
   footnote says Apple's recognisers and voices come with macOS and Smart
@@ -108,8 +124,8 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
   anywhere. Until 2026-12-14 the grey line began "In use." or "Not in
   use." on every row, and which one was in use had to be read row by row.
 - **Move to Trash** puts the model's folder in the Trash
-  (`FileManager.trashItem`; `VoiceModelDownload.remove`,
-  `VoiceSpeaking.remove`), never deletes it. Trashing the one in use leaves
+  (`FileManager.trashItem`; `VoiceModelDownload.remove`, one for each of
+  the three models), never deletes it. Trashing the one in use leaves
   the picker where it was: the row under it comes back with Download, and
   the picker's line says what calls use until then. No confirmation: the
   Trash is the undo. A Trash that is refused says so and offers only the
@@ -120,9 +136,11 @@ are `VoiceModelRow` in `Voice/VoiceRows.swift`.
 | Not downloaded | "621 MB to download." and the licence; Download | Not downloaded: "621 MB to download.", "Chosen, and used once it is here." when chosen; Download. With files left by a stopped download: "211 MB of 621 MB came down."; Move to Trash too, when not chosen |
 | Starting | "Starting the download."; spinner, Cancel | Downloading: the same |
 | Downloading | "211 MB of 621 MB."; bar, Cancel | Downloading: the same |
+| Waiting for the network | "The download paused: no connection. It continues when you’re back online."; the bar where it stopped, Cancel. It goes on by itself, from what came down | Paused: the same |
 | Preparing | "Setting it up for this Mac."; spinner | Setting up: the same |
 | Ready | absent | In use or Downloaded: "621 MB on this Mac." and the licence; Move to Trash |
-| Stopped | the reason in the label colour; Move to Trash, Try Again | Stopped: the same |
+| Stopped | the reason in the label colour (less than 5 GB free; the files gone from Hugging Face; too slow on this Mac; couldn't be set up); Move to Trash, Try Again | Stopped: the same |
+| Trash refused | "Its files couldn’t be moved to the Trash."; Move to Trash | Stopped: the same |
 
 Update automatically and Beta updates are on Updates, and Share anonymous
 usage data is on Privacy. Each is absent on a build where it can do

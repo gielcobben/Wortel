@@ -181,6 +181,12 @@ Skills are in `../.agents/skills/` (Claude Code reads them through
   model is loaded in a detached task, holding nothing of Wortel's. Only
   samples go in and text and times come out; the stretch, its counts and
   every result are main's.
+  The twelfth is the voice's download (`VoiceSetup`): the free space on the
+  data folder's volume is read in a detached task, which holds nothing of
+  Wortel's and hands back a number; the downloads themselves are
+  FluidAudio's, off main, their progress coming back to main as a
+  fraction. The path monitor a waiting download reads (`VoiceConnection`)
+  runs on the main queue.
 - **Nothing about the user's work leaves the machine.** Wortel reports anonymous
   feature usage (`Wortel/Telemetry/`, opt-out, `docs/telemetry.md`) and that is
   the whole of it. No case in `TelemetryEvent` takes a `String`, which is what

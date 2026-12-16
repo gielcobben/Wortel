@@ -163,7 +163,7 @@ enum SettingsSnapshots {
                 defaults.set(VoiceSpeaking.supertonic, forKey: VoiceSpeaking.Key.engine)
                 VoiceModelDownload.parakeet.stageForSnapshot(.downloading(0.34))
                 VoiceModelDownload.nemotron.stageForSnapshot(.ready)
-                VoiceSpeaking.shared.stageForSnapshot(.ready)
+                VoiceModelDownload.supertonic.stageForSnapshot(.ready)
                 VoiceModelStorage.shared.stageForSnapshot([.nemotron: 621 * gb, .parakeet: 164 * gb,
                                                           .supertonic: 219 * gb])
             }),
@@ -172,7 +172,7 @@ enum SettingsSnapshots {
                 defaults.set(VoiceSpeaking.apple, forKey: VoiceSpeaking.Key.engine)
                 VoiceModelDownload.parakeet.stageForSnapshot(.notDownloaded)
                 VoiceModelDownload.nemotron.stageForSnapshot(.notDownloaded)
-                VoiceSpeaking.shared.stageForSnapshot(.notDownloaded)
+                VoiceModelDownload.supertonic.stageForSnapshot(.notDownloaded)
                 VoiceModelStorage.shared.stageForSnapshot([:])
             }),
             ("chosen", { defaults in
@@ -180,7 +180,7 @@ enum SettingsSnapshots {
                 defaults.set(VoiceSpeaking.supertonic, forKey: VoiceSpeaking.Key.engine)
                 VoiceModelDownload.parakeet.stageForSnapshot(.notDownloaded)
                 VoiceModelDownload.nemotron.stageForSnapshot(.notDownloaded)
-                VoiceSpeaking.shared.stageForSnapshot(.notDownloaded)
+                VoiceModelDownload.supertonic.stageForSnapshot(.notDownloaded)
                 VoiceModelStorage.shared.stageForSnapshot([:])
             }),
         ]
@@ -201,13 +201,13 @@ enum SettingsSnapshots {
         }
         let under: [VoiceModelRowText] = [
             chosen(.notDownloaded), chosen(.downloading(nil)), chosen(.downloading(0.34)), chosen(.preparing),
-            chosen(.failed(VoiceModels.connectionMessage)), chosen(.failed(VoiceModels.setUpMessage)),
-            chosen(.failed(VoiceModels.slowMessage)),
+            chosen(.waiting(0.34)), chosen(.failed(.noSpace)), chosen(.failed(.filesGone)),
+            chosen(.failed(.setUp)), chosen(.failed(.tooSlow)),
         ].compactMap { $0 }
         let onMac: [VoiceModelRowText] = [
             stored(.ready, chosen: true, size: 620_900_000), stored(.ready, chosen: false, size: 620_900_000),
             stored(.notDownloaded, chosen: false, size: 211_000_000),
-            stored(.failed(VoiceModels.trashMessage), chosen: false, size: 620_900_000),
+            stored(.failed(.trashRefused), chosen: false, size: 620_900_000),
         ]
         let view = VStack(alignment: .leading, spacing: SettingsMetrics.boxGap) {
             VStack(alignment: .leading, spacing: 6) {

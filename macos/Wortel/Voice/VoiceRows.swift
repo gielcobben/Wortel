@@ -31,7 +31,9 @@ struct VoiceRows: View {
     /// meaning depends on the agent).
     @State private var mindEngines: [VoiceMindEngine]?
     @State private var modelsChanged = 0
-    @AppStorage(VoiceSettings.Key.recogniser) private var recogniser = VoiceRecogniserKind.speech.rawValue
+    /// Empty when none was chosen: a call then hears with the best one
+    /// ready here (`VoiceRows.kind`).
+    @AppStorage(VoiceSettings.Key.recogniser) private var recogniser = ""
     @AppStorage(VoiceSettings.Key.locale) private var locale = ""
     @AppStorage(VoiceSettings.Key.pause) private var pause = VoiceSettings.Pause.normal.rawValue
     @AppStorage(VoiceSettings.Key.announcesTurns) private var announcesTurns = true
@@ -244,7 +246,7 @@ struct VoiceRows: View {
 
     // MARK: Recogniser
 
-    private var kind: VoiceRecogniserKind { VoiceRecogniserKind(rawValue: recogniser) ?? .speech }
+    private var kind: VoiceRecogniserKind { Self.kind(stored: recogniser) }
 
     /// A recogniser that can't hear the default language at all moves it
     /// to the nearest it can (the Mac's, English), shown at once in the
@@ -253,7 +255,6 @@ struct VoiceRows: View {
     /// (`VoiceText.settingsLocale`).
     private func choose(_ option: VoiceRecogniserKind) {
         recogniser = option.rawValue
-        for other in VoiceRecogniserKind.allCases where other != option { VoiceModelDownload.of(other)?.cancelDownload() }
         let kept = VoiceText.settingsLocale(locale, supported: supported[option] ?? [], mac: Locale.current.identifier)
         if kept != locale { locale = kept }
     }
@@ -353,8 +354,15 @@ struct VoiceRows: View {
         Locale.current.localizedString(forIdentifier: identifier) ?? identifier
     }
 
-    /// The chosen recogniser's languages, once known.
-    private var list: [String] { supported[kind] ?? [] }
+    /// The chosen recogniser's languages, once known. With none chosen, a
+    /// call hears a language the best one ready doesn't with one of Apple's
+    /// (`VoiceRecognition.choose`), so theirs are offered too, and a
+    /// language only they hear stays as it is.
+    private var list: [String] {
+        guard VoiceRecogniserKind(rawValue: recogniser) == nil else { return supported[kind] ?? [] }
+        var seen = Set<String>()
+        return ([kind, .speech, .dictation].flatMap { supported[$0] ?? [] }).filter { seen.insert(VoiceText.localeKey($0)).inserted }
+    }
 
     /// The Mac's language as this recogniser hears it, if it does.
     private var macLocale: String? {
@@ -385,7 +393,11 @@ struct VoiceRows: View {
         }
         // A downloaded recogniser's languages all come with its one model,
         // shown in its own row: none is fetched at a call.
-        let here = kind.isDownloaded ? Set(list.map(VoiceText.localeKey)) : installed[kind] ?? []
+        var here = kind.isDownloaded ? Set((supported[kind] ?? []).map(VoiceText.localeKey)) : installed[kind] ?? []
+        if VoiceRecogniserKind(rawValue: recogniser) == nil {
+            here.formUnion(installed[.speech] ?? [])
+            here.formUnion(installed[.dictation] ?? [])
+        }
         let sorted = list.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }
         let onMac = sorted.filter { here.contains(VoiceText.localeKey($0)) }
         let toFetch = sorted.filter { !here.contains(VoiceText.localeKey($0)) }
@@ -484,11 +496,11 @@ struct VoiceRows: View {
 /// this is where all of them are seen and managed together.
 @available(macOS 26.0, *)
 struct VoiceModelsRows: View {
-    @AppStorage(VoiceSettings.Key.recogniser) private var recogniser = VoiceRecogniserKind.speech.rawValue
+    @AppStorage(VoiceSettings.Key.recogniser) private var recogniser = ""
     private var speaking: VoiceSpeaking { .shared }
     private var storage: VoiceModelStorage { .shared }
 
-    private var kind: VoiceRecogniserKind { VoiceRecogniserKind(rawValue: recogniser) ?? .speech }
+    private var kind: VoiceRecogniserKind { VoiceRows.kind(stored: recogniser) }
 
     private var listed: [VoiceModelText.Listed] {
         VoiceModel.allCases.map { model in
@@ -723,6 +735,18 @@ private struct RowButton: View {
             .strokeBorder(Color(nsColor: Chrome.hairlineStrong)))
         .fixedSize()
         .accessibilityLabel(spoken ?? title)
+    }
+}
+
+@available(macOS 26.0, *)
+extension VoiceRows {
+    /// The recogniser a call hears with, as the pages show it: the one
+    /// stored, else the best one ready here, followed as Nemotron's
+    /// download ends (`VoiceSetupRules.recogniser`).
+    @MainActor static func kind(stored: String) -> VoiceRecogniserKind {
+        let stored = VoiceRecogniserKind(rawValue: stored)?.rawValue
+        return VoiceRecogniserKind(rawValue: VoiceSetupRules.recogniser(
+            stored: stored, nemotronReady: VoiceModelDownload.nemotron.state == .ready)) ?? .speech
     }
 }
 

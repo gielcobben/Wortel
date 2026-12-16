@@ -26,7 +26,7 @@ itself; it was kept as a fallback for a day and taken out (2026-12-11).
 | Voice | `Wortel/Voice/VoiceSpeaker.swift`, `VoiceSpeechEngine.swift` | A speech engine (`VoiceSpeechEngine`: Apple's `AVSpeechSynthesizer`, `AppleSpeechEngine`) making each piece of the reply into buffers, resampled and gathered into 100 ms chunks on the engine's own thread, played through the engine once 200 ms are queued; keeps where each piece starts, to say what was heard when cut off, and what has been spoken so far for the captions ("The speech engine", below) |
 | Mind | `Wortel/Voice/VoiceBrain.swift`, `VoiceMind.swift`, `VoiceMindEngine.swift`, `VoiceMindEvents.swift` | The user's own agent, through one adapter per engine (`VoiceMind`): Claude Code (`claude -p`, stream-json in and out with partial messages, `--effort low`), Pi (`pi --mode rpc`, `--thinking low`) or Codex (`codex app-server`, `effort: low`), the agent chosen in Settings when it runs here, else the session's own agent when it is one of them and runs here, else the first of those three that does. The agent's own default model unless Settings, Voice, Model sets one for the agent chosen there. One process for the call, our system prompt, none of the agent's own coding tools, no settings, plugins, skills, context files or project config of the user's (Pi: their packages, extensions and settings, as in their terminal), no saved session, an empty folder of its own (`work`), and an environment built for it (`VoiceMindEnvironment`). Every engine's output is read into one stream of events (`VoiceMindEvent`), so the rest of the call doesn't know which runs. Its tools, answered by the call: `ask_agent` (types into the session and presses Return, as `wortel send --enter`), `check_agent`, `draft_for_agent`, `search_this_call`, `end_call` and `pause_call` |
 | Tools for it | `Wortel/Voice/VoiceToolServer.swift` | The tools as an MCP server over HTTP on 127.0.0.1, a random port and a bearer token, for the length of the call |
-| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | Settings ▸ Voice and Settings ▸ Speech Models, on macOS 26 and later; Voice in three groups and a row to Speech Models (`macos/docs/architecture/settings.md`). Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below), Supertonic's model while it is the one chosen and not here (its name, size and licence, then Download, a bar with Cancel, Setting it up; Stopped with the reason, Move to Trash and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the agent ("Same as the session", Claude Code, Pi or Codex, those that run here) and its model (its own default first), two rows ("The mind runs on the session's agent"). Speech Models: every model a call can download, here or not, for hearing or speaking, its state on a tag (In use, Downloaded, Not downloaded, Downloading, Setting up, Stopped), its size or how far, and Download, Cancel, Try Again or Move to Trash, with the total on this Mac. Voice's rows are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
+| Settings | `Wortel/Voice/VoiceSettings.swift`, `Wortel/Voice/VoiceRows.swift` | Settings ▸ Voice and Settings ▸ Speech Models, on macOS 26 and later; Voice in three groups and a row to Speech Models (`macos/docs/architecture/settings.md`). Hearing: the recogniser (speech recognition, dictation, Nemotron or Parakeet, "Hearing", "Nemotron" and "Parakeet", below; with none chosen, the best ready: Nemotron once downloaded, "The voice's download"), Nemotron's or Parakeet's model while it is the one chosen (the same row as Supertonic's), the language (the chosen recogniser's, those on this Mac first; the Mac's unless set), the pause that ends a turn (short, normal or long: 0.7, 1 or 1.5 times `VoiceText.pauseToEndTurn`). Speaking: the engine (Apple or Supertonic 3, "Supertonic 3, a second voice", below; with none chosen, Supertonic once downloaded), Supertonic's model while it is the one chosen and not here (its name, size and licence, then Download, a bar with Cancel, Setting it up; Stopped with the reason, Move to Trash and Try Again), the voice (Apple's for that language, picked from those installed, heard once when picked, the best installed unless set; or Supertonic's one voice for every language, Female 1 to 5 and Male 1 to 5, not heard when picked, as that would load the model), and whether it speaks up when the agent finishes a turn (it always does when the agent needs the user or errs). Thinking: the agent ("Same as the session", Claude Code, Pi or Codex, those that run here) and its model (its own default first), two rows ("The mind runs on the session's agent"). Speech Models: every model a call can download, here or not, for hearing or speaking, its state on a tag (In use, Downloaded, Not downloaded, Downloading, Paused, Setting up, Stopped), its size or how far, and Download, Cancel, Try Again or Move to Trash, with the total on this Mac. Voice's rows are defaults: a session's language is its own once chosen on the card's language pull-down ("Hearing"). Stored in the app's defaults under `VoiceCall*` keys. Interruption has no setting |
 | Text rules | `Wortel/Voice/VoiceText.swift` | Pure, tested (`VoiceTextTests`): pieces of a streamed reply, Markdown, dashes, arrows and emoji out, what was heard, the interruption note, backchannels, the wake phrase, Claude Code's last message |
 | The call | `Wortel/Voice/VoiceCall.swift` | Ties them together |
 | The call's core | `Wortel/Voice/VoiceCallCore.swift` | Pure, tested (`VoiceCallCoreTests`): the call's phase, quiet, reply and what waits on them, as a value with its invariants. Not yet driving the call ("The call's core", below) |
@@ -2260,8 +2260,10 @@ runs the old way were identical too).
 A second engine: Supertone's Supertonic 3, run
 on the Neural Engine through FluidAudio (`Wortel/Voice/VoiceSupertonic.swift`,
 the choice in `VoiceSpeaking.swift`). It sounded best of the voices tried
-in Dutch and well in English. Apple's voice stays the default and needs
-nothing downloaded.
+in Dutch and well in English. Apple's voice was the default until
+2026-12-16; since then a call with no engine chosen speaks with
+Supertonic once its model is here and checked ("The voice's download",
+below).
 
 **Choosing it.** Settings, Voice, Speaking: the Engine row picks Apple or
 Supertonic 3. With Supertonic chosen, the row under it is its model's:
@@ -2284,7 +2286,8 @@ looked at (2026-12-12); not clicked.
 `VoiceSpeaking` holds it: the engines (id, name, a one-line note, download
 size, licence line and link), the chosen one in UserDefaults
 (`VoiceCallSpeakingEngine`: `apple` or `supertonic-3`), Supertonic's voice
-(`VoiceCallSpeakingVoice.supertonic-3`, F1 unless set; Apple's stay
+(`VoiceCallSpeakingVoice.supertonic-3`, F4 unless set, F1 before
+2026-12-16; Apple's stay
 `VoiceSettings.voice(for:)`, one per language), and the model's state:
 not downloaded, downloading with a fraction, preparing, ready, or failed
 with a reason. From the command line, with the Debug build's bundle id:
@@ -2294,12 +2297,13 @@ shares its data folder with Debug builds (`docs/building.md`), as below:
 ```sh
 defaults write com.gielcobben.Wortel VoiceCallSpeakingEngine supertonic-3
 defaults write com.gielcobben.Wortel VoiceCallSpeakingVoice.supertonic-3 M1   # optional
-defaults delete com.gielcobben.Wortel VoiceCallSpeakingEngine                  # back to Apple
+defaults write com.gielcobben.Wortel VoiceCallSpeakingEngine apple             # Apple's, whatever is downloaded
+defaults delete com.gielcobben.Wortel VoiceCallSpeakingEngine                  # the best one ready
 ```
 
-The download is still asked for in Settings: a call that starts with
-Supertonic chosen and not downloaded fetches nothing and speaks with
-Apple's voice (the log says so).
+The download is still asked for (the welcome's Download Voice, or
+Settings): a call that starts with Supertonic chosen and not downloaded
+fetches nothing and speaks with Apple's voice (the log says so).
 
 **In a call, changing things.** A language chosen on the card's menu
 (`VoiceCall.chooseLanguage`) reaches the speaker between replies
@@ -5248,6 +5252,65 @@ and "Dat was het." or "That's it." after a question came back as
 nothing, from speech recognition too, which looks like the generated
 voice more than either recogniser.
 
+## The voice's download (2026-12-16)
+
+Supertonic 3 and Nemotron are downloaded together, as "the voice", on one
+click: the welcome's Download Voice, the call card's offer, or Download and
+Try Again on their rows in Settings ▸ Speech Models. Nothing is fetched
+without a click (the privacy page says so, and Supertonic's licence is
+shown before it). One owner, `VoiceSetup` (`Wortel/Voice/VoiceSetup.swift`,
+main thread, observable), so the welcome, the titlebar's phone, the call
+card and Settings read the same. Its rules are `VoiceSetupRules`
+(Foundation only, tested).
+
+- **Offered only on macOS 26 with Apple silicon**
+  (`VoiceSetupRules.isOffered`, read at run time): the models need the
+  Neural Engine, and on Intel the speed check would mark them slow.
+- **5 GB free first.** The data folder's volume is read
+  (`volumeAvailableCapacityForImportantUsage`, off main) before anything
+  is fetched; less, and each model stops with "There isn't enough free
+  space. Free at least 5 GB, then try again." A disk that fills as it
+  comes down stops the same way.
+- **Supertonic first**, being smaller (222 MB): the welcome can play it
+  (`VoiceSetup.supertonicReady`) while Nemotron (621 MB) comes down. 843 MB
+  in all (`VoiceSetup.downloadBytes`).
+- **The network.** A download stopped by the network (offline, a timeout,
+  a stall, a rate limit, a 5xx) waits (`VoiceModelState.waiting`) and goes
+  on by itself, from the files and partial files that came down: once the
+  Mac is back online (`NWPathMonitor` on the main queue, read each second
+  while it waits), or, online, after 5 s, doubling each time it fails again
+  without getting further, at most 5 minutes (`VoiceSetupRules.retryDelay`).
+  Every model's download does this, Parakeet's too; Cancel stops it.
+- **Files gone upstream.** Supertonic's upstream was archived on
+  2026-09-09 and the conversion is pinned to a revision on Hugging Face,
+  which may go. Asked for a revision that is gone, Hugging Face answers the
+  file listing with a 404 and a JSON object, which FluidAudio reports as
+  `invalidResponse`; a file gone is a 404 for the file; a repository gone,
+  401 (measured with curl, 2026-12-16). All of these, and any other 4xx
+  but 408 and 429, stop the model with "It can't be downloaded right now:
+  its files aren't on Hugging Face any more." (`VoiceModels.signal`,
+  `VoiceSetupRules.outcome`). Calls stay on Apple's.
+- **The phase** over both (`VoiceSetupRules.phase`): not downloaded,
+  checking space, downloading (which model, whether it is being set up,
+  bytes done and total over both, about how long is left), paused (the
+  network), failed (no space, files gone, too slow, couldn't be set up), or
+  ready. Under way wins over a failure, so the ring turns while Nemotron
+  comes down after Supertonic stopped. The time left is the bytes left at
+  the rate over the last 8 s, read once a second while it runs, and 10 s
+  for each model still to set up.
+- **What a call uses unless chosen** (`VoiceSettings.recogniser`,
+  `VoiceSpeaking.chosenEngine`): the best ready, Nemotron and Supertonic
+  once their marks say ready, Apple's until then. A choice stored in
+  Settings stays, Apple's too; nothing was migrated. Supertonic's voice is
+  Female 4 unless one was chosen.
+- **The Settings language never moves** for a fall back: a language
+  Nemotron doesn't hear is heard by Apple's for that call
+  (`VoiceRecognition.choose`), and the stored default stays as it is.
+
+**Checked**: the rules' tests and the build. **Not checked**: a real
+download through it (the models were not fetched for this), the network
+dropping mid-download, a revision really gone.
+
 ## Nemotron, a third recogniser (2026-12-12)
 
 NVIDIA's Nemotron-Labs-Unified-ASR 0.6B, through FluidAudio's
@@ -5393,7 +5456,8 @@ waiting by then. A model that never returns from a step
 isn't caught: the check comes at a step's end. The card's path was not
 seen in a call.
 
-**A call with it.** Nemotron is chosen, and its model is ready: the call
+**A call with it.** Nemotron is chosen, or nothing is and its model is
+ready (the default since 2026-12-16): the call
 starts at once with the recogniser it would otherwise use, loads Nemotron
 beside it (`VoiceCall.takeDownloaded`), and hands it the call at the first
 moment no turn is in hand and the voice is quiet, as a change of language

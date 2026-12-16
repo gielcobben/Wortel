@@ -15,7 +15,7 @@ final class VoiceModelTextTests: XCTestCase {
 
     func testEveryRowIsTitledWithTheModelsName() {
         let states: [VoiceModelState] = [.notDownloaded, .downloading(nil), .downloading(0.5), .preparing,
-                                         .failed("Why.")]
+                                         .waiting(0.2), .waiting(nil), .failed(.setUp)]
         for model in VoiceModel.allCases {
             for state in states {
                 XCTAssertEqual(chosen(state, model)?.title, model.name)
@@ -54,18 +54,42 @@ final class VoiceModelTextTests: XCTestCase {
     }
 
     func testAFailureSaysWhyAndOffersTheTrashAndTryingAgain() {
-        let row = chosen(.failed("The download stopped."))
-        XCTAssertEqual(row?.note, "The download stopped.")
+        let row = chosen(.failed(.filesGone))
+        XCTAssertEqual(row?.note, "It can\u{2019}t be downloaded right now: its files aren\u{2019}t on Hugging Face any more.")
         XCTAssertEqual(row?.controls, [.moveToTrash, .tryAgain])
         XCTAssertEqual(row?.isProblem, true)
     }
 
     func testATrashThatWasRefusedOffersOnlyTheTrashAgain() {
-        XCTAssertEqual(chosen(.failed(VoiceModelText.trashRefused))?.controls, [.moveToTrash])
-        let row = VoiceModelText.listRow(.init(model: .parakeet, state: .failed(VoiceModelText.trashRefused),
+        XCTAssertEqual(chosen(.failed(.trashRefused))?.controls, [.moveToTrash])
+        let row = VoiceModelText.listRow(.init(model: .parakeet, state: .failed(.trashRefused),
                                                bytes: 480, downloadBytes: bytes, isChosen: false), licenceLink: link)
         XCTAssertEqual(row.controls, [.moveToTrash])
-        XCTAssertEqual(chosen(.failed(VoiceModelText.connection))?.controls, [.moveToTrash, .tryAgain])
+        XCTAssertEqual(chosen(.failed(.noSpace))?.controls, [.moveToTrash, .tryAgain])
+    }
+
+    /// Stopped by the network, it says it goes on by itself, keeps its bar
+    /// where it was, and can be cancelled; no Try Again, as it tries.
+    func testAWaitingDownloadSaysItGoesOnByItself() {
+        let row = chosen(.waiting(0.5))
+        XCTAssertEqual(row?.note, "The download paused: no connection. It continues when you\u{2019}re back online.")
+        XCTAssertEqual(row?.controls, [.progress(0.5), .cancel])
+        XCTAssertEqual(row?.isProblem, false)
+        XCTAssertEqual(chosen(.waiting(nil))?.controls, [.cancel])
+        let inList = VoiceModelText.listRow(listed(.waiting(0.5)), licenceLink: link)
+        XCTAssertTrue(inList.note.hasPrefix("For hearing. The download paused"))
+        XCTAssertEqual(inList.tag, "Paused")
+    }
+
+    /// Every reason has its own line, none with a dash.
+    func testEveryFailureSaysWhyInItsOwnWords() {
+        let all: [VoiceModelFailure] = [.noSpace, .filesGone, .tooSlow, .setUp, .trashRefused]
+        XCTAssertEqual(Set(all.map(\.message)).count, all.count)
+        for failure in all {
+            XCTAssertFalse(failure.message.contains("\u{2014}"))
+            XCTAssertFalse(failure.message.contains("\u{2013}"))
+        }
+        XCTAssertTrue(VoiceModelFailure.noSpace.message.contains("5 GB"))
     }
 
     func testOnceReadyTheRowUnderThePickerGoes() {
@@ -89,7 +113,9 @@ final class VoiceModelTextTests: XCTestCase {
         XCTAssertEqual(VoiceModelText.standing(listed(.notDownloaded, chosen: true)), .notDownloaded)
         XCTAssertEqual(VoiceModelText.standing(listed(.downloading(0.4))), .downloading)
         XCTAssertEqual(VoiceModelText.standing(listed(.preparing)), .settingUp)
-        XCTAssertEqual(VoiceModelText.standing(listed(.failed("Why."))), .stopped)
+        XCTAssertEqual(VoiceModelText.standing(listed(.failed(.setUp))), .stopped)
+        XCTAssertEqual(VoiceModelText.standing(listed(.waiting(0.4))), .paused)
+        XCTAssertEqual(VoiceModelText.Standing.paused.label, "Paused")
         XCTAssertEqual(VoiceModelText.Standing.inUse.label, "In use")
         XCTAssertEqual(VoiceModelText.Standing.downloaded.label, "Downloaded")
         XCTAssertEqual(VoiceModelText.Standing.notDownloaded.label, "Not downloaded")

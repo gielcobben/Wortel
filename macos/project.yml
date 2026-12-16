@@ -737,6 +737,12 @@ targets:
       # Voice ▸ On this Mac lists. A model on disk with no row is space
       # nobody can give back. Foundation only.
       - path: Wortel/Voice/VoiceModelText.swift
+      # The voice's setup as rules: the phase two downloads add up to, what an
+      # error does to a download, the room it needs, the time left, and what a
+      # call hears and speaks with unless chosen. A wrong one is a ring that
+      # never stops or a call on Apple's with the voice downloaded. Foundation
+      # and VoiceModelText only.
+      - path: Wortel/Voice/VoiceSetupRules.swift
       # Sort Unread First: a drawn order over the stored one, and the rules that
       # hold the selected row and a pending click's row still. Every way it's
       # wrong is a row sliding out from under the pointer, which no build or

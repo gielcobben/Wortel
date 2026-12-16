@@ -1011,6 +1011,33 @@ enum VoiceText {
         return wordsStart < quiet
     }
 
+    /// Whether words heard with the gate shut over the voice's reply (or a
+    /// turn of them begun over it) are taken for its echo by how quiet
+    /// they were: their loudest 20 ms window, judged as faint words are
+    /// (`Levels.around` from `UserLevel.wordsSlack` before them to
+    /// `wordsSlackAfter` after), `UserLevel.margin` or more under the
+    /// user's level. Nothing before the user's level is known, and never
+    /// words that ask the voice to stop (`asksToStop`): a quiet "wait"
+    /// still stops it. The callers hold the rest: the gate never opened,
+    /// and the voice was playing a reply (`VoiceCall.wordsArrived`,
+    /// `VoiceCall.turnEnded`). The voice's echo only makes the windows
+    /// louder, so it keeps more, never less.
+    ///
+    /// In the owner's call on a Studio Display (2026-12-16, 14:05:43) a
+    /// garbled turn of nine words, the voice's echo misheard, came with
+    /// the gate shut while the voice played, its peak -39 dBFS, the
+    /// user's level -15. The words passed the text test (`ungatedStop`
+    /// said `stops`: three words or more, few shared, no fragment), the
+    /// turn interrupted the reply and the mind answered it. Every echo
+    /// hiccup of that call peaked at -32 to -40 dBFS; the user's own turns
+    /// at -11 to -18. The cost: a whispered aside that far under the
+    /// user's level can't cut into a reply unless it says "wait" or
+    /// "stop".
+    static func quietEchoUnderTheUser(peak: Float, userLevel: Float?, asksToStop: Bool) -> Bool {
+        guard let userLevel, !asksToStop else { return false }
+        return peak <= userLevel - UserLevel.margin
+    }
+
     // MARK: - The wake phrase
 
     /// What resumes a paused call (the card's pause, the `pause_call` tool),

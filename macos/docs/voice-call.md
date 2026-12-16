@@ -602,6 +602,42 @@ talking. For Claude Code, the whole last message is read from its transcript
   `ungatedStop` doesn't call a stop is dropped. Pinned by
   `testATurnBegunOverTheVoiceCountsAsOverTheReplyAfterItEnds`; not tried
   in a call.
+- **Words far under the user's level, with the gate shut over the reply,
+  are its echo** (2026-12-16). Words or a turn are taken for the voice's
+  echo, whatever their words, when their sound never opened the gate,
+  they came while the voice played a reply or began over it (the same
+  condition as the turn rule above), the user's level is known (after
+  its three turns), their loudest 20 ms window, judged as faint words
+  are (`Levels.around` from `UserLevel.wordsSlack` before them to
+  `wordsSlackAfter` after), is `UserLevel.margin` (17 dB) or more under
+  it, and they don't ask the voice to stop (`asksToStop`)
+  (`VoiceText.quietEchoUnderTheUser`). At a turn's end
+  (`VoiceCall.turnEnded`, `TurnEnd.wordsPeak` from
+  `VoiceListener.turnWordsPeak`) such a turn is dropped as echo: it
+  can't take the turn or cut the reply, and it counts in the scorecard's
+  `echoDrops` as any echo turn. Live, with the gate shut
+  (`VoiceCall.wordsArrived`), words `ungatedStop` would have let stop the
+  voice don't. Logged as `echo: a turn far under the user's level with
+  the gate shut, dropped (peak -39, user -15, N words)`, and `echo: words
+  far under the user's level with the gate shut, voice carries on (peak,
+  user, N words)` once a reply. Measured: in the owner's call on the
+  Studio Display at 14:00 (Nemotron, Supertonic) a garbled turn of up to
+  nine words came at 14:05:43 with the gate shut all through (`the turn's
+  sound never opened the gate`), the voice on, its peak -39 dBFS (median
+  -58 to -79, and -39 again with the slack, `would have been kept out`),
+  the user's level -15 and known since 14:01:27. Its words passed the
+  text test (live a `guess`, at the end `stops`, as no `echo:` line said
+  otherwise: three words or more, few
+  shared, no fragment), the turn cut the reply (`interrupted: 109
+  characters heard, 60 not said`) and the mind answered the garble. Every
+  echo hiccup of that call peaked at -32 to -40 dBFS; the user's own
+  turns at -11 to -18. Nothing changes with the voice quiet, when the
+  gate opened, or before the user's level is known; the gate's levels
+  are as they were. The cost: a whispered aside 17 dB or more under the
+  user's level can't interrupt the voice mid-reply, unless it says "wait"
+  or "stop". Pinned by
+  `testWordsFarUnderTheUsersLevelWithTheGateShutAreEcho`; not tried in a
+  call.
 - **A stretch whose words were dropped ends there** (2026-12-16). When
   words are dropped with the gate shut, as the voice's echo
   (`discardHeard`, or a turn dropped as echo in `turnEnded`) or as faint

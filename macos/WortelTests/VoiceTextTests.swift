@@ -336,6 +336,41 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.ungatedTurnIsEcho("yeah", said: said))
     }
 
+    /// Words with the gate shut over the reply, far under the user's
+    /// level, are the voice's echo whatever their words. The owner's
+    /// Studio Display call (2026-12-16): every echo hiccup peaked at -32
+    /// to -40 dBFS, the user's own turns at -11 to -18; the garbled turn
+    /// at 14:05:43 peaked at -39 and interrupted the reply.
+    func testWordsFarUnderTheUsersLevelWithTheGateShutAreEcho() {
+        func quiet(_ peak: Float, user: Float?, _ heard: String = "the alternative is a small switch") -> Bool {
+            VoiceText.quietEchoUnderTheUser(peak: peak, userLevel: user, asksToStop: VoiceText.asksToStop(VoiceText.words(heard)))
+        }
+        // The garble at 14:05:43: -39, the user's level -13 (and -15, as
+        // the log had it then).
+        XCTAssertTrue(quiet(-39, user: -13))
+        XCTAssertTrue(quiet(-39, user: -15))
+        // The call's other echo turns: -36 at 14:05:13, -40 at 14:07:22.
+        XCTAssertTrue(quiet(-36, user: -15))
+        XCTAssertTrue(quiet(-40, user: -17))
+        XCTAssertTrue(quiet(-36, user: -13))
+        XCTAssertTrue(quiet(-40, user: -13))
+        // The user's own turns, -11 to -18: never.
+        for peak: Float in [-11, -12, -13, -14, -16, -18] {
+            XCTAssertFalse(quiet(peak, user: -13), "\(peak)")
+        }
+        // A quiet "wait" or "stop" still stops the voice.
+        XCTAssertFalse(quiet(-39, user: -13, "wait"))
+        XCTAssertFalse(quiet(-39, user: -13, "no stop that"))
+        // Before the user's level is known, nothing.
+        XCTAssertFalse(quiet(-39, user: nil))
+        XCTAssertFalse(quiet(-60, user: nil))
+        // The margin: 17 dB under is echo, a hair less is not.
+        XCTAssertEqual(VoiceText.UserLevel.margin, 17)
+        XCTAssertTrue(quiet(-30, user: -13))
+        XCTAssertFalse(quiet(-29.9, user: -13))
+        XCTAssertFalse(quiet(-29, user: -13))
+    }
+
     /// A turn whose words began while the voice was heard is judged as
     /// over the reply though it ends after the reply did. The owner's
     /// Studio Display call (2026-12-16): the echo's turns began at 254.590

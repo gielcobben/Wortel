@@ -327,6 +327,10 @@ final class VoiceCall {
     /// Why the last words with the gate shut didn't stop the voice, logged
     /// once a reply rather than at every guess (`wordsArrived`).
     private var ungatedKeptOut: VoiceText.UngatedStop?
+    /// Words with the gate shut that would have stopped it were kept from
+    /// doing so as quiet echo (`VoiceText.quietEchoUnderTheUser`): logged
+    /// once a reply.
+    private var quietKeptOut = false
     /// Acting tools waiting for a held or paused reply to be played or
     /// dropped (`mayAct`). Every end of a hold or a pause resumes them
     /// (`settled`), as does the end of the call.
@@ -1499,6 +1503,18 @@ final class VoiceCall {
         let shared = Set(VoiceText.words(said)).intersection(VoiceText.words(words)).count
         let closed = listener.lastGateClose.map { VoiceListener.ms(Date().timeIntervalSince($0)) } ?? "-"
         let numbers = "words=\(count) shared=\(shared) voice=\(speaker.isAudible ? "on" : "off") gateClosed=\(closed)"
+        // Words that would stop it, but their sound far under the user's
+        // level: the voice's echo, misheard into words of its own
+        // (`VoiceText.quietEchoUnderTheUser`). A "wait" or "stop" still
+        // stops it.
+        if verdict == .stops, let peak = listener.turnWordsPeak, let user = listener.knownUserLevel,
+           VoiceText.quietEchoUnderTheUser(peak: peak, userLevel: user, asksToStop: VoiceText.asksToStop(VoiceText.words(words))) {
+            if !quietKeptOut {
+                quietKeptOut = true
+                VoiceAudio.log.notice("echo: words far under the user's level with the gate shut, voice carries on (peak \(Int(peak.rounded()), privacy: .public), user \(Int(user.rounded()), privacy: .public), \(count, privacy: .public) words)")
+            }
+            return
+        }
         guard verdict == .stops else {
             if ungatedKeptOut != verdict {
                 ungatedKeptOut = verdict
@@ -1554,9 +1570,18 @@ final class VoiceCall {
         // after it (`VoiceText.turnBeganOverVoice`); `said` still holds the
         // finished reply's words for 3 s (`recentlySaid`).
         let inReply = speaker.isInReply || speaker.isGivingWay
-        let ungatedEcho = !heardEcho && !end.openedGate && !pausedBefore && !said.isEmpty
-            && (inReply || end.beganOverVoice) && VoiceText.ungatedTurnIsEcho(turn, said: said)
-        if ungatedEcho {
+        let ungatedOverVoice = !heardEcho && !end.openedGate && !pausedBefore && !said.isEmpty
+            && (inReply || end.beganOverVoice)
+        let textEcho = ungatedOverVoice && VoiceText.ungatedTurnIsEcho(turn, said: said)
+        // Or, whatever its words, its sound far under the user's level
+        // (`VoiceText.quietEchoUnderTheUser`): the echo, misheard into
+        // words of its own (2026-12-16, 14:05:43).
+        let user = listener.knownUserLevel
+        let quietEcho = ungatedOverVoice && !textEcho && end.wordsPeak.map { peak in
+            VoiceText.quietEchoUnderTheUser(peak: peak, userLevel: user, asksToStop: VoiceText.asksToStop(VoiceText.words(turn)))
+        } == true
+        let ungatedEcho = textEcho || quietEcho
+        if textEcho {
             let verdict = VoiceText.ungatedStop(turn, said: said).rawValue
             let count = VoiceText.words(turn).count
             if inReply {
@@ -1564,6 +1589,9 @@ final class VoiceCall {
             } else {
                 VoiceAudio.log.notice("echo: a turn begun over the reply that never opened the gate, ended after it, dropped (\(verdict, privacy: .public), \(count, privacy: .public) words)")
             }
+        } else if quietEcho, let peak = end.wordsPeak, let user {
+            let count = VoiceText.words(turn).count
+            VoiceAudio.log.notice("echo: a turn far under the user's level with the gate shut, dropped (peak \(Int(peak.rounded()), privacy: .public), user \(Int(user.rounded()), privacy: .public), \(count, privacy: .public) words)")
         }
         let echo = heardEcho || ungatedEcho
         let stretches = listener.stretches
@@ -2095,6 +2123,7 @@ final class VoiceCall {
         // A turn's reply says what became of its speculations.
         if end != nil { takeTally() }
         ungatedKeptOut = nil
+        quietKeptOut = false
         letItFinishLogged = false
         replyText = ""
         replyEntry = nil

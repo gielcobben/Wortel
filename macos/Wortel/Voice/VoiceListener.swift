@@ -126,6 +126,11 @@ final class VoiceListener {
         /// (`VoiceText.turnBeganOverVoice`): a turn that never opened the
         /// gate is judged as over the reply though it ends after it.
         var beganOverVoice = false
+        /// The loudest window around the turn's words (`turnWordsPeak`),
+        /// for a turn that never opened the gate: whether it was the
+        /// voice's echo, far under the user's level
+        /// (`VoiceText.quietEchoUnderTheUser`). Nil when not measured.
+        var wordsPeak: Float?
     }
 
     /// Set while the voice is speaking: raises the loudness that counts as
@@ -493,6 +498,8 @@ final class VoiceListener {
     /// earliest start of the results they came from. Earliest, so words
     /// that run on from before an opening put the whole turn before it.
     private var turnStart: Double?
+    /// And where they end: the latest end of those results.
+    private var turnWordsEnd: Double?
     /// Where the latest result with words began, its own range's start,
     /// and whether it was final: a stretch's final carries its words' own
     /// time, as the turn's earliest guess may not (`VoiceText.echoVerdict`).
@@ -530,6 +537,24 @@ final class VoiceListener {
     /// (`VoiceText.wakeIsThePauseLine`).
     var latestWordsStart: Double? { latestWords?.start }
     var voiceWentQuietAt: Double? { voiceAudible ? nil : voiceQuietAudio }
+
+    /// The user's level once known (`VoiceText.UserLevel`), nil before
+    /// its `needed` turns: what quiet echo is judged against
+    /// (`VoiceText.quietEchoUnderTheUser`).
+    var knownUserLevel: Float? { userLevel.level }
+
+    /// The loudest 20 ms window around the turn's words so far, as faint
+    /// words are judged (`isFromAfar`): from `UserLevel.wordsSlack` before
+    /// their start to `wordsSlackAfter` after their end. Nil with no words,
+    /// or when the kept windows don't reach back that far.
+    var turnWordsPeak: Float? {
+        guard let start = turnStart, let end = turnWordsEnd else { return nil }
+        let from = start - VoiceText.UserLevel.wordsSlack, through = end + VoiceText.UserLevel.wordsSlackAfter
+        return loudness.withLock { levels in
+            guard levels.reaches(back: from) else { return nil }
+            return levels.around(from: from, through: through)?.peak
+        }
+    }
 
     /// The texts of the turn's stretches, in order (`VoiceText.Heard`):
     /// where a wake phrase may open it (`VoiceText.afterWake`). The ended
@@ -1196,6 +1221,7 @@ final class VoiceListener {
         recogniser?.forget(before: fed)
         _ = heard.handOn(fed: fed, through: fed, remember: false)
         turnStart = nil
+        turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil
         echoPrefix = nil
@@ -1225,6 +1251,7 @@ final class VoiceListener {
         let fed = fedSeconds
         _ = heard.handOn(fed: fed, through: fed, remember: false)
         turnStart = nil
+        turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil
         echoPrefix = nil
@@ -1489,6 +1516,7 @@ final class VoiceListener {
         }
         if !text.isEmpty {
             turnStart = min(turnStart ?? .infinity, start)
+            turnWordsEnd = max(turnWordsEnd ?? -.infinity, end)
             latestWords = (start, result.isFinal)
         }
         if result.isFinal, !text.isEmpty { lastFinalEnd = max(lastFinalEnd ?? end, end) }
@@ -1981,6 +2009,7 @@ final class VoiceListener {
         end.openedGate = handingOnAgain || level != nil
         end.beganOverVoice = VoiceText.turnBeganOverVoice(wordsStart: turnStart, voiceAudible: voiceAudible,
                                                          voiceWentQuietAt: voiceQuietAudio)
+        if !end.openedGate { end.wordsPeak = turnWordsPeak }
         let fed = fedSeconds
         // Where its audio ends: as far as its end waited for, or now.
         let through = catchUpPoint ?? fed
@@ -2000,6 +2029,7 @@ final class VoiceListener {
         // After the turn is handed on, as its echo test still needs where
         // its words began, and the wake test its stretches.
         turnStart = nil
+        turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil
         echoPrefix = nil

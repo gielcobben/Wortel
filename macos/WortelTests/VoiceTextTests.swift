@@ -2671,6 +2671,50 @@ final class VoiceTextTests: XCTestCase {
         }
     }
 
+    /// Words dropped as echo or faint with the gate shut end their stretch
+    /// for a recogniser that starts afresh, once, and what begins before
+    /// that point is dropped as it comes. The owner's Studio Display call
+    /// (2026-12-16, 14:05): echo of a Nemotron stretch begun at 254.590 s
+    /// dropped at 258.972 s (fed), and the stretch's final, 254.590 to
+    /// 266.750 s, came 8 s later with the user's words behind the voice's.
+    func testAStretchWhoseWordsWereDroppedWithTheGateShutEndsThere() {
+        XCTAssertTrue(VoiceText.endsDroppedStretch(gateOpen: false, startsAfresh: true, stretch: 254.590, heardFrom: nil))
+        // Its later final is dropped as it comes (the listener asks before
+        // the stretch's words are taken).
+        XCTAssertTrue(VoiceText.heardBefore(cutoff: 258.972, start: 254.590))
+        // Once a stretch: the same one again (the turn dropped as echo
+        // after its words were) is over already.
+        XCTAssertFalse(VoiceText.endsDroppedStretch(gateOpen: false, startsAfresh: true, stretch: 254.590, heardFrom: 258.972))
+        // The next stretch begins at the point or after: heard, and ended in
+        // its turn if its words are dropped too.
+        XCTAssertFalse(VoiceText.heardBefore(cutoff: 258.972, start: 258.972))
+        XCTAssertTrue(VoiceText.endsDroppedStretch(gateOpen: false, startsAfresh: true, stretch: 259.4, heardFrom: 258.972))
+        // Not with the gate open, not for Apple's recognisers, not for a
+        // stretch over already.
+        XCTAssertFalse(VoiceText.endsDroppedStretch(gateOpen: true, startsAfresh: true, stretch: 254.590, heardFrom: nil))
+        XCTAssertFalse(VoiceText.endsDroppedStretch(gateOpen: false, startsAfresh: false, stretch: 254.590, heardFrom: nil))
+        XCTAssertFalse(VoiceText.endsDroppedStretch(gateOpen: false, startsAfresh: true, stretch: nil, heardFrom: nil))
+
+        // As the turn is put together. The voice's words, dropped as echo
+        // (`discardHeard` hands them on), then the stretch's final with the
+        // user's word after them, as the turn read at question 5 (the
+        // handed words a reconstruction: the log has none). Left open,
+        // the final brings the voice's words back past those handed on.
+        var open = Results()
+        open.guess(254.590, "the alternative is a small")
+        _ = open.heard.handOn(fed: 258.972, through: 258.972, remember: false)
+        XCTAssertEqual(open.final(254.590, 266.750, "the alternative is a small switch on the very definitely"),
+                       .words("switch on the very definitely", trimmed: true))
+        // Ended at the drop: that final never reaches the turn, and the
+        // user's words come in a stretch of their own.
+        var ended = Results()
+        ended.guess(254.590, "the alternative is a small")
+        _ = ended.heard.handOn(fed: 258.972, through: 258.972, remember: false)
+        XCTAssertEqual(ended.guess(266.4, "definitely"), .words("definitely", trimmed: false))
+        XCTAssertEqual(ended.final(266.4, 266.750, "definitely"), .words("definitely", trimmed: false))
+        XCTAssertEqual(ended.heard.text, "definitely")
+    }
+
     /// A faint final ends its stretch and takes no words out of the turn:
     /// the guess that stood for the stretch stays, and a stretch already
     /// over keeps its words (taken as a final of no words, it lost them).

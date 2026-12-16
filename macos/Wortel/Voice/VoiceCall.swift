@@ -1684,6 +1684,8 @@ final class VoiceCall {
             // it stop and answer itself: the repeats.
             logEcho("a turn", turn)
             listener.mark("echo turn words=\(VoiceText.words(turn).count)")
+            // Its stretch, if still open, can't carry it into the next.
+            listener.endDroppedStretch("turn")
             brain.turnDropped()
             if answersMute { playOnMuted() }
             // An update held back for the speculation or the turn goes

@@ -991,7 +991,11 @@ final class VoiceListener {
     /// while `gateKnowsTheUser`; otherwise marked as what it would do.
     ///
     /// Only when the kept windows reach back to the range's start.
-    private func isFromAfar(_ text: String, start: Double, end: Double) -> Bool {
+    ///
+    /// A faint guess (not `isFinal`) ends its stretch there
+    /// (`endDroppedStretch`): left to run on, the stretch's later final
+    /// brought the faint words back in front of the user's next ones.
+    private func isFromAfar(_ text: String, start: Double, end: Double, isFinal: Bool) -> Bool {
         guard !text.isEmpty, !talking else { return false }
         let from = start - VoiceText.UserLevel.wordsSlack, through = end + VoiceText.UserLevel.wordsSlackAfter
         let floor = userLevel.floor
@@ -1018,6 +1022,7 @@ final class VoiceListener {
                 VoiceAudio.log.notice("level: faint words with the gate shut dropped, peak \(peak, privacy: .public) dBFS, faint at \(highest, privacy: .public) dBFS or under, the user's level \(user, privacy: .public) dBFS, over the voice \(voice, privacy: .public) (\(count, privacy: .public) words)")
             }
             timing.faint += 1
+            if !isFinal { endDroppedStretch("faint", stretch: start) }
             return true
         }
         // While the voice plays, only words whose sound was over before it
@@ -1158,7 +1163,8 @@ final class VoiceListener {
     }
 
     /// Where in the audio the call last stopped hearing, or started again
-    /// (`forgetHeard`): results that begin before it are dropped.
+    /// (`forgetHeard`), or ended a stretch whose words were dropped
+    /// (`endDroppedStretch`): results that begin before it are dropped.
     private var heardFrom: Double?
 
     /// Muted, paused, or back from either by the card: nothing heard up to
@@ -1227,6 +1233,38 @@ final class VoiceListener {
         // the user's own sound, if the gate is open, starts the turn.
         forgetJudging(soundStart: talking ? lastRunStart : nil)
         _ = loudness.withLock { $0.takeOpen() }
+        endDroppedStretch("echo")
+    }
+
+    /// Words of the recogniser's open stretch were dropped with the gate
+    /// shut, as the voice's echo or as faint (`why`, a fixed word: echo,
+    /// faint, turn): the stretch ends here, so its later results can't
+    /// bring them back. `stretch` is where it began, by default the
+    /// stretch still open in `heard` (kept when a turn is handed on or
+    /// dropped); nil when it is over already. As a mute does
+    /// (`forgetHeard`): the recogniser forgets what was fed before now and
+    /// starts afresh, and results that begin before now are dropped as
+    /// they come (`heardFrom`). Once a stretch, only for a recogniser that
+    /// starts afresh, never with the gate open
+    /// (`VoiceText.endsDroppedStretch`). Left open, Nemotron's stretch ran
+    /// on, and when the user spoke seconds later its final carried the
+    /// voice's words in front of theirs (2026-12-16).
+    ///
+    /// The cost: what the recogniser had been given but not yet decoded
+    /// (Nemotron holds back 0.4 s and decodes 0.16 s a step) and what was
+    /// still in its feed is dropped with the stretch, so a word the user
+    /// begins in the same half second as the drop is lost or misheard.
+    func endDroppedStretch(_ why: String, stretch: Double? = nil) {
+        let stretch = stretch ?? heard.open
+        guard let recogniser,
+              VoiceText.endsDroppedStretch(gateOpen: talking, startsAfresh: recogniser.kind.forgetEndsStretch,
+                                           stretch: stretch, heardFrom: heardFrom),
+              let stretch else { return }
+        let fed = fedSeconds
+        heardFrom = max(heardFrom ?? fed, fed)
+        recogniser.forget(before: fed)
+        mark(String(format: "stretch ended why=%@ from=%.3f at=%.3f", why, stretch, fed))
+        VoiceAudio.log.notice("echo: the stretch with the dropped words ended (\(why, privacy: .public)), begun \(Self.ms(fed - stretch), privacy: .public) before; its later results are dropped")
     }
 
     /// The turn's words are gone (handed on, or dropped as echo): nothing
@@ -1393,7 +1431,7 @@ final class VoiceListener {
         // Someone else's words, far under the user's level: not this turn's,
         // and no turn of their own (2026-12-12: words from across the room,
         // heard with the gate shut, went into the owner's turn).
-        if isFromAfar(full, start: start, end: end) {
+        if isFromAfar(full, start: start, end: end, isFinal: result.isFinal) {
             // A final of such words still ends the stretch it is of: left
             // open, it kept the turn's end waiting for recognition. Its
             // guess stays as the turn's words, and nothing is judged

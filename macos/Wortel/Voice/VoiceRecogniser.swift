@@ -62,6 +62,11 @@ enum VoiceRecogniserKind: String, CaseIterable, Sendable {
     /// rather than one of Apple's, which the system fetches.
     var isDownloaded: Bool { self == .nemotron || self == .parakeet }
 
+    /// `forget(before:)` ends its stretch there and starts afresh
+    /// (Nemotron, Parakeet); Apple's do nothing, their stretches end on
+    /// their own after a pause (`VoiceText.endsDroppedStretch`).
+    var forgetEndsStretch: Bool { isDownloaded }
+
     /// Its model's files and checks, for one that is downloaded.
     @available(macOS 26.0, *)
     var model: (any VoiceDownloadedModel.Type)? {

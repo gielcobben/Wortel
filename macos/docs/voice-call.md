@@ -602,6 +602,43 @@ talking. For Claude Code, the whole last message is read from its transcript
   `ungatedStop` doesn't call a stop is dropped. Pinned by
   `testATurnBegunOverTheVoiceCountsAsOverTheReplyAfterItEnds`; not tried
   in a call.
+- **A stretch whose words were dropped ends there** (2026-12-16). When
+  words are dropped with the gate shut, as the voice's echo
+  (`discardHeard`, or a turn dropped as echo in `turnEnded`) or as faint
+  (a guess, in `isFromAfar`), the stretch they are of ends at the audio
+  fed by then (`VoiceListener.endDroppedStretch`): the recogniser
+  forgets what came before (`forget(before:)`, as at a mute) and every
+  result that begins before that point is dropped as it comes
+  (`heardFrom`, counted with the turn's `late results dropped`). Once a
+  stretch, never with the gate open, and only for Nemotron and Parakeet
+  (`VoiceRecogniserKind.forgetEndsStretch`, `VoiceText.endsDroppedStretch`):
+  Apple's end a stretch on their own after a pause, and their guesses
+  carry the stretch's start, so dropping what begins before the point
+  would drop the user's words said in the same stretch. Logged as
+  `echo: the stretch with the dropped words ended (echo|faint|turn), begun
+  N ms before; its later results are dropped`, and `stretch ended` in a
+  recording's events. In the owner's call on the Studio Display at 14:00
+  (Nemotron) the echo of a stretch begun at 254.59 s was dropped with the
+  gate shut (14:05:13 as a turn, 14:05:15 as words), but Nemotron's
+  stretch ran on: its own final needs 3 s past its last word, and the
+  voice spoke again. When the user spoke at 266.7 s its final (254.59 to
+  266.75 s) brought the voice's words in front of theirs (the turn read
+  "The alternative is a small switch on the very definitely", the voice's
+  words but the last), past the words the drop had handed on, which
+  match by place, and past the 3 s `recentlySaid` holds the voice's
+  words for. At 14:06:15 the same with faint echo (12 faint drops, peaks
+  -49 to -41 dBFS): the turn's first words came 60 ms after the gate
+  opened and were 3.6 s behind the audio, the stretch's words from the
+  echo, let in once the gate was open (`isFromAfar` judges only with it
+  shut). The cost: Nemotron drops what it had been given and not yet
+  decoded (it holds back 0.4 s and decodes 0.16 s a step) and what was
+  still in its feed, and its next stretch begins at the point with
+  nothing heard before it, so a word the user begins in the same half
+  second as the drop is lost or misheard; Parakeet loses the part of a
+  word before the point. Words the user says while their own drop is
+  judged were dropped with it already. Pinned by
+  `testAStretchWhoseWordsWereDroppedWithTheGateShutEndsThere`; not tried
+  in a call.
 - **No clicks** (2026-12-11). The mixer fades every change of the player's
   volume itself, at a fixed pace, with nothing more on the audio thread:
   1 to 0.2 in about 20 ms, 0 to 1 in about 25 ms, with no step between two

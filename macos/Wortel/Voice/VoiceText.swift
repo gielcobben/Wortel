@@ -1978,6 +1978,35 @@ enum VoiceText {
     }
     static let heardSlack: Double = 0.05
 
+    /// Whether the recogniser's stretch ends where words of it were
+    /// dropped with the gate shut, as the voice's echo or as faint
+    /// (`VoiceListener.endDroppedStretch`): it is asked to `forget(before:)`
+    /// the audio fed by then, and every result that begins before that is
+    /// dropped as it comes (`heardBefore`), as after a mute. `stretch` is
+    /// where the stretch the dropped words are of began, nil when it is
+    /// over already (the drop was of its final). Once a stretch: one that
+    /// began before the last such point (`heardFrom`) has been ended.
+    ///
+    /// Only for a recogniser that starts afresh at a forget
+    /// (`startsAfresh`: Nemotron, Parakeet). Apple's end a stretch on their
+    /// own after a pause, and their guesses carry the stretch's start, so
+    /// dropping what begins before the point would drop the user's words
+    /// said in the same stretch. Not with the gate open: the user may be
+    /// talking in it.
+    ///
+    /// In the owner's call on a Studio Display (2026-12-16, 14:05) echo
+    /// with the gate shut was dropped from a Nemotron stretch that began
+    /// at 254.590 s, but the stretch ran on; the user spoke 8 s later, and
+    /// its final (254.590 to 266.750 s) brought the voice's words in front
+    /// of theirs, past the 3 s `recentlySaid` holds them for. At 14:06:15
+    /// faint echo was dropped the same way, and the turn's first words
+    /// were 3.6 s behind the audio.
+    static func endsDroppedStretch(gateOpen: Bool, startsAfresh: Bool, stretch: Double?, heardFrom: Double?) -> Bool {
+        guard !gateOpen, startsAfresh, let stretch, stretch.isFinite else { return false }
+        guard let heardFrom else { return true }
+        return !heardBefore(cutoff: heardFrom, start: stretch)
+    }
+
     /// Whether a gate opening `seconds` after the voice went quiet counts
     /// as the user starting to talk, for `echoVerdict`.
     static func gateOpeningIsUsers(afterVoiceStopped seconds: TimeInterval) -> Bool {

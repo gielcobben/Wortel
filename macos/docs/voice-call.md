@@ -5331,6 +5331,39 @@ download through it (the models were not fetched for this), the network
 dropping mid-download, a revision really gone, a call taking either model
 mid-call, and a first call on Nemotron with Speech Recognition never asked.
 
+**Where the download shows, outside Settings** (2026-12-16). Its words
+are `VoiceSetupLook` and `VoiceCallBackLook` (Foundation only, tested).
+
+- **The titlebar's phone** (`VoiceCallButton`, `VoiceDownloadRing`). While
+  the voice comes down, a thin ring around the phone: 25pt across in the
+  28pt button, at the glyph's own stroke (1.25pt), the track at the
+  disabled glyph's strength and the arc at the glyph's, from 12 o'clock
+  clockwise; fainter where it stopped while it waits for the network; a
+  quarter of it turning while the free space is read (still, with Reduce
+  Motion, only the track). It fades in, moves on with each count in 0.4 s,
+  and when the voice is ready closes the circle, holds a moment and fades.
+  Its tooltip says what is coming down: "Downloading the voice: 312 of 843
+  MB, about 2 minutes left", "Setting up the voice for this Mac", or that it
+  paused at 312 of 843 MB and goes on by itself; then what a click does,
+  which is unchanged (it calls the session in front). When the download
+  stopped, the ring goes and the phone carries a small "!" badge on its
+  lower-left corner, where Apple puts the phone's badges
+  (`phone.badge.checkmark`, its checkmark filled and an exclamation mark cut
+  out), drawn in the glyph's colour; its tooltip is the reason and
+  "Settings ▸ Speech Models has Try Again". It goes when a try starts again
+  or the voice is ready. A shape, not a dot: red is a missed call, blue a
+  call-back waiting. The ring and the "!" show beside the plain phone and a
+  call-back's blue dot (the dot sits on the ring's edge with a gap cut
+  around it); a call on, ringing and a missed call keep their own looks
+  (`VoiceCallBackLook.wearsDownload`). Only on a Mac the voice is offered
+  on; a refused Move to Trash is not the download's, and shows nothing.
+**Checked** (2026-12-16): the rules' tests and the build; the ring (at
+38%, paused, turning, with the blue dot's gap, in a flipped and an
+unflipped view) and the "!" with and without the dot, drawn offscreen by
+`VoiceDownloadRing` itself in light and dark at 2x and 8x. **Not
+checked**: any of it in the running app (the ring's motion, the
+titlebar's glass under it), and a real download behind it.
+
 ## Nemotron, a third recogniser (2026-12-12)
 
 NVIDIA's Nemotron-Labs-Unified-ASR 0.6B, through FluidAudio's

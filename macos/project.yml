@@ -817,8 +817,14 @@ targets:
       # Which file-system events end a transcript watch.
       - path: Wortel/Voice/VoiceTranscriptWatch.swift
       # The titlebar phone while a call-back waits: which dot wins, and the
-      # tooltip naming the session a click calls. Foundation only.
+      # tooltip naming the session a click calls; and the voice's download
+      # on it, its ring and its "!". Foundation and VoiceSetupLook only.
       - path: Wortel/Voice/VoiceCallBackLook.swift
+      # The voice's download as the call card and the Setup popover tell
+      # it: the one-time offer, the card's line, the Voice row, the time
+      # left. An offer made twice, or a row with no Try Again, is said to
+      # nobody. Foundation, VoiceSetupRules and VoiceModelText only.
+      - path: Wortel/Voice/VoiceSetupLook.swift
       # Where the speech is in a piece's samples, and the quiet around and
       # inside it cut to Apple's shape (Supertonic's pieces). A wrong cut is
       # a clipped consonant or a long gap, heard and not seen. Foundation only.

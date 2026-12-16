@@ -642,6 +642,9 @@ final class RunningButton: BadgedGlyphButton {
 /// glyph and its dot stay as they are, so a call with its card hidden still
 /// reads as one going on. It paused and resumed the call until 2026-12-13;
 /// that is the card's pause and ⌃⌘P now. The card's red pill and ⌃⌘T end it.
+/// With no call on and no missed call, it wears the voice's download: a
+/// thin ring while it comes down, a small "!" when it stopped
+/// (`VoiceDownloadRing`, 2026-12-16), the click unchanged.
 @MainActor
 final class VoiceCallButton: BadgedGlyphButton {
     private enum Look: Equatable {
@@ -652,8 +655,15 @@ final class VoiceCallButton: BadgedGlyphButton {
         /// (`VoiceCallBackLook`).
         case callBack(String)
     }
-    private var look: Look?
     private var observer: NSObjectProtocol?
+    /// The voice's download as the phone wears it (`VoiceCallBackLook.Download`,
+    /// 2026-12-16): a ring while it comes down, an "!" when it stopped,
+    /// beside the plain phone and a call-back's dot. The click is the same.
+    /// Only on a Mac the voice is offered on.
+    private var ring: VoiceDownloadRing?
+    /// Whether this Mac is offered the voice (`VoiceSetupRules.isOffered`),
+    /// read once: nowhere else does the phone show the download.
+    private static let offered = VoiceSetupRules.isOffered
 
     convenience init() {
         self.init(frame: .zero)
@@ -668,13 +678,49 @@ final class VoiceCallButton: BadgedGlyphButton {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
         }
+        if #available(macOS 26.0, *), Self.offered, let layer {
+            ring = VoiceDownloadRing(in: layer)
+            observeVoiceSetup()
+        }
         update()
+    }
+
+    /// Follows the voice's download: each change of its phase, a count
+    /// among them, updates the look a turn later.
+    @available(macOS 26.0, *)
+    private func observeVoiceSetup() {
+        withObservationTracking {
+            _ = VoiceSetup.shared.phase
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.update()
+                self?.observeVoiceSetup()
+            }
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        // The ring around the glyph, with a gap cut for the dot if one shows.
+        let dot = dotColor == nil ? nil : image.map { GlyphBadge.dotFrame(in: self, image: $0) }
+        ring?.layout(bounds: bounds, flipped: isFlipped, dot: dot)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        ring?.colour(effectiveAppearance)
     }
 
     private func update() {
         var now = Look.idle
+        var callOn = false
+        var idle = VoiceCallBackLook.Idle.plain
+        var nextDownload = VoiceCallBackLook.Download.none
+        var downloadTip: String?
+        var finished = false
         if #available(macOS 26.0, *) {
             if let call = VoiceCall.current, call.state != .ended {
+                callOn = true
                 // Hidden, or out and unable to hide (a call waiting,
                 // hearing stopped): a click shows it either way.
                 let card = VoiceCallCard.onScreen
@@ -689,17 +735,23 @@ final class VoiceCallButton: BadgedGlyphButton {
                 // the owner, 2026-12-13), before the plain phone.
                 let missed = VoiceCallback.shared.missedCall
                 let waiting = VoiceCallback.shared.waiting
-                switch VoiceCallBackLook.idle(missed: missed != nil, callBacks: waiting.count) {
+                idle = VoiceCallBackLook.idle(missed: missed != nil, callBacks: waiting.count)
+                switch idle {
                 case .missed: now = .missed(missed?.sessionName ?? "a session")
                 case .callBack: now = .callBack(VoiceCallBackLook.tooltip(sessions: waiting.map(\.name)))
                 case .plain: break
                 }
             }
+            if ring != nil, VoiceCallBackLook.wearsDownload(callOn: callOn, idle: idle) {
+                let phase = VoiceSetup.shared.phase
+                nextDownload = Self.rounded(VoiceCallBackLook.download(phase, offered: true))
+                downloadTip = VoiceCallBackLook.downloadTip(phase, offered: true)
+                finished = phase == .ready
+            }
         }
-        guard now != look else { return }
-        look = now
+        ring?.show(nextDownload, finished: finished, appearance: effectiveAppearance)
         func click(_ hidden: Bool) -> String { hidden ? "Click to show the call" : "Click to hide the call" }
-        let (symbol, dot, tip): (String, NSColor?, String) = switch now {
+        let (symbol, dot, lookTip): (String, NSColor?, String) = switch now {
         case .idle: ("phone", nil, "Start Voice Call (\u{2303}\u{2318}T)")
         // A call-back waiting: the plain phone, a steady blue dot, and a
         // click calls the latest now.
@@ -715,11 +767,37 @@ final class VoiceCallButton: BadgedGlyphButton {
         case .ringing(let name): ("phone.arrow.down.left", .systemGreen, "Incoming call about \(name). Click to answer")
         case .missed(let name): ("phone.arrow.down.left", .systemRed, "Missed call about \(name). Click to call back")
         }
-        setGlyph(NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
-            .withSymbolConfiguration(Chrome.glyph))
-        dotColor = dot
-        toolTip = tip
-        setAccessibilityLabel(tip)
+        let text = VoiceCallBackLook.withDownload(downloadTip, look: lookTip)
+        // The download's "!" on the plain phone, with a call-back's dot or
+        // not; made again only when the glyph changes, not with each count.
+        let glyph = nextDownload == .failed ? "!" : symbol
+        if glyph != shownGlyph {
+            shownGlyph = glyph
+            setGlyph(nextDownload == .failed ? VoiceDownloadRing.failedGlyph
+                     : NSImage(systemSymbolName: symbol, accessibilityDescription: lookTip)?.withSymbolConfiguration(Chrome.glyph))
+            needsLayout = true
+        }
+        if dotColor != dot {
+            dotColor = dot
+            needsLayout = true
+        }
+        if toolTip != text.tooltip {
+            toolTip = text.tooltip
+            setAccessibilityLabel(text.spoken)
+        }
+    }
+    /// The symbol the glyph was last made from ("!" for the download's).
+    private var shownGlyph = ""
+
+    /// A count rounded to half a percent: the ring moves on that, not on
+    /// every byte FluidAudio reports.
+    private static func rounded(_ download: VoiceCallBackLook.Download) -> VoiceCallBackLook.Download {
+        func half(_ fraction: Double) -> Double { (fraction * 200).rounded(.down) / 200 }
+        return switch download {
+        case .ring(let fraction?): .ring(half(fraction))
+        case .paused(let fraction): .paused(half(fraction))
+        case .ring(nil), .none, .failed: download
+        }
     }
 }
 

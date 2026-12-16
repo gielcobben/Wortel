@@ -316,7 +316,15 @@ usually is. Both are about the session. Debug builds on macOS 26 put the
 voice call's phone before them (`VoiceCallButton`): a call with the session
 in front, and a callback's incoming call (green dot) and missed call (red
 dot); during a call it hides the call's card into itself and shows it
-again, keeping its call look (green dot, or orange paused or muted). A dot on a titlebar glyph sits at one place in every button, the
+again, keeping its call look (green dot, or orange paused or muted). With
+no call on and no missed call it wears the voice's download: a thin ring
+around the phone while it comes down (25pt across, the glyph's 1.25pt
+stroke, the track at the disabled glyph's strength and the arc at the
+glyph's, from 12 o'clock clockwise), and a small "!" badge on the phone's
+lower-left corner, where Apple puts its badges, when the download stopped;
+a shape in the glyph's colour, never another dot. A call-back's blue dot
+sits on the ring's edge with a gap cut round it. The click stays the
+phone's (`VoiceDownloadRing`). A dot on a titlebar glyph sits at one place in every button, the
 running list's top-right corner, whatever the glyph's size (`GlyphBadge`). They stay in their corners whatever
 the splits do. The row under each end makes
 room for it: the leftmost titlebar row for the leading end, the rightmost
@@ -529,6 +537,11 @@ dimmed, as it never was: the cursor says where you are.
   and Back and Forward ride the sidebar's edge.
 - The sidebar never re-sorts under the pointer.
 - A long name scrolls after resting a second, slowly, with faded edges.
+- The titlebar phone's download ring fades in in the opening time, moves
+  on with each count in 0.4 s on the curve, and when the voice is ready
+  closes the circle, holds a moment and fades in 0.3 s; stopped or
+  cancelled, it fades in the closing time. With no count yet a quarter of
+  it turns once a second; Reduce Motion leaves the track still.
 - Reduce Motion stills the dots and the wave. On the voice card, words only
   fade (no blur or slide), turns cross-fade, and nothing scales; its history
   grows the card upwards as one surface in 0.4 s and shrinks back in 0.3 s,

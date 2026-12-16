@@ -6212,3 +6212,22 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   with Apple's. Supertonic's default voice is Female 4, the owner's pick.
   Only on macOS 26 with Apple silicon: on Intel the speed check would mark
   both slow. `macos/docs/voice-call.md`, "The voice's download".
+
+- **2026-12-16. The titlebar's phone wears the voice's download: a ring,
+  and a "!" when it stopped.** The owner, planning the welcome: people
+  carry on while the voice comes down, so something has to say it is
+  coming, and where. A thin ring around the phone while it downloads, gone
+  when it is ready, its tooltip saying what and how far; a small "!" badge
+  when it stopped, its tooltip the reason and where Try Again is. The click
+  is unchanged and still calls the session in front: the ring is news, not
+  a control, and a click that opened Settings mid-download would take the
+  phone away from calling. The mark is a shape and not a coloured dot
+  because the phone's colours are taken: red is a missed call, blue a
+  call-back waiting, green and orange a call on; an orange or red dot for
+  a stopped download would read as one of those. It sits on the lower-left
+  corner, where Apple's own phone badges go, so the blue dot keeps the
+  upper-right and both can show. Monochrome, the glyph's own colour, as
+  progress is not a state that needs anyone. A call on, ringing and a
+  missed call keep their looks: the card says how the download goes during
+  a call, and a missed call is louder news. `macos/docs/voice-call.md`,
+  "The voice's download".

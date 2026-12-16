@@ -2136,7 +2136,7 @@ final class VoiceCall {
         shadow.feed(.mindDone(reply: self.shadow.mindID), from: .mindDone)
         guard state != .ended, let speaker else { return }
         if unsaidAfterQuiet > 0 {
-            VoiceAudio.log.notice("turn: \(self.unsaidAfterQuiet, privacy: .public) characters written after staying quiet, not said")
+            VoiceAudio.log.notice("turn: \(self.unsaidAfterQuiet, privacy: .public) characters written after the reply was over (stayed quiet, or a call-back\u{2019}s goodbye said), not said")
             unsaidAfterQuiet = 0
         }
         if let last = VoiceText.lastPiece(unspoken) { speaker.say(last) }
@@ -2518,12 +2518,24 @@ final class VoiceCall {
             // The core owes the hang-up and arms the call-back (`perform`,
             // `owe`), for the reply in progress.
             guard hangsUpToCallBack else { return Self.notThisReply }
-            return """
-                Done. The call ends once your goodbye has been spoken, and Wortel rings the user when \(agentName) in \
-                this session finishes its turn, asks a question, needs an approval or stops with an error. \
-                If the user talks over the goodbye, what they say decides: a goodbye of theirs ends the call \
-                with the call-back kept; anything else calls it off and the call stays open.
-                """
+            // The goodbye said before the call: nothing after it is said,
+            // and the voice's part is over once it has played, as after
+            // `stay_quiet`, so the hang-up doesn't wait for the mind's turn
+            // to end. The mind said its goodbye again after this answer,
+            // both call-backs of 2026-12-15 (`VoiceText.speaksAfter`). The
+            // words before the call were queued as it came
+            // (`speakWhatIsHeld`, above).
+            let goodbyeSaid = brain?.isWanted(turn) == true && VoiceText.callBackGoodbyeSaid(before: replyText)
+            if goodbyeSaid, !replyTools.contains(name) {
+                replyTools.append(name)
+                if let speaker, !voiceFinishedEarly {
+                    if let last = VoiceText.lastPiece(unspoken) { speaker.say(last) }
+                    unspoken = ""
+                    speaker.finishReply()
+                    voiceFinishedEarly = true
+                }
+            }
+            return VoiceText.callBackSet(goodbyeSaid: goodbyeSaid, agent: agentName)
         case VoiceBrain.pauseTool:
             // The core owes the pause (`perform`, `owe`).
             guard afterSpeaking == .pause else { return Self.notThisReply }

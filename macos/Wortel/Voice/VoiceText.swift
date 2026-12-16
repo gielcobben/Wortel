@@ -3219,8 +3219,38 @@ enum VoiceText {
     /// ends there, and the mind once went on anyway: in the owner's call
     /// of 2026-12-12 at 21:38 it called `stay_quiet`, the call logged a
     /// silent answer, and 3.5 s later it said a line after all.
+    ///
+    /// Nor once `call_back_when_done` has come after its goodbye: `tools`
+    /// holds it only then (`callBackGoodbyeSaid`). The mind said the
+    /// goodbye, called the tool, and said the same line again after its
+    /// result, both of the owner's call-backs of 2026-12-15 (the recording
+    /// of 23:16: "I'll call once there's something for you." twice, back
+    /// to back).
     static func speaksAfter(tools: [String]) -> Bool {
-        !tools.contains("stay_quiet")
+        !tools.contains("stay_quiet") && !tools.contains("call_back_when_done")
+    }
+
+    /// Whether the reply had said its goodbye by the time it called
+    /// `call_back_when_done`: any words of it before the call. Then
+    /// nothing after the call is said (`speaksAfter`), and the tool's
+    /// answer says so. With none, the goodbye is still to come, after it.
+    static func callBackGoodbyeSaid(before: String) -> Bool {
+        !before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// `call_back_when_done`'s answer. It used to say "the call ends once
+    /// your goodbye has been spoken" whether or not it had been, and the
+    /// mind took that as its cue to say it (again).
+    static func callBackSet(goodbyeSaid: Bool, agent: String) -> String {
+        let after = goodbyeSaid
+            ? "Your goodbye has been said, and the call ends once it has played. Your reply ends here: nothing you write after this is spoken, so write nothing more."
+            : "Say your goodbye now, in a few words that say you'll call; the call ends once it has been spoken."
+        return """
+            Done. Wortel rings the user when \(agent) in this session finishes its turn, asks a question, \
+            needs an approval or stops with an error. \(after) If the user talks over the goodbye, what they \
+            say decides: a goodbye of theirs ends the call with the call-back kept; anything else calls it \
+            off and the call stays open.
+            """
     }
 
     /// Whether an acting tool waits for the words before it to be heard:

@@ -1213,7 +1213,18 @@ talking. For Claude Code, the whole last message is read from its transcript
   is back. Before, a report woke it to say so, as the moon's sleep still
   does ("Call back" below).
   `call_back_when_done` hangs up once its goodbye has been spoken, and
-  Wortel rings when the session reports ("Call back"). Talked over, the
+  Wortel rings when the session reports ("Call back"). The goodbye is
+  said once (2026-12-15: both of the owner's call-backs that day said it,
+  called the tool, and said the same line again after its answer, which
+  read "the call ends once your goodbye has been spoken" as if one were
+  still owed; the recording's voice file has the line twice, back to
+  back). With words of the reply before the call
+  (`VoiceText.callBackGoodbyeSaid`), the answer says the goodbye has been
+  said and to write nothing more (`VoiceText.callBackSet`), nothing the
+  reply writes after it is spoken (`VoiceText.speaksAfter`), and the
+  voice's part ends there, as after `stay_quiet`, so the hang-up comes as
+  the goodbye ends, not when the mind's turn does. With none before it,
+  the answer asks for the goodbye now, and it is said. Talked over, the
   turn decides as it ends (the owner, 2026-12-13, after a call where
   "okay, bye" over the goodbye took the turn, called the call-back off,
   and the mind then hung up with nothing armed): a goodbye of the user's

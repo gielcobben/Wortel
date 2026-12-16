@@ -801,8 +801,8 @@ extension VoiceBrain {
                 Hang up now and call the user back later: Wortel rings them when the agent in this session \
                 finishes its turn, asks a question, needs an approval or stops with an error. Use it when the \
                 user asks to be called back, or wants to go away and hear when the work is done. Say a short \
-                goodbye that says you'll call, in the same reply; the call ends once it has been spoken. The \
-                microphone is off until they answer.
+                goodbye that says you'll call before you call it, and nothing after it: the call ends once the \
+                goodbye has been spoken. The microphone is off until they answer.
                 """,
             "input_schema": [
                 "type": "object",

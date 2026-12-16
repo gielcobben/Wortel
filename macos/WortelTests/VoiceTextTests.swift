@@ -967,6 +967,32 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.toolKind("stay_quiet"), .acting)
     }
 
+    /// A call-back's goodbye said before `call_back_when_done`: nothing
+    /// after the call is said, and its answer says the goodbye is done.
+    /// The owner's call of 2026-12-15 heard "I'll call once there's
+    /// something for you." twice, said again after the tool's answer.
+    func testACallBackGoodbyeIsSaidOnce() {
+        XCTAssertTrue(VoiceText.callBackGoodbyeSaid(before: "I'll call once there's something for you."))
+        XCTAssertFalse(VoiceText.callBackGoodbyeSaid(before: ""))
+        XCTAssertFalse(VoiceText.callBackGoodbyeSaid(before: " \n"))
+        // Held only once the goodbye came before the call.
+        XCTAssertTrue(VoiceText.speaksAfter(tools: ["ask_agent"]))
+        XCTAssertFalse(VoiceText.speaksAfter(tools: ["call_back_when_done"]))
+        XCTAssertFalse(VoiceText.speaksAfter(tools: ["stay_quiet"]))
+
+        let said = VoiceText.callBackSet(goodbyeSaid: true, agent: "Claude Code")
+        XCTAssertTrue(said.contains("Your goodbye has been said"))
+        XCTAssertTrue(said.contains("write nothing more"))
+        XCTAssertFalse(said.contains("Say your goodbye now"))
+        let owed = VoiceText.callBackSet(goodbyeSaid: false, agent: "Claude Code")
+        XCTAssertTrue(owed.contains("Say your goodbye now"))
+        XCTAssertFalse(owed.contains("write nothing more"))
+        for text in [said, owed] {
+            XCTAssertTrue(text.contains("Claude Code in this session"))
+            XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)
+        }
+    }
+
     /// An update that comes while the voice speaks: it breaks in at a
     /// sentence's end only with more than two seconds left, and the note
     /// says it wasn't the user, what was heard and what wasn't, without a

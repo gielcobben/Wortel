@@ -3,6 +3,41 @@
     <channel>
         <title>Wortel</title>
         <item>
+            <title>2026.51.1 beta 7</title>
+            <pubDate>Wed, 16 Dec 2026 08:45:24 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2026.51.1b7</sparkle:version>
+            <sparkle:shortVersionString>2026.51.1 beta 7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    margin: 0; padding: 12px 14px;
+    color: #16171b; background: transparent;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0 0 10px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  strong { font-weight: 600; }
+  code {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  a { color: #0070f5; }
+</style>
+<h1>Terminals stay dark after an update, and a call no longer hears itself</h1>
+<p class="date">Wortel 2026.51.1 beta 7 &middot; 2026-12-16</p>
+<p><strong>Terminals stay dark after an update.</strong> After installing an update, the first voice call could turn every terminal light while the sidebar stayed dark, and Claude Code followed it. Settings ▸ Appearance ▸ Dark changed nothing until you quit Wortel, and the same fault could also make Wortel quit unexpectedly. Preparing the call’s voice models moved some memory the terminals still read from. The terminals now keep their own copy, so nothing outside them can take their colours.</p>
+<p><strong>A call no longer hears itself.</strong> At the start of a call, the first reply could stop after a few words, and those words came back as yours, like “You’re right. I said the”. A call needs a moment to learn the sound of its own voice through your speakers. When it stops for a sound that turns out to be its own echo, it now drops it and carries on. Talking over it still stops it, as before.</p>
+<p><strong>Fixes.</strong> Asking to be called back no longer gets the goodbye said twice, and the call hangs up as soon as it’s said. A call’s card no longer shows a line that is only <code>&#x3C;br></code>, and the voice doesn’t try to say one.</p>]]></description>
+            <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b7.zip" length="67913361" type="application/octet-stream" sparkle:edSignature="wfolnDaQ/dfsGfifoE224XRqoFT0preEaMhiUundayBiXpvHhhAQ5MaAMxu1MH9KSLuN7BSpgkX4pCfZ7ImDAw=="/>
+        </item>
+        <item>
             <title>2026.51.1 beta 6</title>
             <pubDate>Tue, 15 Dec 2026 23:16:07 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -73,41 +108,6 @@
 <p><strong>A call with Pi works when your pi is a wrapper.</strong> Some setups make <code>pi</code> a small program that sets up your provider, for example by fetching a token with another tool, and then runs Pi. When Pi was running in the session you called, the call took that Pi’s settings, which the wrapper had already changed, and the wrapper then couldn’t find the tool it needed. The call said “The agent behind the call stopped.” It now starts Pi with your shell’s settings, exactly as typing <code>pi</code> in a new terminal does.</p>
 <p><strong>What changes for you.</strong> A key you exported by hand in one terminal only, and not in a file your shell reads when it starts, is no longer seen by a call that thinks with Pi. Put it in your <code>.zshrc</code> and the call sees it, as a new terminal does. Calls that think with Claude Code, Codex, OpenCode or Gemini CLI are as before.</p>]]></description>
             <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b5.zip" length="67791063" type="application/octet-stream" sparkle:edSignature="v6S4Gj5MJXGl5jCE48p8uHa2HJRpoHlKIPjrk2aQrYyVSVayOYD36Ir+UYlCXsvuZbNqQKaFLqM07rEWKvx9DQ=="/>
-        </item>
-        <item>
-            <title>2026.51.1 beta 4</title>
-            <pubDate>Tue, 15 Dec 2026 08:40:05 -0500</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>2026.51.1b4</sparkle:version>
-            <sparkle:shortVersionString>2026.51.1 beta 4</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    margin: 0; padding: 12px 14px;
-    color: #16171b; background: transparent;
-  }
-  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
-  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
-  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
-  p { margin: 0 0 10px; }
-  ul { margin: 0 0 10px; padding-left: 18px; }
-  li { margin-bottom: 5px; }
-  strong { font-weight: 600; }
-  code {
-    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
-    padding: 1px 4px; border-radius: 4px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  a { color: #0070f5; }
-</style>
-<h1>One more agent for your call, and sessions come back as they were</h1>
-<p class="date">Wortel 2026.51.1 beta 4 &middot; 2026-12-15</p>
-<p><strong>Gemini joins the call.</strong> Gemini CLI is a fifth choice under Settings ▸ Voice ▸ Agent, offered once you have signed in to it or set its API key, with its models under Model. It starts on Gemini’s own default model, like every other agent. During a call it can use only the call’s own tools, and none of your Gemini settings, extensions, MCP servers or GEMINI.md are loaded. Its usage statistics are turned off for the call.</p>
-<p><strong>Pi starts the way your terminal does.</strong> A call now runs the same <code>pi</code> your terminal runs, so a Pi you start through your own script or toolchain works in a call too. A Pi package that asked a question at startup made the call wait for ever. Its question is now declined at once and the call goes on. Pi 1.9 is now enough for a call, where it used to need 1.10.</p>
-<p><strong>Gemini sessions come back as they were.</strong> When Wortel had to start Gemini CLI again, every Gemini session in a folder came back with that folder’s newest conversation. Each one now comes back with its own. An unnamed Gemini session also no longer takes “Ready” or “Working” as its name.</p>]]></description>
-            <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b4.zip" length="67789523" type="application/octet-stream" sparkle:edSignature="ulLg/gcTVkBOy8gseHqgVSm04cWQzWhmu2ns7n2y0yf67TLve8DQJeBg9G9rXSKFLRyGYkHwIPMLqSR6C+7zCg=="/>
         </item>
         <item>
             <title>2026.50.1</title>

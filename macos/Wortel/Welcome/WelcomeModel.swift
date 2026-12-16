@@ -391,12 +391,17 @@ final class WelcomeModel {
     /// page stays, with the bar, and Continue goes on at once.
     func downloadVoice() {
         guard #available(macOS 26.0, *) else { return }
+        UserDefaults.standard.set(true, forKey: VoiceSetupLook.offeredKey)
         VoiceSetup.shared.start()
     }
 
-    /// Not Now on the voice page: nothing fetched. The call card offers it
-    /// at the first call, and Settings ▸ Speech Models has it.
-    func declineVoice() { next() }
+    /// Not Now on the voice page: nothing fetched. The page was the offer,
+    /// so the call card doesn't make it again (`VoiceSetupLook.offeredKey`);
+    /// the Setup popover's Voice row and Settings ▸ Speech Models have it.
+    func declineVoice() {
+        UserDefaults.standard.set(true, forKey: VoiceSetupLook.offeredKey)
+        next()
+    }
 
     // ---- 3: the folder ---------------------------------------------------------
 

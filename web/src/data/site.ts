@@ -811,7 +811,7 @@ export const VOICE_PAGE: FeaturePage = {
     {
       id: 'models',
       title: 'The models in between',
-      tone: 'Three on your Mac, and Claude',
+      tone: 'Three on your Mac, and your agent’s',
       body: 'A call is four models handing a turn along. One writes down your words as you say them, one hears from the sound of your voice whether you have finished, your agent’s model answers, starting while you pause, and a voice speaks the answer a sentence at a time. Hearing and speaking each come in a better model to download.',
       facts: [
         ['Private where it can be', 'Hearing, turn taking and the voice run on your Mac. Your agent’s model gets your words as text, through your own Claude Code, Pi, Codex, OpenCode or Gemini CLI.'],

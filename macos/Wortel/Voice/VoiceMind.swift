@@ -699,11 +699,14 @@ final class OpenCodeMind: VoiceMind {
         }
         inOrder { [weak self] in
             guard let self else { return }
+            let before = parser.executions
             do {
                 _ = try await call("POST", "/api/session/\(id)/prompt", ["text": text])
             } catch {
                 // Never taken, so no execution will end it: end it here.
-                guard !ending else { return }
+                // An answer that failed or timed out after OpenCode took
+                // the message has an execution, which ends the turn itself.
+                guard !ending, !parser.running, parser.executions == before else { return }
                 onEvent?(.turnDone(error: "OpenCode didn\u{2019}t take the message. Say it again.", cache: nil))
                 if let next = queue.finished() { prompt(next) }
             }
@@ -1575,10 +1578,20 @@ enum VoiceMinds {
     /// `command` as the login shell runs it (`command -v`), when a call may
     /// take it. The shell is asked once, for every engine's command, and
     /// again when what it said has gone (fnm's folders are a shell's own,
-    /// and are cleaned up).
+    /// and are cleaned up). A shell that gave no whole answer (too slow, cut
+    /// off before its end marker) is not remembered: it is asked again, at
+    /// most every 30 seconds, so one slow start doesn't hide a command for
+    /// the rest of the app's run.
     static func shellCommand(_ command: String, excluding excluded: [String]) async -> URL? {
-        if shellPaths == nil || shellPaths?[command].map({ !FileManager.default.isExecutableFile(atPath: $0) }) == true {
-            shellPaths = await askShell()
+        let stale = shellPaths == nil || shellPaths?[command].map({ !FileManager.default.isExecutableFile(atPath: $0) }) == true
+        if stale, shellFailedAt.map({ Date().timeIntervalSince($0) > 30 }) ?? true {
+            if let answer = await askShell() {
+                shellPaths = answer
+                shellFailedAt = nil
+            } else {
+                shellFailedAt = Date()
+                VoiceAudio.log.notice("mind: the login shell gave no whole answer for the agents' commands")
+            }
         }
         guard let shell = shellPaths?[command], VoiceMindEngine.isTrusted(shell, excluding: excluded) else { return nil }
         return URL(fileURLWithPath: shell)
@@ -1587,8 +1600,10 @@ enum VoiceMinds {
     /// What the login shell says each engine's command is, by name: only
     /// absolute paths (an alias or a function can't be started).
     private static var shellPaths: [String: String]?
+    private static var shellFailedAt: Date?
 
-    private static func askShell() async -> [String: String] {
+    /// Nil when the shell gave no whole answer, to be asked again.
+    private static func askShell() async -> [String: String]? {
         let shell = ShellSpawn.loginShell()
         let names = VoiceMindEngine.order.map(\.command).joined(separator: " ")
         let script: String
@@ -1600,18 +1615,19 @@ enum VoiceMinds {
         case .other:
             return [:]
         }
-        guard let output = await LoginShell.ask([shell, "-l", "-i", "-c", script]) else { return [:] }
+        guard let output = await LoginShell.ask([shell, "-l", "-i", "-c", script]) else { return nil }
         var found: [String: String] = [:]
         var inside = false
+        var whole = false
         for line in output.split(whereSeparator: \.isNewline).map(String.init) {
             if line == "wortel-minds-begin" { inside = true; continue }
-            if line == "wortel-minds-end" { break }
+            if line == "wortel-minds-end" { whole = inside; break }
             guard inside, let equals = line.firstIndex(of: "=") else { continue }
             let value = String(line[line.index(after: equals)...])
             guard value.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: value) else { continue }
             found[String(line[..<equals])] = value
         }
-        return found
+        return whole ? found : nil
     }
 
     /// The environment an engine the user runs in a terminal has there:

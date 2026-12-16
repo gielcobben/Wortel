@@ -102,6 +102,13 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertTrue(VoiceMindEngine.keptMindFits(engine: .claude, model: "opus", chosen: .claude, chosenModel: "opus"))
         // A mind that never said its engine: only with none chosen.
         XCTAssertFalse(VoiceMindEngine.keptMindFits(engine: nil, model: nil, chosen: .pi, chosenModel: nil))
+        // Same as the session: the session's agent now, not the one it ran before.
+        XCTAssertFalse(VoiceMindEngine.keptMindFits(engine: .claude, model: nil, chosen: nil, chosenModel: nil,
+                                                    sessionAgent: .codex))
+        XCTAssertTrue(VoiceMindEngine.keptMindFits(engine: .codex, model: nil, chosen: nil, chosenModel: nil,
+                                                   sessionAgent: .codex))
+        XCTAssertTrue(VoiceMindEngine.keptMindFits(engine: .pi, model: nil, chosen: .pi, chosenModel: nil,
+                                                   sessionAgent: .claude))
     }
 
     /// Nothing can run: the session's agent's problem, else the first that
@@ -1024,6 +1031,9 @@ final class VoiceMindEngineTests: XCTestCase {
         XCTAssertEqual(routing["model"] as? String, "anthropic/claude-sonnet-5-5")
         XCTAssertNotNil(VoiceMindLaunch.jsonc(Data(#"{"a": "// not a comment", "b": [1, 2,],}"#.utf8)))
         XCTAssertEqual(VoiceMindLaunch.jsonc(Data(#"{"a": "// not a comment"}"#.utf8))?["a"] as? String, "// not a comment")
+        // A trailing comma with a comment between it and the brace.
+        let commented = Data("{\n  \"model\": \"work/gpt\",\n  // \"small_model\": \"x\",\n  /* gone */\n}".utf8)
+        XCTAssertEqual(VoiceMindLaunch.jsonc(commented)?["model"] as? String, "work/gpt")
     }
 
     /// `opencode auth list --format json`, signed in and not (2.4.3).

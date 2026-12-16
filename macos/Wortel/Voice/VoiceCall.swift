@@ -838,7 +838,7 @@ final class VoiceCall {
     private static func takeMind(for session: Session) -> Kept? {
         guard let kept = kept.removeValue(forKey: session.id) else { return nil }
         kept.timer.invalidate()
-        guard kept.brain.isAlive, fits(kept) else {
+        guard kept.brain.isAlive, fits(kept, session: session) else {
             kept.brain.end()
             return nil
         }
@@ -846,17 +846,19 @@ final class VoiceCall {
     }
 
     /// Whether a kept mind is what a fresh start would allow: the agent
-    /// and model chosen in Settings (`VoiceMindEngine.keptMindFits`).
-    private static func fits(_ kept: Kept) -> Bool {
+    /// and model chosen in Settings, or with none chosen the session's
+    /// agent now (`VoiceMindEngine.keptMindFits`).
+    private static func fits(_ kept: Kept, session: Session) -> Bool {
         VoiceMindEngine.keptMindFits(engine: kept.brain.engine, model: kept.brain.model,
-                                     chosen: VoiceSettings.mindAgent, chosenModel: VoiceSettings.mindModel)
+                                     chosen: VoiceSettings.mindAgent, chosenModel: VoiceSettings.mindModel,
+                                     sessionAgent: session.runningAgent.flatMap(VoiceMindEngine.init(rawValue:)))
     }
 
     /// The session's kept mind, ended unless it fits Settings, so the call
     /// starts afresh: `VoiceMinds.choose` runs, and a chosen agent that
     /// can't run refuses the call rather than a kept other one answering.
     private static func dropKeptUnlessItFits(_ session: Session) {
-        guard let kept = kept[session.id], !fits(kept) else { return }
+        guard let kept = kept[session.id], !fits(kept, session: session) else { return }
         Self.kept[session.id] = nil
         kept.timer.invalidate()
         kept.brain.end()

@@ -133,10 +133,13 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
     /// Otherwise it is ended and the call starts afresh, so a chosen agent
     /// that can't run refuses the call (`pick`). Until the review of
     /// 2026-12-15 a kept Claude Code carried on for half an hour after Pi
-    /// was picked.
+    /// was picked. With none chosen, a fresh start thinks with the
+    /// session's agent (`sessionAgent`, when it is one of these), so a
+    /// mind kept from another agent the session ran before is ended too.
     static func keptMindFits(engine: VoiceMindEngine?, model: String?, chosen: VoiceMindEngine?,
-                             chosenModel: String?) -> Bool {
+                             chosenModel: String?, sessionAgent: VoiceMindEngine? = nil) -> Bool {
         if let chosen, engine != chosen { return false }
+        if chosen == nil, let sessionAgent, engine != sessionAgent { return false }
         return model == chosenModel
     }
 
@@ -240,9 +243,6 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         return true
     }
 
-    /// The repository `folder` is in: the nearest folder up from it with a
-    /// `.git`, never the home folder or `/` (a home kept in git would put
-    /// every install folder in it). Nil when there is none.
     /// Whether `folder` is `home` or a folder above it ("/", "/Users").
     static func holdsHome(_ folder: String, home: String) -> Bool {
         let folder = URL(fileURLWithPath: folder).standardizedFileURL.path
@@ -250,6 +250,9 @@ enum VoiceMindEngine: String, CaseIterable, Sendable {
         return home == folder || home.hasPrefix(folder == "/" ? "/" : folder + "/")
     }
 
+    /// The repository `folder` is in: the nearest folder up from it with a
+    /// `.git`, never the home folder or `/` (a home kept in git would put
+    /// every install folder in it). Nil when there is none.
     static func repositoryRoot(of folder: String, home: String) -> String? {
         var url = URL(fileURLWithPath: folder).standardizedFileURL
         let home = URL(fileURLWithPath: home).standardizedFileURL.path
@@ -1025,7 +1028,16 @@ enum VoiceMindLaunch {
     /// writes its `opencode.jsonc`: an object, or nil.
     static func jsonc(_ data: Data) -> [String: Any]? {
         if let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
-        let text = Array(String(decoding: data, as: UTF8.self).unicodeScalars)
+        // Comments go first, then trailing commas: a comma followed by a
+        // comment and then `}` is still a trailing comma.
+        let bare = jsoncPass(Array(String(decoding: data, as: UTF8.self).unicodeScalars), dropComments: true)
+        let text = jsoncPass(Array(bare), dropComments: false)
+        return try? JSONSerialization.jsonObject(with: Data(String(text).utf8)) as? [String: Any]
+    }
+
+    /// One pass over JSONC outside strings: drops `//` and `/* */`
+    /// comments, or else a comma with only space before the next `}` or `]`.
+    private static func jsoncPass(_ text: [Unicode.Scalar], dropComments: Bool) -> String.UnicodeScalarView {
         var out = String.UnicodeScalarView()
         var index = 0
         var inString = false
@@ -1041,14 +1053,13 @@ enum VoiceMindLaunch {
                 inString = true
                 out.append(scalar)
                 index += 1
-            } else if scalar == "/", next == "/" {
+            } else if dropComments, scalar == "/", next == "/" {
                 while index < text.count, text[index] != "\n" { index += 1 }
-            } else if scalar == "/", next == "*" {
+            } else if dropComments, scalar == "/", next == "*" {
                 index += 2
                 while index + 1 < text.count, !(text[index] == "*" && text[index + 1] == "/") { index += 1 }
                 index += 2
-            } else if scalar == "," {
-                // A comma with only space before the next `}` or `]` goes.
+            } else if !dropComments, scalar == "," {
                 var ahead = index + 1
                 while ahead < text.count, CharacterSet.whitespacesAndNewlines.contains(text[ahead]) { ahead += 1 }
                 if ahead < text.count, text[ahead] == "}" || text[ahead] == "]" { index += 1; continue }
@@ -1059,7 +1070,7 @@ enum VoiceMindLaunch {
                 index += 1
             }
         }
-        return try? JSONSerialization.jsonObject(with: Data(String(out).utf8)) as? [String: Any]
+        return out
     }
 
     static let openCodeSignedOutMessage = "OpenCode isn\u{2019}t signed in."

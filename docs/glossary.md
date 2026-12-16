@@ -17,7 +17,7 @@ not a folder on disk, which is why the menu says "Ungroup Sessions".
 **Main area.** Everything in the window beside the sidebar
 (`MainAreaController`). It is a tree of columns and rows, and each part of it
 is a split. The word has an older, narrower meaning that is still about: the
-middle place only, which is now the main row. The released app and older docs
+middle place only, which is now the main row. Releases up to 2026.48.1 and older docs
 use it that way. Where it matters which, say "main row".
 
 **Split.** A part of the main area with a row of tabs and the page under it.
@@ -27,8 +27,8 @@ Every other split is there only while it has tabs. You make one with ⌘D or
 ⇧⌘D, or by letting go of a tab on a split's edge. Wortel opens two for you,
 the side column and the bottom strip. In code a split you made is
 `TabRegion.pane(id)` and the tree is `SplitLayout`: that "pane" means a split,
-not the pane defined below. Splits date from 2026-11-26. They are on
-`main` and not in a release yet.
+not the pane defined below. Splits date from 2026-11-26. They came out in
+2026.50.1, after betas from 2026.48.2.
 
 **Start folder.** Where a session at Home starts: the Mac's home folder, or
 the folder chosen in Settings. It stands in for home (New, ⌥⌘N, a new
@@ -42,13 +42,13 @@ it was made with is still starting. What is typed under it is held.
 at the outer edge of the main area, on the right, at the width you last chose
 (⌥⌘B opens them there and closes them again). That is all the word means
 now. It is a split like any other: it is there while it holds a tab, and it
-cannot be hidden. No menu or tooltip uses the word since 2026-11-26. In the
-released app it is a fixed place that ⌥⌘B hides and shows. The code also says
+cannot be hidden. No menu or tooltip uses the word since 2026-11-26. Up to
+2026.48.1 it was a fixed place that ⌥⌘B hid and showed. The code also says
 **side split**, and older docs and some code **inspector**.
 
 **Bottom strip.** Where ⌘J's terminal opens: a split under the main row, at
 the height you last chose. Also only a default place now, and a split like any
-other. In the released app ⌘J hides and shows it.
+other. Up to 2026.48.1 ⌘J hid and showed it.
 
 **Tab.** One thing in a split's row: a terminal, a pane, a file, a browser,
 or an **empty tab**, which is none of those yet. A row's "+" opens an empty

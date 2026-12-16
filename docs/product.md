@@ -117,7 +117,7 @@ enforced.
   before the window is useful. Nothing is hidden with its tabs kept either:
   a split is on screen while it holds a tab, and to have the window for one
   of them you zoom it (⇧⌘↩). That reversed "No splits" and "three fixed
-  places". It is on `main` and not in a release yet (`decisions.md`,
+  places". It came out in 2026.50.1, after betas from 2026.48.2 (`decisions.md`,
   2026-11-26). A split holds tabs, never another session. There are no
   named layouts to save and load. The terminal engine's own tab and split
   actions still return "unhandled": the splits are Wortel's.

@@ -214,8 +214,8 @@ terminal took all of the change.
 There is no menu command to move Changes to the other side any more (it was
 ⇧⌥⌘B). Drag its tab to the left edge of your terminal's split instead.
 
-Splits were added on 2026-11-26. They are on `main` and not in a release
-yet.
+Splits were added on 2026-11-26. They came out in 2026.50.1, after betas
+from 2026.48.2.
 
 ## Panes
 
@@ -434,8 +434,8 @@ PDF or its source, every preview at once, as in a preview window (until
 
 A file opens beside your terminal's tab, and a browser in the split beside
 your work, where Changes, History and Files open. Every time: Wortel no
-longer remembers where you last moved one (it did until 2026-11-26, and the
-released app still does). To have one somewhere else, open it there with
+longer remembers where you last moved one (it did until 2026-11-26, and
+releases up to 2026.48.1 still do). To have one somewhere else, open it there with
 that split's "+" or with ⌥⌘T and its letter, or move it. ⌥-click opens it in
 the other place, this once: out of the main row if it's there or would go
 there, into the main row otherwise.

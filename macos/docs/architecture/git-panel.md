@@ -216,7 +216,7 @@ always does. So `GitPanelModel` holds no visibility state of its own. `isVisible
 mirrors the focused `Session.gitPanelVisible`, re-read on every `focus(session:)`;
 `SessionStore` persists it.
 
-Since 2026-11-26 (the splits: on `main`, not in a release yet) that flag
+Since 2026-11-26 (the splits: released in 2026.50.1) that flag
 says less than it did.
 The column is a split of the window's tree, and nothing is hidden with its
 tabs kept: the split is on screen while its row holds a tab

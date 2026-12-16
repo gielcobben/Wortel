@@ -80,7 +80,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   grid. The terminal engine's own tab and split actions still return
   "unhandled" (`9c864df`, `50ec9ca`). "No splits" held until 2026-11-26,
   when it was reversed (the first two entries of "Window, terminal and
-  keys"; on `main`, not in a release yet). "Three fixed places" held until
+  keys"; released in 2026.50.1). "Three fixed places" held until
   the same day: the side column and the strip are splits of one tree now,
   which open where they always did. The engine's "unhandled" stands.
 - **2026-08-08. "Deliberately no CLI" was reversed.** The `wortel` command
@@ -321,8 +321,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   everything beside the sidebar.** Built on the branch `flexible-panes` in
   one day, like the entry below, which it follows by a few hours. On `main`
   since it was read and merged ("Read before main", at the end of this
-  entry), and not in a release yet: the released app and the website still
-  have no splits.
+  entry), in betas from 2026.48.2, and released in 2026.50.1
+  (2026-12-07).
   The first version of splits divided the main area and left the side column
   and the strip as panes of their own beside it. The owner tried it and
   asked, the same day, for no difference between a split and the side
@@ -815,7 +815,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   "A tab's close button has one place", at the end.) **Owed at the
   release:** the site's
   list of shortcuts (`web/`) still has the old keys, as it describes the
-  released app. Verified (2026-11-26, throwaway copies): WortelTests, 1938
+  released app. (Done before 2026.50.1: the list in `web/src/data/site.ts`
+  has the new keys there, checked 2026-12-16.) Verified (2026-11-26,
+  throwaway copies): WortelTests, 1938
   tests, 0 failures, run before the two tab-row fixes, which are in a view
   the tests do not build. With the unbind taken out, `key:shift+cmd+f`
   reports the terminal taking it ahead of the menu; with it in, the menu
@@ -1153,8 +1155,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the title" and a fault. Not verified: with a real pointer.
 - **2026-11-26. "No splits" was reversed: the main area splits into columns
   and rows.** Built on the branch `flexible-panes` and on `main` since it
-  was merged. Not in a release yet: the released app and the site still have
-  no splits. This entry records the first version. The
+  was merged. In betas from 2026.48.2, and released in 2026.50.1
+  (2026-12-07). This entry records the first version. The
   same day the side column and the strip became splits too (the entry
   above), and where the two differ that one is the rule: the places are
   marked here. The owner asked for a window layout
@@ -1280,7 +1282,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   answers about Ghostty ("tabs, splits and a large configuration file"),
   about iTerm2 and the others ("no splits"), and "Does Wortel have tabs or
   split panes?". `web/src/pages/llms.txt.ts` has two lines of its own
-  ("replaces tabs and splits", "no split panes").
+  ("replaces tabs and splits", "no split panes"). (Done in `d7e83de6`,
+  before 2026.50.1, checked 2026-12-16.)
 - **2026-11-19. Several windows, each with its own sessions.** "One window"
   had been a principle of design, never something tried and taken out. A
   window owns its sessions (`Session.windowID`), its sidebar lists only
@@ -1291,7 +1294,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   model; it was not chosen, because an NSView has one parent and dragging
   between windows would have meant nothing. Every window is the same fixed
   frame of four places. See `macos/docs/architecture/window-and-sidebar.md`.
-  **Until 2026-11-26.** Since the splits (on `main`, not in a release yet)
+  **Until 2026-11-26.** Since the splits (released in 2026.50.1)
   every window is a sidebar and one tree of splits, which starts out as the
   same four places (the first entry of this section).
 - **2026-11-19. Drags between windows: spring-loading, and tabs that move.**
@@ -2163,8 +2166,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
 - **2026-07-14. The shell is AppKit split panes hosting SwiftUI.** It went
   AppKit, then SwiftUI `NavigationSplitView`, then back. A SwiftUI inspector is
   a fixed thickness and resizes the window instead of its siblings (`2cc5b81`).
-  **Until 2026-11-26** there were three such panes. Since the splits (on
-  `main`, not in a release yet) the split view holds two, the sidebar and
+  **Until 2026-11-26** there were three such panes. Since the splits (released in
+  2026.50.1) the split view holds two, the sidebar and
   everything else,
   and what is beside the sidebar is one flat view of splits (the first
   entry of this section). Still AppKit, still hosting SwiftUI.
@@ -2216,7 +2219,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   (`2dfae43`, `c20f403`). **Since 2026-11-20 a hidden one follows a window
   resize, once:** see "A terminal out of sight follows its window". **Until
   2026-11-26** the side column and the strip were panes that AppKit
-  animated. Since the splits (on `main`, not in a release yet) they are
+  animated. Since the splits (released in 2026.50.1) they are
   splits of one tree, and
   the tree slides them itself when ⌥⌘B or ⌘J opens one, with resizes held
   until it lands (the first entry of this section; putting one away is
@@ -2231,7 +2234,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the same clicks: unchanged when the column stays put; when it opens or
   closes, the first frame comes with the column (60 to 110 ms) instead of a
   wrong frame first. Opening or closing the column itself is that cost.
-  **Since 2026-11-26** (the splits, on `main`, not in a release yet) the
+  **Since 2026-11-26** (the splits, released in 2026.50.1) the
   column and the strip are leaves of one tree, and what the switch lays out first is that
   tree's frames (`MainAreaController.applyNow`). The rule is the same. The
   timings above are from before and were not taken again.
@@ -2530,8 +2533,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   or scale passes on the followed size, not the old one. **Not covered:** a terminal made at launch and not
   shown since is not in the window and does not follow; it is told its own
   last size when it is made. **Until 2026-11-26:** "the panes beside it
-  keep their width" is no longer so since the splits (on `main`, not in a
-  release yet), where sizes are shares (the first entry of this section). Adding the window's
+  keep their width" is no longer so since the splits (released in
+  2026.50.1), where sizes are shares (the first entry of this section). Adding the window's
   whole change told a terminal beside a side column a width it would not be
   shown at, so the follow now asks for the size the session's main row has
   in its own splits, in the window as it is (`SurfaceView.sizeWhenShown`),
@@ -2601,7 +2604,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the column's content (23 ms), but the frame no longer matched the split
   view's own layout: the main pane was seen running under the column until
   the window was resized. Done properly it has to go through the split view.
-  **Until 2026-11-26:** since the splits (on `main`, not in a release yet)
+  **Until 2026-11-26:** since the splits (released in 2026.50.1)
   the column is no pane of that split view. It is a leaf of the tree and gets its width
   there, the first time it is laid out (`MainAreaController.sizeNewLeaves`).
 - **2026-10-07. ⇧⌘[ and ⇧⌘] are tabs**, the system's convention. Sessions are
@@ -2943,7 +2946,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the end. Now `SidebarControls` sits over the titlebar, the toggle never
   moves, the arrows ride the sidebar's edge and stop beside the toggle, and
   the rows to the right are pushed along by the same number every frame.
-  **Since 2026-11-26** (the splits, on `main`, not in a release yet) the
+  **Since 2026-11-26** (the splits, released in 2026.50.1) the
   same overlay is `WindowControls` and has a trailing end as well: what
   the session is running, and its "…" (the first entry of "Window,
   terminal and keys").
@@ -3957,7 +3960,7 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   window docking) teaches where files go, and ⌥ means "the other place"
   rather than "the main area". The habit stays per session.
   Browsers still start in the column, beside what they show.
-  **Until 2026-11-26.** Since the splits (on `main`, not in a release yet)
+  **Until 2026-11-26.** Since the splits (released in 2026.50.1)
   nothing teaches where files or browsers go any more. A file opens beside the
   terminal's tab and a browser in the split beside, every time (the first
   entry of "Window, terminal and keys", at its end). ⌥ still means the

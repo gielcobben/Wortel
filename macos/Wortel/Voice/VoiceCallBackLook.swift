@@ -15,18 +15,20 @@ enum VoiceCallBackLook {
         missed ? .missed : callBacks > 0 ? .callBack : .plain
     }
 
-    /// The tooltip, latest armed first in `sessions`: the one a click
-    /// calls, named, and how many more wait.
+    /// The tooltip, latest armed first in `sessions`: that one named, and
+    /// how many more wait. A click calls the session in front, whichever
+    /// is waiting (2026-12-16).
     static func tooltip(sessions: [String]) -> String {
         guard let latest = sessions.first else { return "" }
         let others = sessions.count - 1
         if others == 0 {
-            return "Calls you back about \u{201C}\(latest)\u{201D} when it's done. Click to call now"
+            return "Calls you back about \u{201C}\(latest)\u{201D} when it's done. \(click)"
         }
         let more = others == 1 ? "1 more session" : "\(others) more sessions"
-        return "Calls you back about \u{201C}\(latest)\u{201D} and \(more) when they're done. "
-            + "Click to call \u{201C}\(latest)\u{201D} now"
+        return "Calls you back about \u{201C}\(latest)\u{201D} and \(more) when they're done. \(click)"
     }
+
+    private static let click = "Click to call the session you're in"
 
     /// When the next call-back waiting runs out (`lasts` after it was
     /// armed), for the phone to lose its dot then: the first end still to

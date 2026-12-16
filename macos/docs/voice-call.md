@@ -5923,10 +5923,16 @@ asked for out loud, through the `sleep` tool, is a mute since then, so
   carries a steady blue dot (`VoiceCallBackLook`, `VoiceCallButton`); a
   call on, ringing or a missed call (red) win over it. Its tooltip names
   the latest armed: "Calls you back about “docs” when it's done. Click to
-  call now", with two or more "and 1 more session when they're done. Click
-  to call “docs” now". A click calls the latest armed session now; its
-  call-back stays armed until that call tells the news, as for any call
-  with it (`callback: called now from the titlebar`). Session ▸ Cancel
+  call the session you're in", with two or more "and 1 more session when
+  they're done". A click calls the session in front, as ⌃⌘T does,
+  whichever is waiting; with that session's own call-back waiting, it
+  stays armed until the call tells the news, as for any call with it
+  (`callback: called now from the titlebar`), and another session's stays
+  armed and comes into the call as a call waiting. With no session in
+  front, the latest armed is called. Until 2026-12-16 a click always
+  called the latest armed, so from another session it rang the session
+  that asked to call back, not the one in front (the owner's report, with
+  Pi on a work laptop; any agent did it). Session ▸ Cancel
   Call-Back About “…” cancels the call-back of the session in front, or
   the latest (`VoiceCallback.cancel`, `callback: cancelled, by Session,
   Cancel Call-Back`), and is greyed with none waiting or a call on (the call's

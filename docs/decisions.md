@@ -5869,6 +5869,9 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the latest armed is named and called, the rest counted. Session ▸
   Cancel Call-Back cancels the one of the session in front, or the
   latest. `macos/docs/voice-call.md`, "Hung up: Wortel rings".
+  2026-12-16: a click calls the session in front, as ⌃⌘T, not the
+  latest armed. From another session the click rang the session that
+  asked to call back, and the owner reported it as a bug.
 
 - **2026-12-14. Over a voice that gave way, only a final stops it.** Twice
   on the Mac's speakers a one-word guess stopped a reply for good and its

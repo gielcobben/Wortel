@@ -15,15 +15,15 @@ final class VoiceCallBackLookTests: XCTestCase {
         XCTAssertEqual(VoiceCallBackLook.idle(missed: false, callBacks: 0), .plain)
     }
 
-    /// One: named, and the click calls it. More: the latest named, as the
-    /// one a click calls, and the rest counted. No dashes.
-    func testTheTooltipNamesTheSessionAClickCalls() {
+    /// One: named. More: the latest named, the rest counted. A click calls
+    /// the session in front, whichever is waiting (2026-12-16). No dashes.
+    func testTheTooltipNamesTheLatestAndAClickCallsTheSessionInFront() {
         XCTAssertEqual(VoiceCallBackLook.tooltip(sessions: ["docs"]),
-                       "Calls you back about \u{201C}docs\u{201D} when it's done. Click to call now")
+                       "Calls you back about \u{201C}docs\u{201D} when it's done. Click to call the session you're in")
         XCTAssertEqual(VoiceCallBackLook.tooltip(sessions: ["docs", "web"]),
-                       "Calls you back about \u{201C}docs\u{201D} and 1 more session when they're done. Click to call \u{201C}docs\u{201D} now")
+                       "Calls you back about \u{201C}docs\u{201D} and 1 more session when they're done. Click to call the session you're in")
         XCTAssertEqual(VoiceCallBackLook.tooltip(sessions: ["docs", "web", "api"]),
-                       "Calls you back about \u{201C}docs\u{201D} and 2 more sessions when they're done. Click to call \u{201C}docs\u{201D} now")
+                       "Calls you back about \u{201C}docs\u{201D} and 2 more sessions when they're done. Click to call the session you're in")
         XCTAssertEqual(VoiceCallBackLook.tooltip(sessions: []), "")
         for text in [VoiceCallBackLook.tooltip(sessions: ["a", "b"]), VoiceCallBackLook.cancelTitle("a"), VoiceCallBackLook.cancelTitle(nil)] {
             XCTAssertFalse(text.contains("\u{2014}") || text.contains("\u{2013}"), text)

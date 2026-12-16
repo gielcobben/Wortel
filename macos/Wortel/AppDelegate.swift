@@ -3027,13 +3027,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         VoiceCallCard.buttonFrame = { [weak self] in self?.voiceCallButtonFrame() }
         if VoiceCallback.shared.returnMissed() { return }
-        // A call-back waiting (the blue dot): that session called now, the
-        // latest armed. Its call-back stays armed until the call tells
-        // the news, as for any call with it.
-        if let session = VoiceCallback.shared.waiting.first {
-            VoiceAudio.log.notice("callback: called now from the titlebar")
-            return startVoiceCall(with: session)
+        // A call-back waiting (the blue dot) changes nothing about whom a
+        // click calls: the session in front, as ⌃⌘T. Until 2026-12-16 it
+        // called the latest armed, so a click from another session rang
+        // the one asked to call back (the owner's bug report). The front
+        // session's own call-back stays armed until the call tells the
+        // news, as for any call with it; another's stays armed and comes
+        // into the call as a call waiting.
+        let waiting = VoiceCallback.shared.waiting
+        if let front = manager.selected {
+            if waiting.contains(where: { $0.id == front.id }) {
+                VoiceAudio.log.notice("callback: called now from the titlebar")
+            }
+            return toggleVoiceCall(sender)
         }
+        // No session in front: the latest armed, the only one to call.
+        if let session = waiting.first { return startVoiceCall(with: session) }
         toggleVoiceCall(sender)
     }
 

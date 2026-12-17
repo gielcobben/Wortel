@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 /// Whether a downloaded model is on this Mac, and getting it there: one
 /// for each of the call's models, Nemotron's, Parakeet's and Supertonic
@@ -35,6 +36,10 @@ final class VoiceModelDownload {
     /// network since it last got further.
     private var furthest: Double?
     private var waits = 0
+    /// Online waits since it last got further, and files that came down
+    /// wrong: what `VoiceSetupRules.givesUp` counts.
+    private var onlineWaits = 0
+    private var badFiles = 0
 
     private init(_ model: any VoiceDownloadedModel.Type) {
         self.model = model
@@ -55,6 +60,8 @@ final class VoiceModelDownload {
         state = .downloading(nil)
         furthest = nil
         waits = 0
+        onlineWaits = 0
+        badFiles = 0
         let model = self.model
         let name = model.logName
         VoiceAudio.log.notice("\(name, privacy: .public): download started")
@@ -62,17 +69,37 @@ final class VoiceModelDownload {
         task = Task { [weak self] in
             while true {
                 do {
+                    // FluidAudio reports every chunk that arrives, hundreds a
+                    // second on a fast line: only a step of 0.2 % goes to
+                    // main, where each one redraws every window's call
+                    // button and the rows (review of 284ffe5f).
+                    let published = Mutex<Double>(-1)
                     try await model.download { fraction in
+                        let step = published.withLock { last in
+                            guard fraction >= last + 0.002 || (fraction >= 1 && last < 1) else { return false }
+                            last = fraction
+                            return true
+                        }
+                        guard step else { return }
                         Task { @MainActor in
                             guard let self, case .downloading = self.state else { return }
-                            if fraction > (self.furthest ?? -1) + 0.0001 {
-                                self.furthest = fraction
-                                self.waits = 0
-                            }
-                            self.state = .downloading(self.furthest)
+                            guard fraction > (self.furthest ?? -1) + 0.0001 else { return }
+                            self.furthest = fraction
+                            self.waits = 0
+                            self.onlineWaits = 0
+                            self.state = .downloading(fraction)
                         }
                     }
                     self?.state = .preparing
+                    // The timed check waits out a call: run beside one's
+                    // recogniser, Smart Turn and voice, it could fail and mark
+                    // the model too slow for good (review of 284ffe5f).
+                    if VoiceCall.current != nil {
+                        VoiceAudio.log.notice("\(name, privacy: .public): downloaded, set up once the call has ended")
+                        while VoiceCall.current != nil, !Task.isCancelled {
+                            try await Task.sleep(for: .seconds(2))
+                        }
+                    }
                     VoiceAudio.log.notice("\(name, privacy: .public): downloaded in \(Int(Date().timeIntervalSince(began)), privacy: .public) s, preparing")
                     let preparing = Date()
                     let checked = try await model.prepare()
@@ -81,9 +108,16 @@ final class VoiceModelDownload {
                     break
                 } catch {
                     let reason = model.reason(error)
-                    let outcome: VoiceSetupRules.Outcome = Task.isCancelled ? .stopped
-                        : VoiceSetupRules.outcome(VoiceModels.signal(error, reason: reason))
+                    let signal = VoiceModels.signal(error, reason: reason)
+                    var outcome: VoiceSetupRules.Outcome = Task.isCancelled ? .stopped : VoiceSetupRules.outcome(signal)
                     guard let self else { return }
+                    if outcome == .waitForConnection {
+                        if signal == .badFile { self.badFiles += 1 }
+                        if VoiceConnection.shared.isOnline { self.onlineWaits += 1 }
+                        if VoiceSetupRules.givesUp(badFiles: self.badFiles, onlineWaits: self.onlineWaits) {
+                            outcome = .failed(.unreachable)
+                        }
+                    }
                     switch outcome {
                     case .stopped:
                         VoiceAudio.log.notice("\(name, privacy: .public): download cancelled")

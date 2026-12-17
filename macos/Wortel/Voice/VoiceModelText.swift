@@ -70,6 +70,9 @@ enum VoiceModelFailure: Equatable {
     case setUp
     /// Move to Trash, refused: the files are still there.
     case trashRefused
+    /// Online, and Hugging Face didn't send it, again and again, or sent
+    /// a file wrong twice (`VoiceSetupRules.givesUp`).
+    case unreachable
 
     var message: String {
         switch self {
@@ -78,6 +81,7 @@ enum VoiceModelFailure: Equatable {
         case .tooSlow: VoiceModelText.tooSlow
         case .setUp: VoiceModelText.setUp
         case .trashRefused: VoiceModelText.trashRefused
+        case .unreachable: VoiceModelText.unreachable
         }
     }
 }
@@ -161,6 +165,8 @@ enum VoiceModelText {
     static let waiting = "The download paused: no connection. It continues when you\u{2019}re back online."
     /// Not started, or stopped, for want of room (`VoiceSetupRules.neededFreeBytes`).
     static let noSpace = "There isn\u{2019}t enough free space. Free at least 5 GB, then try again."
+    /// Online, and the files wouldn't come down (`VoiceModelFailure.unreachable`).
+    static let unreachable = "It couldn\u{2019}t be downloaded: Hugging Face didn\u{2019}t send its files. Try again later."
     /// The pinned files are gone from Hugging Face.
     static let filesGone = "It can\u{2019}t be downloaded right now: its files aren\u{2019}t on Hugging Face any more."
     /// Down, and Core ML couldn't load it.

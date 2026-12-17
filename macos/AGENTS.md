@@ -186,7 +186,15 @@ Skills are in `../.agents/skills/` (Claude Code reads them through
   Wortel's and hands back a number; the downloads themselves are
   FluidAudio's, off main, their progress coming back to main as a
   fraction. The path monitor a waiting download reads (`VoiceConnection`)
-  runs on the main queue.
+  runs on the main queue, and the progress is coalesced under a lock on
+  FluidAudio's thread so only steps of 0.2 % reach main.
+  The thirteenth is a voice call's audio set-up (`VoiceAudio.buildOffMain`):
+  turning voice processing on, preparing and starting the engine take
+  0.8 s each, so they run on a queue of their own
+  (`sh.wortel.voice-audio-build`) while main waits for them. The engine is
+  the queue's until it is back (`buildingOffMain`): main leaves the player
+  alone meanwhile, and a device change or a let-go is held and replayed
+  once it is back. `VoiceTonePlayer`, the ring's own engine, stays on main.
 - **Nothing about the user's work leaves the machine.** Wortel reports anonymous
   feature usage (`Wortel/Telemetry/`, opt-out, `docs/telemetry.md`) and that is
   the whole of it. No case in `TelemetryEvent` takes a `String`, which is what

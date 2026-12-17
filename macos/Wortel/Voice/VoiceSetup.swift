@@ -89,6 +89,14 @@ final class VoiceSetup {
         enqueue(VoiceSetupRules.models)
     }
 
+    /// Cancel on either model: the voice is one download, so the one
+    /// queued behind doesn't start in its place (review of 284ffe5f).
+    /// What came down stays, for the next try.
+    func cancel() {
+        queue = []
+        for model in VoiceSetupRules.models { VoiceModelDownload.of(model).cancelDownload() }
+    }
+
     /// Try Again, after a failure: the same as `start`, the voice being
     /// one thing. Settings ▸ Speech Models' Try Again on either model.
     func retry() { start() }
@@ -125,6 +133,12 @@ final class VoiceSetup {
                 let download = VoiceModelDownload.of(self.queue.removeFirst())
                 download.download()
                 await download.finished()
+                // The disk filled: the next would write onto it too
+                // (review of 284ffe5f).
+                if download.state == .failed(.noSpace) {
+                    for model in self.queue { VoiceModelDownload.of(model).stop(.noSpace) }
+                    self.queue = []
+                }
             }
             ticker.cancel()
             self.secondsLeft = nil
@@ -174,7 +188,7 @@ final class VoiceConnection {
     static let shared = VoiceConnection()
 
     private var monitor: NWPathMonitor?
-    private var isOnline = true
+    private(set) var isOnline = true
 
     /// Waits before the next try (`VoiceSetupRules.retryDelay`): offline,
     /// until the Mac is back online, read each second; online, a while.

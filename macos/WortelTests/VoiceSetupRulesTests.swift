@@ -75,6 +75,17 @@ final class VoiceSetupRulesTests: XCTestCase {
         XCTAssertEqual(VoiceSetupRules.outcome(.missingFiles), .failed(.filesGone))
     }
 
+    /// A file that came down wrong is tried once more, then given up; online
+    /// waits that get no further give up after `onlineWaitsAllowed`, so a
+    /// download never turns for ever without a Try Again.
+    func testAWaitThatGetsNowhereGivesUp() {
+        XCTAssertEqual(VoiceSetupRules.outcome(.badFile), .waitForConnection)
+        XCTAssertFalse(VoiceSetupRules.givesUp(badFiles: 1, onlineWaits: 1))
+        XCTAssertTrue(VoiceSetupRules.givesUp(badFiles: 2, onlineWaits: 0))
+        XCTAssertFalse(VoiceSetupRules.givesUp(badFiles: 0, onlineWaits: VoiceSetupRules.onlineWaitsAllowed))
+        XCTAssertTrue(VoiceSetupRules.givesUp(badFiles: 0, onlineWaits: VoiceSetupRules.onlineWaitsAllowed + 1))
+    }
+
     func testTheRestFailWithTheirOwnReason() {
         XCTAssertEqual(VoiceSetupRules.outcome(.cancelled), .stopped)
         XCTAssertEqual(VoiceSetupRules.outcome(.outOfSpace), .failed(.noSpace))

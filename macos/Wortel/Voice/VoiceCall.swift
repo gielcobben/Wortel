@@ -4334,17 +4334,22 @@ extension VoiceCall {
     /// lasts and one of them is still to come; nothing when both are here.
     private func watchVoiceSetup() {
         let setup = VoiceSetup.shared
-        let heard = setup.nemotronReady || recogniserKind == .nemotron
-        let spoken = setup.supertonicReady || speaker?.chosenEngine != nil
+        // What the call uses, not what is ready: a model that became ready
+        // during the start's awaits (the agent, a permission, Apple's
+        // language download) is taken too (review of 284ffe5f). Taking one
+        // that isn't due is refused where it is taken.
+        let heard = recogniserKind == .nemotron
+        let spoken = speaker?.chosenEngine != nil
         guard !(heard && spoken) else { return }
         Task { [weak self] in
             var hearing = heard, speaking = spoken
             while !(hearing && speaking) {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, self.state != .ended else { return }
+                // Asked again each second while a load or a change of
+                // language is under way: only an answer settles it.
                 if !hearing, setup.nemotronReady {
-                    hearing = true
-                    await self.takeNemotronIfDue()
+                    hearing = await self.takeNemotronIfDue()
                 }
                 if !speaking, setup.supertonicReady {
                     speaking = true
@@ -4355,14 +4360,20 @@ extension VoiceCall {
     }
 
     /// Nemotron, ready mid-call: the call hears with it from the next quiet
-    /// moment when it is what a call starting now would hear with.
-    private func takeNemotronIfDue() async {
-        guard state != .ended, recogniserKind != .nemotron, modelLoading == nil, pendingLanguage == nil else { return }
+    /// moment when it is what a call starting now would hear with. True
+    /// once that is settled (taken, already in use, or not due); false
+    /// while a load or a change of language is under way, to ask again.
+    private func takeNemotronIfDue() async -> Bool {
+        guard state != .ended, recogniserKind != .nemotron else { return true }
+        guard modelLoading == nil, pendingLanguage == nil else { return false }
         let locale = Locale(identifier: language)
         let kind = await VoiceRecognition.choose(for: locale, preferred: VoiceSettings.recogniser, without: fellBehind)
-        guard kind == .nemotron, state != .ended, recogniserKind != .nemotron, modelLoading == nil else { return }
+        guard kind == .nemotron else { return true }
+        guard state != .ended, recogniserKind != .nemotron else { return true }
+        guard modelLoading == nil, pendingLanguage == nil else { return false }
         VoiceAudio.log.notice("call: nemotron downloaded mid-call, taking over between turns")
         takeDownloaded(kind, locale)
+        return true
     }
 
     /// Supertonic 3, ready mid-call: made and loaded now, and speaking from

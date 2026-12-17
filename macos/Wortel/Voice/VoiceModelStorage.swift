@@ -109,7 +109,10 @@ extension VoiceModel {
     }
 
     @MainActor func cancelDownload() {
-        VoiceModelDownload.of(self).cancelDownload()
+        guard #available(macOS 26.0, *), VoiceSetupRules.models.contains(self) else {
+            return VoiceModelDownload.of(self).cancelDownload()
+        }
+        VoiceSetup.shared.cancel()
     }
 
     /// Into the Trash, never deleted: chosen by the person, and kept there

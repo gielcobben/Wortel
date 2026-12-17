@@ -83,7 +83,7 @@ final class VoiceModelTextTests: XCTestCase {
 
     /// Every reason has its own line, none with a dash.
     func testEveryFailureSaysWhyInItsOwnWords() {
-        let all: [VoiceModelFailure] = [.noSpace, .filesGone, .tooSlow, .setUp, .trashRefused]
+        let all: [VoiceModelFailure] = [.noSpace, .filesGone, .tooSlow, .setUp, .trashRefused, .unreachable]
         XCTAssertEqual(Set(all.map(\.message)).count, all.count)
         for failure in all {
             XCTAssertFalse(failure.message.contains("\u{2014}"))

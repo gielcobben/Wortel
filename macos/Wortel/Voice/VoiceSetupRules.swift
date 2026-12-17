@@ -95,6 +95,10 @@ enum VoiceSetupRules {
         case http(Int)
         /// The pinned revision's listing or files aren't there.
         case missingFiles
+        /// A file came down wrong: not the size the listing gave, or a
+        /// web page instead (a proxy's). Tried once more, then given up
+        /// (`givesUp`): it may come down wrong every time.
+        case badFile
         /// The disk filled.
         case outOfSpace
         /// Down, and too slow on this Mac.
@@ -114,7 +118,7 @@ enum VoiceSetupRules {
     static func outcome(_ signal: Signal) -> Outcome {
         switch signal {
         case .cancelled: .stopped
-        case .offline, .network: .waitForConnection
+        case .offline, .network, .badFile: .waitForConnection
         case .http(let status):
             // A timeout, a rate limit or the server's own trouble passes;
             // any other refusal of a pinned file doesn't.
@@ -126,6 +130,20 @@ enum VoiceSetupRules {
         case .slow: .failed(.tooSlow)
         case .setUp: .failed(.setUp)
         }
+    }
+
+    /// Online waits in a row that got no further before a download gives
+    /// up, about ten minutes of them (`retryDelay`): Try Again then.
+    static let onlineWaitsAllowed = 6
+
+    /// Whether a download that waits for the network gives up instead
+    /// (`.failed(.unreachable)`), so it never turns for ever with no Try
+    /// Again (review of 284ffe5f): a file that came down wrong twice, or
+    /// `onlineWaitsAllowed` online waits that got no further. Waits
+    /// while offline don't count: the Mac coming back is what they wait
+    /// for.
+    static func givesUp(badFiles: Int, onlineWaits: Int) -> Bool {
+        badFiles >= 2 || onlineWaits > onlineWaitsAllowed
     }
 
     /// How long a waiting download waits before it tries again: offline,

@@ -76,7 +76,8 @@ enum VoiceModels {
             switch error {
             case .downloadFailed(_, let underlying): return signal(underlying, reason: "")
             case .invalidResponse, .modelNotFound, .modelMissing: return .missingFiles
-            case .rateLimited, .stalled, .invalidArtifact, .htmlErrorResponse: return .network
+            case .rateLimited, .stalled: return .network
+            case .invalidArtifact, .htmlErrorResponse: return .badFile
             case .networkDisabled: return .setUp
             }
         }

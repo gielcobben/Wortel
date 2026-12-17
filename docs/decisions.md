@@ -6249,3 +6249,8 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   the app 1.8 s at every start. From click or Answer to listening: 0.14
   to 0.72 s, from 1.9 to 6.5 s. `macos/docs/voice-call.md`, "A call's
   start, made fast".
+  The call-back's opening is sent to the mind while it rings and its
+  reply held until Answer, so the first words are ready when it connects
+  ("A call-back's first words, ready at Answer"). A call that is never
+  answered then ends its mind rather than keeping one that remembers a
+  reply nobody heard.

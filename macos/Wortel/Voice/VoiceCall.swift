@@ -606,6 +606,7 @@ final class VoiceCall {
             brain.engine.map { ("Thinking with \($0.name)", "Thinking with \($0.name), because \(why).") }
         }
         prepared = true
+        if let incoming { sendEarlyOpening(incoming) }
         // Ringing: the rest waits for Answer (`answer`).
         guard state != .ended, state != .ringing else { return }
         try await connect()
@@ -720,7 +721,9 @@ final class VoiceCall {
         // it goes before the line after the tone, which is then left out
         // (`sayLineAfterTone`), as the core does.
         if incoming == nil { deliverUpdates() }
-        if let incoming {
+        if let early = earlyOpening {
+            adoptEarlyOpening(early)
+        } else if let incoming {
             Task {
                 let text = await callbackOpening(incoming)
                 guard state != .ended else { return }
@@ -772,6 +775,13 @@ final class VoiceCall {
         // A turn under way ends with the call; a kept mind isn't told it
         // goes on.
         brain?.turnDropped()
+        // An opening answered before a call that never connected: the mind
+        // would remember telling the user, so it isn't kept.
+        if let early = earlyOpening, early.holds {
+            early.release().resume()
+            brain?.end()
+            brain = nil
+        }
         keepMind()
         speaker?.stop()
         speaker?.endCall()
@@ -916,6 +926,8 @@ final class VoiceCall {
         abandonSpeculation(.failed)
         logReply("ended")
         brain?.end()
+        // A tool of an opening answered early waits for nothing now.
+        earlyOpening?.release().resume()
         speaker?.stop()
         speaker?.endCall()
         settled()
@@ -1112,20 +1124,9 @@ final class VoiceCall {
             }
         }
 
-        brain.onText = { [weak self] text in
-            guard let self else { return }
-            self.shadow.feed(.mindText(reply: self.shadow.mindID), from: .mindText)
-            self.streamed(text)
-        }
-        brain.onToolStarting = { [weak self] in
-            guard let self else { return }
-            self.shadow.feed(.mindToolStarting(reply: self.shadow.mindID), from: .mindToolStarting)
-            if self.clock?.toolAt == nil { self.clock?.toolAt = Date() }
-            self.speakWhatIsHeld()
-            // A send whose call came first waits for this (`mayAct`).
-            self.settled()
-        }
-        brain.onReplyDone = { [weak self] in self?.replyDone() }
+        brain.onText = { [weak self] text in self?.mindText(text) }
+        brain.onToolStarting = { [weak self] in self?.mindToolStarting() }
+        brain.onReplyDone = { [weak self] in self?.mindDone() }
         // A speculation waits for the mind to be free (`speculate`): the
         // words may have looked whole while it wasn't.
         brain.onIdle = { [weak self] in self?.listener.considerWhole() }
@@ -1182,8 +1183,108 @@ final class VoiceCall {
             self.state = .listening
         }
         brain.onTool = { [weak self] name, input, turn in
-            await self?.tool(name, input, turn: turn) ?? "The call has ended."
+            // A call-back's opening answered before Answer: its tools wait
+            // for the call, after the words held before them.
+            if let early = self?.earlyOpening { await early.released() }
+            guard let self, self.state != .ended else { return "The call has ended." }
+            return await self.tool(name, input, turn: turn)
         }
+    }
+
+    private func mindText(_ text: String) {
+        if let early = earlyOpening, early.holds { return early.held.append(.text(text)) }
+        shadow.feed(.mindText(reply: self.shadow.mindID), from: .mindText)
+        streamed(text)
+    }
+
+    private func mindToolStarting() {
+        if let early = earlyOpening, early.holds { return early.held.append(.toolStarting) }
+        shadow.feed(.mindToolStarting(reply: self.shadow.mindID), from: .mindToolStarting)
+        if clock?.toolAt == nil { clock?.toolAt = Date() }
+        speakWhatIsHeld()
+        // A send whose call came first waits for this (`mayAct`).
+        settled()
+    }
+
+    private func mindDone() {
+        if let early = earlyOpening, early.holds { return early.held.append(.done) }
+        replyDone()
+    }
+
+    // MARK: A call-back's opening, before Answer
+
+    /// A call-back's opening sent to the mind before the call connects
+    /// (`sendEarlyOpening`): what the mind answers is held here, and handled
+    /// in order once it does (`adoptEarlyOpening`), as if it came then. The
+    /// mind takes 0.3 to 1.5 s to its first words (`text=` in the timing
+    /// lines of 2026-12-16), which a call-back otherwise spent after Answer.
+    private final class EarlyOpening {
+        enum Held { case text(String), toolStarting, done }
+        let text: String
+        let sentAt = Date()
+        var held: [Held] = []
+        /// Held until the call connects, or ends.
+        private(set) var holds = true
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        init(text: String) { self.text = text }
+
+        /// Returns once nothing is held any more.
+        func released() async {
+            guard holds else { return }
+            await withCheckedContinuation { waiting.append($0) }
+        }
+
+        /// Nothing held from now: what was, to be handled by the caller, in
+        /// order, before the tools waiting go on.
+        func release() -> (held: [Held], resume: () -> Void) {
+            holds = false
+            let events = held
+            held = []
+            let waiters = waiting
+            waiting = []
+            return (events, { waiters.forEach { $0.resume() } })
+        }
+    }
+
+    private var earlyOpening: EarlyOpening?
+
+    /// The opening of a call that calls back, sent as soon as the mind is
+    /// ready, while it rings (or, for a missed call returned or a waiting
+    /// one switched to, while its audio starts). Not once the call has
+    /// connected: then it is sent as it always was (`connect`).
+    private func sendEarlyOpening(_ incoming: VoiceIncoming) {
+        Task {
+            let text = await callbackOpening(incoming)
+            guard state != .ended, !connected, earlyOpening == nil, let brain, brain.isAlive else { return }
+            earlyOpening = EarlyOpening(text: text)
+            listener.mark("opening sent early")
+            brain.sessionUpdate(text, state: sessionState())
+        }
+    }
+
+    /// The call connected with its opening sent before (`sendEarlyOpening`):
+    /// told as `queueUpdate` and `deliverUpdates` tell an update, and what
+    /// the mind answered meanwhile handled now, in order.
+    private func adoptEarlyOpening(_ early: EarlyOpening) {
+        updateQueued(news: true)
+        if let session, brain?.isAlive == true { VoiceCallback.shared.told(session, queuedAt: Date()) }
+        record.append(.init(at: Date(), who: .wortel, text: early.text))
+        asked = .update(early.text)
+        beginReply("update", end: nil)
+        let (held, resume) = early.release()
+        let ahead = Int(Date().timeIntervalSince(early.sentAt) * 1000)
+        let done = held.contains { if case .done = $0 { true } else { false } }
+        VoiceAudio.log.notice("callback: the opening was sent \(ahead, privacy: .public) ms before the call connected, \(held.count, privacy: .public) pieces of its reply held, \(done ? "all" : "not all", privacy: .public) of it")
+        for event in held {
+            guard state != .ended else { break }
+            switch event {
+            case .text(let text): mindText(text)
+            case .toolStarting: mindToolStarting()
+            case .done: mindDone()
+            }
+        }
+        resume()
     }
 
     /// The card's line while a turn is held for the user to go on.
@@ -2404,8 +2505,7 @@ final class VoiceCall {
                              about: (kind: AttentionKind, body: String)? = nil) {
         pendingUpdates.add(text, news: news, answerEndedAt: answerEndedAt, at: Date())
         if news, let about { untoldNews = about }
-        listener.mark("update queued")
-        shadow.drive(.update(news: news), from: .update)
+        updateQueued(news: news)
         if state == .paused {
             listener.mark("update held")
             VoiceAudio.log.notice("pause: a session update is held (\(self.pendingUpdates.count, privacy: .public) held)")
@@ -2414,6 +2514,14 @@ final class VoiceCall {
             return
         }
         deliverUpdates()
+    }
+
+    /// An update queued, for the recording's events and the core: every
+    /// update's, and a call-back's opening answered early
+    /// (`adoptEarlyOpening`).
+    private func updateQueued(news: Bool) {
+        listener.mark("update queued")
+        shadow.drive(.update(news: news), from: .update)
     }
 
     /// Updates are told when nobody is talking: never over the user, never

@@ -3320,6 +3320,30 @@ go in 0 ms, and the microphone ran 0.65 s after Answer, at 24 kHz. The
 owner: fast, the voice sounds great on AirPods, no echo. Not measured:
 how echo cancellation does at 48 kHz on other headphones.
 
+### A call-back's first words, ready at Answer (2026-12-16)
+
+With the microphone listening 0.65 s after Answer, what was left of a
+call-back's wait was the mind: the opening was composed only once the
+call connected (`callbackOpening`, then `queueUpdate`), and the mind took
+0.3 to 1.5 s to its first words and 0.1 s more to the first sound (the
+`text=` and `made=` of that day's `timing: reply kind=update` lines).
+Now the opening is sent as soon as the call is prepared
+(`sendEarlyOpening`): while it rings, or, for a missed call returned or a
+waiting one switched to, while its audio starts. What the mind answers
+(its text, a tool starting, the reply's end) is held (`EarlyOpening`),
+and its tool calls wait; once the call connects the opening is told as
+any update is (the same marks, core event, record and call-back
+bookkeeping as `queueUpdate` and `deliverUpdates`), and what was held is
+handled in order, then the tools go on (`adoptEarlyOpening`). Its line:
+`callback: the opening was sent N ms before the call connected, K pieces
+of its reply held, all|not all of it`. An opening that arrives after the
+call connected is not sent: the call sends its own, as before.
+
+A call that rang and was never answered (declined, missed, failed)
+doesn't keep its mind for the next call (`keepMind`): it would remember
+telling the user what nobody heard. Its held tools are told the call has
+ended. Built and not yet tried in a call when this was written.
+
 ## Any agent in the session, not only Claude Code (2026-12-12)
 
 A call starts with any session, and what it sends goes to whatever agent

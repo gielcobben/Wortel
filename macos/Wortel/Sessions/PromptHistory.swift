@@ -30,12 +30,20 @@ import Foundation
 /// - **OpenCode** (V2, 2026-12-02): no file of its own to read; its database
 ///   holds each prompt with its time and its conversation's folder
 ///   (`OpenCodeStore.prompts`).
+/// - **Grok** (1.0.112, 2026-12-17): one `prompt_history.jsonl` per folder,
+///   in `$GROK_HOME/sessions/<folder, percent-encoded>/` (`~/.grok`):
+///   `prompt`, `timestamp` (ISO 8601), `session_id`, and `is_bash` for a
+///   line run as a shell command, which is no prompt.
+/// - **Antigravity CLI** (1.5.32, 2026-12-17):
+///   `~/.gemini/antigravity-cli/history.jsonl`: `display`, `timestamp`
+///   (milliseconds), `workspace` (the folder). Each prompt is written
+///   twice, the second time with its `conversationId`; `merged` keeps one.
 ///
 /// Anything else on a line (a field renamed, a record of a kind not listed) is
 /// skipped, never guessed at.
 enum PromptHistory {
     enum Agent: String, CaseIterable, Sendable {
-        case claude, codex, pi, opencode
+        case claude, codex, pi, opencode, grok, agy
 
         var title: String {
             switch self {
@@ -43,6 +51,8 @@ enum PromptHistory {
             case .codex: return "Codex"
             case .pi: return "Pi"
             case .opencode: return "opencode"
+            case .grok: return "Grok"
+            case .agy: return "Antigravity"
             }
         }
     }
@@ -167,6 +177,33 @@ enum PromptHistory {
             return nil
         }
         return Entry(text: text, agent: .pi, directory: directory, date: date)
+    }
+
+    // MARK: - Grok
+
+    /// One line of a folder's `prompt_history.jsonl`; `directory` is the
+    /// folder it is filed under.
+    static func grokEntry(_ line: Data, directory: String?) -> Entry? {
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let text = object["prompt"] as? String,
+              object["is_bash"] as? Bool != true,
+              let date = AgentFiles.date(object["timestamp"]),
+              isPrompt(text)
+        else { return nil }
+        return Entry(text: text, agent: .grok, directory: directory, date: date)
+    }
+
+    // MARK: - Antigravity CLI
+
+    /// One line of Antigravity CLI's `history.jsonl`.
+    static func agyEntry(_ line: Data) -> Entry? {
+        guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let text = object["display"] as? String,
+              let millis = (object["timestamp"] as? NSNumber)?.doubleValue,
+              isPrompt(text)
+        else { return nil }
+        return Entry(text: text, agent: .agy, directory: object["workspace"] as? String,
+                     date: Date(timeIntervalSince1970: millis / 1000))
     }
 
     // MARK: - What counts

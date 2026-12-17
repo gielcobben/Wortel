@@ -1503,7 +1503,7 @@ const FAQ_AUTHORED: (Beta & { q: string; a: string })[] = [
   },
   {
     q: 'Does Wortel work with Claude Code, Codex and other coding agents?',
-    a: 'Yes. Any agent runs as an ordinary command in any session, with no setup per agent and no changes to its configuration. Each can have its own worktree so several share a repository, and each keeps running when the app is closed. For the agents that report their own state, like Claude Code, Codex, Pi and opencode, the sidebar also shows which are working and which need you, a notification arrives when one out of sight is done or needs you, and `⌥⇧⌘↓` jumps to the next one waiting.',
+    a: 'Yes. Any agent runs as an ordinary command in any session, with no setup per agent and no changes to its configuration. Each can have its own worktree so several share a repository, and each keeps running when the app is closed. For the agents that report their own state, like Claude Code, Codex, Pi, opencode and Grok, the sidebar also shows which are working and which need you, a notification arrives when one out of sight is done or needs you, and `⌥⇧⌘↓` jumps to the next one waiting.',
   },
   {
     q: 'What are the system requirements?',

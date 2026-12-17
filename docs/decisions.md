@@ -3677,14 +3677,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   id.** Both report their state (OSC 7501) and asked inside Wortel, so the
   dots worked before they had a name; what knowing them adds is the rest: a
   marker, a name from the first prompt (and Grok's own title), the banner's
-  quote, a resume, no Quit button on the agent in the running list, and
-  `grok`/`agy` in Settings. Each holds its conversation open, so it is
+  quote, a resume, no Quit button on the agent in the running list,
+  `grok`/`agy` in Settings, and their prompts in ⌘Y, read from each one's
+  own history file. Each holds its conversation open, so it is
   read from the live process's open files, which is exact whatever moved
   it; the alternative, guessing by start time as for Pi and Codex, is kept
   only as Grok's fallback. `agent`, which Grok's installer also links, is
   not taken as Grok: the Cursor CLI installs the same name. Nor is
   `antigravity` taken as `agy`: it is the Antigravity editor's command,
-  which opens a window and returns.
+  which opens a window and returns. Grok starts each MCP server in a
+  process group of its own, so a child of `grok` leading its own group,
+  other than its shell tool, is counted as the agent's rather than offered
+  a Quit (`docs/running-processes.md`).
 
 ## Keeper
 

@@ -135,6 +135,18 @@ offer a Quit button on, and stopping one breaks the agent mid-turn. The split
 job never owns the group (the group is the agent's), so stopping it signals its
 own processes and never `-pgid`.
 
+**Grok starts its MCP servers in groups of their own** (1.0.112, measured
+2026-12-17): `paper mcp` under `grok` was its own group leader, with no
+terminal, where Claude Code keeps the same server in its own group. Its
+shell tool is a group of its own too, `/bin/zsh -c IFS= builtin read -r -d
+'' __grok_user_cmd <&5; …` with the command under it. So a child of `grok`
+that leads its own group and is not that shell is the agent's
+(`RunningJobs.isGrokMCPServer`): no row and no Quit, and one holding a
+port is split out as work like any server in an agent's group. Grok is
+found by its arguments there, since its process is named after the file
+its link points to (`grok-macos-aarch`). Checked against a real Grok:
+`paper mcp` the agent's, a `sleep 30` it ran listed as work.
+
 ## A server shared by sessions
 
 OpenCode V2 runs one background server for every OpenCode on the Mac

@@ -234,13 +234,14 @@ enum ChatFolder {
     }
 
     /// What a new agent session is called before the agent names it:
-    /// "Claude", or the command's own name. The folder's name, "1", says
-    /// nothing.
+    /// "Claude", or the command's own name ("Antigravity" for `agy`, whose
+    /// command is no word). The folder's name, "1", says nothing.
     static func sessionName(for command: String) -> String {
         if isClaude(command) { return "Claude" }
         let first = AgentCommandLine.words(command).first { !$0.contains("=") }
             .map { ($0 as NSString).lastPathComponent }
         guard let first, !first.isEmpty else { return "Agent" }
+        if first == "agy" { return "Antigravity" }
         return first.prefix(1).uppercased() + first.dropFirst()
     }
 

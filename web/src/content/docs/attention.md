@@ -11,7 +11,7 @@ An agent that needs you says so, and Wortel shows it: an orange dot on its row a
 
 ## How the agents report
 
-Agents report their own state through the Program Status Protocol, an open standard a program uses to tell its terminal that it is working, waiting on you, done or failed. Claude Code, Codex, Pi, opencode, crush, Qwen Code, GitHub Copilot CLI and Amp speak it. Wortel listens for the protocol and not for a list of names, so the next agent that speaks it works the day it ships.
+Agents report their own state through the Program Status Protocol, an open standard a program uses to tell its terminal that it is working, waiting on you, done or failed. Claude Code, Codex, Pi, opencode, crush, Qwen Code, GitHub Copilot CLI, Amp, Grok and Antigravity CLI speak it. Wortel listens for the protocol and not for a list of names, so the next agent that speaks it works the day it ships.
 
 ## An agent that does not report
 

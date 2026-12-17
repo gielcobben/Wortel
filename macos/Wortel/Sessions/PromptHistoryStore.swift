@@ -11,7 +11,8 @@ import Foundation
 ///   thread (`PromptHistoryModel`).
 /// - **Bounded.** A history file is read from its end, `tailBytes` at most;
 ///   Pi, which keeps one file per conversation, has its newest
-///   `piFileLimit` read, `piTailBytes` each and `piTotalBytes` in all; the
+///   `piFileLimit` read, `piTailBytes` each and `piTotalBytes` in all (and
+///   Grok, which keeps one per folder, the same); the
 ///   result is cut at `entryLimit`. Claude's history file is a few MB after a
 ///   year of daily use, so the tail is most of it, and the newest prompts are
 ///   the ones looked for.
@@ -52,6 +53,10 @@ struct PromptHistoryStore: Sendable {
         var piSessions: URL
         /// OpenCode's database (`OpenCodeStore.database`).
         var opencode: URL
+        /// Grok's own folder (`GROK_HOME`), which holds `sessions`.
+        var grok: URL
+        /// Antigravity CLI's folder, which has no variable.
+        var antigravity: URL
 
         static func current(environment: [String: String] = ProcessInfo.processInfo.environment,
                             home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Locations {
@@ -65,7 +70,9 @@ struct PromptHistoryStore: Sendable {
                              codex: folder("CODEX_HOME", ".codex"),
                              piSessions: folder("PI_CODING_AGENT_DIR", ".pi/agent")
                                 .appendingPathComponent("sessions", isDirectory: true),
-                             opencode: OpenCodeStore.database(environment: environment, home: home))
+                             opencode: OpenCodeStore.database(environment: environment, home: home),
+                             grok: folder("GROK_HOME", ".grok"),
+                             antigravity: home.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true))
         }
     }
 
@@ -97,6 +104,9 @@ struct PromptHistoryStore: Sendable {
         lists.append(codexEntries(in: locations.codex))
         lists.append(piEntries(in: locations.piSessions))
         lists.append(opencodeEntries(in: locations.opencode))
+        lists.append(grokEntries(in: locations.grok))
+        lists.append(entries(of: locations.antigravity.appendingPathComponent("history.jsonl"),
+                             maxBytes: Self.tailBytes, parse: PromptHistory.agyEntry))
         var merged = PromptHistory.merged(lists, limit: Self.entryLimit)
         guard resolvingProjects else { return merged }
         for index in merged.indices {
@@ -222,6 +232,32 @@ struct PromptHistoryStore: Sendable {
         parsed[database.path] = Parsed(size: stamp.size, modified: stamp.modified, entries: entries)
         parsed[log.path] = Parsed(size: logStamp?.size ?? 0, modified: logStamp?.modified ?? .distantPast,
                                   entries: [])
+        return entries
+    }
+
+    // MARK: - Grok
+
+    /// Each folder's `prompt_history.jsonl`, newest first, within Pi's
+    /// bounds. The folder's name is the directory, percent-encoded.
+    private mutating func grokEntries(in grok: URL) -> [PromptHistory.Entry] {
+        let sessions = grok.appendingPathComponent("sessions", isDirectory: true)
+        guard let folders = try? FileManager.default.contentsOfDirectory(
+            at: sessions, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [] }
+        var files: [(url: URL, directory: String?, modified: Date)] = []
+        for folder in folders {
+            let url = folder.appendingPathComponent("prompt_history.jsonl")
+            guard let stamp = Self.stamp(of: url) else { continue }
+            files.append((url, folder.lastPathComponent.removingPercentEncoding, stamp.modified))
+        }
+        var budget = Self.piTotalBytes
+        var entries: [PromptHistory.Entry] = []
+        for file in files.sorted(by: { $0.modified > $1.modified }).prefix(Self.piFileLimit) {
+            guard budget > 0, let stamp = Self.stamp(of: file.url) else { break }
+            budget -= Int(min(stamp.size, UInt64(Self.piTailBytes)))
+            entries += self.entries(of: file.url, maxBytes: Self.piTailBytes) {
+                PromptHistory.grokEntry($0, directory: file.directory)
+            }
+        }
         return entries
     }
 

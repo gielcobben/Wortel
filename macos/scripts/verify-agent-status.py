@@ -20,7 +20,7 @@ folder, keeper and socket, telemetry off (the `test-copy` skill has why each).
 In it, stand-in agents say exactly what a script tells them to, in the format the
 real ones use (the Program Status Protocol, OSC 7501, and OSC 9 notifications),
 under the names the shell integration knows them by: `codex`, `claude`, `pi`,
-`opencode`, `gemini`, `goose`. The app's own debug log says what it decided.
+`opencode`, `gemini`, `goose`, `grok`, `agy`. The app's own debug log says what it decided.
 
 The soak is the nearest thing here to a day of use. Twenty stand-ins each run
 forty random state changes, some standing and some flickering past faster than
@@ -63,7 +63,7 @@ OPEN = ["open", "-g", "-n", "--env", "WORTEL_DATA_DIR=" + DATA, "--env", "DO_NOT
 AGENT = r'''"""A stand-in agent: says what its steps file tells it to, when it tells it to."""
 import base64, os, re, select, sys, termios, time, tty
 
-APPS = {"claude": "claude-code"}
+APPS = {"claude": "claude-code", "agy": "antigravity"}
 name = sys.argv[1]
 app = APPS.get(name, name)
 steps = [line.rstrip("\n") for line in open(sys.argv[2]) if line.strip() and not line.startswith("#")]
@@ -169,7 +169,7 @@ def set_up():
     if not os.path.isdir(APP): sys.exit(f"no app at {APP!r}: build it, or pass its path")
     for d in (DATA, CWD, WORK + "/bin", WORK + "/steps", WORK + "/out"): os.makedirs(d, exist_ok=True)
     open(WORK + "/agent.py", "w").write(AGENT)
-    for name in ("codex", "claude", "pi", "opencode", "crush", "gemini", "goose"):
+    for name in ("codex", "claude", "pi", "opencode", "crush", "gemini", "goose", "grok", "agy"):
         path = f"{WORK}/bin/{name}"
         open(path, "w").write(f'#!/bin/sh\nexec python3 -I {WORK}/agent.py "$(basename "$0")" "$@"\n')
         os.chmod(path, 0o755)
@@ -343,6 +343,17 @@ scenario("pi: a whole turn", "pi", ["tui", "query:" + OUT("pi-query"), "r:idle",
 scenario("claude: a whole turn", "claude", ["tui", "query:" + OUT("claude-query"), "r:idle", "r:working", "s:3", "r:done", "hold:3"], 9,
          lambda ev, st: kinds(ev) == ["turnDone"] and open(OUT("claude-query")).read() == "answered",
          "its question answered; one turn-done banner")
+scenario("grok: a whole turn, its done no answer", "grok",
+         ["tui", "query:" + OUT("grok-query"), "r:idle", "r:working", "s:3", "rm:done:-:Turn complete in 3.0s.", "hold:3"], 9,
+         lambda ev, st: kinds(ev) == ["turnDone"] and open(OUT("grok-query")).read() == "answered"
+             and not has(ev, "A", "status-answer"),
+         "its question answered; one turn-done banner, not quoting how long it took")
+scenario("agy: sign-in flash at start, then a turn whose done is the answer", "agy",
+         ["tui", "query:" + OUT("agy-query"), "rm:blocked:auth:Sign in required", "s:0.03", "r:idle", "s:1",
+          "r:working", "s:3", "rm:done:-:Rivers carve winding paths to the sea.", "hold:3"], 10,
+         lambda ev, st: kinds(ev) == ["turnDone"] and has(ev, "A", "status-answer")
+             and open(OUT("agy-query")).read() == "answered",
+         "its question answered; nothing for the flash; one turn-done banner quoting the answer")
 
 # --- blocked
 scenario("codex: approval, answered, then done", "codex",

@@ -295,7 +295,9 @@ final class PromptHistoryStoreTests: XCTestCase {
         PromptHistoryStore.Locations(claude: root.appendingPathComponent("claude"),
                                      codex: root.appendingPathComponent("codex"),
                                      piSessions: root.appendingPathComponent("pi/sessions"),
-                                     opencode: root.appendingPathComponent("opencode/opencode.db"))
+                                     opencode: root.appendingPathComponent("opencode/opencode.db"),
+                                     grok: root.appendingPathComponent("grok"),
+                                     antigravity: root.appendingPathComponent("agy"))
     }
 
     func testLocationsFollowTheAgentsVariables() {
@@ -310,6 +312,38 @@ final class PromptHistoryStoreTests: XCTestCase {
         XCTAssertEqual(set.claude.path, "/cfg/claude")
         XCTAssertEqual(set.codex.path, "/cfg/codex")
         XCTAssertEqual(set.piSessions.path, "/cfg/pi/sessions")
+        XCTAssertEqual(defaults.grok.path, "/Users/x/.grok")
+        XCTAssertEqual(defaults.antigravity.path, "/Users/x/.gemini/antigravity-cli")
+        XCTAssertEqual(PromptHistoryStore.Locations.current(environment: ["GROK_HOME": "/cfg/grok"], home: home)
+            .grok.path, "/cfg/grok")
+    }
+
+    /// Lines as Grok 1.0.112 and Antigravity CLI 1.5.32 wrote them on
+    /// 2026-12-17: a shell line in Grok is no prompt, and agy's doubled
+    /// line is one row.
+    func testGrokAndAntigravityHistories() throws {
+        try write([
+            ["timestamp": "2026-12-17T14:34:37.466499Z", "session_id": "01a2846d-09f0-72f0-9bba-a2cd245e24cf",
+             "prompt": "Write one short sentence about lakes.", "is_bash": false],
+            ["timestamp": "2026-12-17T14:35:00.000000Z", "session_id": "01a2846d-09f0-72f0-9bba-a2cd245e24cf",
+             "prompt": "ls -la", "is_bash": true],
+            ["timestamp": "2026-12-17T14:36:00.000000Z", "session_id": "01a2846d-09f0-72f0-9bba-a2cd245e24cf",
+             "prompt": "/clear", "is_bash": false],
+        ], to: "grok/sessions/%2Fsomewhere%2Fgrok/prompt_history.jsonl")
+        try write([
+            ["display": "Write one short sentence about rivers.", "timestamp": 1_797_518_197_700,
+             "workspace": "/somewhere/agy"],
+            ["display": "Write one short sentence about rivers.", "timestamp": 1_797_518_197_700,
+             "workspace": "/somewhere/agy", "conversationId": "038af0ec-51d6-418c-acaa-9addc55f618c"],
+        ], to: "agy/history.jsonl")
+
+        var store = PromptHistoryStore()
+        let entries = store.load(from: locations, resolvingProjects: false)
+        XCTAssertEqual(entries.map(\.text), ["Write one short sentence about rivers.",
+                                             "Write one short sentence about lakes."])
+        XCTAssertEqual(entries.map(\.agent), [.agy, .grok])
+        XCTAssertEqual(entries.map(\.directory), ["/somewhere/agy", "/somewhere/grok"])
+        XCTAssertEqual(entries[0].date, Date(timeIntervalSince1970: 1_797_518_197.7))
     }
 
     func testLoadReadsAllThreeAgents() throws {

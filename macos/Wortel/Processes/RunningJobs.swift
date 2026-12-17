@@ -683,12 +683,36 @@ enum RunningJobs {
                             details: ProcessDetails) -> Set<pid_t> {
         let isAgent = agentMatcher(named: agent, details: details)
         var groups: Set<pid_t> = []
+        var grokPIDs: Set<pid_t> = []
         for entry in table
         where ProcessTable.isDescendant(entry.pid, of: shellPID, parentOf: parentOf)
             && isAgent(entry) {
             groups.insert(entry.pgid)
+            // By its arguments: its process is named after the file its link
+            // points to, `grok-macos-aarch64`, cut to `grok-macos-aarch`.
+            if namesAgent(in: details.arguments(entry.pid), among: ["grok"]) { grokPIDs.insert(entry.pid) }
+        }
+        // Grok starts each MCP server in a group of its own, where every
+        // other agent keeps them in its own group.
+        for entry in table where grokPIDs.contains(parentOf[entry.pid] ?? 0)
+            && isGrokMCPServer(entry, details: details) {
+            groups.insert(entry.pgid)
         }
         return groups
+    }
+
+    /// A child of `grok` that is one of its MCP servers: it leads a group of
+    /// its own and is not Grok's shell tool. Measured on Grok 1.0.112
+    /// (2026-12-17): `paper mcp` started as pgid = its pid, no terminal, its
+    /// parent `grok`; a shell command the model ran was `/bin/zsh -c IFS=
+    /// builtin read -r -d '' __grok_user_cmd <&5; …`, also in a group of its
+    /// own, with the command under it. The server's group is then the
+    /// agent's, so it has no Quit (stopping it breaks Grok mid-turn), and one
+    /// holding a port is still split out as work by `agentJobs`, as in any
+    /// agent's group.
+    static func isGrokMCPServer(_ entry: ProcessEntry, details: ProcessDetails) -> Bool {
+        entry.pgid == entry.pid
+            && !details.arguments(entry.pid).contains { $0.contains("__grok_user_cmd") }
     }
 
     /// Whether a process is itself one of the agents, by name first and argv

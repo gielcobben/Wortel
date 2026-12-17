@@ -272,6 +272,46 @@ final class RunningJobsTests: XCTestCase {
                                     workingDirectory: { _ in "/p" }))
     }
 
+    /// Measured on Grok 1.0.112 (2026-12-17): each MCP server is started
+    /// in a group of its own, and so is the shell its tool runs a command
+    /// in (`/bin/zsh -c IFS= builtin read -r -d '' __grok_user_cmd <&5; …`).
+    ///
+    ///     zsh [80154]
+    ///       grok [38379] pgid 38379
+    ///         paper mcp [38441] pgid 38441
+    ///         zsh -c … __grok_user_cmd [38526] pgid 38526
+    ///           sleep 25 [38529] pgid 38526
+    ///         some-mcp --http [38600] pgid 38600   :7777
+    func testGrokMCPServersAreTheAgentsAndItsCommandsAreWork() {
+        let table = [
+            entry(80154, 80153, 80154, "zsh"),
+            entry(38379, 80154, 38379, "grok-macos-aarch"),  // named after the link's target
+            entry(38441, 38379, 38441, "paper"),
+            entry(38526, 38379, 38526, "zsh"),
+            entry(38529, 38526, 38526, "sleep"),
+            entry(38600, 38379, 38600, "some-mcp"),
+        ]
+        let argv: [pid_t: [String]] = [
+            80154: ["/bin/zsh", "-zsh"],
+            38379: ["/Users/me/.grok/bin/grok", "grok"],
+            38441: ["/Users/me/.paper/bin/paper", "paper", "mcp"],
+            38526: ["/bin/zsh", "/bin/zsh", "-c",
+                    "IFS= builtin read -r -d '' __grok_user_cmd <&5; exec 5<&-; builtin set -- \"$__grok_user_cmd\""],
+            38529: ["/bin/sleep", "sleep", "25"],
+            38600: ["/opt/some-mcp", "some-mcp", "--http"],
+        ]
+        let root = SessionProcessRoot(sessionID: sessionID, shellPID: 80154, agentName: "grok")
+        let snapshot = RunningJobs.scan(
+            table: table, roots: [root], uid: 501,
+            details: ProcessDetails(arguments: { argv[$0] ?? [] }, footprint: { _ in 1_000_000 },
+                                    listeningPorts: { $0 == 38600 ? [7777] : [] },
+                                    workingDirectory: { _ in "/p" }))
+        XCTAssertEqual(Set(snapshot.work.map(\.pgid)), [38526, 38600],
+                       "its command and a server on a port are work; `paper mcp` is the agent's")
+        XCTAssertFalse(snapshot.work.contains { $0.pids.contains(38441) })
+        XCTAssertFalse(snapshot.work.first { $0.pgid == 38600 }?.ownsGroup ?? true)
+    }
+
     func testAServerInTheAgentsGroupIsStillWork() throws {
         let snapshot = piScan()
         let server = try XCTUnwrap(snapshot.work.first)

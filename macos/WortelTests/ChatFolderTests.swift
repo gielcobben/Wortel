@@ -256,6 +256,8 @@ final class ChatFolderTests: XCTestCase {
         XCTAssertEqual(ChatFolder.sessionName(for: "/usr/local/bin/codex"), "Codex")
         XCTAssertEqual(ChatFolder.sessionName(for: "devx claude"), "Claude")
         XCTAssertEqual(ChatFolder.sessionName(for: "FOO=1 codex"), "Codex")
+        XCTAssertEqual(ChatFolder.sessionName(for: "grok --always-approve"), "Grok")
+        XCTAssertEqual(ChatFolder.sessionName(for: "agy"), "Antigravity")
     }
 
     /// `root` with links resolved: `/var` is `/private/var`, and Claude keys

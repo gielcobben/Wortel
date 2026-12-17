@@ -1011,6 +1011,18 @@ enum VoiceText {
     /// be after the echo's words began. Words begun before the reply
     /// that never opened the gate and run on past its end would count too,
     /// which a turn ending on a pause doesn't do.
+    /// Where a turn's words began, for `turnBeganOverVoice`: its earliest
+    /// final's start once it has one, else its guesses' earliest. An Apple
+    /// guess starts where its stretch did, and a stretch that began on the
+    /// voice's echo runs on into the user's own words; Apple's stretches
+    /// aren't ended when their echo is dropped. So a quiet "go ahead" just
+    /// after a reply was judged by the echo's start, as over the voice, and
+    /// dropped (review of a866ebcf). A final carries its own words' time,
+    /// as the echo test already trusts (`echoVerdict`'s `latest`).
+    static func wordsBegan(turnStart: Double?, finalStart: Double?) -> Double? {
+        finalStart ?? turnStart
+    }
+
     static func turnBeganOverVoice(wordsStart: Double?, voiceAudible: Bool, voiceWentQuietAt: Double?) -> Bool {
         guard let wordsStart, wordsStart.isFinite else { return false }
         if voiceAudible { return true }
@@ -2372,6 +2384,19 @@ enum VoiceText {
     ]
 
     /// Whether `turn` has words and every one of them is a filler.
+    /// The pause a turn waits before it is sent, with fillers taken in: a
+    /// turn of fillers alone ("um", "so") is the start of something, so it
+    /// waits `fillersHoldWait` from where the pause began, longer than a
+    /// hold, for the words after it, and is dropped if none come
+    /// (`VoiceCall.turnOfFillers`). Not when `mayHold` is false (over a
+    /// reply, where a filler is a backchannel), and never shorter than
+    /// the pause it had.
+    static func pauseForFillers(_ turn: String, pause: TimeInterval, by: TurnPauseBy,
+                                mayHold: Bool) -> (seconds: TimeInterval, by: TurnPauseBy) {
+        guard onlyFillers(turn), mayHold else { return (pause, by) }
+        return (max(pause, fillersHoldWait), .fillers)
+    }
+
     static func onlyFillers(_ turn: String) -> Bool {
         let heard = words(turn)
         return !heard.isEmpty && heard.allSatisfy { fillers.contains($0) }

@@ -498,6 +498,11 @@ final class VoiceListener {
     /// earliest start of the results they came from. Earliest, so words
     /// that run on from before an opening put the whole turn before it.
     private var turnStart: Double?
+    /// The earliest start of the turn's finals with words: a final carries
+    /// where its own words lie, where an Apple guess carries its stretch's
+    /// start (`VoiceRecognised`). What "began over the voice" is judged by
+    /// (`VoiceText.wordsBegan`).
+    private var turnFinalStart: Double?
     /// And where they end: the latest end of those results.
     private var turnWordsEnd: Double?
     /// Where the latest result with words began, its own range's start,
@@ -1221,6 +1226,7 @@ final class VoiceListener {
         recogniser?.forget(before: fed)
         _ = heard.handOn(fed: fed, through: fed, remember: false)
         turnStart = nil
+        turnFinalStart = nil
         turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil
@@ -1251,6 +1257,7 @@ final class VoiceListener {
         let fed = fedSeconds
         _ = heard.handOn(fed: fed, through: fed, remember: false)
         turnStart = nil
+        turnFinalStart = nil
         turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil
@@ -1516,6 +1523,7 @@ final class VoiceListener {
         }
         if !text.isEmpty {
             turnStart = min(turnStart ?? .infinity, start)
+            if result.isFinal { turnFinalStart = min(turnFinalStart ?? .infinity, start) }
             turnWordsEnd = max(turnWordsEnd ?? -.infinity, end)
             latestWords = (start, result.isFinal)
         }
@@ -1667,10 +1675,7 @@ final class VoiceListener {
         // it waits longer than a held turn for the words after it, and is
         // dropped if none come (`VoiceCall.turnOfFillers`). Not over a
         // reply, where a filler is a backchannel (`mayHoldFillers`).
-        if VoiceText.onlyFillers(currentTurn), mayHoldFillers?() ?? true {
-            pause = max(pause, VoiceText.fillersHoldWait)
-            by = .fillers
-        }
+        (pause, by) = VoiceText.pauseForFillers(currentTurn, pause: pause, by: by, mayHold: mayHoldFillers?() ?? true)
         pauseBy = by
         if by == .smart { noteSmartWait(pause: pause, rule: rule) }
         // Only a hold (and fillers alone) waits on the card and may be
@@ -2010,7 +2015,8 @@ final class VoiceListener {
         // its first hand-on opened the gate: that took the loudness, so
         // `level` alone would say it never did (review of 8005b43b).
         end.openedGate = handingOnAgain || level != nil || (timing.lateWords != nil && lastHandOn?.end.openedGate == true)
-        end.beganOverVoice = VoiceText.turnBeganOverVoice(wordsStart: turnStart, voiceAudible: voiceAudible,
+        end.beganOverVoice = VoiceText.turnBeganOverVoice(wordsStart: VoiceText.wordsBegan(turnStart: turnStart, finalStart: turnFinalStart),
+                                                         voiceAudible: voiceAudible,
                                                          voiceWentQuietAt: voiceQuietAudio)
         if !end.openedGate { end.wordsPeak = turnWordsPeak }
         let fed = fedSeconds
@@ -2032,6 +2038,7 @@ final class VoiceListener {
         // After the turn is handed on, as its echo test still needs where
         // its words began, and the wake test its stretches.
         turnStart = nil
+        turnFinalStart = nil
         turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil

@@ -581,8 +581,13 @@ talking. For Claude Code, the whole last message is read from its transcript
   not tried in a call.
   A turn whose words began while the voice could be heard counts as over
   the reply even when it ends after the reply did
-  (`TurnEnd.beganOverVoice`, `VoiceText.turnBeganOverVoice`: the turn's
-  `turnStart` before where the voice last went quiet in the fed audio).
+  (`TurnEnd.beganOverVoice`, `VoiceText.turnBeganOverVoice`: where the
+  turn's words began before where the voice last went quiet in the fed
+  audio). Where they began is the turn's earliest final once it has one,
+  and its guesses' `turnStart` only until then (`VoiceText.wordsBegan`,
+  2026-12-16): an Apple guess starts where its stretch did, so a stretch
+  begun on echo made a quiet "go ahead" just after a reply count as over
+  it, and it was dropped. A final carries its own words' time.
   `recentlySaid` keeps a finished reply's words for 3 s, so `said` still
   holds them. Logged as `echo: a turn begun over the reply that never
   opened the gate, ended after it, dropped (short, N words)`. In the

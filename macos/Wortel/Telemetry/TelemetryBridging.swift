@@ -115,6 +115,8 @@ extension AgentName {
         case "ollama": self = .ollama
         case "llm": self = .llm
         case "cursor-agent": self = .cursor
+        case "grok": self = .grok
+        case "agy": self = .antigravity
         default: self = .other
         }
     }

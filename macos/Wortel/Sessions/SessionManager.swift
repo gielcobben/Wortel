@@ -4820,15 +4820,18 @@ final class SessionManager {
 
     /// Announce a turn the program said it finished, in the agent's own
     /// words: the start of its last answer (`AgentAnswer`), read from Claude
-    /// Code's transcript, Codex's rollout or Pi's session file, off the main
-    /// thread. The file is asked for words and nothing else. It used to be
+    /// Code's transcript, Codex's rollout, Pi's session file, OpenCode's
+    /// database or Grok's chat history, off the main thread. The file is asked for words and nothing else. It used to be
     /// asked whether there had been a turn at all, to check a guess; a program
     /// that says `done` is not second-guessed, and a file that can't be found
     /// costs the quote, never the announcement.
     ///
     /// The fixed text is what is left for another agent, a conversation not
     /// known, or an answer that is only code.
-    private func announceFinishedTurn(_ session: Session, startedAt: Date?) {
+    ///
+    /// `said`: the answer as the program's own `done` gave it
+    /// (`ReportedStatus.doneSaysTheAnswer`), which needs no file.
+    private func announceFinishedTurn(_ session: Session, startedAt: Date?, said: String? = nil) {
         // `since`: when the turn began, for a voice call reading the whole
         // answer, so it never reads one older than the turn.
         let raise = { [weak self, weak session] (answer: String?, since: Date?) in
@@ -4838,6 +4841,9 @@ final class SessionManager {
             // A finished turn is the best moment to (re)name the session from
             // what's now on screen, even when it's the one you're watching.
             self.considerAutoName(session)
+        }
+        if let said = said.flatMap({ AgentAnswer.summary(ofMarkdown: $0) }) {
+            return raise(said, startedAt?.addingTimeInterval(-2))
         }
         guard let agent = session.runningAgent, AgentConversation.exact.contains(agent),
               let cwd = session.runningCwd ?? session.cwd, let startedAt,
@@ -4883,6 +4889,9 @@ final class SessionManager {
                 }
             case ("opencode", let id?):
                 answer = OpenCodeStore.lastAnswer(conversation: id, since: since)
+                    .flatMap { AgentAnswer.summary(ofMarkdown: $0) }
+            case ("grok", let id?):
+                answer = AgentConversation.Grok.lastAnswer(id: id, cwd: cwd, since: since)
                     .flatMap { AgentAnswer.summary(ofMarkdown: $0) }
             default:
                 break
@@ -5023,6 +5032,11 @@ final class SessionManager {
         let worked = replayed || busyStartedAt[id].map {
             Date().timeIntervalSince($0) >= Self.minBusyForQuiesceAttention
         } ?? false
+        // A `done` whose message is the answer, from a program that says so
+        // (`ReportedStatus.doneSaysTheAnswer`). `effects` leaves a `done`'s
+        // message out, since Pi's names the session.
+        let saysAnswer = (root?.app).map(ReportedStatus.doneSaysTheAnswer.contains) ?? false
+        let doneAnswer = root?.state == .done && saysAnswer ? root?.message : nil
         for effect in ReportedStatus.effects(from: before, to: after, gone: gone, replayed: replayed,
                                              idleEndsTurn: !tellsFinishFromStop && worked) {
             switch effect {
@@ -5043,9 +5057,10 @@ final class SessionManager {
             case .announce(.needsInput, let words):
                 announceBlock(session, words: words)
             case .announce(let kind, let words):
-                announceTurnEnd(session, kind: kind, words: words)
+                announceTurnEnd(session, kind: kind, words: words, answer: kind == .turnDone ? doneAnswer : nil)
             case .announceAfterWork(let kind):
-                announceTurnEnd(session, kind: kind, words: nil, settle: ReportedStatus.settleAfterWork)
+                announceTurnEnd(session, kind: kind, words: nil, answer: kind == .turnDone ? doneAnswer : nil,
+                                settle: ReportedStatus.settleAfterWork)
             case .mark(let kind, let words):
                 raiseReported(session, kind: kind, body: words ?? Self.fixedWords(for: kind),
                               source: "status-replayed", quietly: true)
@@ -5158,7 +5173,7 @@ final class SessionManager {
     /// message at once passed through `done` without wanting anyone. A
     /// `working` or `idle` before then cancels it (`programStatus`).
     private func announceTurnEnd(_ session: Session, kind: AttentionKind, words: String?,
-                                 settle: TimeInterval = ReportedStatus.settle) {
+                                 answer: String? = nil, settle: TimeInterval = ReportedStatus.settle) {
         let id = session.id
         quiesceTimers[id]?.cancel()
         // Since when its conversation is this turn's, for the answer to
@@ -5176,7 +5191,7 @@ final class SessionManager {
                 self.considerAutoName(session)
                 return
             }
-            self.announceFinishedTurn(session, startedAt: startedAt)
+            self.announceFinishedTurn(session, startedAt: startedAt, said: answer)
         }
         quiesceTimers[id] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + settle, execute: work)
@@ -6194,7 +6209,7 @@ final class SessionManager {
         guard session.nameSource != .user else { return }
         guard let name = AgentTitle.sessionName(
             fromTitle: title, placeholder: Self.defaultTitle(forCwd: session.cwd),
-            folder: session.cwd.map { ($0 as NSString).lastPathComponent })
+            folder: session.cwd.map { ($0 as NSString).lastPathComponent }, agent: session.runningAgent)
         else { return }
         guard name != session.leafName else { return }
         applyAutoName(session, to: name, source: .agent)

@@ -31,7 +31,15 @@ enum AgentTitle {
     /// `folder` is the session's folder name, which Gemini CLI puts in
     /// brackets after its state word; it defaults to the placeholder (they
     /// differ for a session at home, whose placeholder is `~`).
-    static func sessionName(fromTitle title: String, placeholder: String? = nil, folder: String? = nil) -> String? {
+    ///
+    /// `agent` is the agent the session is running, for one whose name
+    /// comes without a marker (`grokName`).
+    static func sessionName(fromTitle title: String, placeholder: String? = nil, folder: String? = nil,
+                            agent: String? = nil) -> String? {
+        if agent == "grok", let name = grokName(fromTitle: title) {
+            guard !isState(name, folder: folder ?? placeholder), name != placeholder else { return nil }
+            return name
+        }
         var scalars = title.unicodeScalars[...]
         var markers = 0
         while let first = scalars.first {
@@ -48,8 +56,27 @@ enum AgentTitle {
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
         guard !name.isEmpty else { return nil }
+        // What follows a marker is a list of states, not a name: Grok's
+        // working title is `⠧ - Responding - <name> - grok`.
+        guard !name.hasPrefix("- ") else { return nil }
         guard !isState(name, folder: folder ?? placeholder) else { return nil }
         if let placeholder, name == placeholder { return nil }
+        return name
+    }
+
+    /// The name in Grok's title, which is its items joined by ` - ` and
+    /// ends in `grok` (`title.items`, by default action-required, spinner,
+    /// activity, session-name, grok; 1.0.112, 2026-12-17). At rest only the
+    /// name is left in front, and that is the one taken: `Fix the login
+    /// redirect - grok`. While it works a spinner frame leads, and when it
+    /// waits, `Action required`; neither is taken, and it is at rest again
+    /// within a turn. A title that is only `grok` has no name yet.
+    static func grokName(fromTitle title: String) -> String? {
+        let suffix = " - grok"
+        guard title.hasSuffix(suffix) else { return nil }
+        let name = String(title.dropLast(suffix.count)).trimmingCharacters(in: .whitespaces)
+        guard let first = name.unicodeScalars.first, !isMarker(first),
+              !name.lowercased().hasPrefix("action required") else { return nil }
         return name
     }
 
@@ -79,6 +106,7 @@ enum AgentTitle {
         "working", "ready", "thinking", "idle", "busy", "done",
         "action required", "waiting", "waiting for input",
         "claude", "claude code", "codex", "gemini", "gemini cli", "aider",
+        "grok", "antigravity", "agy",
     ]
 
     private static func isState(_ name: String, folder: String?) -> Bool {

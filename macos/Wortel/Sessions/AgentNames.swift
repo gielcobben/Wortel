@@ -16,6 +16,8 @@ enum AgentNames {
         case "aider": return "Aider"
         case "cline": return "Cline"
         case "amp": return "Amp"
+        case "grok": return "Grok"
+        case "agy": return "Antigravity"
         default: return command
         }
     }

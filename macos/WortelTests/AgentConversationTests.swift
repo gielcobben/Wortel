@@ -745,4 +745,147 @@ final class AgentConversationTests: XCTestCase {
         XCTAssertNil(AgentConversation.lostWithKeeper(
             running: nil, liveConversationID: nil, ended: nil, keeperLostAt: lost))
     }
+
+    // MARK: - Grok
+
+    private let grok1 = "01a2845d-fdb3-7b70-a414-73832b9e72ae"
+    private let grok2 = "01a28461-b64d-7271-be06-7c8ca7a88765"
+
+    /// A Grok home with a session as Grok Build 1.0.112 lays one out: the
+    /// folder named by the resolved path, percent-encoded, a `summary.json`
+    /// and the chat.
+    @discardableResult
+    private func writeGrok(_ home: URL, id: String, cwd: String, created: String,
+                           chat: [String] = []) throws -> URL {
+        let encoded = cwd.replacingOccurrences(of: "/", with: "%2F")
+        let folder = home.appendingPathComponent("sessions/\(encoded)/\(id)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let summary = #"{"info":{"id":"\#(id)","cwd":"\#(cwd)"},"created_at":"\#(created)","updated_at":"\#(created)"}"#
+        try summary.write(to: folder.appendingPathComponent("summary.json"), atomically: true, encoding: .utf8)
+        let lines = [#"{"type":"system","content":"You are Grok."}"#] + chat
+        try (lines.joined(separator: "\n") + "\n")
+            .write(to: folder.appendingPathComponent("chat_history.jsonl"), atomically: true, encoding: .utf8)
+        return folder
+    }
+
+    func testGrokCommandLineNamesTheSession() {
+        typealias G = AgentConversation.Grok
+        XCTAssertEqual(G.target(argv: "grok --resume \(grok1)"), grok1)
+        XCTAssertEqual(G.target(argv: "grok -r \(grok1.uppercased())"), grok1)
+        XCTAssertEqual(G.target(argv: "grok --session-id=\(grok1) fix it"), grok1)
+        XCTAssertEqual(G.target(argv: "grok -s \(grok1)"), grok1)
+        // A title is a session Wortel can't look up.
+        XCTAssertNil(G.target(argv: "grok --resume login-fix"))
+        XCTAssertNil(G.target(argv: "grok"))
+
+        XCTAssertTrue(G.resumesLatest(argv: "grok -c"))
+        XCTAssertTrue(G.resumesLatest(argv: "grok --continue --always-approve"))
+        XCTAssertTrue(G.resumesLatest(argv: "grok --resume"))
+        XCTAssertTrue(G.resumesLatest(argv: "grok -r --model grok-4.7"))
+        XCTAssertFalse(G.resumesLatest(argv: "grok -r \(grok1)"))
+        XCTAssertFalse(G.resumesLatest(argv: "grok fix the build"))
+    }
+
+    /// A running Grok holds its session's `events.jsonl` open (lsof on
+    /// 1.0.112), which names it whatever started or moved it.
+    func testGrokSessionIsTheOneItHoldsOpen() {
+        let home = URL(fileURLWithPath: "/Users/someone/.grok")
+        let open = [
+            "/dev/ttys004",
+            "/Users/someone/.grok/logs/grok.log",
+            "/Users/someone/.grok/sessions/%2FUsers%2Fsomeone%2Fapp/\(grok1)/events.jsonl",
+        ]
+        XCTAssertEqual(AgentConversation.Grok.held(inOpenFiles: open, home: home), grok1)
+        XCTAssertNil(AgentConversation.Grok.held(inOpenFiles: Array(open.prefix(2)), home: home))
+        XCTAssertNil(AgentConversation.Grok.held(
+            inOpenFiles: ["/Users/someone/.grok/sessions/%2Fx/not-an-id/events.jsonl"], home: home))
+    }
+
+    /// By its start, by the latest, and only in its own folder, `/tmp` as
+    /// `/private/tmp` included.
+    func testGrokSessionsAreFoundInTheirFolder() throws {
+        typealias G = AgentConversation.Grok
+        let home = root.appendingPathComponent("grok", isDirectory: true)
+        try writeGrok(home, id: grok1, cwd: cwd, created: "2026-12-17T14:18:02.077188Z")
+        let later = try writeGrok(home, id: grok2, cwd: cwd, created: "2026-12-17T14:22:05.934498Z")
+        // The temporary folder is under `/var`, which is `/private/var`:
+        // Grok names the folder by the resolved path, the shell by either.
+        let elsewhere = root.appendingPathComponent("elsewhere", isDirectory: true)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let physical = AgentResumeStore.physicalPath(elsewhere.path)
+        XCTAssertNotEqual(physical, elsewhere.path)
+        try writeGrok(home, id: a, cwd: physical, created: "2026-12-17T14:22:05.000Z")
+
+        XCTAssertEqual(G.conversations(cwd: cwd, home: home).count, 2)
+        XCTAssertEqual(G.started(near: iso("2026-12-17T14:18:01.000Z"), cwd: cwd, home: home), grok1)
+        XCTAssertEqual(G.started(near: iso("2026-12-17T14:22:04.500Z"), cwd: cwd, home: home), grok2)
+        XCTAssertNil(G.started(near: iso("2026-12-17T14:20:00.000Z"), cwd: cwd, home: home))
+        try FileManager.default.setAttributes([.modificationDate: Date()],
+                                              ofItemAtPath: later.appendingPathComponent("chat_history.jsonl").path)
+        XCTAssertEqual(G.latest(cwd: cwd, home: home), grok2)
+        XCTAssertTrue(G.exists(id: grok1, cwd: cwd, home: home))
+        XCTAssertFalse(G.exists(id: grok1, cwd: "/Users/someone/other", home: home))
+        XCTAssertEqual(G.conversations(cwd: elsewhere.path, home: home).map(\.id), [a])
+        XCTAssertEqual(AgentConversation.resumeWords(agent: "grok", id: grok1), ["--resume", grok1])
+        XCTAssertNil(AgentConversation.resumeWords(agent: "grok", id: "login-fix"))
+        XCTAssertTrue(AgentConversation.exact.contains("grok"))
+    }
+
+    /// The banner's quote: the last answer with words, as a string or as
+    /// parts, and none from a session not written since the turn began.
+    func testGrokLastAnswer() throws {
+        typealias G = AgentConversation.Grok
+        let chat = [
+            #"{"type":"user","content":[{"type":"text","text":"<user_query>say pong</user_query>"}],"prompt_index":0}"#,
+            #"{"type":"assistant","content":"pong","model_id":"grok-4.7"}"#,
+            #"{"type":"user","content":[{"type":"text","text":"<user_query>and again</user_query>"}],"prompt_index":1}"#,
+            #"{"type":"assistant","content":[{"type":"text","text":"Pong"},{"type":"text","text":"again."}]}"#,
+            #"{"type":"assistant","content":[{"type":"tool_use","name":"bash"}]}"#,
+        ]
+        XCTAssertEqual(G.lastAnswer(inChat: Data(chat.joined(separator: "\n").utf8)), "Pong\n\nagain.")
+        XCTAssertEqual(G.lastAnswer(inChat: Data(chat.prefix(2).joined(separator: "\n").utf8)), "pong")
+        XCTAssertNil(G.lastAnswer(inChat: Data(chat.prefix(1).joined(separator: "\n").utf8)))
+
+        let home = root.appendingPathComponent("grok-answer", isDirectory: true)
+        try writeGrok(home, id: grok1, cwd: cwd, created: "2026-12-17T14:18:02.077188Z", chat: Array(chat.prefix(2)))
+        XCTAssertEqual(G.lastAnswer(id: grok1, cwd: cwd, since: Date().addingTimeInterval(-60), home: home), "pong")
+        XCTAssertNil(G.lastAnswer(id: grok1, cwd: cwd, since: Date().addingTimeInterval(60), home: home))
+    }
+
+    // MARK: - Antigravity CLI
+
+    /// A running `agy` holds its conversation's `brain` folder open from its
+    /// first turn (lsof on 1.5.32).
+    func testAntigravityConversationIsTheOneItHoldsOpen() {
+        typealias A = AgentConversation.Antigravity
+        let home = URL(fileURLWithPath: "/Users/someone/.gemini/antigravity-cli")
+        let id = "4a3eec9a-e2bf-4f93-bc79-e73d87eab794"
+        XCTAssertEqual(A.held(inOpenFiles: [
+            "/Users/someone/.gemini/antigravity-cli/log/cli-20261217_091815.log",
+            "/Users/someone/.gemini/antigravity-cli/brain/\(id)",
+        ], home: home), id)
+        XCTAssertEqual(A.held(inOpenFiles: ["/Users/someone/.gemini/antigravity-cli/brain/\(id)/scratch/x"],
+                              home: home), id)
+        XCTAssertNil(A.held(inOpenFiles: ["/Users/someone/.gemini/antigravity-cli/brain"], home: home))
+        XCTAssertNil(A.held(inOpenFiles: ["/Users/someone/.gemini/antigravity-cli/history.jsonl"], home: home))
+    }
+
+    func testAntigravityCommandLineNamesTheConversation() throws {
+        typealias A = AgentConversation.Antigravity
+        let id = "7031b967-0f87-4a40-b466-f87e35d8cc5d"
+        XCTAssertEqual(A.target(argv: "agy --conversation \(id)"), id)
+        XCTAssertEqual(A.target(argv: "agy -r \(id) --model x"), id)
+        XCTAssertEqual(A.target(argv: "agy --resume=\(id)"), id)
+        XCTAssertEqual(A.target(argv: "agy -conversation \(id)"), id)
+        XCTAssertNil(A.target(argv: "agy -c"))
+        XCTAssertEqual(AgentConversation.resumeWords(agent: "agy", id: id), ["--conversation", id])
+
+        let home = root.appendingPathComponent("agy", isDirectory: true)
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("conversations"),
+                                                withIntermediateDirectories: true)
+        try Data().write(to: home.appendingPathComponent("conversations/\(id).db"))
+        XCTAssertTrue(A.exists(id: id, home: home))
+        XCTAssertFalse(A.exists(id: "4a3eec9a-e2bf-4f93-bc79-e73d87eab794", home: home))
+        XCTAssertTrue(AgentConversation.exact.contains("agy"))
+    }
 }

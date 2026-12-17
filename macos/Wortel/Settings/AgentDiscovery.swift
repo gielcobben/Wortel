@@ -62,7 +62,7 @@ enum AgentDiscovery {
                      isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)) -> [String] {
         let directories = GitService.installDirectories + [
             "\(home)/.bun/bin", "\(home)/.claude/local", "\(home)/.npm-global/bin",
-            "\(home)/.cargo/bin", "\(home)/.opencode/bin",
+            "\(home)/.cargo/bin", "\(home)/.opencode/bin", "\(home)/.grok/bin",
         ]
         return names.filter { name in directories.contains { isExecutable("\($0)/\(name)") } }
     }

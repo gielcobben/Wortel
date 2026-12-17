@@ -286,7 +286,7 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
             set name (string replace --regex '@.*$' '' -- $name)
         end
         switch $name
-            case claude pi aider codex cursor-agent gemini opencode goose cline ollama llm crush amp
+            case claude pi aider codex cursor-agent gemini opencode goose cline ollama llm crush amp grok agy
             case claude-code
                 set name claude
             case pi-coding-agent
@@ -297,6 +297,10 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
                 set name opencode
             case aider-chat
                 set name aider
+            case gork
+                set name grok
+            case antigravity
+                set name agy
             case '*'
                 return 1
         end
@@ -383,7 +387,7 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
             test $i -lt $last; and set rest $words[(math $i + 1)..$last]
             set --local cmd (string replace --regex '^.*/' '' -- $words[$i])
             switch $cmd
-                case claude pi aider codex cursor-agent gemini opencode goose cline ollama llm crush amp
+                case claude pi aider codex cursor-agent gemini opencode goose cline ollama llm crush amp grok agy
                     return 0
                 case vi vim nvim vis nano emacs emacsclient helix hx kak micro ne joe
                     return 0

@@ -96,6 +96,8 @@ final class AgentResumeStoreTests: XCTestCase {
             ("aider", "aider --restore-chat-history"),
             ("gemini", "gemini --resume"),
             ("pi", "pi -c"),
+            ("grok", "grok --continue"),
+            ("agy", "agy --continue"),
         ]
         for (agent, expected) in cases {
             let marker = AgentMarker(agent: agent, model: nil, cwd: "/tmp", argv: "\(agent) run", shellPID: nil, startedAt: nil)

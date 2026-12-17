@@ -211,4 +211,16 @@ final class AgentCommandLineTests: XCTestCase {
             resume("gemini", "gemini --session-id \(pinned) -y", id: id),
             "gemini --resume \(id)")
     }
+
+    /// Grok's and Antigravity CLI's own flags (1.0.112 and 1.5.32), and an
+    /// exact resume in each one's words.
+    func testGrokAndAntigravityFlagsComeBack() {
+        let grok = "01a2845d-fdb3-7b70-a414-73832b9e72ae"
+        XCTAssertEqual(resume("grok", "grok --always-approve -m grok-4.7 fix the build", id: grok),
+                       "grok --resume \(grok) --always-approve -m grok-4.7")
+        XCTAssertEqual(resume("grok", "grok -c --permission-mode plan"), "grok --continue --permission-mode plan")
+        XCTAssertEqual(resume("agy", "agy --dangerously-skip-permissions --model gemini-3 -i hello", id: id),
+                       "agy --conversation \(id) --dangerously-skip-permissions --model gemini-3")
+        XCTAssertEqual(resume("agy", "agy --mode plan"), "agy --continue --mode plan")
+    }
 }

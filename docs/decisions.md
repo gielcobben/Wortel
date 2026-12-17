@@ -3673,6 +3673,16 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   keeping every agent's conversations in one place of Wortel's own, which
   Wortel can't do: each agent files its conversations itself, Claude by
   the folder it runs in.
+- **2026-12-17. Grok and Antigravity CLI are known agents, resumed by
+  id.** Both report their state (OSC 7501) and asked inside Wortel, so the
+  dots worked before they had a name; what knowing them adds is the rest: a
+  marker, a name from the first prompt (and Grok's own title), the banner's
+  quote, a resume, no Quit button on the agent in the running list, and
+  `grok`/`agy` in Settings. Each holds its conversation open, so it is
+  read from the live process's open files, which is exact whatever moved
+  it; the alternative, guessing by start time as for Pi and Codex, is kept
+  only as Grok's fallback. `agent`, which Grok's installer also links, is
+  not taken as Grok: the Cursor CLI installs the same name.
 
 ## Keeper
 

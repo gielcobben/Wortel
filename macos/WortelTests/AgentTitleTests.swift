@@ -99,4 +99,31 @@ final class AgentTitleTests: XCTestCase {
         XCTAssertNil(AgentTitle.sessionName(fromTitle: "✳ wortel", placeholder: "wortel"))
         XCTAssertEqual(AgentTitle.sessionName(fromTitle: "✳ wortel", placeholder: "other"), "wortel")
     }
+
+    // MARK: - Grok
+
+    /// Grok's title is its items joined by ` - ` (1.0.112): at rest the
+    /// session's name, while working a spinner frame and what it is doing.
+    func testGrokTitleAtRestIsTheName() {
+        XCTAssertEqual(AgentTitle.sessionName(fromTitle: "Reply with pong, no tools - grok", agent: "grok"),
+                       "Reply with pong, no tools")
+        XCTAssertEqual(AgentTitle.sessionName(fromTitle: "Fix the login - redirect - grok", agent: "grok"),
+                       "Fix the login - redirect")
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "grok", agent: "grok"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "Action required - Fix the login - grok", agent: "grok"))
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "app - grok", placeholder: "app", agent: "grok"))
+        // Without the agent known, a title with no marker is a shell's.
+        XCTAssertNil(AgentTitle.sessionName(fromTitle: "Reply with pong, no tools - grok"))
+    }
+
+    /// Its working titles lead with a spinner and say what it is doing,
+    /// with or without the agent known: never a name.
+    func testGrokWorkingTitlesAreIgnored() {
+        for agent in ["grok", nil] as [String?] {
+            for title in ["⠧ - Waiting for response… - grok", "⠸ - Responding - grok",
+                          "⠋ - Running bash - Fix the login - grok"] {
+                XCTAssertNil(AgentTitle.sessionName(fromTitle: title, agent: agent), title)
+            }
+        }
+    }
 }

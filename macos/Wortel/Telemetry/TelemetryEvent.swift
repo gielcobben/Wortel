@@ -791,6 +791,7 @@ enum NotificationState: String, CaseIterable {
 enum AgentName: String, CaseIterable {
     case claude, codex, pi, gemini, opencode, goose, aider, amp, crush, cline, ollama, llm
     case cursor
+    case grok, antigravity
     case other
     case noAgent = "none"
 }

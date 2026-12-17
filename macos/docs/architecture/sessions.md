@@ -159,6 +159,22 @@ one folder keep to their own ids. The pin is not carried to the resume
 (`AgentCommandLine.flagTable` has no gemini). Not followed: a `/clear` or
 `/chat resume` inside the process.
 
+**Grok and Antigravity CLI** (2026-12-17) are resumed by id too
+(`grok --resume <id>`, `agy --conversation <id>`), and each says which
+conversation it is in by holding it open: Grok its session's
+`events.jsonl` under `~/.grok/sessions/<cwd, percent-encoded>/<id>/`,
+`agy` its `~/.gemini/antigravity-cli/brain/<id>` folder from its first
+turn. `ProcessTable.openFilePaths` reads that from the live process, so a
+`/new` or `/resume` inside either is followed. Without a live process, a
+Grok is found by its command line, then by its session's `created_at`
+(the folder is made as Grok starts, and kept with nothing typed); an
+`agy` only by its command line, and otherwise comes back with
+`agy --continue`, which is the folder's latest (checked 2026-12-17: run
+in a folder with none, it started one there). Both carry their own flags
+(`AgentCommandLine.flagTable`). Checked in a copy of the app: two of each
+in one folder, the keeper killed, and each came back in its own
+conversation.
+
 **Deep sleep** (`AgentSleep`, and the "Deep sleep" section of `SessionManager`)
 ends an idle agent and resumes it when its session is selected. The rule and
 what was seen with a real agent are in `docs/decisions.md` (2026-11-18); how

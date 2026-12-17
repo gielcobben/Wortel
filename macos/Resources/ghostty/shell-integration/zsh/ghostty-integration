@@ -273,12 +273,14 @@ _ghostty_deferred_init() {
         REPLY=${REPLY:t}
         [[ $REPLY == ?*@* ]] && REPLY=${REPLY%%@*}
         case $REPLY in
-            claude|pi|aider|codex|cursor-agent|gemini|opencode|goose|cline|ollama|llm|crush|amp) ;;
+            claude|pi|aider|codex|cursor-agent|gemini|opencode|goose|cline|ollama|llm|crush|amp|grok|agy) ;;
             claude-code)        REPLY=claude ;;
             pi-coding-agent)    REPLY=pi ;;
             gemini-cli)         REPLY=gemini ;;
             opencode-ai|opencode2) REPLY=opencode ;;
             aider-chat)         REPLY=aider ;;
+            gork)               REPLY=grok ;;
+            antigravity)        REPLY=agy ;;
             *)                  REPLY=; return 1 ;;
         esac
     }
@@ -331,7 +333,7 @@ _ghostty_deferred_init() {
             cmd=${${(Q)REPLY}:t}
             [[ -z $cmd ]] && continue
             case $cmd in
-                claude|pi|aider|codex|cursor-agent|gemini|opencode|goose|cline|ollama|llm|crush|amp) return 0 ;;
+                claude|pi|aider|codex|cursor-agent|gemini|opencode|goose|cline|ollama|llm|crush|amp|grok|agy) return 0 ;;
                 vi|vim|nvim|vis|nano|emacs|emacsclient|helix|hx|kak|micro|ne|joe) return 0 ;;
                 less|more|most|moar|man|bat|w3m|lynx) return 0 ;;
                 top|htop|btop|btm|glances|gtop|nvtop|s-tui) return 0 ;;

@@ -59,5 +59,21 @@ final class AgentCommandsTests: XCTestCase {
         XCTAssertNil(AgentCommands.agent(in: "ssh pi@raspberrypi.local"))
         XCTAssertNil(AgentCommands.agent(in: "ssh pi@192.168.1.20"))
         XCTAssertEqual(AgentCommands.agent(in: "npx pi@1.2.3"), "pi")
+        XCTAssertEqual(AgentCommands.agent(in: "grok --always-approve"), "grok")
+        XCTAssertEqual(AgentCommands.agent(in: "gork"), "grok")
+        XCTAssertEqual(AgentCommands.agent(in: "~/.local/bin/agy -c"), "agy")
+        XCTAssertEqual(AgentCommands.agent(in: "antigravity"), "agy")
+    }
+
+    /// What the shell's aliases become, in each shell: Grok's second command
+    /// and the name Antigravity CLI's binary is shipped under.
+    func testEachShellKnowsTheSecondNames() throws {
+        for file in ["zsh/ghostty-integration", "bash/ghostty.bash"] {
+            XCTAssertEqual(try occurrences(of: "gork)               REPLY=grok ;;", in: file), 1, file)
+            XCTAssertEqual(try occurrences(of: "antigravity)        REPLY=agy ;;", in: file), 1, file)
+        }
+        let fish = "fish/vendor_conf.d/ghostty-shell-integration.fish"
+        XCTAssertEqual(try occurrences(of: "case gork\n                set name grok", in: fish), 1)
+        XCTAssertEqual(try occurrences(of: "case antigravity\n                set name agy", in: fish), 1)
     }
 }

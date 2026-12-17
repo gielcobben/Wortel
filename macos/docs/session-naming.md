@@ -162,6 +162,16 @@ terminal. Pi's `/name` reaches the terminal title as `pi - <name> - <dir>`,
 with no leading glyph, and is likewise not parsed yet. Neither is needed for
 the row to have a good name; both would make it the agent's own.
 
+**Grok's titles (2026-12-17).** Grok joins its title items with ` - `
+and ends with `grok`: `Fix the login - grok` at rest, `⠧ - Responding -
+grok` while it works, the session's name in front once it has one. For a
+session running `grok` the name in a resting title is taken
+(`AgentTitle.grokName`), with no leading glyph needed. A working title
+leads with a braille frame, which the marker rule would have taken, and
+named a session "- Waiting for response… - grok"; whatever follows a
+marker is not a name when it starts with `- `, for any agent. Antigravity
+CLI sets no title, and is named from its first prompt.
+
 **Gemini CLI's state titles (2026-12-14).** Gemini CLI sets its terminal title
 to `Ready (<folder>)` and `Working… (<folder>)` while it has nothing better,
 and an unnamed session was renamed after them. `AgentTitle.isState` now

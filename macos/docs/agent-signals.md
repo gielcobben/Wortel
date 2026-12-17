@@ -41,6 +41,8 @@ no):
 | Qwen Code | yes | design dated 2026-11-06, in 0.28.0 | no | yes |
 | GitHub Copilot CLI | yes, by its changelog and tracker | 1.0.107 | not read (closed binary) | not read |
 | Amp | yes, in its binary: the question and a `state=`/`kind=`/`app=`/`msg=` writer | not known | yes | not read |
+| Grok Build (`grok`) | yes, as `app=grok` (1.0.112, run here 2026-12-17) | not known | yes, `TERM_PROGRAM=ghostty` included | yes, with how long the turn took |
+| Antigravity CLI (`agy`) | yes, as `app=antigravity` | 1.4.0; `done` held for background work from 1.5.10 | yes | yes, with the start of its answer |
 | Gemini CLI | no (0.69.0); asked for in its #29710, open | | | |
 | Kilo | no (7.8.27); asked for in its #14973, open | | | |
 | goose, aider, cline, Auggie, Kimi, ollama, llm | no | | | |
@@ -103,6 +105,19 @@ from the app's log:
   cleared when answered. With its default permissions it asked nothing for
   a shell command, a file written outside the project or a server started,
   so `blocked/permission` was not seen. Its tabs: above.
+- **Grok 1.0.112** (2026-12-17, run in a pty answering as the keeper does,
+  then in a copy of the app): its trust question as
+  `blocked/permission` ("Trust this folder?"), not signed in as
+  `blocked/auth`, a turn as `working` then `done` ("Turn complete in
+  1.9s."), announced with its answer read from its chat history, and
+  `clear` on exit. Its own progress (OSC 9;4) runs beside the reports and
+  is ignored, as for any program that reports.
+- **Antigravity CLI 1.5.32** (2026-12-17, the same way): `blocked/auth`
+  ("Sign in required") for some 30 ms as it starts, even signed in, which
+  the block's settle never announces; its trust question as
+  `blocked/permission`; a turn as `working` then `done` with the answer as
+  its message, announced with it; `idle` rather than `clear` on exit, which
+  the shell's prompt coming back clears anyway.
 
 **What each one sends**, read from its own code on 2026-11-19:
 
@@ -650,6 +665,14 @@ Where it is read from, each found the way resume finds the conversation
 - **Codex**: the rollout (`AgentConversation.Codex.turnReading`, which also
   finds the one a `/new` or `/resume` inside Codex moved to):
   `task_complete`'s `last_agent_message`, else the last assistant `message`.
+- **Grok**: its session's `chat_history.jsonl`
+  (`AgentConversation.Grok.lastAnswer`), if written since the turn began:
+  the last `assistant` line's text. Its `done` message only says how long
+  the turn took.
+- **Antigravity CLI**: nothing is read. Its `done` carries the start of the
+  answer as its `msg` (`ReportedStatus.doneSaysTheAnswer`), which the
+  banner takes as written. Every other program's `done` message is left
+  out: Pi's names the session.
 - **Pi**: the session file a turn wrote since it began
   (`AgentConversation.Pi.turn`, which also finds the one a `/new` or
   `/resume` inside Pi moved to, one picked with `pi -r`, and one in a

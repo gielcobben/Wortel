@@ -64,10 +64,15 @@ final class ReportedStatusTests: XCTestCase {
 
     /// The agents read to say `done`: for them `idle` is a stop.
     func testTheAgentsThatSayDone() {
-        for app in ["codex", "claude-code", "pi", "crush"] {
+        for app in ["codex", "claude-code", "pi", "crush", "grok", "antigravity"] {
             XCTAssertTrue(ReportedStatus.saysDone.contains(app), app)
         }
         XCTAssertFalse(ReportedStatus.saysDone.contains("opencode"))
+    }
+
+    /// Antigravity CLI's `done` is its answer; Grok's says how long it took.
+    func testTheAgentsWhoseDoneIsTheAnswer() {
+        XCTAssertEqual(ReportedStatus.doneSaysTheAnswer, ["antigravity"])
     }
 
     /// Pi's `done` carries the session's name, which the banner already has.

@@ -312,6 +312,38 @@ enum ProcessTable {
         return ports
     }
 
+    /// The paths of the files and folders `pid` has open, in no order: the
+    /// same walk as `listeningPorts`, asking each vnode for its path instead.
+    /// nil when the process has gone or can't be asked, which is not the
+    /// same as having nothing open.
+    ///
+    /// For agents that say which conversation they are in only by holding
+    /// it open: Grok its session's `events.jsonl`, Antigravity CLI its
+    /// conversation's `brain` folder (`AgentConversation`).
+    static func openFilePaths(of pid: pid_t) -> [String]? {
+        let sizeNeeded = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard sizeNeeded > 0 else { return nil }
+        let capacity = Int(sizeNeeded) / MemoryLayout<proc_fdinfo>.stride + 8
+        var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: capacity)
+        let used = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, &descriptors,
+                                Int32(capacity * MemoryLayout<proc_fdinfo>.stride))
+        guard used > 0 else { return nil }
+
+        var paths: [String] = []
+        for descriptor in descriptors.prefix(Int(used) / MemoryLayout<proc_fdinfo>.stride)
+        where descriptor.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+            var info = vnode_fdinfowithpath()
+            let read = proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDVNODEPATHINFO, &info,
+                                      Int32(MemoryLayout<vnode_fdinfowithpath>.size))
+            guard read == Int32(MemoryLayout<vnode_fdinfowithpath>.size) else { continue }
+            let path = withUnsafeBytes(of: info.pvip.vip_path) { raw in
+                String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            if !path.isEmpty { paths.append(path) }
+        }
+        return paths
+    }
+
     /// The file `pid` is running, with its links followed: Claude Code started
     /// as `~/.local/bin/claude` reads `~/.local/share/claude/versions/2.1.335`
     /// (`AgentVersion`). nil for a process that has gone or can't be asked.

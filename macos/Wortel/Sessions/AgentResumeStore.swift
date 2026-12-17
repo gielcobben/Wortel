@@ -249,6 +249,8 @@ enum AgentResumeStore {
         "goose": "goose session --resume",
         "amp": "amp threads continue",
         "llm": "llm chat -c",
+        "grok": "grok --continue",
+        "agy": "agy --continue",
     ]
 
     private static func markerURL(for sessionID: UUID) -> URL {

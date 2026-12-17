@@ -1181,4 +1181,18 @@ final class RunningJobsTests: XCTestCase {
         XCTAssertFalse(RunningJobs.isWrapper(["/usr/local/bin/bun", "bun", "dev:web"]))
         XCTAssertFalse(RunningJobs.isWrapper(["/opt/node", "node", "server.js"]))
     }
+
+    /// The files a process holds open, as Grok's session and Antigravity
+    /// CLI's conversation are read (`AgentConversation`): here, one this
+    /// process opened.
+    func testOpenFilesAreRead() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("open-\(UUID().uuidString).jsonl")
+        try Data("{}".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let paths = try XCTUnwrap(ProcessTable.openFilePaths(of: getpid()))
+        XCTAssertTrue(paths.contains(AgentResumeStore.physicalPath(url.path)), "\(paths.suffix(5))")
+        XCTAssertNil(ProcessTable.openFilePaths(of: 999_999))
+    }
 }

@@ -259,5 +259,18 @@ enum AgentCommandLine {
         "opencode": Flags(
             bare: ["--auto", "--standalone"],
             valued: ["--server"]),
+        // Grok Build's `--help` (1.0.112, 2026-12-17).
+        "grok": Flags(
+            bare: ["--always-approve", "--disable-web-search", "--fullscreen", "--minimal",
+                   "--no-alt-screen", "--no-memory", "--no-plan", "--no-subagents"],
+            valued: ["--model", "-m", "--permission-mode", "--reasoning-effort", "--effort",
+                     "--agent", "--add-dir", "--allow", "--deny", "--disallowed-tools", "--tools",
+                     "--sandbox", "--rules"]),
+        // Antigravity CLI's `--help` (1.5.32, 2026-12-17). `--project`
+        // says where its conversations are kept, so a resume without it
+        // looks in the default one.
+        "agy": Flags(
+            bare: ["--dangerously-skip-permissions", "--sandbox"],
+            valued: ["--model", "--effort", "--mode", "--agent", "--add-dir", "--project", "--settings"]),
     ]
 }

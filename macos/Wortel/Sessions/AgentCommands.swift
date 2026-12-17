@@ -13,7 +13,7 @@ enum AgentCommands {
     /// In the shell integration's own order.
     static let detected = [
         "claude", "pi", "aider", "codex", "cursor-agent", "gemini", "opencode",
-        "goose", "cline", "ollama", "llm", "crush", "amp",
+        "goose", "cline", "ollama", "llm", "crush", "amp", "grok", "agy",
     ]
 
     /// What the pull-down may offer when found on the Mac. `ollama` and `llm`
@@ -55,5 +55,6 @@ enum AgentCommands {
     private static let aliases = [
         "claude-code": "claude", "pi-coding-agent": "pi", "gemini-cli": "gemini",
         "opencode-ai": "opencode", "opencode2": "opencode", "aider-chat": "aider",
+        "gork": "grok", "antigravity": "agy",
     ]
 }

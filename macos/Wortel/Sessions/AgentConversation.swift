@@ -1,7 +1,7 @@
 import Foundation
 
 /// Which conversation an agent is in, for the agents that can resume an exact
-/// one: Claude, Pi, Codex, OpenCode and Gemini CLI.
+/// one: Claude, Pi, Codex, OpenCode, Gemini CLI, Grok and Antigravity CLI.
 ///
 /// Every other agent resumes "the latest conversation in this folder"
 /// (`AgentResumeStore.resumeCommands`), which is right until two sessions run
@@ -46,7 +46,7 @@ import Foundation
 /// file.
 enum AgentConversation {
     /// The agents this knows how to resume exactly.
-    static let exact: Set<String> = ["claude", "pi", "codex", "opencode", "gemini"]
+    static let exact: Set<String> = ["claude", "pi", "codex", "opencode", "gemini", "grok", "agy"]
 
     /// The agents that say which conversation they are in, in their status
     /// reports, so nothing is looked up while they run: what they last said
@@ -98,6 +98,24 @@ enum AgentConversation {
             if let startedAt, let id = Gemini.started(near: startedAt, cwd: cwd) { return id }
             guard Gemini.resumesLatest(argv: argv) else { return nil }
             return Gemini.latest(cwd: cwd)
+        case "grok":
+            // Its open session file is exact, whatever started it or moved it.
+            if let pid = livePID, let id = ProcessTable.openFilePaths(of: pid).flatMap({ Grok.held(inOpenFiles: $0) }) {
+                return id
+            }
+            if let id = Grok.target(argv: argv) { return id }
+            guard guessing else { return nil }
+            if let startedAt, let id = Grok.started(near: startedAt, cwd: cwd) { return id }
+            guard Grok.resumesLatest(argv: argv) else { return nil }
+            return Grok.latest(cwd: cwd)
+        case "agy":
+            // Only what is exact: the conversation it holds open, from its
+            // first turn, else the one its command line names.
+            if let pid = livePID,
+               let id = ProcessTable.openFilePaths(of: pid).flatMap({ Antigravity.held(inOpenFiles: $0) }) {
+                return id
+            }
+            return Antigravity.target(argv: argv)
         default:
             return nil
         }
@@ -113,6 +131,8 @@ enum AgentConversation {
         case "pi": return Pi.conversations(cwd: cwd).contains { $0.id == id }
         case "codex": return Codex.exists(id: id, cwd: cwd)
         case "gemini": return Gemini.exists(id: id, cwd: cwd)
+        case "grok": return Grok.exists(id: id, cwd: cwd)
+        case "agy": return Antigravity.exists(id: id)
         case "opencode":
             // A database it can't read says nothing against the id OpenCode
             // itself reported, and `--session` with an id it no longer has
@@ -174,6 +194,8 @@ enum AgentConversation {
         case "codex": return ["resume", id]
         case "opencode": return OpenCodeStore.isConversation(id) ? ["--session", id] : nil
         case "gemini": return Gemini.isID(id) ? ["--resume", id] : nil
+        case "grok": return Grok.isID(id) ? ["--resume", id] : nil
+        case "agy": return Antigravity.isID(id) ? ["--conversation", id] : nil
         default: return nil
         }
     }
@@ -476,6 +498,219 @@ enum AgentConversation {
 
         static func latest(cwd: String, home: URL = home) -> String? {
             conversations(cwd: cwd, home: home).max { $0.modified < $1.modified }?.id
+        }
+    }
+
+    // MARK: - Grok
+
+    /// Grok Build (`grok`), read on 1.0.112, 2026-12-17.
+    ///
+    /// `~/.grok/sessions/<cwd, percent-encoded>/<id>/`, one folder per
+    /// session, made as Grok starts (after its trust question, in a folder
+    /// it hasn't been told to trust) and kept when nothing is typed.
+    /// `summary.json` holds the id and the start (`info.id`, `created_at`),
+    /// `chat_history.jsonl` the messages. A running Grok holds its session's
+    /// `events.jsonl` open, which is the exact answer, `/new` and `/resume`
+    /// inside it included. Resume: `grok --resume <id>`.
+    enum Grok {
+        /// `GROK_HOME`, as the app has it, else `~/.grok`.
+        static var home: URL {
+            let set = ProcessInfo.processInfo.environment["GROK_HOME"].flatMap { $0.isEmpty ? nil : $0 }
+            return set.map { URL(fileURLWithPath: $0, isDirectory: true) }
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".grok", isDirectory: true)
+        }
+
+        /// Its ids are UUIDs (version 7). `--resume` also takes a title,
+        /// which is no id.
+        static func isID(_ id: String) -> Bool { UUID(uuidString: id) != nil }
+
+        struct Conversation: Equatable {
+            let id: String
+            let started: Date
+            let modified: Date
+            let folder: URL
+        }
+
+        /// The folder `cwd`'s sessions are in. Grok names it by the path it
+        /// was started in, resolved (`/tmp` is `/private/tmp`), with every
+        /// `/` as `%2F`; read back by decoding each name rather than by
+        /// encoding `cwd`, so its choice of what else to escape doesn't
+        /// matter.
+        static func folder(cwd: String, home: URL = home) -> URL? {
+            let sessions = home.appendingPathComponent("sessions", isDirectory: true)
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: sessions.path) else { return nil }
+            let wanted = AgentConversation.resolved(cwd)
+            let name = names.first { $0.removingPercentEncoding == wanted }
+                ?? names.first { $0.removingPercentEncoding == cwd }
+            return name.map { sessions.appendingPathComponent($0, isDirectory: true) }
+        }
+
+        /// A folder's sessions, by what each one's `summary.json` says.
+        static func conversations(cwd: String, home: URL = home) -> [Conversation] {
+            guard let folder = folder(cwd: cwd, home: home),
+                  let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [] }
+            return names.compactMap { session(folder.appendingPathComponent($0, isDirectory: true)) }
+        }
+
+        /// One session, `id` in `cwd`'s folder, read alone: what a resume
+        /// and a banner ask, at the cost of one file whatever the folder holds.
+        static func conversation(id: String, cwd: String, home: URL = home) -> Conversation? {
+            guard isID(id), let folder = folder(cwd: cwd, home: home) else { return nil }
+            return session(folder.appendingPathComponent(id.lowercased(), isDirectory: true))
+        }
+
+        /// A session folder, by its `summary.json`; nil for anything else.
+        private static func session(_ url: URL) -> Conversation? {
+            let name = url.lastPathComponent
+            guard isID(name),
+                  let data = try? Data(contentsOf: url.appendingPathComponent("summary.json")),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let id = (object["info"] as? [String: Any])?["id"] as? String,
+                  id.lowercased() == name.lowercased(),
+                  let started = AgentFiles.date(object["created_at"]) else { return nil }
+            let chat = url.appendingPathComponent("chat_history.jsonl")
+            let modified = (try? chat.resourceValues(forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate ?? AgentFiles.date(object["updated_at"]) ?? started
+            return Conversation(id: id.lowercased(), started: started, modified: modified, folder: url)
+        }
+
+        /// The session a running Grok holds open: `…/sessions/<cwd>/<id>/events.jsonl`.
+        static func held(inOpenFiles paths: [String], home: URL = home) -> String? {
+            let sessions = home.appendingPathComponent("sessions", isDirectory: true).path + "/"
+            for path in paths where path.hasPrefix(sessions) && path.hasSuffix("/events.jsonl") {
+                let parts = path.dropFirst(sessions.count).split(separator: "/")
+                if parts.count == 3, isID(String(parts[1])) { return parts[1].lowercased() }
+            }
+            return nil
+        }
+
+        static func exists(id: String, cwd: String, home: URL = home) -> Bool {
+            conversation(id: id, cwd: cwd, home: home) != nil
+        }
+
+        /// `--resume <id>`, `-r <id>`, `--session-id <id>`, `-s <id>`, and
+        /// the `=` forms: the session a command line names. A title after
+        /// `--resume` names one Wortel can't look up.
+        static func target(argv: String?) -> String? {
+            let words = AgentConversation.words(argv)
+            let flags = ["--resume", "-r", "--session-id", "-s"]
+            for (index, word) in words.enumerated() {
+                var value: String?
+                for flag in flags where word.hasPrefix(flag + "=") { value = String(word.dropFirst(flag.count + 1)) }
+                if flags.contains(word), index + 1 < words.count { value = words[index + 1] }
+                if let value, isID(value) { return value.lowercased() }
+            }
+            return nil
+        }
+
+        /// `--continue` or `-c`, or `--resume` with nothing after it: the
+        /// folder's latest.
+        static func resumesLatest(argv: String?) -> Bool {
+            let words = AgentConversation.words(argv)
+            if words.contains("--continue") || words.contains("-c") { return true }
+            for (index, word) in words.enumerated() where word == "--resume" || word == "-r" {
+                return index + 1 >= words.count || words[index + 1].hasPrefix("-")
+            }
+            return false
+        }
+
+        /// The session Grok started at `date`: its folder is made as it
+        /// comes up, a moment after the shell recorded `date`.
+        static func started(near date: Date, cwd: String, home: URL = home) -> String? {
+            conversations(cwd: cwd, home: home)
+                .filter { abs($0.started.timeIntervalSince(date)) <= AgentConversation.startTolerance }
+                .min { abs($0.started.timeIntervalSince(date)) < abs($1.started.timeIntervalSince(date)) }?
+                .id
+        }
+
+        static func latest(cwd: String, home: URL = home) -> String? {
+            conversations(cwd: cwd, home: home).max { $0.modified < $1.modified }?.id
+        }
+
+        /// The last answer in session `id`, if the session was written since
+        /// `since`: the newest `assistant` line's text in the last 256 KB of
+        /// `chat_history.jsonl`, which has no time of its own on each line.
+        /// Blocking file IO: off the main thread.
+        static func lastAnswer(id: String, cwd: String, since: Date, home: URL = home) -> String? {
+            guard let session = conversation(id: id, cwd: cwd, home: home), session.modified >= since,
+                  let tail = AgentFiles.tail(of: session.folder.appendingPathComponent("chat_history.jsonl"),
+                                             maxBytes: 256 * 1024) else { return nil }
+            return lastAnswer(inChat: tail.data)
+        }
+
+        /// The newest `assistant` message's text: `content` is a string, or
+        /// a list of parts whose `text` ones are joined. One with no text (a
+        /// message that only called a tool) is no answer.
+        static func lastAnswer(inChat data: Data) -> String? {
+            for line in data.split(separator: 0x0A).reversed() {
+                guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                      object["type"] as? String == "assistant" else { continue }
+                let text: String
+                if let content = object["content"] as? String {
+                    text = content
+                } else if let parts = object["content"] as? [[String: Any]] {
+                    text = parts.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+                        .joined(separator: "\n\n")
+                } else {
+                    continue
+                }
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
+            }
+            return nil
+        }
+    }
+
+    // MARK: - Antigravity CLI
+
+    /// Antigravity CLI (`agy`), read on 1.5.32, 2026-12-17.
+    ///
+    /// `~/.gemini/antigravity-cli/`: each conversation is
+    /// `conversations/<id>.db` and a `brain/<id>/` folder, written once
+    /// something is said in it, and listed with its folder in
+    /// `conversation_summaries.db`. A running `agy` holds its conversation's
+    /// `brain/<id>` open from its first turn, which is the exact answer, and
+    /// is all Wortel reads: nothing is guessed from start times. Resume:
+    /// `agy --conversation <id>`; `agy -c` is the folder's latest.
+    enum Antigravity {
+        static var home: URL {
+            FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".gemini/antigravity-cli", isDirectory: true)
+        }
+
+        static func isID(_ id: String) -> Bool { UUID(uuidString: id) != nil }
+
+        /// The conversation a running `agy` holds open: `…/brain/<id>`, or
+        /// something inside it.
+        static func held(inOpenFiles paths: [String], home: URL = home) -> String? {
+            let brain = home.appendingPathComponent("brain", isDirectory: true).path + "/"
+            for path in paths where path.hasPrefix(brain) {
+                if let first = path.dropFirst(brain.count).split(separator: "/").first, isID(String(first)) {
+                    return first.lowercased()
+                }
+            }
+            return nil
+        }
+
+        /// Whether `id` is a conversation it keeps. Not checked against the
+        /// folder: the id is only ever one a running `agy` in this session
+        /// held, or one its command line named.
+        static func exists(id: String, home: URL = home) -> Bool {
+            isID(id) && FileManager.default.fileExists(
+                atPath: home.appendingPathComponent("conversations/\(id.lowercased()).db").path)
+        }
+
+        /// `--conversation <id>`, `--resume <id>`, `-r <id>`, the `=` forms,
+        /// and each with one dash, which its flags also take.
+        static func target(argv: String?) -> String? {
+            let words = AgentConversation.words(argv)
+            let flags = ["--conversation", "-conversation", "--resume", "-resume", "-r"]
+            for (index, word) in words.enumerated() {
+                var value: String?
+                for flag in flags where word.hasPrefix(flag + "=") { value = String(word.dropFirst(flag.count + 1)) }
+                if flags.contains(word), index + 1 < words.count { value = words[index + 1] }
+                if let value, isID(value) { return value.lowercased() }
+            }
+            return nil
         }
     }
 

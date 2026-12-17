@@ -263,6 +263,14 @@ enum ReportedStatus {
     /// (`effects`, `idleEndsTurn`).
     ///
     /// The list is what keeps Codex quiet while it starts its MCP servers,
-    /// `working` then `idle`, before it has finished a first turn.
-    static let saysDone: Set<String> = ["codex", "claude-code", "pi", "crush"]
+    /// `working` then `idle`, before it has finished a first turn. Grok
+    /// and Antigravity CLI were run here and said `done` with each turn's
+    /// end (1.0.112 and 1.5.32, 2026-12-17).
+    static let saysDone: Set<String> = ["codex", "claude-code", "pi", "crush", "grok", "antigravity"]
+
+    /// Programs whose `done` carries the start of the turn's answer as its
+    /// `msg`, by the `app` they report, so the banner quotes it without a
+    /// file to read. Antigravity CLI's did in every turn run here (1.5.32,
+    /// 2026-12-17); Grok's says how long the turn took.
+    static let doneSaysTheAnswer: Set<String> = ["antigravity"]
 }

@@ -3,6 +3,45 @@
     <channel>
         <title>Wortel</title>
         <item>
+            <title>2026.51.1 beta 8</title>
+            <pubDate>Thu, 17 Dec 2026 00:01:24 -0500</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>2026.51.1b8</sparkle:version>
+            <sparkle:shortVersionString>2026.51.1 beta 8</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<style>
+  :root { color-scheme: light dark; }
+  body {
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    margin: 0; padding: 12px 14px;
+    color: #16171b; background: transparent;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
+  p { margin: 0 0 10px; }
+  ul { margin: 0 0 10px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  strong { font-weight: 600; }
+  code {
+    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+    padding: 1px 4px; border-radius: 4px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  a { color: #0070f5; }
+</style>
+<h1>A shorter welcome with the voice in it, and calls that hear you at once</h1>
+<p class="date">Wortel 2026.51.1 beta 8 &middot; 2026-12-16</p>
+<p><strong>A shorter welcome.</strong> The welcome is now three pages, each with a picture of Wortel at work. The first sets your start folder and the command every new session runs, like <code>claude</code>. The second offers the voice. The third turns on notifications, so an agent that finishes while you’re in another app can tell you, and holds the usage data switch. The welcome no longer offers to install the skill.</p>
+<p><strong>The voice downloads in the background.</strong> The voice page offers two models, 843 MB together, each with its own Download button: Supertonic 3, which speaks, and Nemotron, which hears you on this Mac. You can carry on at once. While it comes down, the call button in the titlebar wears a thin ring, and a ”!” if it stopped. A lost connection only pauses it, and it goes on by itself once you’re back online. If Hugging Face keeps failing to send the files, it stops with Try Again instead of trying for ever. Once both are here, calls hear and speak with them unless you picked others in Settings ▸ Voice; until now they used the voice built into macOS. If you did the welcome before it had a voice page, a call’s card offers the download once, and the Setup popover has a Voice row.</p>
+<p><strong>Calls hear you at once.</strong> A call could take 5 seconds before it heard you, and a call-back 7 seconds from Answer to its first words. Wortel now gets a call’s sound ready before you need it: while a call-back rings, and when the pointer rests on the call button. Rest on it a moment, click, and the call hears you within a fifth of a second. A call-back hears you within a second of Answer, with its first words ready. Wortel no longer stalls for a moment as a call starts. On AirPods, a call started with nothing else playing keeps them in their better-sounding mode, so the voice is clearer.</p>
+<p><strong>A wave, not a phone.</strong> The call button in the titlebar is now a sound wave. An incoming or missed call still shows a phone.</p>
+<p><strong>The card.</strong> Your words show at 60% of the text colour, so the voice’s replies stand out. Words still being heard show at once in grey, also while the voice thinks, and VoiceOver reads them. A paused card keeps its glass. When you stop mid-sentence, the call now waits 4 seconds for more, not 12.</p>
+<p><strong>Fixes.</strong> A quiet sound or the voice’s own echo could cut a reply short. Sounds far under your voice no longer do, and a “mm-hm” while it speaks stays a nod. The call button calls the session you’re in, even with another session’s call-back waiting. The servers list in the titlebar shows only servers, not every process an agent left running.</p>
+<p><strong>Usage data.</strong> The welcome’s report no longer says whether the skill was installed, as the welcome doesn’t offer it, and its pages are now called <code>welcome</code>, <code>voice</code> and <code>notify</code>. It still never says which folder or command you chose.</p>]]></description>
+            <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b8.zip" length="68172517" type="application/octet-stream" sparkle:edSignature="k2J7BmBhjWQfJqCvP1yuPSxsonPN5K1tGAWg30QIOKx/zLnJK8/e8SbChM2W53NMu4qBrvTdLfCTiY2zHoLjDA=="/>
+        </item>
+        <item>
             <title>2026.51.1 beta 7</title>
             <pubDate>Wed, 16 Dec 2026 08:45:24 -0500</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -74,40 +113,6 @@
 <p><strong>Pick a folder for Changes, History and Files.</strong> A session started in a folder holding many projects, like ~/Developer, showed “Not a git repository” in Changes even while its agent worked in one of them. The empty pane now offers the repository the agent is working in (Claude Code for now), and Choose Folder… in the session’s menu picks any other. The terminal stays where it is. Choose the session’s own folder to go back.</p>
 <p><strong>Smaller things.</strong> Open in Your Browser now closes the tab it came from, as ⌘W does, so ⇧⌘T brings it back. Quitting an agent that Wortel started in its ~/Wortel folder takes you back to the folder the session started in.</p>]]></description>
             <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b6.zip" length="67911117" type="application/octet-stream" sparkle:edSignature="n+hkWF/TY03E1FhaLuomR9AOD68vrRhzT4KXSmJhFJY04ymFGrjeA+G2Zrp8phCy1eFOvyNqbPYs1vqG+UIWAw=="/>
-        </item>
-        <item>
-            <title>2026.51.1 beta 5</title>
-            <pubDate>Tue, 15 Dec 2026 12:07:51 -0500</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>2026.51.1b5</sparkle:version>
-            <sparkle:shortVersionString>2026.51.1 beta 5</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<style>
-  :root { color-scheme: light dark; }
-  body {
-    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    margin: 0; padding: 12px 14px;
-    color: #16171b; background: transparent;
-  }
-  @media (prefers-color-scheme: dark) { body { color: #e8e8ea; } }
-  h1 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
-  .date { font-size: 11px; opacity: 0.55; margin: 0 0 12px; }
-  p { margin: 0 0 10px; }
-  ul { margin: 0 0 10px; padding-left: 18px; }
-  li { margin-bottom: 5px; }
-  strong { font-weight: 600; }
-  code {
-    font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
-    padding: 1px 4px; border-radius: 4px;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  a { color: #0070f5; }
-</style>
-<h1>A call with Pi works when your pi is a wrapper</h1>
-<p class="date">Wortel 2026.51.1 beta 5 &middot; 2026-12-15</p>
-<p><strong>A call with Pi works when your pi is a wrapper.</strong> Some setups make <code>pi</code> a small program that sets up your provider, for example by fetching a token with another tool, and then runs Pi. When Pi was running in the session you called, the call took that Pi’s settings, which the wrapper had already changed, and the wrapper then couldn’t find the tool it needed. The call said “The agent behind the call stopped.” It now starts Pi with your shell’s settings, exactly as typing <code>pi</code> in a new terminal does.</p>
-<p><strong>What changes for you.</strong> A key you exported by hand in one terminal only, and not in a file your shell reads when it starts, is no longer seen by a call that thinks with Pi. Put it in your <code>.zshrc</code> and the call sees it, as a new terminal does. Calls that think with Claude Code, Codex, OpenCode or Gemini CLI are as before.</p>]]></description>
-            <enclosure url="https://updates.wortel.sh/Wortel-2026.51.1b5.zip" length="67791063" type="application/octet-stream" sparkle:edSignature="v6S4Gj5MJXGl5jCE48p8uHa2HJRpoHlKIPjrk2aQrYyVSVayOYD36Ir+UYlCXsvuZbNqQKaFLqM07rEWKvx9DQ=="/>
         </item>
         <item>
             <title>2026.50.1</title>

@@ -583,15 +583,19 @@ talking. For Claude Code, the whole last message is read from its transcript
   the reply even when it ends after the reply did
   (`TurnEnd.beganOverVoice`, `VoiceText.turnBeganOverVoice`: where the
   turn's words began before where the voice last went quiet in the fed
-  audio). Where they began is the turn's `turnStart`, never before where
-  the words before them were let go of: dropped as echo, forgotten, or
-  handed on (`VoiceText.wordsBegan`, `wordsLetGoAt`, 2026-12-16). An
-  Apple result starts where its stretch did, and Apple's stretches aren't
-  ended when their echo is dropped, so a stretch begun on echo made a
-  quiet "go ahead" just after a reply count as over it, and it was
-  dropped. Judging by the turn's finals was tried first and taken out the
-  same day, before release: SpeechTranscriber's final starts where its
-  guesses do, and a later stretch's final hid an earlier stretch's start.
+  audio). Where they began is the turn's `turnStart`: the earliest start
+  of its results. An Apple guess starts where its stretch did, so a
+  stretch begun on echo makes a quiet "go ahead" just after a reply count
+  as begun over it, and the ungated rule drops it (review of a866ebcf,
+  2026-12-16). Kept as it is, on purpose. Two fixes were built and taken
+  out the same day, before release: judging by the turn's first final
+  changed nothing for SpeechTranscriber (its final starts where its
+  guesses do) and let a later stretch's final hide an earlier one's start;
+  flooring the start where earlier words were dropped moved the reply's
+  tail echo, dropped about a second after the voice went quiet, past that
+  point, so it went to the mind as the user's turn. Echo taken for the
+  user is the worse failure: a dropped "go ahead" is said again. A fix
+  needs the words' own times from a real call first.
   `recentlySaid` keeps a finished reply's words for 3 s, so `said` still
   holds them. Logged as `echo: a turn begun over the reply that never
   opened the gate, ended after it, dropped (short, N words)`. In the

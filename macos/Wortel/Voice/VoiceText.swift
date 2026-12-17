@@ -991,25 +991,9 @@ enum VoiceText {
         }
     }
 
-    /// Where a turn's words began, for `turnBeganOverVoice`: their
-    /// earliest result's start, never before where the words before them
-    /// were let go of (`letGoAt`: dropped as echo, forgotten, handed on).
-    /// An Apple result starts where its stretch did, and Apple's stretches
-    /// aren't ended when their echo is dropped, so a stretch begun on echo
-    /// over a reply made the user's own quiet "go ahead" just after it
-    /// count as begun over the voice, and it was dropped (review of
-    /// a866ebcf). The finals don't help: SpeechTranscriber's final starts
-    /// where its guesses do. Words that were never dropped keep their
-    /// start, so a turn of echo nobody dropped is judged as before.
-    static func wordsBegan(turnStart: Double?, letGoAt: Double?) -> Double? {
-        guard let turnStart else { return nil }
-        guard let letGoAt else { return turnStart }
-        return max(turnStart, letGoAt)
-    }
-
     /// Whether a turn's words began while the voice could be heard: their
-    /// start in the fed audio (`wordsBegan`: the earliest start of the
-    /// results they came from, never before what was dropped) before where the voice last
+    /// start in the fed audio (`VoiceListener`'s `turnStart`, the earliest
+    /// start of the results they came from) before where the voice last
     /// went quiet, or the voice still plays. A turn that never opened the
     /// gate and began so is judged as over the reply
     /// (`ungatedTurnIsEcho`) even when it ends after the reply did.

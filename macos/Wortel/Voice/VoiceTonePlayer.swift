@@ -8,11 +8,15 @@ import AVFoundation
 /// output for 2.1 to 2.2 s afterwards, so a call answered from the ring
 /// always waited out the 2 s limit; this engine let go 39 ms after its
 /// stop. Main thread.
+@available(macOS 26.0, *)
 @MainActor
 final class VoiceTonePlayer {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var stopped = false
+    private var buffer: AVAudioPCMBuffer?
+    private var loops = false
+    private var changeObserver: NSObjectProtocol?
 
     /// Plays `samples` (mono, at `rate`), once or until `stop`, and stops
     /// itself once a sound played once has been heard to its end.
@@ -32,6 +36,19 @@ final class VoiceTonePlayer {
         } catch {
             return nil
         }
+        self.buffer = buffer
+        self.loops = loops
+        // The output changed under it (headphones put on mid-ring): the
+        // engine stops, and the ring goes on from the new device, as
+        // AVAudioPlayer followed the default output. A tone played once is
+        // left stopped: it is over in half a second.
+        if loops {
+            changeObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.restartRing() }
+            }
+        }
         if loops {
             player.scheduleBuffer(buffer, at: nil, options: .loops)
         } else {
@@ -42,10 +59,25 @@ final class VoiceTonePlayer {
         player.play()
     }
 
+    private func restartRing() {
+        guard !stopped, let buffer else { return }
+        player.stop()
+        do {
+            try engine.start()
+        } catch {
+            return VoiceAudio.log.notice("callback: the ring stopped, the output changed and its engine wouldn't start again")
+        }
+        player.scheduleBuffer(buffer, at: nil, options: .loops)
+        player.play()
+        VoiceAudio.log.notice("callback: the ring went on after the output changed")
+    }
+
     /// Silent, and the output let go.
     func stop() {
         guard !stopped else { return }
         stopped = true
+        if let changeObserver { NotificationCenter.default.removeObserver(changeObserver) }
+        changeObserver = nil
         player.stop()
         engine.stop()
     }

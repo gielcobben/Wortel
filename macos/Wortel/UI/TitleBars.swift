@@ -682,7 +682,13 @@ final class VoiceCallButton: BadgedGlyphButton {
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
         guard #available(macOS 26.0, *), Self.offered, VoiceCall.current == nil else { return }
-        let work = DispatchWorkItem { VoiceAudio.makeReady() }
+        // Asked again as it fires: a click in the meantime started a call,
+        // whose own engine this would take voice processing from (review
+        // of ab523842).
+        let work = DispatchWorkItem {
+            guard VoiceCall.current == nil else { return }
+            VoiceAudio.makeReady()
+        }
         restWork = work
         // A pointer passing over on its way elsewhere makes nothing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
@@ -692,6 +698,13 @@ final class VoiceCallButton: BadgedGlyphButton {
         super.mouseExited(with: event)
         restWork?.cancel()
         restWork = nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // The click starts the call, which makes its own engine ready.
+        restWork?.cancel()
+        restWork = nil
+        super.mouseDown(with: event)
     }
 
     convenience init() {

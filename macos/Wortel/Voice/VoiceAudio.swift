@@ -156,7 +156,16 @@ final class VoiceAudio {
             Self.log.notice("audio: the devices changed since the engine was made ready, building it again")
             letGo()
         }
-        _ = try await buildOffMain(startNow: true)
+        // A build given up on while the call still wants it (another
+        // engine took voice processing from under it, `claimBuild`) is
+        // tried once more; never a call that goes on with no microphone
+        // (review of ab523842).
+        for attempt in 1...2 {
+            if try await buildOffMain(startNow: true) { return }
+            guard isStarted, !closed else { return }
+            Self.log.notice("audio: the build was given up on, \(attempt == 1 ? "trying again" : "giving up", privacy: .public)")
+        }
+        throw VoiceCallError(Self.noDevice)
     }
 
     /// The engine built as `start` would, voice processing on and the taps
@@ -202,7 +211,9 @@ final class VoiceAudio {
     /// what they play as it was. Not while a call is on.
     @MainActor
     static func makeReady() {
-        guard ready == nil else { return }
+        // Not before the microphone is allowed: the first call asks for it,
+        // and nothing is made ready on a Mac that never called.
+        guard ready == nil, AVAudioApplication.shared.recordPermission == .granted else { return }
         let audio = VoiceAudio()
         audio.prepare()
         let expiry = DispatchWorkItem {
@@ -317,7 +328,9 @@ final class VoiceAudio {
                 rateMoves += 1
             }
             if !running { break }
-            try? await Task.sleep(for: .milliseconds(10))
+            // Cancelled (the call ended while it was made ready): a sleep
+            // would return at once from here on, a busy loop on main.
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
         }
         let waited = Int(Date().timeIntervalSince(began) * 1000)
         log.notice("audio: the sound before the call \(running ? "still ran" : "let go", privacy: .public), waited \(waited, privacy: .public) ms, the output's rate moved \(rateMoves, privacy: .public) times, now \(lastRate, privacy: .public) Hz")
@@ -370,11 +383,16 @@ final class VoiceAudio {
     private func buildOffMain(startNow: Bool) async throws -> Bool {
         let build = claimBuild()
         nonisolated(unsafe) let engine = self.engine
+        // The devices as the set-up begins: a change during it then makes
+        // the ready engine's start build again (`start`).
+        let shapeAtBuild = currentShape()
         buildingOffMain = true
+        giveUpBuild = false
         changeDuringBuild = nil
         func abandoned() -> Bool {
-            guard closed || engine !== self.engine else { return false }
+            guard closed || giveUpBuild || engine !== self.engine else { return false }
             buildingOffMain = false
+            giveUpBuild = false
             letGo()
             return true
         }
@@ -390,6 +408,7 @@ final class VoiceAudio {
                 if abandoned() { return false }
             } else {
                 try finish(format: format, startNow: false)
+                preparedShape = shapeAtBuild
             }
         } catch {
             // Failed after the call ended: nothing to tell, only the engine
@@ -410,18 +429,32 @@ final class VoiceAudio {
     private func startPrepared(format: AVAudioFormat) async throws {
         nonisolated(unsafe) let engine = self.engine
         buildingOffMain = true
+        giveUpBuild = false
         changeDuringBuild = nil
         observeChanges()
+        var failure: Error?
         do {
             try await startOffMain(format: format)
         } catch {
-            buildingOffMain = false
-            if closed || engine !== self.engine { return letGo() }
-            throw error
+            failure = error
         }
         buildingOffMain = false
-        if closed || engine !== self.engine { return letGo() }
-        replayChange()
+        let gaveUp = giveUpBuild
+        giveUpBuild = false
+        if closed || gaveUp || engine !== self.engine {
+            letGo()
+            if closed { return }
+        } else if let failure {
+            // The ready engine wouldn't start: one fresh build, as a call
+            // without one gets (review of ab523842).
+            Self.log.notice("audio: the engine made ready didn't start (\(failure.localizedDescription, privacy: .public)), building it again")
+            letGo()
+        } else {
+            return replayChange()
+        }
+        if try await buildOffMain(startNow: true) { return }
+        guard isStarted, !closed else { return }
+        throw VoiceCallError(Self.noDevice)
     }
 
     /// The engine started on the build queue, and what a start records
@@ -434,6 +467,7 @@ final class VoiceAudio {
         let starting = Date()
         heardAtStart = micBuffers.withLock { $0 }
         renderedFrom = nil
+        startTried = true
         try await Self.offMain { try engine.start() }
         guard engine === self.engine else { return }
         startedAt = Date()
@@ -447,6 +481,10 @@ final class VoiceAudio {
     /// when a build held main and the notification waited behind it: one
     /// of voice processing's own then reads as such (`VoiceText.ownStop`).
     private var changeDuringBuild: String?
+    /// A start was tried on this engine, whether or not it came up: the
+    /// devices may have moved for it, so its letting go is waited for
+    /// (`letGo`, `waitForLetGo`).
+    private var startTried = false
 
     private func replayChange() {
         guard let why = changeDuringBuild else { return }
@@ -467,6 +505,10 @@ final class VoiceAudio {
     /// A build under way on the build queue: the engine is the queue's
     /// until it is back.
     private var buildingOffMain = false
+    /// Let go while it was being built (`letGo`): the build gives up once
+    /// back, and the audio may be built again. Unlike `closed`, which is
+    /// the call's end.
+    private var giveUpBuild = false
 
     /// This call's build begun: another call's voice processing let go,
     /// changes watched, a new build number.
@@ -574,6 +616,7 @@ final class VoiceAudio {
         let starting = Date()
         heardAtStart = micBuffers.withLock { $0 }
         renderedFrom = nil
+        startTried = true
         try engine.start()
         startedAt = Date()
         formats = Formats(input: format, output: engine.outputNode.outputFormat(forBus: 0))
@@ -734,12 +777,12 @@ final class VoiceAudio {
         // Being built on the build queue: let go once it is back
         // (`buildOffMain`), never under it.
         guard !buildingOffMain else {
-            closed = true
+            giveUpBuild = true
             return
         }
         // Only an engine that ran held the devices: one made ready and let
         // go unused leaves the next call nothing to wait for.
-        let ran = startedAt != nil
+        let ran = startedAt != nil || startTried
         stopObserving()
         liveBuild.withLock { $0 = 0 }
         removeTaps()
@@ -749,6 +792,7 @@ final class VoiceAudio {
         built = false
         heldAtPause = nil
         startedAt = nil
+        startTried = false
         shape = nil
         if Self.voiceProcessing === self { Self.voiceProcessing = nil }
         if ran { Self.soundPlayed("the last call") }
@@ -1254,7 +1298,9 @@ final class VoiceAudio {
     func stopPlayer() {
         pausing?.cancel()
         pausing = nil
-        player.stop()
+        // Nothing plays before the engine is back from the build queue,
+        // and the player is the queue's until then (`buildingOffMain`).
+        if !buildingOffMain { player.stop() }
         heldAtPause = nil
         playedFloor = 0
         clockOffset = 0
@@ -1278,6 +1324,8 @@ final class VoiceAudio {
     /// once it fades to a pause. Main thread.
     var voiceLevelHeard: Float {
         let level = voiceLevel.withLock { $0 }
+        // The player is the build queue's while it builds: nothing plays.
+        guard !buildingOffMain else { return -160 }
         let gain = player.volume
         return gain > 0 ? level + 20 * log10(gain) : -160
     }
@@ -1293,6 +1341,7 @@ final class VoiceAudio {
     /// and the echo test saw only its first 0.3 s.
     var playedFrames: AVAudioFramePosition {
         if let heldAtPause { return heldAtPause }
+        if buildingOffMain { return playedFloor }
         guard let time = sampleTime() else { return playedFloor }
         let latency = AVAudioFramePosition(engine.outputNode.presentationLatency * playFormat.sampleRate)
         playedFloor = max(playedFloor, time - latency)

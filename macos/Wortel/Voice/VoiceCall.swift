@@ -721,6 +721,16 @@ final class VoiceCall {
         // it goes before the line after the tone, which is then left out
         // (`sayLineAfterTone`), as the core does.
         if incoming == nil { deliverUpdates() }
+        // Newer news came while it rang (`reported`): the opening sent early
+        // tells the older, so it is dropped, its turn cancelled, and the
+        // call opens as it did before it was sent early (review of
+        // c7632bc7).
+        if let early = earlyOpening, let incoming, early.kind != incoming.kind || early.body != incoming.body {
+            VoiceAudio.log.notice("callback: the opening sent early was about older news, sent again")
+            early.drop()
+            earlyOpening = nil
+            brain?.cancel()
+        }
         if let early = earlyOpening {
             adoptEarlyOpening(early)
         } else if let incoming {
@@ -777,10 +787,17 @@ final class VoiceCall {
         brain?.turnDropped()
         // An opening answered before a call that never connected: the mind
         // would remember telling the user, so it isn't kept.
+        // A mind carried on from an earlier call keeps that call, told the
+        // opening was never heard (review of c7632bc7).
         if let early = earlyOpening, early.holds {
-            early.release().resume()
-            brain?.end()
-            brain = nil
+            early.drop()
+            if mindIsNew {
+                brain?.end()
+                brain = nil
+            } else {
+                brain?.cancel()
+                brain?.carry("(The call-back you just opened was never answered: the user heard none of it.)")
+            }
         }
         keepMind()
         speaker?.stop()
@@ -927,7 +944,7 @@ final class VoiceCall {
         logReply("ended")
         brain?.end()
         // A tool of an opening answered early waits for nothing now.
-        earlyOpening?.release().resume()
+        earlyOpening?.drop()
         speaker?.stop()
         speaker?.endCall()
         settled()
@@ -1130,65 +1147,78 @@ final class VoiceCall {
         // A speculation waits for the mind to be free (`speculate`): the
         // words may have looked whole while it wasn't.
         brain.onIdle = { [weak self] in self?.listener.considerWhole() }
-        brain.onError = { [weak self] message in
-            guard let self else { return }
-            // Stopped, it is the process gone the first time; after that,
-            // as every send to it errs so, an error of the reply.
-            let gone = message == VoiceBrain.stoppedMessage && self.shadow.mindAlive
-            self.shadow.drive(gone ? .mindGone : .mindError(reply: self.shadow.mindID), from: .mindError)
-            self.listener.mark("mind error")
-            // Ringing, there is no call to say it in: a missed call (`fail`).
-            if self.state == .ringing { return self.fail(message, by: .ringingError) }
-            // A speculation's error is not said: nothing of it was to be
-            // heard yet, and its turn is sent again when it ends, which says
-            // the error then if it is still there (a stopped process always
-            // is: `VoiceBrain.send`).
-            if self.speculation != nil {
-                VoiceAudio.log.notice("speculation: the mind answered it with an error")
-                return self.abandonSpeculation(.error)
-            }
-            guard self.state != .ended else { return }
-            self.panel.comeOut()
-            // Paused, it is shown and not said, and the call stays paused:
-            // said aloud, it set the call listening, which resumed it with
-            // no wake phrase (2026-12-12 review). The reply held ends where
-            // it is, and plays that far on the resume (the core's
-            // `.voice(.finishReply)`). The next turn meets the error again
-            // (a stopped process answers every turn so: `VoiceBrain.send`)
-            // and says it then. Muted, it is said: the voice is not the
-            // mute's (2026-12-13).
-            if self.state == .paused {
-                VoiceAudio.log.notice("mind: an error while paused, shown, not said")
-                // The reply held: what it wrote so far is all there is, so
-                // the voice says the rest of it and finishes on the resume.
-                // (`replyEntry` is nil until the mind's done, so it never
-                // finished, and the call stayed on Speaking: review of
-                // 35c9a012.)
-                if self.holdsReply, let speaker = self.speaker {
-                    if let last = VoiceText.lastPiece(self.unspoken) { speaker.say(last) }
-                    self.unspoken = ""
-                    speaker.finishReply()
-                }
-                self.panel.status("The call ran into a problem", detail: message, for: 6)
-                return
-            }
-            self.logReply("error")
-            self.panel.status("The call ran into a problem", detail: message, for: 6)
-            self.speaker?.stop()
-            self.settled()
-            // Said in the call's language when it is Wortel's own line; an
-            // error from claude itself is said as it came.
-            self.speaker?.announce(message == VoiceBrain.stoppedMessage
-                ? VoiceText.ownLine(.stopped, language: self.language) : message)
-            self.state = .listening
-        }
+        brain.onError = { [weak self] message in self?.mindError(message) }
         brain.onTool = { [weak self] name, input, turn in
             // A call-back's opening answered before Answer: its tools wait
-            // for the call, after the words held before them.
-            if let early = self?.earlyOpening { await early.released() }
+            // for the call, after the words held before them, and are told
+            // no if the opening was dropped for a newer one.
+            if let early = self?.earlyOpening {
+                await early.released()
+                if early.dropped { return "That reply was never heard: the call opened with newer news instead." }
+            }
             guard let self, self.state != .ended else { return "The call has ended." }
             return await self.tool(name, input, turn: turn)
         }
+    }
+
+    private func mindError(_ message: String) {
+        // An error ending a call-back's opening before the call connected
+        // is said once it has, after the words held before it (review of
+        // c7632bc7): a passing error no longer turns the ring into a
+        // missed call. A mind that has gone is not held: nothing would
+        // answer the call.
+        if let early = earlyOpening, early.holds, message != VoiceBrain.stoppedMessage {
+            return early.held.append(.error(message))
+        }
+        // Stopped, it is the process gone the first time; after that,
+        // as every send to it errs so, an error of the reply.
+        let gone = message == VoiceBrain.stoppedMessage && self.shadow.mindAlive
+        self.shadow.drive(gone ? .mindGone : .mindError(reply: self.shadow.mindID), from: .mindError)
+        self.listener.mark("mind error")
+        // Ringing, there is no call to say it in: a missed call (`fail`).
+        if self.state == .ringing { return self.fail(message, by: .ringingError) }
+        // A speculation's error is not said: nothing of it was to be
+        // heard yet, and its turn is sent again when it ends, which says
+        // the error then if it is still there (a stopped process always
+        // is: `VoiceBrain.send`).
+        if self.speculation != nil {
+            VoiceAudio.log.notice("speculation: the mind answered it with an error")
+            return self.abandonSpeculation(.error)
+        }
+        guard self.state != .ended else { return }
+        self.panel.comeOut()
+        // Paused, it is shown and not said, and the call stays paused:
+        // said aloud, it set the call listening, which resumed it with
+        // no wake phrase (2026-12-12 review). The reply held ends where
+        // it is, and plays that far on the resume (the core's
+        // `.voice(.finishReply)`). The next turn meets the error again
+        // (a stopped process answers every turn so: `VoiceBrain.send`)
+        // and says it then. Muted, it is said: the voice is not the
+        // mute's (2026-12-13).
+        if self.state == .paused {
+            VoiceAudio.log.notice("mind: an error while paused, shown, not said")
+            // The reply held: what it wrote so far is all there is, so
+            // the voice says the rest of it and finishes on the resume.
+            // (`replyEntry` is nil until the mind's done, so it never
+            // finished, and the call stayed on Speaking: review of
+            // 35c9a012.)
+            if self.holdsReply, let speaker = self.speaker {
+                if let last = VoiceText.lastPiece(self.unspoken) { speaker.say(last) }
+                self.unspoken = ""
+                speaker.finishReply()
+            }
+            self.panel.status("The call ran into a problem", detail: message, for: 6)
+            return
+        }
+        self.logReply("error")
+        self.panel.status("The call ran into a problem", detail: message, for: 6)
+        self.speaker?.stop()
+        self.settled()
+        // Said in the call's language when it is Wortel's own line; an
+        // error from claude itself is said as it came.
+        self.speaker?.announce(message == VoiceBrain.stoppedMessage
+            ? VoiceText.ownLine(.stopped, language: self.language) : message)
+        self.state = .listening
     }
 
     private func mindText(_ text: String) {
@@ -1218,16 +1248,32 @@ final class VoiceCall {
     /// in order once it does (`adoptEarlyOpening`), as if it came then. The
     /// mind takes 0.3 to 1.5 s to its first words (`text=` in the timing
     /// lines of 2026-12-16), which a call-back otherwise spent after Answer.
+    @MainActor
     private final class EarlyOpening {
-        enum Held { case text(String), toolStarting, done }
+        enum Held { case text(String), toolStarting, done, error(String) }
         let text: String
+        /// The news it was made from: newer news by Answer drops it.
+        let kind: AttentionKind
+        let body: String
         let sentAt = Date()
         var held: [Held] = []
         /// Held until the call connects, or ends.
         private(set) var holds = true
+        /// Dropped for newer news (`connect`): its tools are told no.
+        private(set) var dropped = false
         private var waiting: [CheckedContinuation<Void, Never>] = []
 
-        init(text: String) { self.text = text }
+        init(text: String, about incoming: VoiceIncoming) {
+            self.text = text
+            kind = incoming.kind
+            body = incoming.body
+        }
+
+        /// Nothing of it is said: the tools waiting are told no.
+        func drop() {
+            dropped = true
+            release().resume()
+        }
 
         /// Returns once nothing is held any more.
         func released() async {
@@ -1257,7 +1303,7 @@ final class VoiceCall {
         Task {
             let text = await callbackOpening(incoming)
             guard state != .ended, !connected, earlyOpening == nil, let brain, brain.isAlive else { return }
-            earlyOpening = EarlyOpening(text: text)
+            earlyOpening = EarlyOpening(text: text, about: incoming)
             listener.mark("opening sent early")
             brain.sessionUpdate(text, state: sessionState())
         }
@@ -1282,6 +1328,7 @@ final class VoiceCall {
             case .text(let text): mindText(text)
             case .toolStarting: mindToolStarting()
             case .done: mindDone()
+            case .error(let message): mindError(message)
             }
         }
         resume()

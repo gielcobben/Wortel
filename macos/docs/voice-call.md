@@ -3344,6 +3344,32 @@ doesn't keep its mind for the next call (`keepMind`): it would remember
 telling the user what nobody heard. Its held tools are told the call has
 ended. Built and not yet tried in a call when this was written.
 
+From the review of both (2026-12-16):
+
+- An error that ends the opening before the call connects is held with
+  the rest and said once it has: a passing error no longer turns the
+  ring into a missed call. A mind that has gone is still not held.
+- Newer news while it rings (`reported`): the opening sent early is
+  dropped, its turn cancelled and its tools told no, and the call opens as
+  it did before (`callback: the opening sent early was about older news`).
+- A call that carried on an earlier call's mind keeps it when the ring is
+  declined or missed, told the opening was never heard; only a mind
+  started for this call ends.
+- `EarlyOpening` is the main actor's: its tools' wait and the release
+  can't race.
+- A build let go of while it runs (another engine taking voice
+  processing, as a hover's could under a click) gives up and is built
+  again by the start, once; a start that can't build throws, never a call
+  that says Listening with no microphone. The hover's make-ready asks
+  again whether a call is on as it fires, a click cancels it, and it
+  waits for the microphone to have been allowed.
+- While the build queue holds the engine, main leaves the player alone
+  (`stopPlayer`, `playedFrames`, `voiceLevelHeard`).
+- A ready engine records the devices as its set-up began, so a change
+  during it builds again at the start; a ready engine that won't start is
+  built afresh once. A cancelled wait for the speakers stops polling.
+- The ring goes on when the output changes under it (headphones put on).
+
 ## Any agent in the session, not only Claude Code (2026-12-12)
 
 A call starts with any session, and what it sends goes to whatever agent

@@ -1832,7 +1832,7 @@ final class VoiceCallModel {
         guard phase == .call, failure == nil, state != .ended, state != .ringing, !docked else { return false }
         let live = shownLines.first
         if !earlier.isEmpty || lines.count > (live == nil ? 0 : 1) { return true }
-        guard let live, let rows = turnRows, rows.id == live.id else { return false }
+        guard let live, let rows = turnRows, rows.ids.contains(live.id) else { return false }
         return rows.rows > 3
     }
 
@@ -1944,7 +1944,10 @@ final class VoiceCallModel {
 
     /// How many rows the shown turn fills, as the view laid it out, for how
     /// long it stays (`settleTurn`). Not read by a view.
-    @ObservationIgnored var turnRows: (id: Int, rows: Int)?
+    /// The rows the turn on screen fills, and the lines it shows: the
+    /// user's turn under a reply counts there too (review of e6488691),
+    /// so a long one stays `longTurnStays`.
+    @ObservationIgnored var turnRows: (ids: [Int], rows: Int)?
     /// When the turn was found to be over, to count from.
     @ObservationIgnored private var overSince: (id: Int, at: Date)?
     var onClose: (() -> Void)?
@@ -2127,7 +2130,7 @@ final class VoiceCallModel {
         let landed = last.words.map(\.appeared).max() ?? now
         if overSince?.id != last.id { overSince = (last.id, max(now, landed)) }
         guard let since = overSince?.at else { return }
-        let rows = turnRows?.id == last.id ? turnRows?.rows ?? 0 : 0
+        let rows = turnRows?.ids.contains(last.id) == true ? turnRows?.rows ?? 0 : 0
         let stays = rows > Self.shortTurnRows ? Self.longTurnStays : Self.turnStays
         if now.timeIntervalSince(since) >= stays { leftLine = last.id }
     }
@@ -2571,7 +2574,7 @@ struct VoiceCallCardView: View {
                 // so does a turn whose time is up (`VoiceCallModel.settleTurn`).
                 // The user's words over a reply go under it (`shownTurn`).
                 Turn(line: shown.line, under: shown.under, height: Self.wordsHeight, bleed: Self.wordsBleed,
-                     onRows: { model.turnRows = (shown.line.id, $0) })
+                     onRows: { model.turnRows = ([shown.line.id] + (shown.under.map { [$0.id] } ?? []), $0) })
                     .transition(.asymmetric(insertion: .identity, removal: turnOut))
             }
         }

@@ -1612,8 +1612,10 @@ final class VoiceCall {
         guard VoiceText.takesTurn(words) else {
             guessOverSince = nil
             // A backchannel, most likely: shown held under the reply until
-            // the turn's end says what it was.
-            panel.heardHeld(words)
+            // the turn's end says what it was. Only with the gate open:
+            // with it shut over the voice it is mostly echo misheard, left
+            // off the card as f9581260 has it (review of that commit).
+            if listener.isTalking { panel.heardHeld(words) }
             return
         }
         // Given way already, a guess only keeps it down, paused, until its

@@ -2006,7 +2006,10 @@ final class VoiceListener {
                           quietBeforeGate: first?.quietBeforeGate ?? timing.quietBeforeGate, endedAt: Date())
         end.late = timing.lateWords != nil
         end.trailedOff = trailedOff
-        end.openedGate = handingOnAgain || level != nil
+        // A turn ended for its late words on the normal path keeps whether
+        // its first hand-on opened the gate: that took the loudness, so
+        // `level` alone would say it never did (review of 8005b43b).
+        end.openedGate = handingOnAgain || level != nil || (timing.lateWords != nil && lastHandOn?.end.openedGate == true)
         end.beganOverVoice = VoiceText.turnBeganOverVoice(wordsStart: turnStart, voiceAudible: voiceAudible,
                                                          voiceWentQuietAt: voiceQuietAudio)
         if !end.openedGate { end.wordsPeak = turnWordsPeak }

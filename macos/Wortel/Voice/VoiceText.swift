@@ -925,7 +925,7 @@ enum VoiceText {
     /// row. Echo misheard is mostly the voice's own words, a few changed,
     /// and those fail; the cost is a real "no, don't run the tests" that
     /// shares "run the tests" with what it said, which waits for the gate
-    /// or the turn's end, as before.
+    /// or the turn's end, where it is kept (`ungatedTurnIsEcho`).
     ///
     /// `final`: whether these words are a stretch's final, or a guess. A
     /// guess stops the voice only when it asks for that (`asksToStop`:
@@ -979,7 +979,14 @@ enum VoiceText {
     /// echo, too late.
     static func ungatedTurnIsEcho(_ turn: String, said: String) -> Bool {
         switch ungatedStop(turn, said: said) {
-        case .short, .shared, .fragment: true
+        case .short: true
+        // Three words or more that ask the voice to stop are the user's,
+        // however many it said too: a quiet "no, don't run the tests" over
+        // "I'll run the tests now" (review of 8005b43b). The quiet-level
+        // rule spares them the same way (`quietEchoUnderTheUser`). One or
+        // two words it said lately stay echo: "no" and "wait" are its words
+        // too.
+        case .shared, .fragment: !asksToStop(words(turn))
         case .stops, .backchannel, .guess: false
         }
     }

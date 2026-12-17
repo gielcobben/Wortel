@@ -332,6 +332,8 @@ final class VoiceTextTests: XCTestCase {
         // The user's: a stop, or a longer turn of words of their own.
         XCTAssertFalse(VoiceText.ungatedTurnIsEcho("wait", said: said))
         XCTAssertFalse(VoiceText.ungatedTurnIsEcho("actually don't do that please", said: said))
+        // A quiet "no" that shares the reply's words still asks it to stop.
+        XCTAssertFalse(VoiceText.ungatedTurnIsEcho("no don't run the tests", said: "I'll run the tests now."))
         // A backchannel stays a nod, judged at the reply's end.
         XCTAssertFalse(VoiceText.ungatedTurnIsEcho("yeah", said: said))
     }

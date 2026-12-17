@@ -6254,3 +6254,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   ("A call-back's first words, ready at Answer"). A call that is never
   answered then ends its mind rather than keeping one that remembers a
   reply nobody heard.
+
+- **2026-12-16. The titlebar's call button is a voice's wave, not a
+  phone.** The owner, from a call: the button is for talking to the
+  agent, a voice, and a phone read as calling a person. `waveform` at rest,
+  with a call-back's blue dot, and during a call with the green dot (the
+  filled phone had marked a call on; the dot alone does now). An incoming
+  call and a missed one keep the phone with its incoming arrow, which says
+  "a call coming in" better than a wave would, and the call card's Accept,
+  Call Back and End keep their phones: they are a call's own actions.

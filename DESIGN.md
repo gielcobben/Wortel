@@ -313,9 +313,11 @@ by the traffic lights: the sidebar's toggle, then Back and Forward, which
 ride the sidebar's edge. At the trailing end, two: what the session is
 running, and the session's "…" menu at the edge, where a "more" button
 usually is. Both are about the session. Debug builds on macOS 26 put the
-voice call's phone before them (`VoiceCallButton`): a call with the session
-in front, and a callback's incoming call (green dot) and missed call (red
-dot); during a call it hides the call's card into itself and shows it
+voice call's button before them (`VoiceCallButton`), a voice's wave
+(`waveform`, a phone until 2026-12-16; still "the phone" in the code's
+comments): a call with the session in front, and a callback's incoming
+call (green dot) and missed call (red dot), which keep the phone with its
+incoming arrow, as a call coming in reads best as one; during a call it hides the call's card into itself and shows it
 again, keeping its call look (green dot, or orange paused or muted). With
 no call on and no missed call it wears the voice's download: a thin ring
 around the phone while it comes down (25pt across, the glyph's 1.25pt

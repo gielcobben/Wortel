@@ -630,8 +630,9 @@ final class RunningButton: BadgedGlyphButton {
 
 // MARK: - The voice call
 
-/// The titlebar's call button (macOS 26): a phone that starts a voice
-/// call with the session in front, filled with a green dot during one, and
+/// The titlebar's call button (macOS 26): a voice's wave (`waveform`; a
+/// phone until 2026-12-16) that starts a voice call with the session in
+/// front, the same wave with a green dot during one, and
 /// pause with an orange dot while the call is paused, the mic still on and
 /// listening for the wake phrase (orange, as the Mac's own mic-in-use dot).
 /// The dot is the running list's (`BadgedGlyphButton`), still, as every dot
@@ -780,11 +781,13 @@ final class VoiceCallButton: BadgedGlyphButton {
         ring?.show(nextDownload, finished: finished, appearance: effectiveAppearance)
         func click(_ hidden: Bool) -> String { hidden ? "Click to show the call" : "Click to hide the call" }
         let (symbol, dot, lookTip): (String, NSColor?, String) = switch now {
-        case .idle: ("phone", nil, "Start Voice Call (\u{2303}\u{2318}T)")
-        // A call-back waiting: the plain phone, a steady blue dot, and a
+        // A voice's wave, not a phone (the owner, 2026-12-16): the button
+        // is talking to the agent, and a phone read as calling someone.
+        case .idle: ("waveform", nil, "Start Voice Call (\u{2303}\u{2318}T)")
+        // A call-back waiting: the plain wave, a steady blue dot, and a
         // click calls the latest now.
-        case .callBack(let tip): ("phone", .systemBlue, tip)
-        case .inCall(let hidden): ("phone.fill", .systemGreen, "In a voice call. \(click(hidden))")
+        case .callBack(let tip): ("waveform", .systemBlue, tip)
+        case .inCall(let hidden): ("waveform", .systemGreen, "In a voice call. \(click(hidden))")
         // Muted: Claude talks on and can't hear you; the card's mic unmutes.
         case .muted(let hidden): ("microphone.slash.fill", .systemOrange, "Muted, Claude can't hear you. \(click(hidden))")
         // Paused, the mic hears only the wake phrase; paused and muted, it

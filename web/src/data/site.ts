@@ -825,7 +825,7 @@ export const VOICE_PAGE: FeaturePage = {
       tone: 'A card above every app',
       body: 'The call is a small card that floats over every app and every Space, full screen too, and never takes the keyboard. Drag it anywhere and it snaps to a corner. Scroll up over it to read back through the call.',
       facts: [
-        ['The moon', 'Puts the call to sleep in the phone in the window’s titlebar. It wakes by itself when the agent reports.'],
+        ['The moon', 'Puts the call to sleep in the wave in the window’s titlebar. It wakes by itself when the agent reports.'],
         ['The mic', 'Mutes the call where the card is. What the agent reports waits until you are back.'],
         ['Close the window', 'The call goes on with Wortel’s window closed, the card still in view.'],
       ],
@@ -849,7 +849,7 @@ export const VOICE_PAGE: FeaturePage = {
             ],
           },
         },
-        { p: 'A call also starts from the phone in the window’s titlebar, and from Wortel in the menu bar. Settings has a Voice tab of its own: how it hears, how it speaks, and which model thinks.' },
+        { p: 'A call also starts from the wave in the window’s titlebar, and from Wortel in the menu bar. Settings has a Voice tab of its own: how it hears, how it speaks, and which model thinks.' },
       ],
     },
     {

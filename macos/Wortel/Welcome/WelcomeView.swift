@@ -29,9 +29,11 @@ struct WelcomeView: View {
                 part(.heading)
                 part(.lead)
                     .padding(.top, 16)
-                part(.controls)
-                    .padding(.top, 24)
                 Spacer(minLength: 16)
+                // What can be set sits at the foot, over the buttons, at the
+                // same place on every page (the owner, 2026-12-16).
+                part(.controls, alignment: .bottomLeading)
+                    .padding(.bottom, 24)
                 HStack(spacing: 8) {
                     part(.buttons, alignment: .leading)
                         .fixedSize()
@@ -46,7 +48,12 @@ struct WelcomeView: View {
             .frame(width: WelcomeMetrics.column, alignment: .leading)
             ZStack {
                 ZStack {
+                    // The photo takes no click. Filled and clipped, it still
+                    // answered clicks over the words' column, about 80 points
+                    // in: the voice page's download buttons (and the dots
+                    // before them) never got theirs (measured 2026-12-16).
                     WelcomeStage(photo: model.page.photo)
+                        .allowsHitTesting(false)
                         .id(model.page.photo)
                         .transition(motion.photo)
                 }
@@ -186,9 +193,20 @@ struct WelcomeChange: ViewModifier {
         content
             .disabled(inert)
             .scaleEffect(scale)
-            .blur(radius: blur)
+            // At rest the part is drawn as it is: even a blur of 0 can send
+            // it through a filter, and its text came out soft (2026-12-16).
+            .modifier(WelcomeBlur(radius: blur))
             .offset(y: y)
             .opacity(opacity)
+    }
+}
+
+/// A blur only while there is one to draw.
+private struct WelcomeBlur: ViewModifier {
+    let radius: CGFloat
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if radius > 0.01 { content.blur(radius: radius) } else { content }
     }
 }
 
@@ -234,6 +252,9 @@ struct WelcomePageLayout<Controls: View, Stage: View, Buttons: View>: View {
     let lead: LocalizedStringKey
     /// Given, the paragraph in place of `lead`: one with keys in it.
     var leadParts: [WelcomeLeadPart]?
+    /// Given, the paragraph in place of `lead`: one with a sentence in ink
+    /// that must not be missed (the voice page's, that it stays on this Mac).
+    var leadText: Text?
     @ViewBuilder var controls: Controls
     @ViewBuilder var stage: Stage
     @ViewBuilder var buttons: Buttons
@@ -260,7 +281,7 @@ struct WelcomePageLayout<Controls: View, Stage: View, Buttons: View>: View {
             if let leadParts {
                 WelcomeFlowText(parts: leadParts)
             } else {
-                Text(lead)
+                (leadText ?? Text(lead))
                     .font(WelcomeStyle.lead)
                     .foregroundStyle(WelcomeStyle.ink2)
                     .lineSpacing(5)

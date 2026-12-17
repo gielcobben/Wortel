@@ -108,17 +108,12 @@ enum Welcome {
 
     /// The pages this welcome shows, in order. The voice page only on a Mac
     /// that is offered the voice (`VoiceSetupRules.isOffered`: macOS 26 and
-    /// Apple silicon). The folder page is left out when the app was opened
-    /// with a folder (dropped on it, or `open -a`): that folder is where it
-    /// begins.
-    static func pages(openedWithFolder: Bool, voiceOffered: Bool) -> [Page] {
-        Page.allCases.filter { page in
-            switch page {
-            case .welcome: return true
-            case .voice: return voiceOffered
-            case .folder: return !openedWithFolder
-            }
-        }
+    /// Apple silicon). The last page, `.folder`, is notifications now: the
+    /// start folder moved to page 1 (2026-12-16), whose row is left out when
+    /// the app was opened with a folder. The case keeps its name for the
+    /// telemetry it reports and the page saved half way.
+    static func pages(voiceOffered: Bool) -> [Page] {
+        Page.allCases.filter { $0 != .voice || voiceOffered }
     }
 
     /// The page to open on: the one left half way, if it is still shown,

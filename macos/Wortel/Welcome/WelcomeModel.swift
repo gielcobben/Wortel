@@ -62,24 +62,13 @@ final class WelcomeModel {
     /// Whether this Mac is offered the voice, read once: the voice page.
     let voiceOffered: Bool
 
-    /// The folders found in the agents' histories. nil while reading.
-    private(set) var folders: [String]?
-    /// A folder chosen with Open Folder…, shown first in the list.
-    private(set) var picked: String?
-    /// The folder the main button opens.
-    var selectedFolder: String?
-    /// A folder that was clicked and turned out to be gone.
-    private(set) var missingFolder: String?
-    /// The folder page's switch: the folder the chosen one is kept in
-    /// becomes the start folder (`offeredStartFolder`). Off until switched
-    /// on, and saved only when the page's button opens the folder. It is a
-    /// yes to one folder: the switch is on only while that folder is the one
-    /// offered, so choosing another folder never carries the yes along.
-    var makesStartFolder: Bool {
-        get { offeredStartFolder.map { $0 == startFolderYes } ?? false }
-        set { startFolderYes = newValue ? offeredStartFolder : nil }
-    }
-    private var startFolderYes: String?
+    /// The folder page's choice: where a session outside a folder starts
+    /// (Settings ▸ Start folder). nil is the home folder. It starts as
+    /// Settings has it, and is saved only if it was changed here.
+    private(set) var startFolder: String? = StartFolder.current
+    @ObservationIgnored private var startFolderTouched = false
+    /// Folders chosen with Choose Folder…, newest first, for the menu.
+    private(set) var pickedFolders: [String] = []
 
     @ObservationIgnored weak var host: WelcomeHost?
     @ObservationIgnored private var history = PromptHistoryStore()
@@ -100,7 +89,7 @@ final class WelcomeModel {
     /// The pages shown, in order. The page on screen is always among them,
     /// so a button always has somewhere to go.
     var pages: [Welcome.Page] {
-        let shown = Welcome.pages(openedWithFolder: openedWithFolder != nil, voiceOffered: voiceOffered)
+        let shown = Welcome.pages(voiceOffered: voiceOffered)
         return shown.contains(page) ? shown : (shown + [page]).sorted()
     }
 
@@ -126,24 +115,28 @@ final class WelcomeModel {
     /// The dot under the pointer, by its place in `pages` (it darkens).
     var hoveredDot: Int?
 
-    /// Where each page's pop-up is, from the page's top-left corner, for
-    /// the click area the window lays over it (`WelcomeMenuAreaView`).
-    var menuPlaces: [Welcome.Page: CGRect] = [:]
-    /// The pointer is over the pop-up (it darkens).
-    var menuHovered = false
+    /// Where each pop-up is, from the page's top-left corner, for the
+    /// click area the window lays over it (`WelcomeMenuAreaView`).
+    var menuPlaces: [WelcomeMenuID: CGRect] = [:]
+    /// The pop-up the pointer is over (it darkens).
+    var menuHovered: WelcomeMenuID?
     /// Custom Command… was picked on page 1: the pop-up gives way to the
     /// field, which takes the keyboard once (`focusesField`).
     var typesCommand = false
     var focusesField = false
 
-    /// The menu of the page you are on, if it has one.
-    var menu: WelcomeMenu? {
-        switch page {
-        case .welcome: return WelcomeAgentChooser(model: self).popUpMenu
-        case .folder: return WelcomeFolderPage(model: self).popUpMenu
-        case .voice: return nil
+    /// A pop-up's menu, while its page is the one you are on.
+    func menu(_ id: WelcomeMenuID) -> WelcomeMenu? {
+        guard page == .welcome else { return nil }
+        switch id {
+        case .folder: return showsStartFolder ? WelcomeStartFolderRow(model: self).popUpMenu : nil
+        case .agent: return WelcomeAgentChooser(model: self).popUpMenu
         }
     }
+
+    /// Page 1's start folder row: not when the app was opened with a
+    /// folder, where it begins.
+    var showsStartFolder: Bool { openedWithFolder == nil }
 
     /// Any page is a dot's click away, back or ahead. A page skipped is
     /// left unanswered: nothing asked, nothing written, and the command is
@@ -175,14 +168,14 @@ final class WelcomeModel {
         host?.welcomeCapture(.welcomePage(page: page.telemetry, mode: mode.telemetry))
         switch page {
         case .welcome:
-            // The line at its foot is the usage-data notice: shown, so the
-            // popover off the sidebar's ⓘ need not open as well.
-            if TelemetrySettings.needsNotice { TelemetrySettings.markNoticeShown() }
-            // Whether macOS has been asked: the switch is only for a
-            // question not put yet.
+            // Whether macOS has been asked: the last page's switch is only
+            // for a question not put yet.
             Permissions.shared.refresh()
         case .folder:
-            if folders == nil { readFolders() }
+            // Its card holds the usage-data notice: shown, so the popover
+            // off the sidebar's ⓘ need not open as well. A welcome skipped
+            // before this page leaves it to the popover.
+            if TelemetrySettings.needsNotice { TelemetrySettings.markNoticeShown() }
         case .voice:
             break
         }
@@ -192,7 +185,10 @@ final class WelcomeModel {
     private func leave(_ page: Welcome.Page) {
         switch page {
         case .welcome: confirmCommand()
-        case .voice, .folder: break
+        // The page was the offer: the call card doesn't make it again
+        // (`VoiceSetupLook.offeredKey`), downloaded or not.
+        case .voice: UserDefaults.standard.set(true, forKey: VoiceSetupLook.offeredKey)
+        case .folder: break
         }
     }
 
@@ -349,35 +345,27 @@ final class WelcomeModel {
 
     // ---- 2: the voice ----------------------------------------------------------
 
-    /// Where the voice's download is, over both models (`VoiceSetup`), or
-    /// the phase staged for a picture.
-    var voicePhase: VoiceSetupPhase {
-        if let stagedVoice { return stagedVoice }
-        guard #available(macOS 26.0, *) else { return .notDownloaded }
-        return VoiceSetup.shared.phase
+    /// The two models, in the order they come down.
+    var voiceModels: [VoiceModel] {
+        guard #available(macOS 26.0, *) else { return [] }
+        return VoiceSetupRules.models
+    }
+
+    /// One model's row: its download's state (`VoiceModelDownload`), or the
+    /// phase staged for a picture.
+    func voiceRow(_ voice: VoiceModel) -> WelcomeVoiceText.Row {
+        #if DEBUG
+        if let stagedVoice { return WelcomeVoiceText.stagedRow(voice, phase: stagedVoice) }
+        #endif
+        guard #available(macOS 26.0, *) else { return .offered }
+        return WelcomeVoiceText.row(VoiceModelDownload.of(voice).state, queued: VoiceSetup.shared.isQueued(voice))
     }
     @ObservationIgnored var stagedVoice: VoiceSetupPhase?
 
-    /// The voice that speaks is here: Hear It plays it.
-    var supertonicReady: Bool {
-        if let stagedVoice { return stagedVoice == .ready || stagedSupertonic }
-        guard #available(macOS 26.0, *) else { return false }
-        return VoiceSetup.shared.supertonicReady
-    }
-    @ObservationIgnored var stagedSupertonic = false
-
-    /// Hear It: a sentence in the voice, once (`WelcomeVoiceSample`).
-    func hearVoice() {
-        guard #available(macOS 26.0, *) else { return }
-        WelcomeVoiceSample.shared.play()
-    }
-
-    /// What Download Voice fetches: the models not on this Mac yet, how
-    /// many and how large.
-    var voiceLeft: (models: Int, bytes: Int64) {
-        guard #available(macOS 26.0, *) else { return (0, 0) }
-        let left = stagedVoice != nil ? VoiceSetupRules.models : VoiceSetupRules.models.filter { $0.state != .ready }
-        return (left.count, left.reduce(0) { $0 + $1.downloadBytes })
+    /// What a model's download fetches.
+    func voiceBytes(_ voice: VoiceModel) -> Int64 {
+        guard #available(macOS 26.0, *) else { return 0 }
+        return voice.downloadBytes
     }
 
     /// Supertonic's licence, which downloading it agrees to: the link
@@ -387,57 +375,18 @@ final class WelcomeModel {
         return VoiceModel.supertonic.licenceLink
     }
 
-    /// Download Voice, and Try Again: both models, in the background. The
-    /// page stays, with the bar, and Continue goes on at once.
-    func downloadVoice() {
+    /// A row's download button: that model, in the background, through the
+    /// voice's one download (`VoiceSetup`). The page stays, and Continue
+    /// goes on at once; the titlebar's phone shows it from then on.
+    func downloadVoice(_ voice: VoiceModel) {
         guard #available(macOS 26.0, *) else { return }
         UserDefaults.standard.set(true, forKey: VoiceSetupLook.offeredKey)
-        VoiceSetup.shared.start()
+        VoiceSetup.shared.download(voice)
     }
 
-    /// Not Now on the voice page: nothing fetched. The page was the offer,
-    /// so the call card doesn't make it again (`VoiceSetupLook.offeredKey`);
-    /// the Setup popover's Voice row and Settings ▸ Speech Models have it.
-    func declineVoice() {
-        UserDefaults.standard.set(true, forKey: VoiceSetupLook.offeredKey)
-        next()
-    }
+    // ---- the start folder (page 1) --------------------------------------------
 
-    // ---- 3: the folder ---------------------------------------------------------
-
-    /// The histories, read off the main thread, never looking at a folder in
-    /// Documents, Desktop or Downloads (`RecentFolders`).
-    func readFolders() {
-        var store = history
-        let preferring = RecentFolders.agent(for: trimmedCommand)
-        let home = NSHomeDirectory()
-        let chats = ChatFolder.root
-        Task.detached(priority: .userInitiated) {
-            let entries = store.load(resolvingProjects: false)
-            let folders = RecentFolders.pick(
-                from: entries, preferring: preferring, home: home, chatRoot: chats,
-                resolve: { path in
-                    var isDirectory: ObjCBool = false
-                    guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
-                          isDirectory.boolValue else { return nil }
-                    if let guarded = RecentFolders.guardedRepository(of: path, home: home, pointer: { file in
-                        var isFolder: ObjCBool = false
-                        guard FileManager.default.fileExists(atPath: file, isDirectory: &isFolder),
-                              !isFolder.boolValue else { return nil }
-                        return try? String(contentsOfFile: file, encoding: .utf8)
-                    }) { return guarded }
-                    return GitWorktree.repositoryHome(containing: path) ?? path
-                })
-            await MainActor.run {
-                self.history = store
-                self.folders = folders
-                if self.selectedFolder == nil { self.selectedFolder = folders.first }
-            }
-        }
-    }
-
-    /// Read early, so the first page can choose the agent last used and the
-    /// folder page is ready before anyone reaches it.
+    /// Read early, so the first page can choose the agent last used.
     func prepare() {
         findAgents()
         var store = history
@@ -451,75 +400,43 @@ final class WelcomeModel {
         }
     }
 
+    /// Choose Folder… on the folder page.
     func pickFolder(_ path: String) {
-        picked = path
-        selectedFolder = path
-        missingFolder = nil
+        pickedFolders = [path] + pickedFolders.filter { $0 != path }
+        chooseStartFolder(path)
     }
 
-    /// The folder list shown: one picked with Open Folder… first.
-    var listedFolders: [String] {
-        let found = folders ?? []
-        guard let picked else { return found }
-        return [picked] + found.filter { $0 != picked }
+    /// A line of the folder page's menu: a folder, or nil for home.
+    func chooseStartFolder(_ path: String?) {
+        startFolder = path.flatMap { $0 == NSHomeDirectory() ? nil : $0 }
+        startFolderTouched = true
     }
 
-    var folderSource: WelcomeFolderSource {
-        if openedWithFolder != nil { return .dropped }
-        guard let selectedFolder else { return .none }
-        return selectedFolder == picked ? .opened : .recent
+    /// The folders the menu lists under Home: the one Settings has, and the
+    /// ones chosen here.
+    var folderChoices: [String] {
+        var seen = Set<String>()
+        return ([StartFolder.current].compactMap { $0 } + pickedFolders).filter { seen.insert($0).inserted }
     }
 
-    /// The main button on the last page: the folder chosen, after a look at
-    /// it now that it was clicked (macOS may ask about Documents here, which
-    /// is the moment it is expected).
-    func openSelected() {
-        guard let folder = selectedFolder else { return finish() }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue else {
-            missingFolder = folder
-            folders = folders?.filter { $0 != folder }
-            if picked == folder { picked = nil }
-            selectedFolder = listedFolders.first
-            return
-        }
-        finish(folder: folder)
-    }
-
-    /// Not Now on the last page: no folder.
-    func notNow() {
-        selectedFolder = nil
-        finish()
-    }
-
-    /// The start folder on offer beside the folder chosen: the folder it is
-    /// kept in (`~/Sites` for `~/Sites/shop`), where someone who typed `cd
-    /// sites` first thing in every terminal keeps their work. nil when that
-    /// is no place to start (`StartFolder.offer`), or is the start folder
-    /// already: then there is nothing to ask.
-    var offeredStartFolder: String? {
-        guard let selectedFolder,
-              let offer = StartFolder.offer(forProject: selectedFolder, chatRoot: ChatFolder.root),
-              offer != AppSettings.shared.startFolder else { return nil }
-        return offer
-    }
+    var folderSource: WelcomeFolderSource { openedWithFolder != nil ? .dropped : .none }
 
     // ---- the end -----------------------------------------------------------------
 
-    func finish(folder: String? = nil) {
+    /// The last page's button. Never a folder of its own to open: the
+    /// folder page chooses where sessions start, not a project
+    /// (`docs/decisions.md`, 2026-12-16).
+    func finish() {
         guard !ended else { return }
         ended = true
-        // The start folder, only with the switch on and the folder it was
-        // offered beside opened: Not Now and Skip change nothing.
-        if let folder, let start = StartFolder.offer(forProject: folder, chatRoot: ChatFolder.root),
-           start == startFolderYes {
-            AppSettings.shared.setStartFolder(start)
-        }
+        // The start folder, only if it was changed here: Skip changes
+        // nothing.
+        if startFolderTouched { AppSettings.shared.setStartFolder(startFolder) }
         // Only what was chosen: a pick not confirmed yet, or, on a first run,
-        // the agent the folder page showed starting when its button opened
-        // the folder. A replay with nothing picked changes nothing.
-        if commandTouched || (mode == .firstRun && folder != nil && !commandSettled) { confirmCommand() }
-        end(folder: folder ?? openedWithFolder, skipped: false)
+        // the agent the last page showed starting. A replay with nothing
+        // picked changes nothing.
+        if commandTouched || (mode == .firstRun && !commandSettled) { confirmCommand() }
+        end(folder: openedWithFolder, skipped: false)
     }
 
     func skip() {
@@ -582,7 +499,7 @@ extension WelcomeModel {
     /// A page in a given state, for `WelcomeSnapshots`. Debug builds only.
     func stage(page: Welcome.Page, agents: [String]? = nil, command: String = "",
                notifications: Permissions.State? = nil, wantsNotifications: Bool = true,
-               voice: VoiceSetupPhase? = nil, supertonic: Bool = false, folders: [String]? = nil) {
+               voice: VoiceSetupPhase? = nil, startFolder: String? = nil) {
         self.page = page
         agentsFound = agents
         commandDraft = command
@@ -590,9 +507,7 @@ extension WelcomeModel {
         stagedUsageData = true
         self.wantsNotifications = wantsNotifications
         stagedVoice = voice
-        stagedSupertonic = supertonic
-        self.folders = folders
-        selectedFolder = folders?.first
+        self.startFolder = startFolder
     }
 }
 #endif

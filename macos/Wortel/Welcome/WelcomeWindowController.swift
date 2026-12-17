@@ -29,8 +29,9 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     /// ← and → between pages (`arrow(_:)`).
     private var keyMonitor: Any?
     private let dotsClicks = WelcomeDotsClickView()
-    /// Over the page's pop-up, where there is one (`placeMenu()`).
-    private let menuClicks = WelcomeMenuAreaView()
+    /// Over each pop-up, where there is one (`placeMenus()`).
+    private let menuClicks: [WelcomeMenuID: WelcomeMenuAreaView] =
+        Dictionary(uniqueKeysWithValues: WelcomeMenuID.allCases.map { ($0, WelcomeMenuAreaView()) })
 
     init(model: WelcomeModel) {
         self.model = model
@@ -72,8 +73,8 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         backdrop.addSubview(hosting)
         // Over the page, where the dots are (`WelcomeDotsClickView`).
         backdrop.addSubview(dotsClicks)
-        // And where the page's pop-up is (`WelcomeMenuAreaView`).
-        backdrop.addSubview(menuClicks)
+        // And where the pop-ups are (`WelcomeMenuAreaView`).
+        for id in WelcomeMenuID.allCases { backdrop.addSubview(menuClicks[id]!) }
         window.contentView = backdrop
         window.setContentSize(size)
 
@@ -90,9 +91,14 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         }
         dotsClicks.hover = { [weak self] index in self?.model.hoveredDot = index }
         placeDots()
-        menuClicks.provide = { [weak self] in self?.model.menu }
-        menuClicks.hover = { [weak self] over in self?.model.menuHovered = over }
-        placeMenu()
+        for (id, area) in menuClicks {
+            area.provide = { [weak self] in self?.model.menu(id) }
+            area.hover = { [weak self] over in
+                guard let self else { return }
+                if over { self.model.menuHovered = id } else if self.model.menuHovered == id { self.model.menuHovered = nil }
+            }
+        }
+        placeMenus()
         model.onInstallFinished = { [weak self] in self?.comeBack() }
         model.onStepAside = { [weak self] agent in self?.stepAside(for: agent, beside: AppDelegate.mainWindow) }
     }
@@ -164,23 +170,27 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// The pop-up's click area over the pop-up, the whole box: where the
-    /// page says it is (`welcomeMenuPlace`), turned to this view's
-    /// coordinates, which count from the bottom. Gone on a page with none.
-    private func placeMenu() {
+    /// Each pop-up's click area over it, the whole box: where the page
+    /// says it is (`welcomeMenuPlace`), turned to this view's coordinates,
+    /// which count from the bottom. Gone where there is none.
+    private func placeMenus() {
         withObservationTracking {
-            if let place = model.menuPlaces[model.page], model.menu != nil {
-                let height = menuClicks.superview?.bounds.height ?? WelcomeMetrics.size.height
-                menuClicks.frame = NSRect(x: place.minX, y: height - place.maxY,
-                                          width: place.width, height: place.height)
-                menuClicks.isHidden = false
-            } else {
-                menuClicks.isHidden = true
+            for (id, area) in menuClicks {
+                if let place = model.menuPlaces[id], model.menu(id) != nil {
+                    let height = area.superview?.bounds.height ?? WelcomeMetrics.size.height
+                    area.frame = NSRect(x: place.minX, y: height - place.maxY,
+                                        width: place.width, height: place.height)
+                    area.isHidden = false
+                    // The part that takes the click is the page's own.
+                    area.updateTrackingAreas()
+                } else {
+                    area.isHidden = true
+                }
             }
         } onChange: { [weak self] in
-            Task { @MainActor in self?.placeMenu() }
+            Task { @MainActor in self?.placeMenus() }
         }
-        if menuClicks.isHidden, model.menuHovered { model.menuHovered = false }
+        if let hovered = model.menuHovered, menuClicks[hovered]?.isHidden != false { model.menuHovered = nil }
     }
 
     // ---- stepping aside -------------------------------------------------------

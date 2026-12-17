@@ -52,16 +52,14 @@ final class WelcomeTests: XCTestCase {
     // ---- which pages -----------------------------------------------------------
 
     func testThreePagesWhereTheVoiceIsOffered() {
-        XCTAssertEqual(Welcome.pages(openedWithFolder: false, voiceOffered: true), [.welcome, .voice, .folder])
+        XCTAssertEqual(Welcome.pages(voiceOffered: true), [.welcome, .voice, .folder])
         XCTAssertEqual(Welcome.Page.allCases, [.welcome, .voice, .folder])
     }
 
     /// No voice page on a Mac that can't have the voice (before macOS 26,
     /// or Intel), and no folder page when the app was opened with one.
     func testPagesLeftOut() {
-        XCTAssertEqual(Welcome.pages(openedWithFolder: false, voiceOffered: false), [.welcome, .folder])
-        XCTAssertEqual(Welcome.pages(openedWithFolder: true, voiceOffered: true), [.welcome, .voice])
-        XCTAssertEqual(Welcome.pages(openedWithFolder: true, voiceOffered: false), [.welcome])
+        XCTAssertEqual(Welcome.pages(voiceOffered: false), [.welcome, .folder])
     }
 
     func testResumesOnThePageLeft() {

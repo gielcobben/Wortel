@@ -37,8 +37,9 @@ final class VoiceSetup {
     /// download is under way; nil before there is a rate to go by.
     private(set) var secondsLeft: Double?
 
-    /// Models still to fetch, in order, and the task fetching them.
-    @ObservationIgnored private var queue: [VoiceModel] = []
+    /// Models still to fetch, in order, and the task fetching them. The
+    /// queue is observed: the welcome's rows say a model waits its turn.
+    private var queue: [VoiceModel] = []
     @ObservationIgnored private var driver: Task<Void, Never>?
     @ObservationIgnored private var rate = VoiceSetupRules.Rate()
 
@@ -63,6 +64,10 @@ final class VoiceSetup {
     var nemotronReady: Bool { VoiceModelDownload.nemotron.state == .ready }
 
     var isReady: Bool { supertonicReady && nemotronReady }
+
+    /// Asked for and not started yet: behind the other model, or the free
+    /// space being read.
+    func isQueued(_ model: VoiceModel) -> Bool { queue.contains(model) }
 
     /// Reading the space, coming down, waiting for the network or being
     /// set up: the titlebar's ring turns.

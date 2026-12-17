@@ -23,27 +23,31 @@ enum WelcomeSnapshots {
         let out = URL(fileURLWithPath: folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let home = NSHomeDirectory()
-        let folders = ["\(home)/Developer/wortel", "\(home)/Developer/opmaak", "\(home)/Developer/site",
-                       "\(home)/Documents/thesis"]
         let states: [(String, (WelcomeModel) -> Void)] = [
             ("1-welcome", { $0.stage(page: .welcome, agents: ["claude", "codex", "pi", "opencode"], command: "claude",
                                      notifications: .notAsked) }),
             ("1-welcome-typed", { $0.stage(page: .welcome, agents: ["claude", "codex"], command: "claude --model opus",
                                            notifications: .notAsked) }),
+            ("1-welcome-custom", { $0.stage(page: .welcome, agents: ["claude", "codex"], command: "aider --yes",
+                                            notifications: .notAsked) }),
             ("1-welcome-looking", { $0.stage(page: .welcome, agents: nil, notifications: .notAsked) }),
             ("1-welcome-no-agent", { $0.stage(page: .welcome, agents: [], command: "claude", notifications: .notAsked) }),
+            ("1-welcome-problem", { $0.stage(page: .welcome, agents: ["claude", "codex"], command: "claude --model opus\tx",
+                                             notifications: .notAsked) }),
             ("1-welcome-asked", { $0.stage(page: .welcome, agents: ["claude"], command: "claude", notifications: .granted) }),
             ("2-voice", { $0.stage(page: .voice, voice: .notDownloaded) }),
             ("2-voice-checking", { $0.stage(page: .voice, voice: .checkingSpace) }),
             ("2-voice-downloading", { $0.stage(page: .voice, voice: .downloading(progress(312, left: 130))) }),
             ("2-voice-starting", { $0.stage(page: .voice, voice: .downloading(progress(4, left: nil))) }),
             ("2-voice-setting-up", { $0.stage(page: .voice, voice: .downloading(progress(843, left: 10, settingUp: true))) }),
-            ("2-voice-hear-it", { $0.stage(page: .voice, voice: .downloading(progress(420, left: 50)), supertonic: true) }),
+            ("2-voice-second", { $0.stage(page: .voice, voice: .downloading(progress(420, left: 50))) }),
             ("2-voice-paused", { $0.stage(page: .voice, voice: .paused(progress(512, left: nil))) }),
             ("2-voice-failed", { $0.stage(page: .voice, voice: .failed(.filesGone)) }),
             ("2-voice-ready", { $0.stage(page: .voice, voice: .ready) }),
-            ("3-folder", { $0.stage(page: .folder, command: "claude", folders: folders) }),
-            ("3-folder-none", { $0.stage(page: .folder, folders: []) }),
+            ("3-notifications", { $0.stage(page: .folder, command: "claude", notifications: .notAsked) }),
+            ("1-welcome-folder", { $0.stage(page: .welcome, agents: ["claude", "codex"], command: "claude",
+                                            startFolder: "\(home)/Developer") }),
+            ("3-notifications-asked", { $0.stage(page: .folder, command: "claude", notifications: .granted) }),
         ]
         for (name, stage) in states {
             for dark in [false, true] {

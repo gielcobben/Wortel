@@ -52,10 +52,13 @@ final class WelcomeModel {
     /// after that.
     @ObservationIgnored private var commandSettled = false
 
-    /// Page 1's notifications switch: on until switched off. macOS's
-    /// question is put as the welcome ends, if it is still on
-    /// (`asksForNotifications`).
+    /// The last page's notifications switch: on until switched off. macOS's
+    /// question is put as the welcome ends, if the page was seen and it is
+    /// still on (`asksForNotifications`).
     var wantsNotifications = true
+    /// The last page, with the switch, came on screen: a welcome skipped
+    /// before it never asks for a switch nobody saw (review of d7597571).
+    @ObservationIgnored private var sawNotificationsPage = false
     /// The question was put as the welcome ended.
     private(set) var askedNotifications = false
 
@@ -82,6 +85,10 @@ final class WelcomeModel {
         page = .welcome
         voiceOffered = VoiceSetupRules.isOffered
         page = Welcome.resume(at: mode == .replay ? nil : Welcome.savedPage(), in: pages)
+        // Resumed past the first page: it was left forward, and what its
+        // pop-up said then was saved, a Terminal answer too (review of
+        // d7597571). Nothing chooses an agent for them now.
+        if page > .welcome { commandSettled = true }
     }
 
     // ---- pages -----------------------------------------------------------------
@@ -172,6 +179,7 @@ final class WelcomeModel {
             // for a question not put yet.
             Permissions.shared.refresh()
         case .folder:
+            sawNotificationsPage = true
             // Its card holds the usage-data notice: shown, so the popover
             // off the sidebar's ⓘ need not open as well. A welcome skipped
             // before this page leaves it to the popover.
@@ -184,7 +192,14 @@ final class WelcomeModel {
     /// Leaving a page forward: what it was told is kept.
     private func leave(_ page: Welcome.Page) {
         switch page {
-        case .welcome: confirmCommand()
+        case .welcome:
+            confirmCommand()
+            // Its other choice is kept the same way: a Skip or a quit after
+            // this page no longer loses it (review of d7597571).
+            if startFolderTouched {
+                AppSettings.shared.setStartFolder(startFolder)
+                startFolderTouched = false
+            }
         // The page was the offer: the call card doesn't make it again
         // (`VoiceSetupLook.offeredKey`), downloaded or not.
         case .voice: UserDefaults.standard.set(true, forKey: VoiceSetupLook.offeredKey)
@@ -192,7 +207,7 @@ final class WelcomeModel {
         }
     }
 
-    // ---- 1: usage data, the agent, notifications -------------------------------
+    // ---- 3: usage data, notifications; 1: the agent --------------------------
 
     /// Never in a Debug build, so a picture of the page stages it
     /// (`WelcomeSnapshots`) to show the page as a release has it.
@@ -341,7 +356,7 @@ final class WelcomeModel {
     /// The welcome ends with the switch on and macOS not asked yet: its
     /// question is put then, over the window the welcome leads to, not in
     /// the middle of the pages (`docs/decisions.md`, 2026-12-16).
-    var asksForNotifications: Bool { wantsNotifications && showsNotificationsSwitch }
+    var asksForNotifications: Bool { sawNotificationsPage && wantsNotifications && showsNotificationsSwitch }
 
     // ---- 2: the voice ----------------------------------------------------------
 
@@ -443,11 +458,14 @@ final class WelcomeModel {
         guard !ended else { return }
         ended = true
         installWatch?.cancel()
+        // Skipped on the voice page: it was the offer all the same, and the
+        // call card doesn't make it again (review of d7597571).
+        if page == .voice { UserDefaults.standard.set(true, forKey: VoiceSetupLook.offeredKey) }
         end(folder: nil, skipped: true)
     }
 
-    /// Finished or skipped: the switch on page 1 was seen either way, and
-    /// on by default, so macOS's question follows both.
+    /// Finished or skipped: macOS's question follows either, once the last
+    /// page and its switch were seen (`asksForNotifications`).
     private func end(folder: String?, skipped: Bool) {
         let ask = asksForNotifications
         askedNotifications = ask
@@ -471,7 +489,9 @@ final class WelcomeModel {
         }
         return .welcomeEnded(outcome: skipped ? .skipped : .finished, page: page.telemetry,
                              mode: mode.telemetry, agent: agent,
-                             folderFrom: folder == nil ? .none : folderSource,
+                             // A skip opens the folder dropped on Wortel too
+                             // (`AppDelegate.welcomeEnded`).
+                             folderFrom: (folder ?? (skipped ? openedWithFolder : nil)) == nil ? .none : folderSource,
                              notifications: notificationState, asked: askedNotifications)
     }
 

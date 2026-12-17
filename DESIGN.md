@@ -675,29 +675,26 @@ dimmed, as it never was: the cursor says where you are.
   ends alone. Evening out every line was tried and was too much. A shortcut
   in it is a keycap, as the site's `kbd` (21pt, 13pt type), in a paragraph
   laid out word by word so the caps don't push lines apart.
-- **Three pages** (2026-12-16): what Wortel is, with the agent new sessions
-  start and two switches (1); the voice, only where it can run (2); the
-  folder to begin in (3).
+- **Three pages** (2026-12-16): what Wortel is, with the start folder and
+  the command new sessions start (1); the voice, only where it can run (2);
+  "Know when it's done", with notifications and usage data (3).
 - **What a welcome page asks is asked in the words' column**, in a pop-up:
   44pt, 10pt corners, the choice in 15pt medium, the command or the folder's
   place in grey, the system's menu under it. Nobody saw that the card on the
   photo could be clicked, so the question is not left to it. The whole box
   takes the click, from an AppKit view over the page. Page 1's menu ends in
   "Custom Command…", which turns the box into the command field. A yes or
-  no that goes with a page is a mini switch and a 12pt line under the
-  pop-up, never a second pop-up: usage data and notifications on page 1
-  (10 apart, 20 under the pop-up's line), the start folder on page 3.
-- **The voice's download is one place under the paragraph** (page 2): the
-  13pt line saying what Download Voice fetches, with the licence's link;
-  pressed, a 4pt bar the column's width (the accent on a faint track,
-  gliding between counts, grey while it waits for the network) with the
-  13pt line under it, its digits monospaced so the line doesn't shimmer as
-  they count. Paused, stopped or done, the words change in that place, in
-  ink when it stopped or is done. Nothing else on the page moves, and
-  Continue replaces Download Voice the moment it is pressed. Once the voice
-  that speaks is here, Hear It sits beside Continue: the quiet pill with
-  the speaker's glyph, its waves running while the sentence plays, and the
-  small turning ring in the glyph's place while the model loads.
+  no that goes with a page is a mini switch in a row of the page's card,
+  never a second pop-up: notifications and usage data on page 3. Page 1's
+  two pop-ups are the start folder and the first command.
+- **The voice's download is a box of two rows** (page 2), drawn as page
+  1's field is: each model on a line with what it does, its size and a
+  download button, which turns into a ring as it comes down and a tick
+  once it is here, with one line above the box (the recommendation and
+  the licence's link, or why it stopped). Nothing on the page has to be
+  pressed: Continue goes on either way, and a download goes on after the
+  page, on the titlebar's call button. (Until d7597571 it was one Download
+  Voice with a 4pt bar and a Hear It; both are gone.)
 - **On the photo stands the real thing the page is about**, at the app's
   own sizes, never scaled: the app's icon in the middle (1); the app's
   window from its top-left corner, running off the photo's right and

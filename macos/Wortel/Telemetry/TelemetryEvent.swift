@@ -740,13 +740,14 @@ struct CalVer: Equatable {
 }
 
 /// The welcome's pages, in their order. Until 2026-12-16 there were five:
-/// `welcome`, `agent`, `notify`, `skill`, `folder`; the agent and the
-/// notifications are on `welcome` since, and the skill is the Setup
-/// popover's.
+/// `welcome`, `agent`, `notify`, `skill`, `folder`. Now three: `welcome`
+/// (the start folder and the agent), `voice`, and `notify` (notifications
+/// and usage data). The skill is the Setup popover's, and no page is a
+/// folder's: `folder` in an event of 2026.51.1b7 or before is that page.
 enum WelcomePage: String, CaseIterable {
     case welcome
     case voice
-    case folder
+    case notify
 }
 
 /// How the welcome was opened: a new install's first launch, once after an

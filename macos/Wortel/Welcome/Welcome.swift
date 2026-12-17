@@ -24,9 +24,11 @@ import Foundation
 /// folder of their own (`DataDirectory.custom`) and never meet it by itself;
 /// `WORTEL_WELCOME=1` applies the rule to one anyway.
 enum Welcome {
-    /// The pages, in order: what Wortel is, with the agent new sessions
-    /// start and the two switches; the voice; a folder to begin in
-    /// (`docs/decisions.md`, 2026-12-16). The numbers are what a quit half
+    /// The pages, in order: what Wortel is, with the start folder and the
+    /// agent new sessions start; the voice; notifications and usage data
+    /// (`docs/decisions.md`, 2026-12-16). The last is still `.folder`
+    /// here, for the number a quit half way stores, and reports as
+    /// `notify`. The numbers are what a quit half
     /// way stores (`pageKey`), kept from the five pages before: a page saved
     /// by an older build that is gone now (1 the agent, 3 the skill) reads
     /// as none, and the welcome opens on its first page.
@@ -41,7 +43,9 @@ enum Welcome {
             switch self {
             case .welcome: return .welcome
             case .voice: return .voice
-            case .folder: return .folder
+            // The case keeps its name and number for a quit half way
+            // (`pageKey`); what it shows is notifications and usage data.
+            case .folder: return .notify
             }
         }
     }

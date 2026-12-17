@@ -147,15 +147,18 @@ than the one that reports (`SessionManager.watchForSilence`). Until 2026-12-03
 it counted every run that stayed silent, new versions included.
 
 The welcome sends `welcome_page` as each page is shown (`page`: `welcome`,
-`voice` or `folder`, and `mode`: `first_run`, `update` or `replay`) and
+`voice` or `notify`, and `mode`: `first_run`, `update` or `replay`) and
 `welcome_ended` once (`outcome`, the `page` it ended on, `mode`, the `agent`
-chosen from the fixed list, `folder_from`: `recent`, `opened`, `dropped` or
-`none`, `notifications` as they stand at the end, and `asked`: whether macOS's
-question was then put, page 1's switch on). Never the folder or the
-command. Until 2026-12-16 the pages were `welcome`, `agent`, `notify`,
+chosen from the fixed list, `folder_from`: `dropped` when Wortel was opened
+with a folder dropped on it, else `none` (`recent` and `opened` were the
+old folder page's), `notifications` as macOS has them at the end, and
+`asked`: whether macOS's question was then put, which needs page 3 seen
+with its switch on). Never the folder or the command. In 2026.51.1b7 and
+before, `folder` was the last page's name (a folder page in the five-page
+welcome, then notifications). Until 2026-12-16 the pages were `welcome`, `agent`, `notify`,
 `skill` and `folder`, and `welcome_ended` carried `skill`; nothing about the
 voice took its place, as calls are not reported. On a first launch they are held until `app_launched` is sent, so
-that event still says `first`. Its page 1 carries the notice's line and
+that event still says `first`. Its page 3 carries the notice's line and
 switch, and marks the notice shown, so the ⓘ popover does not open as well.
 
 ## Launch cost

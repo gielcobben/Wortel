@@ -181,6 +181,16 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   (both 2026-12-04) and the skill's "The welcome's fourth page asks". The
   telemetry's pages changed with it, and `welcome_ended` lost `skill` with
   nothing about the voice in its place (calls are not reported).
+  The same evening (d7597571) the pages took their final shape: page 1
+  the start folder and the first command, page 2 the voice as two rows
+  (Supertonic 3 and Nemotron, each with its own download button, no bar,
+  no Hear It, no Not Now), page 3 "Know when it's done" with the
+  notifications and usage-data switches. No page is a folder's any more,
+  and the last page reports as `notify`. From the review of that day:
+  macOS's notifications question is put only once page 3 was seen (a
+  Skip before it asks nothing), the start folder is saved when page 1 is
+  left forward, as the command is, and a Skip on the voice page counts as
+  its one offer.
 - **2026-12-05. Settings has Start folder: where a session at Home
   starts.** Asked for by a user whose first command in every terminal was
   `cd sites`. Who differs: where someone keeps their work (`~/Sites`,

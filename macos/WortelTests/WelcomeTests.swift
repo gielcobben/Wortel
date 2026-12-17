@@ -57,7 +57,7 @@ final class WelcomeTests: XCTestCase {
     }
 
     /// No voice page on a Mac that can't have the voice (before macOS 26,
-    /// or Intel), and no folder page when the app was opened with one.
+    /// or Intel).
     func testPagesLeftOut() {
         XCTAssertEqual(Welcome.pages(voiceOffered: false), [.welcome, .folder])
     }

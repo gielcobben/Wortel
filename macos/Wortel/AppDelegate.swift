@@ -3340,7 +3340,7 @@ extension AppDelegate: WelcomeHost {
         return session.runningAgent != nil || manager.isAtPrompt(session)
     }
 
-    /// macOS's question, as the welcome ends with page 1's switch on: over
+    /// macOS's question, as the welcome ends with page 3's switch on: over
     /// the window it leads to.
     func welcomeAskForNotifications() {
         Task { @MainActor in

@@ -144,20 +144,28 @@ struct WelcomePopUp<Label: View>: View {
 }
 
 /// A row that is a switch: the whole row flips it, as a pop-up row opens
-/// its menu.
+/// its menu, the switch included, so a click on it flips it once. Not a
+/// row with a link in it (`rowFlips` false): a click on the link would
+/// flip the switch too (review of d7597571), so there only the switch does.
 struct WelcomeSwitchRow: View {
     let title: String
     var detail: Text?
+    var rowFlips = true
     @Binding var isOn: Bool
 
     var body: some View {
-        WelcomeRow(title: title, detail: detail) {
+        let row = WelcomeRow(title: title, detail: detail) {
             Toggle(title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .labelsHidden()
+                .allowsHitTesting(!rowFlips)
         }
-        .onTapGesture { isOn.toggle() }
+        if rowFlips {
+            row.onTapGesture { isOn.toggle() }
+        } else {
+            row
+        }
     }
 }
 

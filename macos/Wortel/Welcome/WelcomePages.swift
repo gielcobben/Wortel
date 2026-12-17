@@ -251,8 +251,8 @@ struct WelcomeVoicePage: View {
 /// on a line of its own with what it does, its size and a download button,
 /// which turns into a ring as it comes down and a tick once it is here.
 /// Nothing has to be pressed: Continue goes on either way, and a download
-/// goes on after the page has gone. One line under the box recommends them
-/// and says what a call uses without them.
+/// goes on after the page has gone. The line above the box recommends them,
+/// or says why one stopped.
 private struct WelcomeVoiceModels: View {
     let model: WelcomeModel
 
@@ -602,7 +602,7 @@ struct WelcomeFolderPage: View {
         WelcomeSwitchRow(title: "Share usage data",
                          detail: Text("Never your work. ") + Text("[What is sent](https://wortel.sh/privacy)")
                             .foregroundColor(WelcomeStyle.accent),
-                         isOn: $model.sharesUsageData)
+                         rowFlips: false, isOn: $model.sharesUsageData)
     }
 
     /// Only when git is missing: Changes, History and worktrees need it.

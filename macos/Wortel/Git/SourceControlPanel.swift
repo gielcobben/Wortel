@@ -87,6 +87,16 @@ struct SourceControlPanel: View {
                 Text(panel.resolvedNonRepo ? "Not a git repository" : "No repository")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                // Which folder: a folder chosen outside any repository
+                // otherwise leaves the pane exactly as it was.
+                if panel.resolvedNonRepo, let folder = panel.nonRepoFolder {
+                    Text(AgentWorkFolder.title(of: folder))
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help((folder as NSString).abbreviatingWithTildeInPath)
+                }
                 if panel.resolvedNonRepo {
                     folderButtons
                 }

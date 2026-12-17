@@ -89,7 +89,11 @@ goes, a different repository too (`shownFolder`): it was asked for by name,
 and with the shell already in another repository, Choose Folder… did
 nothing you could see. It is the session's own, not a glance: branches switch and Commit works, unlike a
 worktree picked from the chip, which picking a folder takes down. A folder
-inside a repository is taken as its checkout's root. Choose Folder… is
+inside a repository is taken as its checkout's root. "Not a git
+repository" names the folder under it (`nonRepoFolder`, the path in its
+tooltip): without the name, a folder picked outside any repository left
+the pane word for word as it was, and read as a Choose Folder… that did
+nothing (2026-12-17). Choose Folder… is
 also in the session's menu (its row's, and the titlebar's "···"), as the
 pick belongs to the session, not to Changes; it was in the Changes
 header's "…" as Open Folder… for a day, a name ⌘O already has for a new

@@ -781,6 +781,11 @@ final class GitPanelModel {
     /// True once a cwd has been resolved and it turned out not to be a repo — so
     /// the panel can show "not a git repository" rather than a blank flash.
     private(set) var resolvedNonRepo = false
+    /// The folder that turned out not to be a repository, named under "Not
+    /// a git repository". Without the name, choosing a folder outside any
+    /// repository left the pane word for word as it was, and read as if
+    /// Choose Folder had done nothing. Read only while `resolvedNonRepo`.
+    private(set) var nonRepoFolder: String?
 
     /// Whether the pending `isVisible` change should slide the side split in
     /// or out. False when it's the *session* that changed rather than the user
@@ -1972,6 +1977,7 @@ final class GitPanelModel {
                 return
             }
             repo = nil
+            if nonRepoFolder != cwd { nonRepoFolder = cwd }
             resolvedNonRepo = true
             updateActive()
             return

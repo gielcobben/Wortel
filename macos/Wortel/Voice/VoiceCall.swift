@@ -137,7 +137,9 @@ final class VoiceCall {
     /// says it aloud (`VoiceText.saysStartFailure`).
     private var startFailure = VoiceText.StartFailure.other
     private let manager: SessionManager
-    private let audio = VoiceAudio()
+    /// The engine made ready while the pointer rested on the phone, or a
+    /// new one (`VoiceAudio.takeReady`).
+    private let audio = VoiceAudio.takeReady()
     private let listener = VoiceListener()
     private var speaker: VoiceSpeaker?
     private var brain: VoiceBrain?
@@ -161,9 +163,10 @@ final class VoiceCall {
     /// over. Never again: not at a wake, a recogniser taking over, or a
     /// change of device, which start nothing here.
     private var readyToneDone = false
-    /// The hang-up tone's player, kept until it has played: the engine is
-    /// gone by then, so it is a plain player on the default output.
-    private static var hangUpPlayer: AVAudioPlayer?
+    /// The hang-up tone's player, kept until it has played: the call's
+    /// engine is gone by then, so it is a small one of its own, which lets
+    /// the speakers go as it ends (`VoiceTonePlayer`).
+    private static var hangUpPlayer: VoiceTonePlayer?
 
     /// The ready tone, once the call can hear the user (`VoiceText.readyTone`):
     /// listening, the microphone heard on the engine that runs now, no
@@ -223,9 +226,8 @@ final class VoiceCall {
             VoiceAudio.log.notice("call: no sound ever came from the microphone, no hang-up tone")
             return
         }
-        let player = try? AVAudioPlayer(data: VoiceText.wav(VoiceText.callToneSamples(.hangUp, rate: 44_100)))
-        Self.hangUpPlayer = player
-        player?.play()
+        Self.hangUpPlayer?.stop()
+        Self.hangUpPlayer = VoiceTonePlayer(samples: VoiceText.callToneSamples(.hangUp, rate: 44_100), rate: 44_100, loops: false)
         VoiceAudio.soundPlayed("the hang-up tone")
     }
 
@@ -482,6 +484,12 @@ final class VoiceCall {
             startFailure = .permission
             throw VoiceCallError("Wortel may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone.")
         }
+        // The call's audio made ready first, beside everything else, and
+        // started only when the call connects: its voice processing takes
+        // 1.9 s to set up on this Mac's own devices and 4.5 s on AirPods,
+        // without the microphone on (`VoiceAudio.prepare`). A callback's
+        // is made ready while it rings, so Answer only starts it.
+        audio.prepare()
         // Apple's Speech Recognition permission is asked only when the call
         // hears with one of Apple's recognisers (`prepareRecognition`): a
         // call on Nemotron never needs it.

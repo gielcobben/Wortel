@@ -6235,3 +6235,17 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   `voice.downloadOffered`, which the welcome's Not Now sets too), and an
   optional Voice row in the Setup popover. `macos/docs/voice-call.md`,
   "The voice's download".
+
+- **2026-12-16. A call's audio is made ready before it starts.** The owner:
+  a call took about 5 s to hear them, a call-back on AirPods 7 s from
+  Answer to the voice. Voice processing's set-up (1.7 s, 3 to 4.5 s on
+  AirPods while they play) never turns the microphone on, so it is done
+  ahead: as the call begins, while a call-back rings, and when the pointer
+  rests on the titlebar's phone, let go after 30 s unused. It is invisible
+  (no device runs, no microphone light) and costs nothing a person sees,
+  which is why it needs no setting. The ring and the hang-up tone play
+  through an `AVAudioEngine`, which lets the speakers go in 39 ms where
+  `AVAudioPlayer` held them 2 s, and the set-up runs off main, which froze
+  the app 1.8 s at every start. From click or Answer to listening: 0.14
+  to 0.72 s, from 1.9 to 6.5 s. `macos/docs/voice-call.md`, "A call's
+  start, made fast".

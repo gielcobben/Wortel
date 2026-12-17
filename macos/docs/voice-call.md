@@ -3233,6 +3233,8 @@ on the main thread. The wait for the sound before no longer holds main;
 the engine's own start still does. Moving it off main would make
 `AVAudioEngine`, touched from main everywhere in `VoiceAudio`, another
 thread's: its own change, not this one.
+(Until 2026-12-16: the build and the start now run on a queue of their
+own, "A call's start, made fast" below.)
 
 **Checked**: the build, the suite (the rule's tests), and the levels
 above. **Not checked**, as only a real call on Bluetooth headphones can:
@@ -3247,6 +3249,76 @@ have a session call back, answer the ring on the headphones, and say a
 sentence at once; each time the card should hear it and the voice sound
 as usual, and one card should be on screen; (3) send the `audio:` lines
 of both calls.
+
+### A call's start, made fast (2026-12-16)
+
+The owner: calling, and answering a call-back, took "around 5 seconds or
+longer" before the call could hear them. The log said so too: from a
+call's begin to its microphone running, 1.7 s on the Mac's own devices
+and 4.5 s on AirPods, and from Answer on a call-back 4 s and 6.5 s. Where
+it went, measured with the call's own `VoiceAudio` built into a test
+program (the scratchpad's, not kept), one run after another:
+
+- **The ring and the hang-up tone held the speakers 2 s.** An
+  `AVAudioPlayer` keeps the output device running about 2.1 s after it is
+  stopped or has played to its end (2142, 2132 and 2196 ms, read with
+  `kAudioDevicePropertyDeviceIsRunning`), so every call-back's start
+  waited `waitForLetGo` out to its 2 s limit (`still ran, waited 2000
+  ms` on every answer that day). An `AVAudioEngine` with a player node
+  lets go 39 ms after `stop()`. Both tones now play through one
+  (`VoiceTonePlayer`), and the next start waits about nothing (`let go,
+  waited 0 ms`).
+- **Voice processing's set-up is 1.7 s, and none of it needs the
+  microphone.** `setVoiceProcessingEnabled(true)` takes 0.8 s on the
+  Mac's own devices and `prepare()` 0.8 s; `start()` takes 70 ms and the
+  first microphone buffer comes 0.1 s after it. An engine set up and
+  prepared but not started runs neither device (`DeviceIsRunningSomewhere`
+  no for both, so no microphone light) and starts in the same 70 ms three
+  seconds later. So the call's engine is now made ready ahead
+  (`VoiceAudio.prepare`): at every call's begin, beside recognition and
+  the mind; while a call-back rings; and when the pointer rests on the
+  titlebar's phone for 0.15 s (`VoiceAudio.makeReady`, let go unused
+  after 30 s, its log line `the engine made ready for a call went unused`).
+  The start then only starts it (`starting the engine made ready N ms
+  ago`), unless the devices changed since, which builds it again.
+- **AirPods are slow only while they play.** With nothing playing on
+  them, the set-up takes 0.9 s and the engine runs at 48 kHz. With sound
+  going out to them (the ring, or another call's tone), setting voice
+  processing up takes 2 to 3.6 s, the system's `SetBluetoothAudioFormatAndWait`
+  timing out after 3 s inside it, and the start moves them to their call
+  profile (24 kHz, 0.4 to 0.6 s). Made ready while they play, they stay at
+  48 kHz and in use as they were until the start, so the ring sounds as
+  it did. Setting voice processing up on the output node first was 0.15
+  s faster with them quiet; not taken, as on these devices it is the
+  ready engine that counts, and it changes the set-up for every device.
+- **The set-up and the start ran on main**, so the app froze for them:
+  1.8 s at every call's start on the Mac's own devices (main's longest
+  stall, timed by a 10 ms tick), the card's opening included. Both now
+  run on a queue of their own (`buildOffMain`, `startPrepared`): the
+  engine is that queue's until it is back, a `stop` meanwhile only marks
+  it closed and the build lets go when it returns, and a change of device
+  that comes meanwhile is held and handled once it is back
+  (`replayChange`), as it was when the build held main and the
+  notification waited behind it. Main's longest stall in a start is now
+  13 to 24 ms.
+
+Measured, from the click or Answer to the first microphone buffer:
+
+| | Before | Now |
+| --- | --- | --- |
+| Mac's own devices, pointer on the phone 2.5 s first | 1.9 s | 0.18 s |
+| Mac's own devices, call-back answered | about 4 s | 0.22 s |
+| AirPods, pointer on the phone 2.5 s first | 4.5 s | 0.14 s |
+| AirPods, clicked at once | 4.5 s | 1.5 to 1.9 s |
+| AirPods, call-back answered 5 s into the ring | 6.5 s | 0.72 s |
+
+In the owner's calls that evening on AirPods (22:51 to 22:54): two calls
+started 0.03 and 0.04 s after their wait began, at 48 kHz, the ready tone
+0.5 s later (the Bluetooth wait, `readyToneBluetoothAfter`); a call-back
+made ready under the ring in 3.6 s, done 1.5 s before Answer, the ring let
+go in 0 ms, and the microphone ran 0.65 s after Answer, at 24 kHz. The
+owner: fast, the voice sounds great on AirPods, no echo. Not measured:
+how echo cancellation does at 48 kHz on other headphones.
 
 ## Any agent in the session, not only Claude Code (2026-12-12)
 

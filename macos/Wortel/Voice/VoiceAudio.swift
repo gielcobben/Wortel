@@ -134,13 +134,108 @@ final class VoiceAudio {
     /// The call's audio on: once the sound before it has let go
     /// (`waitForLetGo`), without holding main meanwhile, then built. A call
     /// ended during the wait builds nothing (`stop` cleared `isStarted`).
+    /// An engine made ready beforehand (`prepare`) on the devices there are
+    /// now is only started: 0.25 s to the microphone's first buffer, where a
+    /// build takes 1.9 s on this Mac's own devices and 4.5 s on AirPods
+    /// (measured 2026-12-16).
     @MainActor
     func start() async throws {
         isStarted = true
+        await preparing?.value
+        preparing = nil
         await Self.waitForLetGo()
         guard isStarted else { return }
-        try build()
+        if built, let ready = preparedShape {
+            preparedShape = nil
+            let now = currentShape()
+            if now == ready, let format = preparedFormat {
+                let ago = Self.ms(Date().timeIntervalSince(preparedAt ?? Date()))
+                Self.log.notice("audio: starting the engine made ready \(ago, privacy: .public) ago")
+                return try await startPrepared(format: format)
+            }
+            Self.log.notice("audio: the devices changed since the engine was made ready, building it again")
+            letGo()
+        }
+        _ = try await buildOffMain(startNow: true)
     }
+
+    /// The engine built as `start` would, voice processing on and the taps
+    /// in place, but not started: no device runs, so the microphone is not
+    /// on (measured 2026-12-16: neither the input nor the output runs until
+    /// the start, and a start 3 s later still took 70 ms). Done as a call
+    /// begins, beside its recognition and mind, and while a callback rings.
+    /// On AirPods too: a unit made ready while they play (the ring) leaves
+    /// them at 48 kHz and in use as they were until the start, measured
+    /// 2026-12-16. Made while they play, it takes 2 to 3 s (Apple's wait
+    /// for a format change, which times out), and 0.9 s while they're
+    /// quiet: that wait is what every call-back on them waited out, the
+    /// ring still playing, until it was done under the ring. Main thread.
+    @MainActor
+    func prepare() {
+        guard !built, !closed, preparing == nil else { return }
+        preparing = Task { @MainActor [weak self] in
+            await Self.waitForLetGo()
+            guard let self, !self.closed, !self.isStarted, !self.built else { return }
+            let began = Date()
+            do {
+                guard try await self.buildOffMain(startNow: false) else { return }
+                Self.log.notice("audio: the engine made ready in \(Self.ms(Date().timeIntervalSince(began)), privacy: .public), not started")
+            } catch {
+                // The start builds it again and reports what fails then.
+                Self.log.notice("audio: making the engine ready failed (\(error.localizedDescription, privacy: .public)), the start builds it")
+                self.letGo()
+            }
+        }
+    }
+
+    // MARK: Made ready before a call
+
+    /// An engine made ready before any call (`makeReady`), for the next
+    /// call to take (`takeReady`), and let go unused after `readyFor`.
+    @MainActor private static var ready: (audio: VoiceAudio, expiry: DispatchWorkItem)?
+    static let readyFor: TimeInterval = 30
+
+    /// The pointer rests on the titlebar's phone: the next call's engine
+    /// made ready now, so the click only starts it (1.7 s saved on this
+    /// Mac's own devices and on AirPods, measured 2026-12-16). Nothing is
+    /// in use until the start: no microphone light, and headphones keep
+    /// what they play as it was. Not while a call is on.
+    @MainActor
+    static func makeReady() {
+        guard ready == nil else { return }
+        let audio = VoiceAudio()
+        audio.prepare()
+        let expiry = DispatchWorkItem {
+            guard let held = ready, held.audio === audio else { return }
+            ready = nil
+            audio.stop()
+            log.notice("audio: the engine made ready for a call went unused, let go")
+        }
+        ready = (audio, expiry)
+        DispatchQueue.main.asyncAfter(deadline: .now() + readyFor, execute: expiry)
+    }
+
+    /// The engine made ready for this call, if there is one; else a new one.
+    @MainActor
+    static func takeReady() -> VoiceAudio {
+        guard let held = ready else { return VoiceAudio() }
+        held.expiry.cancel()
+        ready = nil
+        // Let go meanwhile by another call's build (`claimBuild`).
+        return held.audio.closed ? VoiceAudio() : held.audio
+    }
+
+    /// Made ready and not started yet (`prepare`): on which devices, with
+    /// what microphone format, and when.
+    private var preparedShape: Shape?
+    private var preparedFormat: AVAudioFormat?
+    private var preparedAt: Date?
+    private var preparing: Task<Void, Never>?
+    /// Stopped for good: nothing is made ready after the call's end, and
+    /// nothing built finishes.
+    private(set) var closed = false
+
+    private static func ms(_ seconds: TimeInterval) -> String { "\(Int(seconds * 1000)) ms" }
 
     // MARK: Whether sound goes out (the ready tone)
 
@@ -254,7 +349,128 @@ final class VoiceAudio {
     /// The engine as the call needs it: voice processing on, the speakers
     /// at the microphone's rate, the player, both taps, started. At the
     /// call's start and after each change of device, on a new engine.
-    private func build() throws {
+    private func build(startNow: Bool = true) throws {
+        let build = claimBuild()
+        try Self.enableVoiceProcessing(on: engine)
+        let format = try connectGraph()
+        installTaps(build: build, format: format)
+        engine.prepare()
+        try finish(format: format, startNow: startNow)
+    }
+
+    /// The same build, its two slow steps (voice processing turned on, the
+    /// engine prepared: 0.8 s each on this Mac's own devices, and the first
+    /// 3.8 s on AirPods) on a queue of their own, so main isn't held: until
+    /// 2026-12-16 every call's start froze the app that long. Nothing else
+    /// touches the engine meanwhile: the call hasn't connected, and a
+    /// `stop` during it only marks the audio closed (`buildingOffMain`),
+    /// the build letting go once it is back on main. False when the call
+    /// ended meanwhile, with nothing built.
+    @MainActor
+    private func buildOffMain(startNow: Bool) async throws -> Bool {
+        let build = claimBuild()
+        nonisolated(unsafe) let engine = self.engine
+        buildingOffMain = true
+        changeDuringBuild = nil
+        func abandoned() -> Bool {
+            guard closed || engine !== self.engine else { return false }
+            buildingOffMain = false
+            letGo()
+            return true
+        }
+        do {
+            try await Self.offMain { try Self.enableVoiceProcessing(on: engine) }
+            if abandoned() { return false }
+            let format = try connectGraph()
+            installTaps(build: build, format: format)
+            try await Self.offMain { engine.prepare() }
+            if abandoned() { return false }
+            if startNow {
+                try await startOffMain(format: format)
+                if abandoned() { return false }
+            } else {
+                try finish(format: format, startNow: false)
+            }
+        } catch {
+            // Failed after the call ended: nothing to tell, only the engine
+            // to let go.
+            if abandoned() { return false }
+            buildingOffMain = false
+            throw error
+        }
+        buildingOffMain = false
+        if startNow { replayChange() }
+        return true
+    }
+
+    /// An engine made ready (`prepare`) started, off main as a build is
+    /// (on AirPods the start is where they move to their call profile,
+    /// 0.4 s, measured 2026-12-16).
+    @MainActor
+    private func startPrepared(format: AVAudioFormat) async throws {
+        nonisolated(unsafe) let engine = self.engine
+        buildingOffMain = true
+        changeDuringBuild = nil
+        observeChanges()
+        do {
+            try await startOffMain(format: format)
+        } catch {
+            buildingOffMain = false
+            if closed || engine !== self.engine { return letGo() }
+            throw error
+        }
+        buildingOffMain = false
+        if closed || engine !== self.engine { return letGo() }
+        replayChange()
+    }
+
+    /// The engine started on the build queue, and what a start records
+    /// read back on main (`startEngine`). The caller holds the engine
+    /// (`buildingOffMain`).
+    @MainActor
+    private func startOffMain(format: AVAudioFormat) async throws {
+        nonisolated(unsafe) let engine = self.engine
+        let input = engine.inputNode
+        let starting = Date()
+        heardAtStart = micBuffers.withLock { $0 }
+        renderedFrom = nil
+        try await Self.offMain { try engine.start() }
+        guard engine === self.engine else { return }
+        startedAt = Date()
+        formats = Formats(input: format, output: engine.outputNode.outputFormat(forBus: 0))
+        shape = currentShape()
+        logInput(input, startTook: startedAt!.timeIntervalSince(starting))
+    }
+
+    /// A change of device that came while the engine was the build
+    /// queue's, held (`changed`) and handled once it is back, as it was
+    /// when a build held main and the notification waited behind it: one
+    /// of voice processing's own then reads as such (`VoiceText.ownStop`).
+    private var changeDuringBuild: String?
+
+    private func replayChange() {
+        guard let why = changeDuringBuild else { return }
+        changeDuringBuild = nil
+        changed(why)
+    }
+
+    /// The queue the two slow steps of a build run on (`buildOffMain`),
+    /// one at a time.
+    private static let buildQueue = DispatchQueue(label: "sh.wortel.voice-audio-build", qos: .userInitiated)
+
+    private static func offMain(_ work: @escaping () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            buildQueue.async { done.resume(with: Result { try work() }) }
+        }
+    }
+
+    /// A build under way on the build queue: the engine is the queue's
+    /// until it is back.
+    private var buildingOffMain = false
+
+    /// This call's build begun: another call's voice processing let go,
+    /// changes watched, a new build number.
+    private func claimBuild() -> Int {
         // A finished call's voice processing, still held by whatever keeps
         // that call (`voiceProcessing`): let go before this one is made.
         if let other = Self.voiceProcessing, other !== self {
@@ -271,16 +487,24 @@ final class VoiceAudio {
         let build = builds
         liveBuild.withLock { $0 = build }
         built = true
+        return build
+    }
+
+    /// Voice processing on. Before the engine starts: it can't be turned on
+    /// while it runs. Any thread, the engine being that thread's alone.
+    private static func enableVoiceProcessing(on engine: AVAudioEngine) throws {
         let input = engine.inputNode
-        // Before the engine starts: voice processing can't be turned on while
-        // it runs.
         try input.setVoiceProcessingEnabled(true)
         // Voice processing turns other apps' sound down while it's on. As
         // little as it allows, so a call doesn't silence the music.
         input.voiceProcessingOtherAudioDuckingConfiguration =
             AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+    }
 
-        let format = input.outputFormat(forBus: 0)
+    /// The mixer to the speakers and the player to the mixer, once the
+    /// devices' formats are read and usable: the microphone's format.
+    private func connectGraph() throws -> AVAudioFormat {
+        let format = engine.inputNode.outputFormat(forBus: 0)
         // A device gone or still changing reads 0 Hz or no channels, and
         // `connect` and `installTap` given that raise an Objective-C
         // exception, which no `try` catches: Wortel itself would go down.
@@ -300,15 +524,20 @@ final class VoiceAudio {
             throw VoiceCallError(Self.noDevice)
         }
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: speakerFormat)
-
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
-        try begin(build: build, format: format)
+        return format
     }
 
-    /// The taps on, and the engine started: the end of a build, and the
-    /// whole of a restart (`restart`).
+    /// The taps on, and the engine started: the whole of a restart
+    /// (`restart`).
     private func begin(build: Int, format: AVAudioFormat) throws {
+        installTaps(build: build, format: format)
+        engine.prepare()
+        try startEngine(format: format)
+    }
+
+    private func installTaps(build: Int, format: AVAudioFormat) {
         let input = engine.inputNode
         player.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self, self.liveBuild.withLock({ $0 }) == build else { return }
@@ -323,7 +552,25 @@ final class VoiceAudio {
             let count = Self.windowLoudness(of: mono, into: self.windowLevels)
             self.onMicBuffer?(mono, UnsafeBufferPointer(rebasing: self.windowLevels[0..<count]))
         }
-        engine.prepare()
+    }
+
+    /// A built and prepared engine started, or kept ready (`prepare`).
+    private func finish(format: AVAudioFormat, startNow: Bool) throws {
+        guard startNow else {
+            // Not watched for changes until it runs: the start compares the
+            // devices instead (`start`).
+            stopObserving()
+            preparedShape = currentShape()
+            preparedFormat = format
+            preparedAt = Date()
+            return
+        }
+        try startEngine(format: format)
+    }
+
+    /// The engine, built and prepared, started.
+    private func startEngine(format: AVAudioFormat) throws {
+        let input = engine.inputNode
         let starting = Date()
         heardAtStart = micBuffers.withLock { $0 }
         renderedFrom = nil
@@ -458,6 +705,13 @@ final class VoiceAudio {
     /// (`letGo`), so nothing that keeps this call keeps its microphone.
     func stop() {
         isStarted = false
+        closed = true
+        preparing?.cancel()
+        preparing = nil
+        preparedShape = nil
+        // The engine is the build queue's until it is back: the build lets
+        // go of it then (`buildOffMain`).
+        guard !buildingOffMain else { return }
         switchWork?.cancel()
         switchWork = nil
         switching = nil
@@ -477,6 +731,15 @@ final class VoiceAudio {
     /// and while it lived new calls' engines stopped at each start.
     private func letGo() {
         guard built else { return }
+        // Being built on the build queue: let go once it is back
+        // (`buildOffMain`), never under it.
+        guard !buildingOffMain else {
+            closed = true
+            return
+        }
+        // Only an engine that ran held the devices: one made ready and let
+        // go unused leaves the next call nothing to wait for.
+        let ran = startedAt != nil
         stopObserving()
         liveBuild.withLock { $0 = 0 }
         removeTaps()
@@ -488,7 +751,7 @@ final class VoiceAudio {
         startedAt = nil
         shape = nil
         if Self.voiceProcessing === self { Self.voiceProcessing = nil }
-        Self.soundPlayed("the last call")
+        if ran { Self.soundPlayed("the last call") }
     }
 
     // MARK: A change of device. Main thread.
@@ -654,6 +917,12 @@ final class VoiceAudio {
     /// again and forget earlier failures: the device has moved on since.
     private func changed(_ why: String) {
         guard isStarted else { return }
+        // The engine is the build queue's: handled once it is back
+        // (`replayChange`).
+        if buildingOffMain {
+            changeDuringBuild = why
+            return
+        }
         switchWork?.cancel()
         // Read before anything is cut: the devices and formats now against
         // those the engine was built on, and how long it had run.

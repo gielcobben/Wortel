@@ -665,6 +665,34 @@ final class VoiceCallButton: BadgedGlyphButton {
     /// read once: nowhere else does the phone show the download.
     private static let offered = VoiceSetupRules.isOffered
 
+    /// The pointer came to rest on the phone: the call's audio is made
+    /// ready a moment later, unless it moved on (`VoiceAudio.makeReady`).
+    private var restWork: DispatchWorkItem?
+    private var restArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let restArea { removeTrackingArea(restArea) }
+        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        restArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        guard #available(macOS 26.0, *), Self.offered, VoiceCall.current == nil else { return }
+        let work = DispatchWorkItem { VoiceAudio.makeReady() }
+        restWork = work
+        // A pointer passing over on its way elsewhere makes nothing.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        restWork?.cancel()
+        restWork = nil
+    }
+
     convenience init() {
         self.init(frame: .zero)
         action = #selector(AppDelegate.voiceCallButton(_:))

@@ -138,7 +138,7 @@ final class VoiceCallback {
     /// display woke or the screen unlocked): how long it rings
     /// (`VoiceText.ringEnds`).
     private var ringSpan: (began: Date, unseen: Bool, seenAt: Date?)?
-    private var player: AVAudioPlayer?
+    private var player: VoiceTonePlayer?
     /// The missed call's card, staying where the call card is until it is
     /// called back (when it turns into the call) or closed.
     private var missedCard: VoiceCallCard?
@@ -781,13 +781,10 @@ final class VoiceCallback {
     }
 
     private func playRing() {
-        let data = VoiceText.wav(VoiceText.ringSamples())
-        guard let player = try? AVAudioPlayer(data: data) else { return }
         // Until the ring stops (`stopRing`): a ring begun unseen can last
-        // longer than `ringsFor`.
-        player.numberOfLoops = -1
-        player.play()
-        self.player = player
+        // longer than `ringsFor`. Its own small engine, which lets the
+        // speakers go as soon as it stops (`VoiceTonePlayer`).
+        player = VoiceTonePlayer(samples: VoiceText.ringSamples(), rate: 44_100, loops: true)
     }
 
     // MARK: Returning a call

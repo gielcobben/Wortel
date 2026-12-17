@@ -382,7 +382,7 @@ final class VoiceAudio {
     @MainActor
     private func buildOffMain(startNow: Bool) async throws -> Bool {
         let build = claimBuild()
-        nonisolated(unsafe) let engine = self.engine
+        let engine = self.engine
         // The devices as the set-up begins: a change during it then makes
         // the ready engine's start build again (`start`).
         let shapeAtBuild = currentShape()
@@ -427,7 +427,7 @@ final class VoiceAudio {
     /// 0.4 s, measured 2026-12-16).
     @MainActor
     private func startPrepared(format: AVAudioFormat) async throws {
-        nonisolated(unsafe) let engine = self.engine
+        let engine = self.engine
         buildingOffMain = true
         giveUpBuild = false
         changeDuringBuild = nil
@@ -462,7 +462,7 @@ final class VoiceAudio {
     /// (`buildingOffMain`).
     @MainActor
     private func startOffMain(format: AVAudioFormat) async throws {
-        nonisolated(unsafe) let engine = self.engine
+        let engine = self.engine
         let input = engine.inputNode
         let starting = Date()
         heardAtStart = micBuffers.withLock { $0 }
@@ -496,7 +496,7 @@ final class VoiceAudio {
     /// one at a time.
     private static let buildQueue = DispatchQueue(label: "sh.wortel.voice-audio-build", qos: .userInitiated)
 
-    private static func offMain(_ work: @escaping () throws -> Void) async throws {
+    private static func offMain(_ work: @escaping @Sendable () throws -> Void) async throws {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
             buildQueue.async { done.resume(with: Result { try work() }) }
         }

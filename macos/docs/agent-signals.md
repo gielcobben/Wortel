@@ -58,8 +58,8 @@ turn end, and neither does an agent in a version older than the column above
 straight after
 `working` counts as a turn that ended, after at least 2s of work, for any
 program that has not shown it tells a finish from a stop: one not in
-`ReportedStatus.saysDone` (codex, claude-code, pi, crush, each read to say
-`done`) that has not yet said `done` or `error` in its run
+`ReportedStatus.saysDone` (codex, claude-code, pi, crush, grok,
+antigravity, each read to say `done`) that has not yet said `done` or `error` in its run
 (`SessionManager.saidDone`). The list is what keeps Codex quiet while it
 starts its MCP servers, `working` then `idle`, before any first turn. What it
 costs: Codex 0.163 exactly, which had no `done` yet, ends its turns silently.

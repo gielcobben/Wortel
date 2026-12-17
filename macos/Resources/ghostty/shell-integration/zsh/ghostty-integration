@@ -280,7 +280,6 @@ _ghostty_deferred_init() {
             opencode-ai|opencode2) REPLY=opencode ;;
             aider-chat)         REPLY=aider ;;
             gork)               REPLY=grok ;;
-            antigravity)        REPLY=agy ;;
             *)                  REPLY=; return 1 ;;
         esac
     }

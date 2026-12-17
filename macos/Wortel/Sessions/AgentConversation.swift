@@ -331,6 +331,18 @@ enum AgentConversation {
         AgentResumeStore.physicalPath(URL(fileURLWithPath: path).standardizedFileURL.path)
     }
 
+    /// Of the conversations an agent holds open (id to the path held), the
+    /// one written last. One is the usual answer; more than one, should an
+    /// agent keep an old one open after `/new`, is settled by which it is
+    /// writing to, and the kernel's order of descriptors is no order at all.
+    static func newest(_ held: [String: String]) -> String? {
+        guard held.count > 1 else { return held.keys.first }
+        func modified(_ path: String) -> Date {
+            (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date) ?? .distantPast
+        }
+        return held.max { (modified($0.value), $1.key) < (modified($1.value), $0.key) }?.key
+    }
+
     /// How far the shell's start time may be from the agent's own: the shell
     /// records it at `preexec`, a second before the agent is up at worst.
     static let startTolerance: TimeInterval = 10
@@ -575,13 +587,16 @@ enum AgentConversation {
         }
 
         /// The session a running Grok holds open: `…/sessions/<cwd>/<id>/events.jsonl`.
+        /// The kernel gives physical paths, so `home` is resolved first (a
+        /// `GROK_HOME` under `/tmp` is `/private/tmp` there).
         static func held(inOpenFiles paths: [String], home: URL = home) -> String? {
-            let sessions = home.appendingPathComponent("sessions", isDirectory: true).path + "/"
+            let sessions = AgentConversation.resolved(home.appendingPathComponent("sessions").path) + "/"
+            var held: [String: String] = [:]
             for path in paths where path.hasPrefix(sessions) && path.hasSuffix("/events.jsonl") {
                 let parts = path.dropFirst(sessions.count).split(separator: "/")
-                if parts.count == 3, isID(String(parts[1])) { return parts[1].lowercased() }
+                if parts.count == 3, isID(String(parts[1])) { held[parts[1].lowercased()] = path }
             }
-            return nil
+            return AgentConversation.newest(held)
         }
 
         static func exists(id: String, cwd: String, home: URL = home) -> Bool {
@@ -682,13 +697,14 @@ enum AgentConversation {
         /// The conversation a running `agy` holds open: `…/brain/<id>`, or
         /// something inside it.
         static func held(inOpenFiles paths: [String], home: URL = home) -> String? {
-            let brain = home.appendingPathComponent("brain", isDirectory: true).path + "/"
+            let brain = AgentConversation.resolved(home.appendingPathComponent("brain").path) + "/"
+            var held: [String: String] = [:]
             for path in paths where path.hasPrefix(brain) {
                 if let first = path.dropFirst(brain.count).split(separator: "/").first, isID(String(first)) {
-                    return first.lowercased()
+                    held[first.lowercased()] = brain + first
                 }
             }
-            return nil
+            return AgentConversation.newest(held)
         }
 
         /// Whether `id` is a conversation it keeps. Not checked against the

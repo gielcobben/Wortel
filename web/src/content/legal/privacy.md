@@ -107,7 +107,7 @@ about the thing it happened to:
   its session
 - an agent was started in a session, and which one, chosen from the fixed list
   of agents Wortel recognises (Claude Code, Codex, Pi, Gemini, OpenCode, Goose,
-  Aider, Amp, Crush, Cline, Ollama, llm, Cursor). Anything else is reported as
+  Aider, Amp, Crush, Cline, Ollama, llm, Cursor, Grok, Antigravity). Anything else is reported as
   "other", never by its name, and never what it was asked or where it ran
 - one of those agents ran in a version too old to say what it is doing, so
   Wortel showed its "update" warning, and which agent it was (never the

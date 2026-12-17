@@ -299,8 +299,6 @@ function __ghostty_setup --on-event fish_prompt -d "Setup ghostty integration"
                 set name aider
             case gork
                 set name grok
-            case antigravity
-                set name agy
             case '*'
                 return 1
         end

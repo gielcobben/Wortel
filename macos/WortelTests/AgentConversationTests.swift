@@ -870,6 +870,29 @@ final class AgentConversationTests: XCTestCase {
         XCTAssertNil(A.held(inOpenFiles: ["/Users/someone/.gemini/antigravity-cli/history.jsonl"], home: home))
     }
 
+    /// Two conversations held at once: the one written last is the one it is
+    /// in, whatever order the kernel lists them in. And a home reached
+    /// through a link (the temporary folder is `/var`, `/private/var` to
+    /// the kernel) still matches the physical paths it gives.
+    func testTheNewestHeldConversationWinsAndHomeIsResolved() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agy-held-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let old = "11111111-1111-4111-8111-111111111111", new = "22222222-2222-4222-8222-222222222222"
+        for (id, age) in [(old, -600.0), (new, -5.0)] {
+            let folder = home.appendingPathComponent("brain/\(id)", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: age)],
+                                                  ofItemAtPath: folder.path)
+        }
+        let physical = AgentConversation.resolved(home.path)
+        XCTAssertNotEqual(physical, home.path, "the test needs a home behind a link")
+        for order in [[old, new], [new, old]] {
+            XCTAssertEqual(AgentConversation.Antigravity.held(
+                inOpenFiles: order.map { "\(physical)/brain/\($0)" }, home: home), new)
+        }
+    }
+
     func testAntigravityCommandLineNamesTheConversation() throws {
         typealias A = AgentConversation.Antigravity
         let id = "7031b967-0f87-4a40-b466-f87e35d8cc5d"

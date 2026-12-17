@@ -55,6 +55,8 @@ enum AgentCommands {
     private static let aliases = [
         "claude-code": "claude", "pi-coding-agent": "pi", "gemini-cli": "gemini",
         "opencode-ai": "opencode", "opencode2": "opencode", "aider-chat": "aider",
-        "gork": "grok", "antigravity": "agy",
+        // Not `antigravity`: that is the Antigravity editor's own command,
+        // which opens a window and returns, like `code`.
+        "gork": "grok",
     ]
 }

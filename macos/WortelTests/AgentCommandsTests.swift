@@ -62,18 +62,19 @@ final class AgentCommandsTests: XCTestCase {
         XCTAssertEqual(AgentCommands.agent(in: "grok --always-approve"), "grok")
         XCTAssertEqual(AgentCommands.agent(in: "gork"), "grok")
         XCTAssertEqual(AgentCommands.agent(in: "~/.local/bin/agy -c"), "agy")
-        XCTAssertEqual(AgentCommands.agent(in: "antigravity"), "agy")
+        // The Antigravity editor's command, not the CLI.
+        XCTAssertNil(AgentCommands.agent(in: "antigravity ."))
     }
 
-    /// What the shell's aliases become, in each shell: Grok's second command
-    /// and the name Antigravity CLI's binary is shipped under.
+    /// What the shell's alias becomes, in each shell: Grok's second command.
+    /// `antigravity` is the editor's, and no shell takes it for `agy`.
     func testEachShellKnowsTheSecondNames() throws {
         for file in ["zsh/ghostty-integration", "bash/ghostty.bash"] {
             XCTAssertEqual(try occurrences(of: "gork)               REPLY=grok ;;", in: file), 1, file)
-            XCTAssertEqual(try occurrences(of: "antigravity)        REPLY=agy ;;", in: file), 1, file)
+            XCTAssertEqual(try occurrences(of: "REPLY=agy", in: file), 0, file)
         }
         let fish = "fish/vendor_conf.d/ghostty-shell-integration.fish"
         XCTAssertEqual(try occurrences(of: "case gork\n                set name grok", in: fish), 1)
-        XCTAssertEqual(try occurrences(of: "case antigravity\n                set name agy", in: fish), 1)
+        XCTAssertEqual(try occurrences(of: "set name agy", in: fish), 0)
     }
 }

@@ -502,7 +502,6 @@ function __ghostty_wortel_agent_name() {
     opencode-ai|opencode2) REPLY=opencode ;;
     aider-chat)         REPLY=aider ;;
     gork)               REPLY=grok ;;
-    antigravity)        REPLY=agy ;;
     *)                  REPLY=""; return 1 ;;
   esac
   return 0

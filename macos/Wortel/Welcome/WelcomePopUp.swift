@@ -119,7 +119,6 @@ struct WelcomeRow<Trailing: View>: View {
 /// controller lays over it (`WelcomeMenuAreaView`), where this says it is
 /// (`welcomeMenuPlace`), and the menu's lines are the model's (`menu`).
 struct WelcomePopUp<Label: View>: View {
-    static var height: CGFloat { WelcomeRow<EmptyView>.height }
     static var radius: CGFloat { WelcomeGroup<EmptyView>.radius }
 
     let model: WelcomeModel

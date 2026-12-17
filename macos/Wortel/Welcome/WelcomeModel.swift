@@ -481,17 +481,6 @@ final class WelcomeModel {
     static func displayName(_ command: String) -> String {
         AgentNames.displayName(command)
     }
-
-    /// A folder as listed: its name, and where it is under the home folder.
-    static func place(_ path: String) -> (name: String, parent: String) {
-        let name = (path as NSString).lastPathComponent
-        var parent = (path as NSString).deletingLastPathComponent
-        let home = NSHomeDirectory()
-        if parent == home { parent = "~" } else if parent.hasPrefix(home + "/") {
-            parent = "~" + parent.dropFirst(home.count)
-        }
-        return (name, parent)
-    }
 }
 
 #if DEBUG

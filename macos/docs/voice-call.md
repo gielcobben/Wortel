@@ -583,11 +583,15 @@ talking. For Claude Code, the whole last message is read from its transcript
   the reply even when it ends after the reply did
   (`TurnEnd.beganOverVoice`, `VoiceText.turnBeganOverVoice`: where the
   turn's words began before where the voice last went quiet in the fed
-  audio). Where they began is the turn's earliest final once it has one,
-  and its guesses' `turnStart` only until then (`VoiceText.wordsBegan`,
-  2026-12-16): an Apple guess starts where its stretch did, so a stretch
-  begun on echo made a quiet "go ahead" just after a reply count as over
-  it, and it was dropped. A final carries its own words' time.
+  audio). Where they began is the turn's `turnStart`, never before where
+  the words before them were let go of: dropped as echo, forgotten, or
+  handed on (`VoiceText.wordsBegan`, `wordsLetGoAt`, 2026-12-16). An
+  Apple result starts where its stretch did, and Apple's stretches aren't
+  ended when their echo is dropped, so a stretch begun on echo made a
+  quiet "go ahead" just after a reply count as over it, and it was
+  dropped. Judging by the turn's finals was tried first and taken out the
+  same day, before release: SpeechTranscriber's final starts where its
+  guesses do, and a later stretch's final hid an earlier stretch's start.
   `recentlySaid` keeps a finished reply's words for 3 s, so `said` still
   holds them. Logged as `echo: a turn begun over the reply that never
   opened the gate, ended after it, dropped (short, N words)`. In the

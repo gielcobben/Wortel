@@ -318,11 +318,6 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(VoiceText.ungatedStop("tests", said: ""), .short)
     }
 
-    /// A turn over the reply whose sound never opened the gate goes by
-    /// the same test as words that would stop the voice with the gate
-    /// shut: what couldn't stop it can't take the turn at its end. The
-    /// owner's Studio Display call (2026-12-16): two words of the echo
-    /// misheard, none of them the voice's, ended a turn on their guess.
     /// A turn of fillers alone waits 12 s for what comes after it, where a
     /// held turn waits 4; with a word of its own it keeps its pause, and
     /// over a reply a filler is a nod and waits nothing extra.
@@ -343,24 +338,32 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(nod.by, .rule)
     }
 
-    /// A turn begun over the voice is judged by its first final once it has
-    /// one: an Apple guess starts where its stretch did, which may be the
-    /// echo before the user's own words.
-    func testWhereATurnsWordsBeganIsItsFirstFinal() {
-        // A stretch began on echo at 10.0, the voice went quiet at 11.0, and
-        // the user's "go ahead" is final from 12.2.
-        let began = VoiceText.wordsBegan(turnStart: 10.0, finalStart: 12.2)
-        XCTAssertEqual(began, 12.2)
+    /// A turn's words began no earlier than where the words before them
+    /// were let go of: an Apple result starts where its stretch did, which
+    /// may be the echo dropped before the user's own words.
+    func testWhereATurnsWordsBeganIsNeverBeforeWhatWasDropped() {
+        // A stretch began on echo at 10.0 over the reply; its words were
+        // dropped at 11.4, the voice went quiet at 11.0, and the user's
+        // "go ahead" came in the same stretch, its start still 10.0.
+        let began = VoiceText.wordsBegan(turnStart: 10.0, letGoAt: 11.4)
+        XCTAssertEqual(began, 11.4)
         XCTAssertFalse(VoiceText.turnBeganOverVoice(wordsStart: began, voiceAudible: false, voiceWentQuietAt: 11.0))
-        // Only guesses so far: their start, as before.
-        XCTAssertEqual(VoiceText.wordsBegan(turnStart: 10.0, finalStart: nil), 10.0)
-        XCTAssertTrue(VoiceText.turnBeganOverVoice(wordsStart: 10.0, voiceAudible: false, voiceWentQuietAt: 11.0))
-        // The Studio Display's echo turns: their final began before the
-        // voice went quiet, and still counts as over it.
-        XCTAssertTrue(VoiceText.turnBeganOverVoice(wordsStart: VoiceText.wordsBegan(turnStart: 254.59, finalStart: 254.59),
-                                                   voiceAudible: false, voiceWentQuietAt: 260.17))
+        // Nothing dropped: the start as it came, over the voice as before.
+        XCTAssertEqual(VoiceText.wordsBegan(turnStart: 10.0, letGoAt: nil), 10.0)
+        XCTAssertTrue(VoiceText.turnBeganOverVoice(wordsStart: VoiceText.wordsBegan(turnStart: 10.0, letGoAt: nil),
+                                                   voiceAudible: false, voiceWentQuietAt: 11.0))
+        // Let go of long before (the turn before ended at 3.0): the words'
+        // own start, so echo begun over the voice still counts as over it.
+        XCTAssertEqual(VoiceText.wordsBegan(turnStart: 10.0, letGoAt: 3.0), 10.0)
+        // No words, no start.
+        XCTAssertNil(VoiceText.wordsBegan(turnStart: nil, letGoAt: 11.4))
     }
 
+    /// A turn over the reply whose sound never opened the gate goes by
+    /// the same test as words that would stop the voice with the gate
+    /// shut: what couldn't stop it can't take the turn at its end. The
+    /// owner's Studio Display call (2026-12-16): two words of the echo
+    /// misheard, none of them the voice's, ended a turn on their guess.
     func testATurnThatNeverOpenedTheGateOverTheReplyIsEchoUnlessItWouldStopTheVoice() {
         let said = "I'll ask Claude Code to look at the failing test now."
         // The echo misheard: short, or the voice's own words.

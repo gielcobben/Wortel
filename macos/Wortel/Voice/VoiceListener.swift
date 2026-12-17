@@ -498,11 +498,12 @@ final class VoiceListener {
     /// earliest start of the results they came from. Earliest, so words
     /// that run on from before an opening put the whole turn before it.
     private var turnStart: Double?
-    /// The earliest start of the turn's finals with words: a final carries
-    /// where its own words lie, where an Apple guess carries its stretch's
-    /// start (`VoiceRecognised`). What "began over the voice" is judged by
-    /// (`VoiceText.wordsBegan`).
-    private var turnFinalStart: Double?
+    /// Where in the fed audio the words of the turns before were last let
+    /// go of: dropped as echo, forgotten, or handed on. No word of the turn
+    /// now began before it, though an Apple result still carries its
+    /// stretch's start, from before it. Only ever moves on. What "began
+    /// over the voice" is floored at (`VoiceText.wordsBegan`).
+    private var wordsLetGoAt: Double?
     /// And where they end: the latest end of those results.
     private var turnWordsEnd: Double?
     /// Where the latest result with words began, its own range's start,
@@ -1225,8 +1226,8 @@ final class VoiceListener {
         // Nemotron's stretch would otherwise run on across this point.
         recogniser?.forget(before: fed)
         _ = heard.handOn(fed: fed, through: fed, remember: false)
+        letGo(through: fed)
         turnStart = nil
-        turnFinalStart = nil
         turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil
@@ -1256,8 +1257,8 @@ final class VoiceListener {
         pauseFrom = nil
         let fed = fedSeconds
         _ = heard.handOn(fed: fed, through: fed, remember: false)
+        letGo(through: fed)
         turnStart = nil
-        turnFinalStart = nil
         turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil
@@ -1299,6 +1300,11 @@ final class VoiceListener {
         recogniser.forget(before: fed)
         mark(String(format: "stretch ended why=%@ from=%.3f at=%.3f", why, stretch, fed))
         VoiceAudio.log.notice("echo: the stretch with the dropped words ended (\(why, privacy: .public)), begun \(Self.ms(fed - stretch), privacy: .public) before; its later results are dropped")
+    }
+
+    /// The words heard up to `through` are let go of (`wordsLetGoAt`).
+    private func letGo(through: Double) {
+        wordsLetGoAt = max(wordsLetGoAt ?? through, through)
     }
 
     /// The turn's words are gone (handed on, or dropped as echo): nothing
@@ -1523,7 +1529,6 @@ final class VoiceListener {
         }
         if !text.isEmpty {
             turnStart = min(turnStart ?? .infinity, start)
-            if result.isFinal { turnFinalStart = min(turnFinalStart ?? .infinity, start) }
             turnWordsEnd = max(turnWordsEnd ?? -.infinity, end)
             latestWords = (start, result.isFinal)
         }
@@ -2015,7 +2020,7 @@ final class VoiceListener {
         // its first hand-on opened the gate: that took the loudness, so
         // `level` alone would say it never did (review of 8005b43b).
         end.openedGate = handingOnAgain || level != nil || (timing.lateWords != nil && lastHandOn?.end.openedGate == true)
-        end.beganOverVoice = VoiceText.turnBeganOverVoice(wordsStart: VoiceText.wordsBegan(turnStart: turnStart, finalStart: turnFinalStart),
+        end.beganOverVoice = VoiceText.turnBeganOverVoice(wordsStart: VoiceText.wordsBegan(turnStart: turnStart, letGoAt: wordsLetGoAt),
                                                          voiceAudible: voiceAudible,
                                                          voiceWentQuietAt: voiceQuietAudio)
         if !end.openedGate { end.wordsPeak = turnWordsPeak }
@@ -2030,6 +2035,7 @@ final class VoiceListener {
         forgetWhole()
         endedStretches = heard.stretches
         _ = heard.handOn(fed: fed, through: through, remember: true)
+        letGo(through: through)
         // Handed on before the finalize for its end returned (at the limit):
         // its last words may come once it does.
         let out = finalizing.flatMap { $0.through >= through - 1e-6 ? $0.id : nil }
@@ -2038,7 +2044,6 @@ final class VoiceListener {
         // After the turn is handed on, as its echo test still needs where
         // its words began, and the wake test its stretches.
         turnStart = nil
-        turnFinalStart = nil
         turnWordsEnd = nil
         latestWords = nil
         undecidedWords = nil

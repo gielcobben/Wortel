@@ -1894,6 +1894,12 @@ final class GitPanelModel {
             // Its checkouts with it: the same repository's are already known.
             updateCheckouts()
         }
+        // So does one already known to be in none: its name under "Not a
+        // git repository" now, not the last folder's until `rev-parse`
+        // answers again.
+        if needsRepo, let cwd = currentCwd, nonRepoCwds.contains(cwd), nonRepoFolder != cwd {
+            nonRepoFolder = cwd
+        }
         updateActive()
         guard needsRepo else { return }
         let cwd = currentCwd

@@ -90,7 +90,9 @@ struct SourceControlPanel: View {
                 // Which folder: a folder chosen outside any repository
                 // otherwise leaves the pane exactly as it was.
                 if panel.resolvedNonRepo, let folder = panel.nonRepoFolder {
-                    Text(AgentWorkFolder.title(of: folder))
+                    // No worktree lookup: a folder in no repository is in
+                    // no worktree, and the body is no place to read the disk.
+                    Text(AgentWorkFolder.title(of: folder, repositoryOfWorktree: { _ in nil }))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)

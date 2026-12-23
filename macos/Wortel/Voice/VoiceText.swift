@@ -2070,6 +2070,16 @@ enum VoiceText {
         return ranFor < ownStart
     }
 
+    /// Whether a change handled just after a start is one the engine's own
+    /// set-up made before it, told late: nothing changed (`ownStop`), the
+    /// devices are those voice processing was set up on, and the engine
+    /// runs. An engine that a change concerns has stopped itself before it
+    /// says so. On 2026-12-23 a change of 14:46:48.905 was handled 1 ms
+    /// after a start at 14:46:50.649, and the healthy engine was cut for it.
+    static func changeIsFromSetUp(ownStop: Bool, engineRunning: Bool, sameDevicesAsBuilt: Bool) -> Bool {
+        ownStop && engineRunning && sameDevicesAsBuilt
+    }
+
     /// Whether a switch's next try starts the same engine again rather
     /// than build a new one (`VoiceAudio.restart`): only when nothing
     /// changed, once a switch, so a restart that doesn't hold is followed

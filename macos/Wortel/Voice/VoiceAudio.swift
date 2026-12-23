@@ -129,7 +129,22 @@ final class VoiceAudio {
         let inputRate: Double
         let outputRate: Double
         let formats: String
+
+        /// The same default devices at the same rates, whatever the engine's
+        /// formats read: those are different before and after voice
+        /// processing is on, with nothing changed.
+        func sameDevices(as other: Shape) -> Bool {
+            input == other.input && output == other.output
+                && inputRate == other.inputRate && outputRate == other.outputRate
+        }
+        /// These devices, with the formats another reading found.
+        func with(formats: String) -> Shape {
+            Shape(input: input, output: output, inputRate: inputRate, outputRate: outputRate, formats: formats)
+        }
     }
+    /// The devices as the engine's build began (`claimBuild`): what its
+    /// voice processing was set up on.
+    private var shapeAtBuild: Shape?
 
     /// The call's audio on: once the sound before it has let go
     /// (`waitForLetGo`), without holding main meanwhile, then built. A call
@@ -383,9 +398,6 @@ final class VoiceAudio {
     private func buildOffMain(startNow: Bool) async throws -> Bool {
         let build = claimBuild()
         let engine = self.engine
-        // The devices as the set-up begins: a change during it then makes
-        // the ready engine's start build again (`start`).
-        let shapeAtBuild = currentShape()
         buildingOffMain = true
         giveUpBuild = false
         changeDuringBuild = nil
@@ -408,7 +420,12 @@ final class VoiceAudio {
                 if abandoned() { return false }
             } else {
                 try finish(format: format, startNow: false)
-                preparedShape = shapeAtBuild
+                // The devices as the set-up began: a change during it then
+                // makes the start build again (`start`). The formats as they
+                // read now: before voice processing was on they read
+                // otherwise, and a ready engine compared with those was never
+                // used (14 calls of 14 on one Mac, 2026-12-22 and 23).
+                if let ready = preparedShape { preparedShape = shapeAtBuild?.with(formats: ready.formats) }
             }
         } catch {
             // Failed after the call ended: nothing to tell, only the engine
@@ -525,6 +542,7 @@ final class VoiceAudio {
         }
         Self.voiceProcessing = self
         observeChanges()
+        shapeAtBuild = currentShape()
         builds += 1
         let build = builds
         liveBuild.withLock { $0 = build }
@@ -967,12 +985,22 @@ final class VoiceAudio {
             changeDuringBuild = why
             return
         }
-        switchWork?.cancel()
         // Read before anything is cut: the devices and formats now against
         // those the engine was built on, and how long it had run.
-        let same = shape.map { currentShape() == $0 } ?? false
+        let now = currentShape()
+        let same = shape.map { now == $0 } ?? false
         let ran = startedAt.map { Date().timeIntervalSince($0) }
         let own = VoiceText.ownStop(same: same, ranFor: ran)
+        // Told late of the set-up's own changes: the engine started after
+        // them, and runs. Cutting it here was what failed the calls of
+        // 2026-12-22 and 23. A switch under way goes on waiting for its
+        // microphone, so its next step (`switchWork`) is left alone.
+        if VoiceText.changeIsFromSetUp(ownStop: own, engineRunning: engine.isRunning,
+                                       sameDevicesAsBuilt: shapeAtBuild.map { now.sameDevices(as: $0) } ?? false) {
+            VoiceAudio.log.notice("audio: a change from before the engine's start (\(why, privacy: .public), handled \(Int((ran ?? 0) * 1000), privacy: .public) ms after it), the engine runs on")
+            return
+        }
+        switchWork?.cancel()
         let how = (same ? ", the same devices and formats" : "")
             + (own ? ", \(Int((ran ?? 0) * 1000)) ms after the engine started" : "")
         let settle: TimeInterval

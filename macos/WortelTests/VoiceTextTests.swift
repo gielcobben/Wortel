@@ -837,6 +837,23 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertTrue(VoiceText.switchGivesUp(ownStops: 3))
     }
 
+    /// The failed calls of 2026-12-22 and 23: a change from the engine's
+    /// set-up was handled 1 to 9 ms after its start, and an engine that ran
+    /// was cut for it, twice a call.
+    func testAChangeFromBeforeTheStartLeavesARunningEngineAlone() {
+        let own = VoiceText.ownStop(same: true, ranFor: 0.001)
+        XCTAssertTrue(VoiceText.changeIsFromSetUp(ownStop: own, engineRunning: true, sameDevicesAsBuilt: true))
+        // The engine stopped itself: a real stop, a new engine as before.
+        XCTAssertFalse(VoiceText.changeIsFromSetUp(ownStop: own, engineRunning: false, sameDevicesAsBuilt: true))
+        // Headphones connected while it was set up: built for the old ones.
+        XCTAssertFalse(VoiceText.changeIsFromSetUp(ownStop: own, engineRunning: true, sameDevicesAsBuilt: false))
+        // Long after the start, or something changed: not the set-up's.
+        XCTAssertFalse(VoiceText.changeIsFromSetUp(ownStop: VoiceText.ownStop(same: true, ranFor: 15.3),
+                                                   engineRunning: true, sameDevicesAsBuilt: true))
+        XCTAssertFalse(VoiceText.changeIsFromSetUp(ownStop: VoiceText.ownStop(same: false, ranFor: 0.001),
+                                                   engineRunning: true, sameDevicesAsBuilt: true))
+    }
+
     // MARK: - Smart Turn
 
     /// The pause that ends a turn by Smart Turn's policy, each branch: the

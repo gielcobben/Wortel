@@ -3156,6 +3156,41 @@ nothing starts again in place and hears, how long that takes, and that
 no change comes now when the menu is opened mid-call. The owner's check
 is in the plan.
 
+### A change from the set-up, told after the start (2026-12-23)
+
+Five calls in a row, 2026-12-22 20:09 to 2026-12-23 14:46, ended at their
+start with "The microphone or speakers changed and the call couldn't carry
+on" (2026.51.1b8, the Mac's own microphone and speakers, macOS 27.2.1).
+After `coreaudiod` was restarted the next call worked.
+
+- **Wortel cut a healthy engine.** AVFAudio posted a configuration change
+  at 14:46:48.905, during the set-up. It was held (`changeDuringBuild`),
+  the engine started at 14:46:50.569, and the change was handled 1 ms after
+  the start: `engine running: yes, the same devices and formats`. The
+  rebuild's own change came the same way, 9 ms after its start. Only the
+  third engine stopped by itself, and the third ended the call. AVFAudio's
+  own lines say which: `stop, was running 1` from Wortel's main thread
+  against `iounit configuration changed > stopping the engine`. (Times from
+  the 14:46 call.)
+- **So a change is let pass** when the engine runs, nothing changed within
+  `ownStart` of its start, and the default devices and their rates are
+  those its build began on (`VoiceText.changeIsFromSetUp`, tested). An
+  engine the change is about has stopped itself before it posts. Its line:
+  `audio: a change from before the engine's start (...), the engine runs on`.
+- **A ready engine was never used on that Mac**: 14 calls of 14 said `the
+  devices changed since the engine was made ready`. The shape was read
+  before voice processing was on, and its formats compared with those
+  after. That these are what differed is read from the code; the log
+  doesn't say which part did. The devices and rates are still the ones from before the set-up;
+  the formats are now read after it.
+- **What macOS did.** From 20:05:09 the evening before, `coreaudiod` took
+  about 100 ms (sometimes 200) for each pause of the devices in a
+  reconfiguration, where it takes 1 to 3 ms, until it was restarted. It
+  began as an engine made ready and unused was let go; whether that caused
+  it is not known. That made the changes come late enough to be told after
+  the start. Not reproduced since, so the fix is tested as a rule and not
+  yet against a `coreaudiod` in that state.
+
 ### A call opened on Bluetooth headphones right after other sound (2026-12-13)
 
 Two calls on AirPods the same evening had a strange, robot-like voice and

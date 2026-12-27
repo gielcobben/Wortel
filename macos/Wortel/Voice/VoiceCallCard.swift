@@ -1220,7 +1220,8 @@ final class VoiceCallCard {
 
     /// The call couldn't go on: why, where the words go, as there is no more
     /// to say.
-    func failed(_ message: String) {
+    func failed(_ message: String, used: String? = nil) {
+        model.used = used
         model.closeHistory()
         model.status = nil
         model.failure = message
@@ -1228,6 +1229,27 @@ final class VoiceCallCard {
         // Out of the call button, if it was hidden there, to say why.
         comeOut()
         place()
+    }
+
+    /// Hung up: the card stays `overFor` to say what the call used, longer
+    /// while the pointer is on it, then closes itself. Hidden in the call
+    /// button, it closes there, as it would with nothing to say.
+    func over(used: String) {
+        guard !hidden, !inButton else { return close() }
+        model.status = nil
+        model.activity = nil
+        model.used = used
+        closeOnceRead(after: Self.overFor)
+    }
+    private static let overFor: TimeInterval = 5
+
+    private func closeOnceRead(after wait: TimeInterval) {
+        // Holds the card: its call has let go of it by then.
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [self] in
+            // Closed meanwhile, by its button or another card.
+            guard panel != nil else { return }
+            if pointerOnCard() { closeOnceRead(after: 1) } else { close() }
+        }
     }
 
     /// A callback ringing: the same card, saying who is calling and about
@@ -1627,6 +1649,8 @@ final class VoiceCallModel {
     }
     /// Why the call couldn't go on, shown where the words go.
     var failure: String?
+    /// What the call used, once it is over (`VoiceText.usedLine`).
+    var used: String?
     /// The meter's two levels, in an observable of their own: they change 30
     /// times a second, and a card that read them itself was drawn again
     /// from the top each time.
@@ -2306,6 +2330,7 @@ struct VoiceCallCardView: View {
             .animation(moving(Self.settle), value: model.status)
             .animation(moving(Self.settle), value: model.hearing)
             .animation(moving(Self.settle), value: model.failure)
+            .animation(moving(Self.settle), value: model.used)
             .animation(moving(Self.settle), value: model.state)
             .animation(moving(Self.settle), value: model.activity)
             .animation(moving(Self.settle), value: model.recording)
@@ -2379,6 +2404,19 @@ struct VoiceCallCardView: View {
         .padding(.top, Self.topInset)
         .padding(.bottom, 10)
         .frame(width: model.width, alignment: .leading)
+        // In the padding under the row, so the card keeps its size.
+        .overlay(alignment: .bottomLeading) {
+            if let used = model.used {
+                Text(used)
+                    .font(.system(size: 10))
+                    .monospacedDigit()
+                    .foregroundStyle(.tertiary)
+                    .help(VoiceText.usedDetail)
+                    .padding(.leading, 16)
+                    .padding(.bottom, 5)
+                    .transition(.opacity)
+            }
+        }
         // The words run up through the padding above them to the card's
         // edge, under its fade (`topFade`): cut there, by its rounding.
         .clipShape(shape)
@@ -2797,7 +2835,7 @@ struct VoiceCallCardView: View {
                                 news: model.paused && model.newsWaiting, action: { model.onPause?() })
                     .transition(.opacity)
             }
-            if model.failure != nil {
+            if model.failure != nil || model.used != nil {
                 // A failed call's card is over: nothing to hang up. The red
                 // pill read as a call that could still be ended (the
                 // owner's three cards, 2026-12-12); a quiet close, one of

@@ -98,6 +98,16 @@ final class VoiceBrain {
             return both.isEmpty ? nil : both.joined(separator: "\n")
         }
     }
+    /// What this call's turns have used, warm-up and thrown-away ones
+    /// included, and what the process has cost: in all, and before this
+    /// call when it carries on from an earlier one (`newCall`).
+    private var tokensUsed = 0
+    private var costSoFar: Double?
+    private var costBefore = 0.0
+    /// That as the ended card says it; nil when the engine doesn't say.
+    var usedLine: String? {
+        VoiceText.usedLine(tokens: tokensUsed, cost: costSoFar.map { $0 - costBefore })
+    }
     /// The silent first turn (`warm`), and when it was sent; 0 for none.
     private var warmUpTurn = 0
     private var warmUpSentAt: Date?
@@ -467,6 +477,8 @@ final class VoiceBrain {
         // After any note carried still waiting, and before a speculation's:
         // one thrown away as the last call ended left one (`withdraw`).
         carry(note)
+        tokensUsed = 0
+        costBefore = costSoFar ?? 0
     }
 
     /// A note for the mind, sent with the next message and never said:
@@ -601,6 +613,9 @@ final class VoiceBrain {
             noteTurn(streamTurn)
             guard let at = blockKeys.removeValue(forKey: key), at < streamBlocks.count else { return }
             streamBlocks[at].input = input
+        case .used(let tokens, let costSoFar):
+            tokensUsed += tokens
+            self.costSoFar = costSoFar ?? self.costSoFar
         case .turnDone(let error, let cache):
             turnDone(error: error, cache: cache)
         }

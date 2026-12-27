@@ -183,6 +183,7 @@ final class VoiceMindEventsTests: XCTestCase {
             case .text(let text): words += text
             case .toolStarted(let key, let id, let name): flush(); out.append("tool \(key) \(name) \(id ?? "nil")")
             case .toolInput(let key, let input): flush(); out.append("input \(key) \(input.map { "\($0.count)" } ?? "nil")")
+            case .used(let tokens, let cost): flush(); out.append("used \(tokens) \(cost.map { "\($0)" } ?? "nil")")
             case .turnDone(let error, _): flush(); out.append("done \(error ?? "ok")")
             }
         }
@@ -306,7 +307,8 @@ final class VoiceMindEventsTests: XCTestCase {
                 "type": "tool_use", "id": "toolu_02", "name": "mcp__wortel__check_agent", "input": [:] as [String: Any]]]],
             ["type": "stream_event", "event": ["type": "content_block_stop", "index": 2]],
             ["type": "result", "subtype": "success", "is_error": false,
-             "usage": ["cache_creation_input_tokens": 120, "cache_read_input_tokens": 3400]],
+             "total_cost_usd": 0.25,
+             "usage": ["input_tokens": 2, "output_tokens": 14, "cache_creation_input_tokens": 120, "cache_read_input_tokens": 3400]],
             ["type": "result", "subtype": "error_during_execution", "is_error": true, "result": ""],
         ]
         var parser = ClaudeStreamParser()
@@ -319,6 +321,8 @@ final class VoiceMindEventsTests: XCTestCase {
             "tool 2 check_agent toolu_02",
             // No pieces is no input: `{}`.
             "input 2 0",
+            // Not the 3400 read again from the cache.
+            "used 136 0.25",
             "done ok",
             "done The reply stopped. Say it again.",
         ])
@@ -327,7 +331,7 @@ final class VoiceMindEventsTests: XCTestCase {
         } else {
             XCTFail("the ask's input")
         }
-        if case .turnDone(_, let cache) = events[5] {
+        if case .turnDone(_, let cache) = events[6] {
             XCTAssertEqual(cache?.written, 120)
             XCTAssertEqual(cache?.read, 3400)
         }

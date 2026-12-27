@@ -16,6 +16,7 @@ enum VoiceSettings {
         static let locale = "VoiceCallLocale"
         static let pause = "VoiceCallPause"
         static let announcesTurns = "VoiceCallAnnouncesTurns"
+        static let showsUsed = "VoiceCallShowsUsed"
         static let recogniser = "VoiceCallRecogniser"
         /// Each session's language, by session id (`sessionLanguages`).
         static let sessionLanguages = "VoiceCallSessionLanguages"
@@ -78,6 +79,10 @@ enum VoiceSettings {
     static var announcesTurns: Bool {
         UserDefaults.standard.object(forKey: Key.announcesTurns) as? Bool ?? true
     }
+
+    /// Whether a call that is over says what it used, its card staying a
+    /// moment for it (`VoiceCallCard.over`). Off unless asked for.
+    static var showsUsed: Bool { UserDefaults.standard.bool(forKey: Key.showsUsed) }
 
     /// The one voice chosen in Settings before voices were chosen per
     /// language (`voice(for:)`), if any: an `AVSpeechSynthesisVoice`

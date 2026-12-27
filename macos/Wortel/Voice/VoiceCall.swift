@@ -799,6 +799,8 @@ final class VoiceCall {
                 brain?.carry("(The call-back you just opened was never answered: the user heard none of it.)")
             }
         }
+        // Before the mind is let go. Nothing was said: nothing to tell.
+        let used = brain?.hasTalked == true ? usedLine : nil
         keepMind()
         speaker?.stop()
         speaker?.endCall()
@@ -809,7 +811,10 @@ final class VoiceCall {
         // Not when another call opens at once: the tone would be one more
         // sound for its start to wait out (`VoiceAudio.waitForLetGo`).
         if by != .endAndAnswer { hangUpTone() }
-        if !keepCard { panel.close() }
+        if !keepCard {
+            // What it used, for a moment; not under another call's card.
+            if let used, by != .endAndAnswer, by != .cardReplaced { panel.over(used: used) } else { panel.close() }
+        }
         if Self.current === self { Self.current = nil }
         VoiceCallback.shared.ended(self, waiting: keepingWaiting ? waiting : nil)
         writeScorecard()
@@ -924,6 +929,10 @@ final class VoiceCall {
         return panel
     }
 
+    /// What the call used, for its card once it is over; nil unless asked
+    /// for in Settings, and the card then closes at once.
+    private var usedLine: String? { VoiceSettings.showsUsed ? brain?.usedLine : nil }
+
     private func fail(_ message: String, by: VoiceCallCore.EndedBy) {
         // Ended already (hung up while it started): its end was told, its
         // card and scorecard done; a second end would do them twice.
@@ -938,7 +947,7 @@ final class VoiceCall {
             return VoiceCallback.shared.ringMissed(self)
         }
         panel.show(state: .ended)
-        panel.failed(message)
+        panel.failed(message, used: usedLine)
         confirmInterruption?.cancel()
         abandonSpeculation(.failed)
         logReply("ended")

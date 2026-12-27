@@ -50,7 +50,7 @@ would go. Voice's rows are in three groups, Hearing, Speaking and Thinking,
 with a row at the foot to Speech Models and what the models take; they are
 defaults: a session's language is chosen on the call's card and kept in the
 app's defaults by session id, never in the session file
-(`docs/decisions.md` at the root, 2026-12-12). Thinking is two rows, Agent and Model (the owner, 2026-12-14,
+(`docs/decisions.md` at the root, 2026-12-12). Thinking is Agent and Model (the owner, 2026-12-14,
 for simplicity and consistency; it was one Model menu grouped by agent). Agent:
 "Same as the session" (the default), then Claude Code, Pi, Codex, OpenCode and
 Gemini CLI, only those that can run here (Pi older than 1.9, a Codex signed in
@@ -67,7 +67,10 @@ CLI's the models it offers a new session); with
 on its own. One agent key and one model key (`VoiceCallMindAgent`,
 `VoiceCallMindModel`, `VoiceMindStore`), the model cleared when the agent
 changes; the one explicit model of before is Claude Code's, with that model
-(the menus `VoiceMindModels.agentMenu` and `modelMenu`).
+(the menus `VoiceMindModels.agentMenu` and `modelMenu`). Under them, Show
+what a call used (`VoiceCallShowsUsed`), off by default: on, a call that is
+over keeps its card for 5 s with its new tokens and the agent's own estimate
+of the cost (`VoiceCallCard.over`); off, the card closes at once, as before.
 
 ### The voice call's models
 

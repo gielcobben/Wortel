@@ -20,6 +20,12 @@ enum VoiceMindEvent {
     /// The turn is over: an error to say, or nil (done, or interrupted).
     /// `cache`: prompt-cache tokens written and read, when the engine says.
     case turnDone(error: String?, cache: (written: Int, read: Int)?)
+    /// What the turn about to be done used, just before its `turnDone`,
+    /// when the engine says: its new tokens (read, written to the cache and
+    /// answered; not those read again from the cache, the whole
+    /// conversation each turn), and what the process says it has cost so
+    /// far, in dollars at API prices. Claude Code only, for now.
+    case used(tokens: Int, costSoFar: Double?)
 }
 
 /// A tool's name as Wortel serves it: Claude Code and Pi prefix it with
@@ -145,10 +151,17 @@ struct ClaudeStreamParser {
             open = [:]
             let usage = event["usage"] as? [String: Any]
             let cache = usage.map { ($0["cache_creation_input_tokens"] as? Int ?? -1, $0["cache_read_input_tokens"] as? Int ?? -1) }
-            guard event["is_error"] as? Bool == true else { return [.turnDone(error: nil, cache: cache)] }
+            // Its `usage` is the turn's own and its `total_cost_usd` the
+            // process's so far (2.1.358, two turns in one process,
+            // 2026-12-27).
+            let tokens = usage.map { usage in
+                ["input_tokens", "cache_creation_input_tokens", "output_tokens"].reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
+            } ?? 0
+            let used: [VoiceMindEvent] = tokens > 0 ? [.used(tokens: tokens, costSoFar: event["total_cost_usd"] as? Double)] : []
+            guard event["is_error"] as? Bool == true else { return used + [.turnDone(error: nil, cache: cache)] }
             let message = (event["result"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 ?? "The reply stopped. Say it again."
-            return [.turnDone(error: message, cache: cache)]
+            return used + [.turnDone(error: message, cache: cache)]
         default:
             return []
         }

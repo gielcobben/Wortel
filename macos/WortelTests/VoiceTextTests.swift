@@ -3797,6 +3797,16 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.runsTooSlowly(took: 1, audio: 0))
     }
 
+    func testWhatACallUsed() {
+        XCTAssertNil(VoiceText.usedLine(tokens: 0, cost: 0.2))
+        XCTAssertEqual(VoiceText.usedLine(tokens: 640, cost: nil), "640 tokens")
+        XCTAssertEqual(VoiceText.usedLine(tokens: 3239, cost: 0.0007), "3.2k tokens \u{00B7} under $0.01")
+        XCTAssertEqual(VoiceText.usedLine(tokens: 4000, cost: 0), "4k tokens")
+        XCTAssertEqual(VoiceText.usedLine(tokens: 9960, cost: nil), "10k tokens")
+        XCTAssertEqual(VoiceText.usedLine(tokens: 38_100, cost: 0.123), "38k tokens \u{00B7} $0.12")
+        XCTAssertEqual(VoiceText.usedLine(tokens: 999_700, cost: 4), "1M tokens \u{00B7} $4.00")
+    }
+
     /// Parakeet's tokens made into words: a leading space or "\u{2581}"
     /// begins one, the rest join it, a word ends with its last letter (a
     /// full stop's end runs to the end of the audio), its confidence is its

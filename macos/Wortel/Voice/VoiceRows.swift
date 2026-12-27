@@ -37,6 +37,7 @@ struct VoiceRows: View {
     @AppStorage(VoiceSettings.Key.locale) private var locale = ""
     @AppStorage(VoiceSettings.Key.pause) private var pause = VoiceSettings.Pause.normal.rawValue
     @AppStorage(VoiceSettings.Key.announcesTurns) private var announcesTurns = true
+    @AppStorage(VoiceSettings.Key.showsUsed) private var showsUsed = false
     /// Bumped when a voice is chosen: the choices live in one dictionary in
     /// the defaults (`VoiceSettings.voices`), which `@AppStorage` can't hold.
     @State private var voicesChanged = 0
@@ -140,6 +141,10 @@ struct VoiceRows: View {
                 MenuRow(title: "Agent", note: agentNote, value: agentValue) { agentChoices }
                 Hairline()
                 MenuRow(title: "Model", note: modelNote, value: modelValue) { modelChoices }
+                Hairline()
+                SwitchRow(title: "Show what a call used",
+                          note: "Tokens and estimated cost, when it ends. Claude Code only.",
+                          isOn: $showsUsed)
             }
             Text("These are the defaults. To give one session a language of its own, press the language on its call\u{2019}s card. Changes here apply from the next call.")
                 .font(.system(size: 12))

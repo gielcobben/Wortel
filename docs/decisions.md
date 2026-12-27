@@ -6289,3 +6289,18 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   call and a missed one keep the phone with its incoming arrow, which says
   "a call coming in" better than a wave would, and the call card's Accept,
   Call Back and End keep their phones: they are a call's own actions.
+
+- **2026-12-27. What a voice call used, on its card once it is over, for
+  who asks for it.** A call runs an agent of its own and nothing said what
+  that took. Show what a call used (Settings ▸ Voice, off by default) keeps
+  the card for 5 s after a hang-up, longer under the pointer, with a small
+  line under its row: "38k tokens · $0.12". It is a switch because it truly
+  differs per person: most don't count tokens, and the card has to stay
+  after the hang-up to say it, which nobody else should pay for. Off,
+  nothing changes. Nothing during the call: a number that ticks is not
+  calm. Tokens leave out what is read again from the cache, the whole
+  conversation each turn; the cost is the agent's own figure, so there is
+  no price list to keep, and at API prices, which on a subscription is not
+  a charge (its tooltip says so). A call that carries on with a kept mind
+  counts from where the last one ended. Claude Code only: the other
+  agents' usage isn't read yet, and their calls show no line.

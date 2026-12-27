@@ -3982,6 +3982,28 @@ enum VoiceText {
         return m == 0 ? "\(total / 3600) h" : "\(total / 3600) h \(m) min"
     }
 
+    /// What a call used, on its ended card: "38k tokens · $0.12". The cost
+    /// only when the agent says one, and nil for no tokens.
+    static func usedLine(tokens: Int, cost: Double?) -> String? {
+        guard tokens > 0 else { return nil }
+        let posix = Locale(identifier: "en_US_POSIX")
+        func short(_ value: Double, _ unit: String) -> String {
+            let text = String(format: value < 9.95 ? "%.1f" : "%.0f", locale: posix, value)
+            return (text.hasSuffix(".0") ? String(text.dropLast(2)) : text) + unit
+        }
+        let count = switch tokens {
+        case ..<1000: "\(tokens)"
+        case ..<999_500: short(Double(tokens) / 1000, "k")
+        default: short(Double(tokens) / 1_000_000, "M")
+        }
+        let words = "\(count) \(tokens == 1 ? "token" : "tokens")"
+        guard let cost, cost > 0 else { return words }
+        let money = cost < 0.01 ? "under $0.01" : String(format: "$%.2f", locale: posix, cost)
+        return "\(words) \u{00B7} \(money)"
+    }
+    static let usedDetail = "New tokens used by the call\u{2019}s own agent, not by the session. "
+        + "The cost is the agent\u{2019}s estimate at API prices."
+
     // MARK: - An answer while background agents run
 
     /// "1 background agent it started is still running", or the plural.

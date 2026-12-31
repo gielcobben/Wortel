@@ -891,6 +891,14 @@ final class VoiceCall {
         VoiceMindEngine.keptMindFits(engine: kept.brain.engine, model: kept.brain.model,
                                      chosen: VoiceSettings.mindAgent, chosenModel: VoiceSettings.mindModel,
                                      sessionAgent: session.runningAgent.flatMap(VoiceMindEngine.init(rawValue:)))
+            && keepsClaudeFolder(kept, session: session)
+    }
+
+    /// Whether a kept Claude Code is on the folder, and so the login, of
+    /// the one running in the session now.
+    private static func keepsClaudeFolder(_ kept: Kept, session: Session) -> Bool {
+        guard kept.brain.engine == .claude, session.runningAgent == VoiceMindEngine.claude.command else { return true }
+        return VoiceMindEnvironment.sameClaudeFolder(kept.brain.claudeFolder, agent: agentEnvironment(of: session))
     }
 
     /// The session's kept mind, ended unless it fits Settings, so the call

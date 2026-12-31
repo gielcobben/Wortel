@@ -67,6 +67,31 @@ final class VoiceMindProcess {
 
     init(label: String) { self.label = label }
 
+    /// Every mind's process still running, one being ended included, with
+    /// its stdin.
+    private static var running: [pid_t: (process: Process, input: FileHandle)] = [:]
+
+    /// Wortel is quitting: every mind ended here and now, as the timers of
+    /// `end` won't fire any more, and the calls' folders removed after them.
+    /// Asked first (its stdin closed), so a login refresh in its last
+    /// moment is still written through the folder's links; made to after a
+    /// second, killed half a second later. Waits only while one runs.
+    static func endAllForQuit() {
+        for mind in running.values { try? mind.input.close() }
+        func wait(_ seconds: TimeInterval) -> [Process] {
+            let until = Date().addingTimeInterval(seconds)
+            var left = running.values.map(\.process).filter(\.isRunning)
+            while !left.isEmpty, Date() < until {
+                usleep(20_000)
+                left = left.filter(\.isRunning)
+            }
+            return left
+        }
+        wait(1).forEach { $0.terminate() }
+        wait(0.5).forEach { kill($0.processIdentifier, SIGKILL) }
+        VoiceCallFolders.removeAll()
+    }
+
     var isAlive: Bool { process?.isRunning == true && input != nil }
 
     func run(_ executable: URL, arguments: [String], environment: [String: String], in folder: URL) throws {
@@ -108,13 +133,18 @@ final class VoiceMindProcess {
         }
         process.terminationHandler = { [weak self] process in
             let status = process.terminationStatus
+            let pid = process.processIdentifier
             DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.exited(status: status) }
+                MainActor.assumeIsolated {
+                    Self.running[pid] = nil
+                    self?.exited(status: status)
+                }
             }
         }
         try process.run()
         self.process = process
         input = stdin.fileHandleForWriting
+        Self.running[process.processIdentifier] = (process, stdin.fileHandleForWriting)
     }
 
     func write(_ object: [String: Any]) {
@@ -543,8 +573,8 @@ final class CodexMind: VoiceMind {
     /// call's is: those it offers the user, by name. Empty when it
     /// couldn't say.
     static func models(executable: URL, own: [String: String], agent: [String: String]?) async -> [VoiceMindModel] {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-models-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = VoiceCallFolders.new("wortel-voice-models-")
+        defer { VoiceCallFolders.removeOnceEnded(folder) }
         let mind = CodexMind()
         do {
             try FileManager.default.createDirectory(at: folder.appendingPathComponent("work"), withIntermediateDirectories: true)
@@ -865,11 +895,11 @@ final class OpenCodeMind: VoiceMind {
     /// made as a call's is, the user's database, no tool server and no
     /// model asked anything.
     private func sweepAlone(executable: URL, database: URL) async -> Bool {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-home-\(UUID().uuidString)")
+        let folder = VoiceCallFolders.new("wortel-voice-home-")
         defer {
             ending = true
             process.end()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { try? FileManager.default.removeItem(at: folder) }
+            VoiceCallFolders.removeOnceEnded(folder)
         }
         do {
             let work = try Self.workFolder()
@@ -1018,8 +1048,8 @@ final class OpenCodeMind: VoiceMind {
     /// its own each time left one behind each time (measured 2026-12-14).
     private static func run(_ arguments: [String], executable: URL, own: [String: String],
                             agent: [String: String]?) async -> GitService.CommandResult? {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-home-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = VoiceCallFolders.new("wortel-voice-home-")
+        defer { VoiceCallFolders.remove(folder) }
         guard let database = VoiceMindEnvironment.userOpenCodeDatabase(own: own, agent: agent,
                                                                        home: FileManager.default.homeDirectoryForCurrentUser),
               let work = try? workFolder(), (try? makeHome(folder)) != nil else { return nil }
@@ -1273,8 +1303,8 @@ final class GeminiMind: VoiceMind {
     /// call's is: those `session/new` says it offers (`availableModels`),
     /// `auto` among them. Empty when it couldn't say.
     static func models(executable: URL, own: [String: String]) async -> [VoiceMindModel] {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-models-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = VoiceCallFolders.new("wortel-voice-models-")
+        defer { VoiceCallFolders.removeOnceEnded(folder) }
         let mind = GeminiMind()
         do {
             try FileManager.default.createDirectory(at: folder.appendingPathComponent("work"), withIntermediateDirectories: true)
@@ -1743,8 +1773,8 @@ enum VoiceMinds {
     /// (`VoiceMindLaunch.piListModels`), so a provider a package of the
     /// user's adds is in the menu, as a call reaches it.
     private static func piModels(executable: URL, own: [String: String]) async -> [VoiceMindModel] {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-models-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = VoiceCallFolders.new("wortel-voice-models-")
+        defer { VoiceCallFolders.removeOnceEnded(folder) }
         let agentDir = folder.appendingPathComponent("pi-agent")
         let shell = await PiMind.shellEnvironment(nil, own: own)
         do {

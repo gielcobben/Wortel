@@ -60,7 +60,11 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   `KERN_PROCARGS2`: a `.zshrc` export, the usual Bedrock setup, is there;
   its opt-outs always, the rest only when it names a route, Bedrock,
   Vertex, Foundry or `ANTHROPIC_BASE_URL`, so a bare `ANTHROPIC_API_KEY`
-  exported for Pi never bills the call, `VoiceMindEnvironment.agentRouting`),
+  exported for Pi never bills the call, `VoiceMindEnvironment.agentRouting`;
+  and, when that agent is Claude Code itself, its `CLAUDE_CONFIG_DIR`, so
+  the call is on the session's login and not the one in `~/.claude`:
+  `withClaudeFolder`, 2026-12-30, a mind kept from another folder not
+  carried on),
   then the `env` blocks of Claude Code's user and managed settings, read
   for those names alone, as `--setting-sources ""` keeps the mind from
   loading them. Never a project's `.claude/settings.json` or
@@ -3834,7 +3838,10 @@ user's own agent, and every engine works the same way
   chats and, after a token refresh, a real OAuth file; one a crash or a
   force quit left is removed at the next launch, off main, only when it is
   a directory, not a link, and made more than a day ago
-  (`VoiceCallFolders.sweep`).
+  (`VoiceCallFolders.sweep`). A quit takes them along: it ends every mind
+  still running, waiting 1.5 s at most, and removes this run's folders
+  (`VoiceMindProcess.endAllForQuit`, 2026-12-30; until then a quit in a
+  call, or in the half hour its mind is kept, left them for a day).
 
 - **The tool's id.** Claude Code's tools/call carries
   `_meta["claudecode/toolUseId"]`, Codex's `_meta.callId` (the item's id),

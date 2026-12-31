@@ -6296,3 +6296,12 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   without its session kept the microphone. `wortel close` from another
   session leaves a session on a call open and says so, as it does one that
   is working: hanging up on the person is theirs to do.
+
+- **2026-12-30. A call that thinks with the session's Claude Code is on that
+  one's account.** Its `CLAUDE_CONFIG_DIR` is taken from the agent running in
+  the session, for the login and the settings both. The call had only
+  Wortel's environment to go by, which never has a `.zshrc` export, so a work
+  account kept in a folder of its own was passed over and the words went to
+  the one in `~/.claude`, unsaid. Not for any other agent's shell, and still
+  never a bare API key. `macos/docs/voice-call.md`, "Privacy, before it
+  shipped".

@@ -1522,7 +1522,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationWillTerminate(_ notification: Notification) {
         manager?.saveNow()
-        if #available(macOS 26.0, *), AgentHooks.installed { AgentHooks.listen(false) }
+        if #available(macOS 26.0, *) {
+            if AgentHooks.installed { AgentHooks.listen(false) }
+            VoiceMindProcess.endAllForQuit()
+        }
         TerminalModeRecorder.shared.save()
         // The socket's name is a file, and it outlives the process that made
         // it. The server recovers from a stale one on the next launch, but only

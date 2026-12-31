@@ -62,6 +62,46 @@ final class VoiceMindEnvironmentTests: XCTestCase {
                               "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"])
     }
 
+    /// A call that thinks with the session's own Claude Code is on that
+    /// one's folder, and so its login: a work account's was dropped, and
+    /// the call went to the one in ~/.claude (review of 2026-12-30).
+    func testTheSessionsClaudeFolderIsTheCalls() {
+        let work = ["CLAUDE_CONFIG_DIR": "/Users/someone/.claude-work", "ANTHROPIC_API_KEY": "key"]
+        let own = VoiceMindEnvironment.withClaudeFolder(own: ["HOME": "/h"], agent: work)
+        // The folder, and still no bare key (`agentRouting`).
+        XCTAssertEqual(own, ["HOME": "/h", "CLAUDE_CONFIG_DIR": "/Users/someone/.claude-work"])
+        XCTAssertEqual(VoiceMindEnvironment.make(own: own, agent: VoiceMindEnvironment.agentRouting(work), settings: [:]), own)
+        XCTAssertEqual(VoiceMindEnvironment.settingsFiles(environment: own, home: URL(fileURLWithPath: "/h")).first?.path,
+                       "/Users/someone/.claude-work/settings.json")
+        // The session's has none: nor has the call, whatever Wortel's says.
+        let wortels = ["CLAUDE_CONFIG_DIR": "/elsewhere"]
+        XCTAssertEqual(VoiceMindEnvironment.withClaudeFolder(own: wortels, agent: ["PATH": "/bin"]), [:])
+        // Not read: Wortel's stays.
+        XCTAssertEqual(VoiceMindEnvironment.withClaudeFolder(own: wortels, agent: nil), wortels)
+    }
+
+    /// A mind kept from a call on one account doesn't answer for another.
+    func testAKeptMindIsOnTheSameClaudeFolder() {
+        let work = ["CLAUDE_CONFIG_DIR": "/w"]
+        XCTAssertTrue(VoiceMindEnvironment.sameClaudeFolder("/w", agent: work))
+        XCTAssertFalse(VoiceMindEnvironment.sameClaudeFolder(nil, agent: work))
+        XCTAssertFalse(VoiceMindEnvironment.sameClaudeFolder("/w", agent: [:]))
+        XCTAssertTrue(VoiceMindEnvironment.sameClaudeFolder(nil, agent: ["CLAUDE_CONFIG_DIR": ""]))
+        XCTAssertTrue(VoiceMindEnvironment.sameClaudeFolder("/w", agent: nil))
+    }
+
+    /// The folders of this run are known until removed, so a quit can take
+    /// them along.
+    @MainActor func testAQuitTakesTheCallsFoldersAlong() throws {
+        let folder = VoiceCallFolders.new("wortel-voice-models-")
+        XCTAssertTrue(VoiceCallFolders.isOurs(folder.lastPathComponent))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertTrue(VoiceCallFolders.open.contains(folder))
+        VoiceCallFolders.removeAll()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        XCTAssertTrue(VoiceCallFolders.open.isEmpty)
+    }
+
     /// The settings files are the user's (`CLAUDE_CONFIG_DIR`, else
     /// ~/.claude), then the managed one, the later winning; never a
     /// project's, which a cloned repository could write. A missing, broken,

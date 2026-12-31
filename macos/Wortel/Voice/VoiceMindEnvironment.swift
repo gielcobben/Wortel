@@ -169,12 +169,38 @@ enum VoiceMindEnvironment {
         name.hasPrefix("DISABLE_") || name.hasPrefix("CLAUDE_CODE_DISABLE_")
     }
 
+    static let claudeFolderVariable = "CLAUDE_CONFIG_DIR"
+
+    /// `own` with the folder of the Claude Code running in the session
+    /// (`agent`, its environment): a call that thinks with the session's
+    /// own agent is on its login and its settings. A work account kept in a
+    /// folder of its own (`CLAUDE_CONFIG_DIR` in a `.zshrc`, which Wortel
+    /// never sees) was dropped, and the call went to the account in
+    /// `~/.claude` without a word (review of 2026-12-30). Only for that
+    /// agent: another one's shell says nothing of Claude Code's login.
+    /// None there is none here, as the session has it; an environment the
+    /// kernel wouldn't give (nil) leaves Wortel's.
+    static func withClaudeFolder(own: [String: String], agent: [String: String]?) -> [String: String] {
+        guard let agent else { return own }
+        var own = own
+        own[claudeFolderVariable] = agent[claudeFolderVariable].flatMap { $0.isEmpty ? nil : $0 }
+        return own
+    }
+
+    /// Whether a mind on the folder `kept` is on the one of the session's
+    /// Claude Code now. One the kernel won't say is no reason to think not.
+    static func sameClaudeFolder(_ kept: String?, agent: [String: String]?) -> Bool {
+        guard agent != nil else { return true }
+        return kept == withClaudeFolder(own: [:], agent: agent)[claudeFolderVariable]
+    }
+
     /// Claude Code's settings files whose `env` counts, weakest first: the
-    /// user's (`CLAUDE_CONFIG_DIR` from Wortel's environment, else
-    /// `~/.claude`; not the agent's, which is another agent's as often as
-    /// not), then the managed one. No project's: see the top.
+    /// user's (`CLAUDE_CONFIG_DIR` in `environment`, Wortel's or, when the
+    /// call thinks with the session's own Claude Code, that one's:
+    /// `withClaudeFolder`; else `~/.claude`), then the managed one. No
+    /// project's: see the top.
     static func settingsFiles(environment: [String: String], home: URL) -> [URL] {
-        let user = environment["CLAUDE_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
+        let user = environment[claudeFolderVariable].map { URL(fileURLWithPath: $0) }
             ?? home.appendingPathComponent(".claude")
         return [user.appendingPathComponent("settings.json"), managedSettings]
     }
@@ -607,10 +633,10 @@ enum LoginShell {
 }
 
 /// The folders a call makes in the temporary directory, and the sweep of ones
-/// a crash or a quit left (2026-12-14). A call's folder holds its mind's
+/// a crash or a force quit left (2026-12-14). A call's folder holds its mind's
 /// private home: a Gemini CLI's chats and, after a token refresh, a real
 /// OAuth file; a Codex home's copy of its login. It is removed when the call
-/// ends, which a crash or a force quit never reaches.
+/// ends or Wortel quits, which a crash or a force quit never reaches.
 ///
 /// Only Wortel's own names count: `wortel-voice-`, `wortel-voice-home-` and
 /// `wortel-voice-models-`, each followed by a UUID and nothing else, a real
@@ -618,6 +644,34 @@ enum LoginShell {
 /// OpenCode's work folder has its own sweep (`OpenCodeMind.sweepLeftovers`).
 enum VoiceCallFolders {
     static let staleAfter: TimeInterval = 24 * 60 * 60
+
+    /// This run's folders not removed yet: what a quit takes along
+    /// (`VoiceMindProcess.endAllForQuit`). A quit during a call, or in the
+    /// half hour its mind is kept, left them for a day or more (review of
+    /// 2026-12-30).
+    @MainActor private(set) static var open: Set<URL> = []
+
+    /// A folder of a call's, `prefix` one of the three, not made yet.
+    @MainActor static func new(_ prefix: String) -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(prefix + UUID().uuidString)
+        open.insert(folder)
+        return folder
+    }
+
+    @MainActor static func remove(_ folder: URL) {
+        open.remove(folder)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// Removed once its mind's process has surely gone, as a call's is
+    /// (`VoiceBrain.end`). A list of models removed its folder at once: a
+    /// login refreshed in that moment had nowhere to be written, and the
+    /// user's own file kept the spent one (review of 2026-12-30).
+    @MainActor static func removeOnceEnded(_ folder: URL) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { remove(folder) }
+    }
+
+    @MainActor static func removeAll() { open.forEach(remove) }
 
     static func isOurs(_ name: String) -> Bool {
         ["wortel-voice-", "wortel-voice-home-", "wortel-voice-models-"].contains { prefix in

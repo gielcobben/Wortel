@@ -337,18 +337,18 @@ final class VoiceBrain {
     /// run here, or didn't start; a sign-in problem found only by the
     /// agent itself comes back on the first turn.
     func start() async throws {
-        let own = ProcessInfo.processInfo.environment
+        let wortels = ProcessInfo.processInfo.environment
         let chosen = VoiceSettings.mindAgent
         let (engine, executable, because) = try await VoiceMinds.choose(VoiceMindSearch(
             agent: agentCommand, chosen: chosen, agentCommand: agentExecutable, agentEnvironment: agentEnvironment,
-            excluded: sessionFolders, own: own)).get()
+            excluded: sessionFolders, own: wortels)).get()
         server.onTool = { [weak self] name, input, id in
             guard let self else { return "The call has ended." }
             return await self.answer(toolCall: id, name: name, input: input)
         }
         try await server.start()
 
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("wortel-voice-\(UUID().uuidString)")
+        let folder = VoiceCallFolders.new("wortel-voice-")
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("work"), withIntermediateDirectories: true)
         self.folder = folder
 
@@ -356,6 +356,10 @@ final class VoiceBrain {
         // own default. (A chosen agent that can't run is no call at all.)
         let model = chosen == engine ? VoiceSettings.mindModel : nil
         let agentIsThis = agentCommand == engine.command
+        // The session's own Claude Code: on its folder, and so its login.
+        let own = engine == .claude && agentIsThis
+            ? VoiceMindEnvironment.withClaudeFolder(own: wortels, agent: agentEnvironment) : wortels
+        claudeFolder = own[VoiceMindEnvironment.claudeFolderVariable]
         // An agent chosen in Settings that isn't the session's uses only
         // its own login and config: the session's environment, its keys and
         // routing included, is the session agent's own (2026-12-14). Pi
@@ -390,6 +394,10 @@ final class VoiceBrain {
         VoiceAudio.log.notice("mind: local \(engine.command, privacy: .public) found and started in \(VoiceListener.ms(Date().timeIntervalSince(began)), privacy: .public) (\(model ?? "its default model", privacy: .public))")
     }
 
+    /// The `CLAUDE_CONFIG_DIR` Claude Code was started with, nil for none:
+    /// which login it is on (`VoiceCall.keepsClaudeFolder`).
+    private(set) var claudeFolder: String?
+
     func end() {
         ending = true
         wanted = 0
@@ -403,7 +411,7 @@ final class VoiceBrain {
         // 1d8df1b2..6b23b5fc).
         if let folder {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                try? FileManager.default.removeItem(at: folder)
+                VoiceCallFolders.remove(folder)
             }
         }
         folder = nil

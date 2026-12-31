@@ -104,7 +104,7 @@ extension VoiceCallCore {
     /// An event without what it carries: what the wiring is checked on.
     enum EventKind: String, CaseIterable {
         case press, toggle, answer, hangUp = "hang-up", cardReplaced = "card-replaced", ringRanOut = "ring-ran-out"
-        case gate, words, turn, keptTurnEnded = "kept-turn-ended", speculate
+        case gate, words, turn, keptTurnEnded = "kept-turn-ended", turnEmpty = "turn-empty", speculate
         case mindText = "mind-text", mindToolStarting = "mind-tool-starting", mindTool = "mind-tool"
         case mindDone = "mind-done", mindError = "mind-error", mindGone = "mind-gone"
         case voiceAudible = "voice-audible", voicePlayed = "voice-played", voiceFinished = "voice-finished"
@@ -117,7 +117,7 @@ extension VoiceCallCore {
         var ends: Bool {
             switch self {
             case .hangUp, .cardReplaced, .ringRanOut, .startFailed: true
-            case .press, .toggle, .answer, .gate, .words, .turn, .keptTurnEnded, .speculate, .mindText,
+            case .press, .toggle, .answer, .gate, .words, .turn, .keptTurnEnded, .turnEmpty, .speculate, .mindText,
                  .mindToolStarting, .mindTool, .mindDone, .mindError, .mindGone, .voiceAudible, .voicePlayed,
                  .voiceFinished, .voiceStopped, .breakPoint, .device, .update, .connected, .deadline,
                  .announcing: false
@@ -151,6 +151,7 @@ extension VoiceCallCore {
         case turnEnded = "turnEnded"
         case speculate = "speculate"
         case keptTurnEnded = "keptTurnEnded"
+        case turnEmpty = "wire (listener.onTurnEmpty)"
         case mindText = "wire (brain.onText)"
         case mindToolStarting = "wire (brain.onToolStarting)"
         case mindTool = "tool"
@@ -183,6 +184,7 @@ extension VoiceCallCore {
             case .turnEnded: [.turn]
             case .speculate: [.speculate]
             case .keptTurnEnded: [.keptTurnEnded]
+            case .turnEmpty: [.turnEmpty]
             case .mindText: [.mindText]
             case .mindToolStarting: [.mindToolStarting]
             case .mindTool: [.mindTool]
@@ -259,6 +261,7 @@ extension VoiceCallCore.Event {
         case .words: .words
         case .turn: .turn
         case .keptTurnEnded: .keptTurnEnded
+        case .turnEmpty: .turnEmpty
         case .speculate: .speculate
         case .mindText: .mindText
         case .mindToolStarting: .mindToolStarting
@@ -312,7 +315,7 @@ extension VoiceCallCore.Event {
             case .keptTurn: "deadline-kept-turn"
             case .updateRetry: "deadline-update-retry"
             }
-        case .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .speculate, .mindText,
+        case .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .turnEmpty, .speculate, .mindText,
              .mindToolStarting, .mindDone, .mindError, .mindGone, .voiceAudible, .voicePlayed, .voiceFinished,
              .voiceStopped, .breakPoint, .update, .connected, .startFailed:
             kind.rawValue

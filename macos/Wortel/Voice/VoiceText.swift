@@ -2078,8 +2078,14 @@ enum VoiceText {
     /// up on a device still changing under it (a call-back answered on
     /// Bluetooth headphones, 2026-12-13: restarted in place, its microphone
     /// was dead for the rest of the call).
-    static func restartsInPlace(same: Bool, restarted: Bool, ownStops: Int) -> Bool {
-        same && !restarted && ownStops == 0
+    ///
+    /// Never one not `connected`: a rebuild that failed (headphones still
+    /// coming up) leaves a new engine without its player, and the device
+    /// going back makes nothing changed since the last start. A tap on a
+    /// player no engine has raises an Objective-C exception, which takes
+    /// Wortel down (measured 2026-12-30: "NULL != engine").
+    static func restartsInPlace(same: Bool, restarted: Bool, ownStops: Int, connected: Bool) -> Bool {
+        same && !restarted && ownStops == 0 && connected
     }
 
     /// Whether a switch fails now: the engine has stopped at its own

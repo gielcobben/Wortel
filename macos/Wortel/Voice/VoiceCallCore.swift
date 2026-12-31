@@ -401,6 +401,9 @@ struct VoiceCallCore: Equatable {
         case toggle, answer, hangUp, cardReplaced, ringRanOut
         // Hearing.
         case gate(open: Bool), words(Words), turn(Turn), keptTurnEnded
+        /// A turn ended with no words after all: a sound, or a guess that
+        /// recognition took back.
+        case turnEmpty
         /// The listener says the words look whole, and `VoiceCall`'s own
         /// start rule (fewer than the limit, not echo, the mind idle) passed.
         case speculate
@@ -522,6 +525,21 @@ struct VoiceCallCore: Equatable {
             hearsAgainAtKeptTurnEnd = false
             // Never handed on: let go, muted as ever.
             if mutedTurn == .ending { letMutedTurnGo(now, &out) }
+        case .turnEmpty:
+            guard isLive, mutedTurn != .ending else { break }
+            heard = nil
+            // It had talked over a call-back's goodbye, which waited for
+            // the turn to decide. Nobody said anything: the call ends as
+            // it was about to. It stayed open, the microphone on, and an
+            // answer was told to an empty room (review of 2026-12-30).
+            if callBackTalkedOver != nil, phase != .paused {
+                callBackTalkedOver = nil
+                callBackHeardWhole = false
+                if let reply {
+                    if reply.speculative { throwSpeculation(&out) } else { stop(reply, &out) }
+                }
+                end(.callBack, &out)
+            }
         case .speculate:
             speculate(now, &out)
         case .mindText(let id), .mindToolStarting(let id):
@@ -1674,7 +1692,7 @@ struct VoiceCallCore: Equatable {
         case .turn(let turn):
             hearing = true
             keptTurn = before.keptTurn(late: turn.late) ?? false
-        case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .speculate,
+        case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .keptTurnEnded, .turnEmpty, .speculate,
              .mindText, .mindToolStarting, .mindTool, .mindDone, .mindError, .mindGone, .voiceAudible,
              .voicePlayed, .voiceFinished, .voiceStopped, .breakPoint, .update, .connected, .announcing,
              .startFailed, .deadline:

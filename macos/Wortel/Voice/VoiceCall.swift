@@ -427,6 +427,11 @@ final class VoiceCall {
         if card != nil {
             panel.model.title = session.name
             panel.connect()
+            // The card still says the missed call ended, and `state` is
+            // `.starting` already, so nothing else would tell it: its End
+            // closed only the card, and the call went on with the
+            // microphone and nothing on screen (review of 2026-12-30).
+            panel.show(state: .starting)
         } else {
             panel.open(title: session.name, over: area)
         }
@@ -692,6 +697,15 @@ final class VoiceCall {
         VoiceRecorder.queue.async { VoiceRecorder.sweep() }
         try await audio.start()
         guard state != .ended else { return audio.stop() }
+        // Its process stopped while the engine started: no call, as when
+        // it stopped before (`begin`). It went on listening, and the core,
+        // which had ended, dropped every press but the hang-up (review of
+        // 2026-12-30).
+        guard brain?.isAlive == true else {
+            VoiceAudio.log.error("mind: its process stopped as the call connected")
+            startFailure = .mind
+            throw VoiceCallError(VoiceBrain.stoppedMessage)
+        }
         if let notReady = modelNotReady {
             let instead = thinkingInstead.map { " \($0.sentence)" } ?? ""
             panel.status("\(notReady.name) isn\u{2019}t ready yet", detail: "Hearing with \(recogniserKind.inSentence) until it is downloaded, in Settings, Voice.\(instead)", for: 4)
@@ -917,6 +931,12 @@ final class VoiceCall {
     /// the review of 2026-12-30 a ring went on for a session that was gone,
     /// and a call kept the microphone.
     static func sessionClosed(_ session: Session) {
+        // Waiting to be answered during another session's call: End &
+        // Answer would have ended that one for nothing.
+        if let call = current, call.waiting?.session === session {
+            call.waiting = nil
+            call.panel.waiting(nil)
+        }
         if let call = current, call.sessionIs(session), call.state != .ended { call.end(by: .sessionClosed) }
         guard let mind = kept.removeValue(forKey: session.id) else { return }
         mind.timer.invalidate()
@@ -1079,6 +1099,7 @@ final class VoiceCall {
         }
         listener.onWords = { [weak self] words in self?.wordsArrived(words) }
         listener.onTurn = { [weak self] turn, end in self?.turnEnded(turn, end: end) }
+        listener.onTurnEmpty = { [weak self] in self?.shadow.drive(.turnEmpty, from: .turnEmpty) }
         listener.onProbablyFinished = { [weak self] finished in self?.speculate(finished) }
         listener.onHearingEnded = { [weak self] kind, why in self?.hearingEnded(kind, why: why) }
         listener.onRecordingChanged = { [weak self] on in self?.recordingChanged(on) }
@@ -1201,6 +1222,8 @@ final class VoiceCall {
         self.listener.mark("mind error")
         // Ringing, there is no call to say it in: a missed call (`fail`).
         if self.state == .ringing { return self.fail(message, by: .ringingError) }
+        // Gone while the call connects: `connect` fails the call.
+        if gone, self.state == .starting { return }
         // A speculation's error is not said: nothing of it was to be
         // heard yet, and its turn is sent again when it ends, which says
         // the error then if it is still there (a stopped process always

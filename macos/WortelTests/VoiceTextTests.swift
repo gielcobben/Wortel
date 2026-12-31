@@ -822,15 +822,18 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertFalse(VoiceText.ownStop(same: true, ranFor: nil))
 
         // Nothing changed, the engine had run: the same one again, once.
-        XCTAssertTrue(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 0))
-        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: true, ownStops: 0))
+        XCTAssertTrue(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 0, connected: true))
+        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: true, ownStops: 0, connected: true))
         // Headphones plugged in: a new engine, as before.
-        XCTAssertFalse(VoiceText.restartsInPlace(same: false, restarted: false, ownStops: 0))
+        XCTAssertFalse(VoiceText.restartsInPlace(same: false, restarted: false, ownStops: 0, connected: true))
+        // Built and not connected, headphones gone again before the next
+        // try: starting it would take Wortel down (review of 2026-12-30).
+        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 0, connected: false))
         // The call-back answered on Bluetooth headphones (2026-12-13): the
         // engine stopped 141 ms after a start that had struggled, nothing
         // changed by ids and formats. A new engine, never the same again.
-        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 1))
-        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 2))
+        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 1, connected: true))
+        XCTAssertFalse(VoiceText.restartsInPlace(same: true, restarted: false, ownStops: 2, connected: true))
 
         XCTAssertFalse(VoiceText.switchGivesUp(ownStops: 1))
         XCTAssertFalse(VoiceText.switchGivesUp(ownStops: 2))

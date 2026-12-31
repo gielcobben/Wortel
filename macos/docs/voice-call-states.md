@@ -455,6 +455,7 @@ menu bar's End and Decline were missed until 2026-12-13).
 | `turnEnded` | `turn` | words without the echo, echo, fillers alone, takes the turn, late, wakes, words after the wake, matches the speculation, trailed off, whether the call's voice was in a reply or giving way at one (`overReply`, the call's fact), whether the turn is itself a goodbye (`goodbye`, `VoiceText.isGoodbye`, the call's fact), and whether it says not to call back (`refusesCallBack`, `VoiceText.refusesCallBack`, the call's fact) |
 | `speculate` | `speculate` | fed only once the call's own start rule passed |
 | `keptTurnEnded` | `kept-turn-ended` | |
+| `wire (listener.onTurnEmpty)` | `turn-empty` | a turn ended with no words after all: over a call-back's goodbye, the call hangs up as it was about to, the call-back kept |
 | `wire (brain.onText)` | `mind-text` | the reply last sent |
 | `wire (brain.onToolStarting)` | `mind-tool-starting` | |
 | `tool` | `mind-tool` | end call, call back, pause, stay quiet, other; of the reply last sent while its turn is wanted, of none after. Fed once an acting tool may act |

@@ -83,6 +83,10 @@ final class VoiceListener {
     /// A whole turn, once it has ended, and when it ended (`TurnEnd`), for
     /// the reply's timing line.
     var onTurn: ((String, TurnEnd) -> Void)?
+    /// A turn that ended with no words, those heard in it taken back by
+    /// recognition or never there: nothing is handed on. Not the turn a
+    /// mute ends (`endTurnNow` says so itself).
+    var onTurnEmpty: (() -> Void)?
     /// Before `onTurn`: the gate is shut and the turn's words look whole
     /// (`VoiceText.wordsLookWhole`), so the reply may be started on them
     /// while the pause runs (`VoiceCall`'s speculation). Said again at each
@@ -1966,7 +1970,7 @@ final class VoiceListener {
             forgetJudging(soundStart: nil)
             _ = loudness.withLock { $0.takeOpen() }
             lastTurnLoudness = nil
-            endedNow?(false)
+            if let endedNow { endedNow(false) } else { onTurnEmpty?() }
             return
         }
         // `wait=limit`: the wait for recognition ran to its limit (the

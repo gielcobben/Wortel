@@ -1097,7 +1097,7 @@ final class VoiceCallCoreTests: XCTestCase {
         let ended = Self.ended()
         let events: [Event] = [.press(.mic), .press(.pause), .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut,
                                .gate(open: true), .words(Words(inHand: 2, takesTurn: true)), .turn(Turn(words: 3)),
-                               .keptTurnEnded, .speculate, .mindText(reply: 1), .mindToolStarting(reply: 1),
+                               .keptTurnEnded, .turnEmpty, .speculate, .mindText(reply: 1), .mindToolStarting(reply: 1),
                                .mindTool(.endCall, reply: 1), .mindDone(reply: 1), .mindError(reply: 1), .mindGone,
                                .voiceAudible(reply: 1), .voicePlayed(reply: 1),
                                .voiceFinished(reply: 1, nodAnswers: true), .breakPoint(reply: 1), .device(.began),
@@ -1391,6 +1391,26 @@ final class VoiceCallCoreTests: XCTestCase {
         XCTAssertFalse(call.armed)
         XCTAssertEqual(call.step.calls, [.callOff(.callBack, talkedOver: true), .disarmCallBack])
         XCTAssertEqual(call.problems, [])
+    }
+
+    /// A sound over the goodbye, its words taken back by recognition: no
+    /// turn ever came, and the call stayed open (review of 2026-12-30).
+    /// Nobody said anything, so it ends as it was about to.
+    func testATalkedOverGoodbyeWhoseTurnCameToNothingHangsUp() {
+        var call = Self.goodbyeTalkedOver()
+        call.on(.words(Words(inHand: 0)))
+        XCTAssertNotNil(call.core.callBackTalkedOver)
+        call.on(.turnEmpty)
+        XCTAssertEqual(call.phase, .ended(.callBack))
+        XCTAssertTrue(call.armed)
+        XCTAssertEqual(call.step.calls, [.hangUpForCallBack(by: .tool)])
+        XCTAssertEqual(call.problems, [])
+
+        // With nothing owed, an empty turn is nothing.
+        var listening = Self.listening()
+        listening.on(.turnEmpty)
+        XCTAssertEqual(listening.phase, .listening)
+        XCTAssertEqual(listening.effects, [])
     }
 
     /// The safety net: the mind ends the call in its reply to the turn that
@@ -3098,7 +3118,7 @@ final class VoiceCallCoreTests: XCTestCase {
                 case .voiceStopped:
                     return true
                 case .press, .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate, .words, .turn,
-                     .keptTurnEnded, .speculate, .mindGone, .device, .update, .connected, .announcing,
+                     .keptTurnEnded, .turnEmpty, .speculate, .mindGone, .device, .update, .connected, .announcing,
                      .startFailed, .deadline:
                     return true
                 }

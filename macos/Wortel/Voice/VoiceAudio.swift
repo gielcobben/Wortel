@@ -1049,7 +1049,8 @@ final class VoiceAudio {
         // Nothing a new engine is for changed: the same one started again,
         // once a switch, without the second of setting up voice processing
         // (`restart`). Anything else, or that failing, builds a new one.
-        let inPlace = VoiceText.restartsInPlace(same: current.same, restarted: current.restarted, ownStops: current.ownStops)
+        let inPlace = VoiceText.restartsInPlace(same: current.same, restarted: current.restarted,
+                                                 ownStops: current.ownStops, connected: player.engine != nil)
         current.restarted = current.restarted || inPlace
         current.restarting = inPlace
         switching = current

@@ -132,7 +132,7 @@ final class VoiceCallShadowTests: XCTestCase {
         let events: [Core.Event] = [
             .press(.mic), .press(.pause), .toggle, .answer, .hangUp, .cardReplaced, .ringRanOut, .gate(open: true),
             .gate(open: false), .words(.init(inHand: 1)), .words(.init(inHand: 1, echo: true)), .turn(.init(words: 1)),
-            .turn(.init(words: 1, late: true)), .keptTurnEnded, .speculate, .mindText(reply: 1),
+            .turn(.init(words: 1, late: true)), .keptTurnEnded, .turnEmpty, .speculate, .mindText(reply: 1),
             .mindToolStarting(reply: 1), .mindTool(.callBack, reply: 1), .mindDone(reply: 1), .mindError(reply: 1),
             .mindGone, .voiceAudible(reply: 1), .voicePlayed(reply: 1), .voiceFinished(reply: 1, nodAnswers: false),
             .breakPoint(reply: 1), .device(.done), .update(news: true), .connected, .startFailed, .deadline(.keptTurn),
@@ -164,6 +164,16 @@ final class VoiceCallShadowTests: XCTestCase {
                 + Core.EndedBy.allCases.filter { $0.fed?.site == site }.count
             XCTAssertEqual(uses, 1, "\(name)")
         }
+    }
+
+    /// A missed call's card, handed on to the call that returns it, is told
+    /// that call is starting: still saying "ended", its End closed the card
+    /// alone and left the microphone on (review of 2026-12-30).
+    func testAHandedOnCardIsToldTheCallStarts() throws {
+        let source = try Self.source("Wortel/Voice/VoiceCall.swift")
+        let handed = try XCTUnwrap(source.range(of: "if card != nil {"))
+        let otherwise = try XCTUnwrap(source.range(of: "} else {", range: handed.upperBound..<source.endIndex))
+        XCTAssertTrue(source[handed.upperBound..<otherwise.lowerBound].contains("panel.show(state: .starting)"))
     }
 
     /// Each way of ending that is an event feeds one its site may feed, and

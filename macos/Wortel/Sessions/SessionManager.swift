@@ -5537,11 +5537,24 @@ final class SessionManager {
     /// whether its input takes a bracketed paste. Read-only; looking at the
     /// session clears none of the first four.
     func typing(_ session: Session) -> VoiceText.Typing {
-        VoiceText.typing(reports: reports(session),
+        VoiceText.typing(agentHere: agentHasTerminal(session),
+                         reports: reports(session),
                          canReport: session.runningAgent.map { ReportedStatus.knownReporters[$0] != nil } ?? false,
                          bracketedPaste: TerminalModeRecorder.shared.modes(for: session.id).bracketedPaste,
                          attention: session.attention, outcome: turnOutcomes[session.id],
                          asksForAction: programRecords[session.id]?.block != nil)
+    }
+
+    /// Whether the session's agent is there to take what is typed
+    /// (`ProcessTable.agentHasTerminal`). Asked of the terminal and the
+    /// process table, as the marker alone says yes to an agent ^Z stopped,
+    /// and for a moment to one that has just quit.
+    private func agentHasTerminal(_ session: Session) -> Bool {
+        guard session.runningAgent != nil else { return false }
+        guard let shell = session.runningShellPID else { return true }
+        return ProcessTable.agentHasTerminal(
+            shell: shell, agentStarted: session.runningStartedAt,
+            foreground: session.surfaceView?.ptyHost?.foregroundProcessGroup(), in: ProcessTable.snapshot())
     }
 
     func activity(of session: Session) -> ActivityReading {

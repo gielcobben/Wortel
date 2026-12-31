@@ -4212,11 +4212,15 @@ final class VoiceTextTests: XCTestCase {
     /// reporting it types only as a bracketed paste, and never presses
     /// Return.
     func testNothingIsTypedWhileTheAgentWaitsOnTheUser() {
-        func typing(reports: Bool = true, canReport: Bool = true, pasted: Bool = true,
+        func typing(here: Bool = true, reports: Bool = true, canReport: Bool = true, pasted: Bool = true,
                     attention: AttentionKind? = nil, outcome: AttentionKind? = nil, asks: Bool = false) -> VoiceText.Typing {
-            VoiceText.typing(reports: reports, canReport: canReport, bracketedPaste: pasted,
+            VoiceText.typing(agentHere: here, reports: reports, canReport: canReport, bracketedPaste: pasted,
                              attention: attention, outcome: outcome, asksForAction: asks)
         }
+        // The agent quit or was stopped while the user talked on: the shell
+        // takes a bracketed paste too, and a stopped agent's report stands.
+        XCTAssertEqual(typing(here: false), .refuse(.gone))
+        XCTAssertEqual(typing(here: false, reports: false, canReport: false), .refuse(.gone))
         // A prompt in the session in front: showing it cleared the dot, and
         // the turn's outcome still says it waits.
         XCTAssertEqual(typing(attention: nil, outcome: .needsInput), .refuse(.waiting))
@@ -4240,8 +4244,9 @@ final class VoiceTextTests: XCTestCase {
         XCTAssertEqual(typing(reports: false, canReport: false), .typeOnly)
         XCTAssertEqual(typing(reports: false, canReport: false, attention: .turnDone), .typeOnly)
         XCTAssertEqual(typing(reports: false, canReport: false, pasted: false), .refuse(.noPaste))
-        var answers = [VoiceText.typedForTheUser(agent: "Codex"), VoiceText.typedPromptCameUp(agent: "Pi")]
-        for why: VoiceText.Refusal in [.waiting, .silent, .noPaste] {
+        var answers = [VoiceText.typedForTheUser(agent: "Codex"), VoiceText.typedPromptCameUp(agent: "Pi"),
+                       VoiceText.typedAgentGone(agent: "Claude Code")]
+        for why: VoiceText.Refusal in [.gone, .waiting, .silent, .noPaste] {
             let answer = VoiceText.refusal(why, agent: "Claude Code")
             XCTAssertTrue(answer.hasPrefix("Nothing was typed"), answer)
             answers.append(answer)

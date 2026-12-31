@@ -4070,6 +4070,9 @@ enum VoiceText {
 
     /// Why nothing is typed.
     enum Refusal: Equatable {
+        /// No agent has the terminal: it quit, or is stopped with ^Z. Typed
+        /// there, the text would be the shell's, and run as a command.
+        case gone
         /// It waits on the user: a reported block, a needs-input outcome,
         /// the dot.
         case waiting
@@ -4110,8 +4113,14 @@ enum VoiceText {
     /// no prompt is up, as terminal interfaces (Ink, crossterm) keep it on
     /// through their approval dialogs. (The reviews of 2026-12-14; the
     /// version before let any agent that didn't report be sent to.)
-    static func typing(reports: Bool, canReport: Bool, bracketedPaste: Bool, attention: AttentionKind?,
+    ///
+    /// Before all of it, whether the agent is there at all (`agentHere`,
+    /// `ProcessTable.agentHasTerminal`): it can quit while the text waits
+    /// for the user to stop talking, and the shell takes a bracketed paste
+    /// too (review of 2026-12-30).
+    static func typing(agentHere: Bool, reports: Bool, canReport: Bool, bracketedPaste: Bool, attention: AttentionKind?,
                        outcome: AttentionKind?, asksForAction: Bool) -> Typing {
+        guard agentHere else { return .refuse(.gone) }
         if asksForAction || outcome == .needsInput || attention == .needsInput { return .refuse(.waiting) }
         if reports { return .send }
         if canReport { return .refuse(.silent) }
@@ -4121,6 +4130,8 @@ enum VoiceText {
     /// The tool's answer when `typing` refuses.
     static func refusal(_ refusal: Refusal, agent: String) -> String {
         switch refusal {
+        case .gone:
+            return "Nothing was typed: no agent has this session's terminal right now. It has quit or is stopped, and typed into the shell the message would run as a command. Ask the user to start one there, such as Claude Code, Codex or Pi, or to bring a stopped one back with fg."
         case .waiting:
             return "Nothing was typed: \(agent) is waiting on the user, such as a permission prompt or a question, and only the user answers it, on the keyboard. Tell the user it is waiting for them."
         case .silent:
@@ -4189,6 +4200,12 @@ enum VoiceText {
             }
         }
         return String(out)
+    }
+
+    /// The tool's answer when the agent went between the text and Return:
+    /// the text may be at the shell's prompt, where Return would run it.
+    static func typedAgentGone(agent: String) -> String {
+        "Not sent: \(agent) quit or was stopped just as the message was typed, so Return wasn't pressed. The text may be left at the shell's prompt. Tell the user to clear it there and not press Return, as the shell would run it as a command."
     }
 
     /// The tool's answer when the text went in and Return is the user's,

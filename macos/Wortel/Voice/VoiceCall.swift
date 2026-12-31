@@ -3291,14 +3291,17 @@ final class VoiceCall {
     /// before Return: an agent that can report and isn't gets nothing, and
     /// one with no reporting gets its text, as a bracketed paste only, and
     /// no Return (`VoiceText.typing`). The text is one line with nothing in
-    /// it that acts as a key (`VoiceText.typeable`).
+    /// it that acts as a key (`VoiceText.typeable`). Whether the agent still
+    /// has the terminal is part of each asking (`SessionManager.typing`).
     private func type(_ said: String, pressReturn: Bool, turn: Int) async -> String {
         guard let session else { return "The session has closed." }
         let message = VoiceText.typeable(said).trimmingCharacters(in: .whitespaces)
         guard !message.isEmpty else { return "Nothing was typed: the message was empty once control characters were taken out." }
         guard session.sleep.agent == nil, session.runningAgent != nil else {
-            return "No agent is running in this session, so nothing was sent: typed into the shell it would run as a command. Ask the user to start one there, such as Claude Code, Codex or Pi."
+            return VoiceText.refusal(.gone, agent: agentName)
         }
+        // By name, for an answer once it has gone.
+        let agent = agentName
         if case .refuse(let why) = manager.typing(session) { return VoiceText.refusal(why, agent: agentName) }
         guard let view = manager.warmSurface(of: session) else { return "The session has no terminal right now." }
         if let at = typedUnsent[session.id] {
@@ -3331,7 +3334,8 @@ final class VoiceCall {
         // the paste waited for the program.
         let typing = manager.typing(session)
         if case .refuse(let why) = typing {
-            rewrite(entry, as: "(not sent: the agent may be waiting on the user) " + message)
+            rewrite(entry, as: (why == .gone ? "(not sent: the agent had gone) "
+                                    : "(not sent: the agent may be waiting on the user) ") + message)
             return VoiceText.refusal(why, agent: agentName)
         }
         let sentAt = Date()
@@ -3349,8 +3353,14 @@ final class VoiceCall {
         }
         try? await Task.sleep(nanoseconds: 200_000_000)
         // And once more before Return: a prompt that came up in those 0.2 s
-        // would take Return as its first choice.
-        guard manager.typing(session) == .send else {
+        // would take Return as its first choice, and a shell the agent left
+        // to would run the text.
+        let last = manager.typing(session)
+        guard last == .send else {
+            if last == .refuse(.gone) {
+                rewrite(entry, as: "(typed, not sent: the agent had gone) " + message)
+                return VoiceText.typedAgentGone(agent: agent)
+            }
             rewrite(entry, as: "(typed, not sent: the agent may be waiting on the user) " + message)
             return VoiceText.typedPromptCameUp(agent: agentName)
         }

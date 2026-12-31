@@ -75,7 +75,13 @@ it. The public account is the voice call section of `web/src/content/legal/priva
   nothing while the agent waits on the user, judged by the program's own
   state (its OSC 7501 block, how its last turn ended), not the sidebar's
   dot, which showing the session clears. Asked before the wait for the
-  terminal, before the text and again before Return, 0.2 s later. An agent
+  terminal, before the text and again before Return, 0.2 s later. Each
+  asking first checks that the agent still has the terminal
+  (`ProcessTable.agentHasTerminal`): it can quit while the message waits for
+  the user to stop talking, and the shell takes a paste too, so until the
+  review of 2026-12-30 the text landed at its prompt. An agent stopped with
+  ^Z keeps its marker and its report, so the terminal is asked, not only
+  the marker. An agent
   that can report and isn't (an old version, a reporter's first seconds,
   one started before Wortel) gets nothing. One with no reporting at all
   gets the text and never Return, which is the guard: a prompt answers on

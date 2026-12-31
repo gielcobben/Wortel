@@ -56,6 +56,42 @@ final class KeeperShellTests: XCTestCase {
         XCTAssertTrue(ProcessTable.isShell("-zsh"))
     }
 
+    // MARK: - Whether the agent still has the terminal
+
+    private let agentStarted = Date(timeIntervalSince1970: 1_000_000)
+
+    /// Before the voice call types: the marker says an agent runs, the
+    /// terminal says who would get the text (review of 2026-12-30).
+    func testAnAgentInTheForegroundHasTheTerminal() {
+        let table = [entry(300, 200, "-zsh"), entry(400, 300, "claude")]
+        XCTAssertTrue(ProcessTable.agentHasTerminal(shell: 300, agentStarted: agentStarted, foreground: 400, in: table))
+        // It quit, its marker not cleared yet: the shell has it.
+        XCTAssertFalse(ProcessTable.agentHasTerminal(shell: 300, agentStarted: agentStarted, foreground: 300, in: table))
+    }
+
+    /// ^Z keeps the marker and the agent's last report. The shell has the
+    /// terminal then, or whatever is started next.
+    func testAStoppedAgentDoesNotHaveTheTerminal() {
+        var stopped = entry(400, 300, "claude")
+        stopped.isStopped = true
+        let table = [entry(300, 200, "zsh"), stopped, entry(500, 300, "vim")]
+        XCTAssertFalse(ProcessTable.agentHasTerminal(shell: 300, agentStarted: agentStarted, foreground: 300, in: table))
+        XCTAssertFalse(ProcessTable.agentHasTerminal(shell: 300, agentStarted: agentStarted, foreground: 500, in: table))
+        // An editor stopped long before the agent started is not the agent.
+        let later = agentStarted.addingTimeInterval(60)
+        XCTAssertTrue(ProcessTable.agentHasTerminal(shell: 300, agentStarted: later, foreground: 500, in: table))
+    }
+
+    /// What can't be read says nothing against the marker.
+    func testWhatCantBeReadLeavesTheMarkersWord() {
+        let table = [entry(300, 200, "zsh"), entry(400, 300, "claude")]
+        XCTAssertTrue(ProcessTable.agentHasTerminal(shell: 300, agentStarted: agentStarted, foreground: nil, in: table))
+        XCTAssertTrue(ProcessTable.agentHasTerminal(shell: 300, agentStarted: agentStarted, foreground: 300, in: []))
+        // `exec claude`: the agent is where the shell was, and has it.
+        let execd = [entry(300, 200, "claude")]
+        XCTAssertTrue(ProcessTable.agentHasTerminal(shell: 300, agentStarted: agentStarted, foreground: 300, in: execd))
+    }
+
     /// powerlevel10k keeps `gitstatusd` and forked copies of the shell under
     /// an idle prompt; neither is work.
     func testPromptHelpersAreNotWork() {

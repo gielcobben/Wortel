@@ -409,6 +409,24 @@ enum ProcessTable {
         entry.name.hasPrefix("gitstatusd") || entry.name == shellName
     }
 
+    /// Whether the agent launched from `shell` at `agentStarted` still has the
+    /// terminal, so what is typed reaches it: not the shell at its prompt (it
+    /// quit, or ^Z stopped it, which keeps its marker), nor another program
+    /// started while it is stopped. `foreground` is the terminal's own answer
+    /// (`PtyHost.foregroundProcessGroup`). What can't be read makes no claim
+    /// against the marker: true.
+    static func agentHasTerminal(shell: pid_t, agentStarted: Date?, foreground: pid_t?, in table: [ProcessEntry]) -> Bool {
+        // Not a shell: `exec claude` put the agent in its place.
+        guard let foreground, let shell = table.first(where: { $0.pid == shell }), isShell(shell.name) else { return true }
+        guard foreground != shell.pgid else { return false }
+        // The marker is written just before the launch, and its time is in
+        // whole seconds: a job stopped since then is the agent.
+        guard let agentStarted else { return true }
+        return !table.contains {
+            $0.ppid == shell.pid && $0.isStopped && $0.startedAt >= agentStarted.addingTimeInterval(-2)
+        }
+    }
+
     /// Whether a process is an interactive shell, by name. What login's child
     /// should be: after `exec claude` it is the agent instead, and typing a
     /// resume into that would land in the agent's own input.

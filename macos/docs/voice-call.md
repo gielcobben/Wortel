@@ -2944,7 +2944,8 @@ built again and the call carries on.
   steps as at the call's start (`build`): voice processing is set up on a
   stopped engine, the speakers connected in mono at the new microphone's
   rate, the player at its fixed 48 kHz, both taps at the new formats. The
-  old one is stopped and let go on main. Every format is checked before
+  old one is stopped and let go on main, and gone before the new one is
+  built (`VoiceEngineLeaving`, below, 2026-12-31). Every format is checked before
   it is connected or tapped (`VoiceAudio.require`): a device gone or
   mid-change reads 0 Hz or no channels, and `connect` and `installTap`
   given that raise an Objective-C exception no `try` catches, which would
@@ -2995,6 +2996,25 @@ built again and the call carries on.
   after it and the cut piece said once more; posted only on the first
   engine (the new one may not get them), one engine and the carry-on at
   2.6 s. Either way one "Switching audio", one replay, one carry-on.
+- **An engine let go is destroyed later** (`VoiceEngineLeaving`,
+  2026-12-31). AirPods taken out and put back during a call crashed Wortel:
+  `EXC_BAD_ACCESS` in `dispatch_async` under
+  `AVAudioIOUnit::IOUnitPropertyListener`, on the queue
+  `com.apple.coreaudio.AUVoiceProcessingIO`, while main was in
+  `-[AVAudioEngine dealloc]` for the rebuild, waiting for the unit. Read from
+  AVFAudio's code (macOS 27.0.1): the I/O unit's destructor takes its
+  property listener off, releases the queue the listener hands its work to,
+  then disposes of the unit; a notification the unit had already lined up
+  runs in that wait and uses the released queue. Reproduced outside Wortel,
+  with freed memory overwritten (`MallocScribble=1`) and the unit's device
+  changed just before the engine went: 4 of 6 runs crashed. With the unit
+  shut down first (`AudioUnitUninitialize`) and the engine destroyed once it
+  had told its listeners nothing for 0.4 s: 0 of 5 runs, 44 engines. The
+  last notifications came within 8 ms of the shutdown, so Wortel waits for
+  0.3 s (`VoiceText.engineQuiet`), at most 3 s (`limit`). Keeping the old engine past the
+  new one's start is no way out: destroyed while a newer one runs, it stops
+  the newer one, shut down or not (measured the same day). So every build
+  waits until the old engine is gone, about 0.3 s more for each switch.
 - **The voice** (`VoiceSpeaker.cut`, `carryOn`). The player's format is
   fixed at 48 kHz mono, whatever the device, and the mixer converts it to
   the speakers' rate: buffers and every frame count mean the same before

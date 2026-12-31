@@ -2062,6 +2062,17 @@ enum VoiceText {
     /// itself and two new engines.
     static let ownStopsLimit = 3
 
+    /// How long the voice-processing unit of an engine let go must have
+    /// said nothing before the engine is destroyed (`VoiceEngineLeaving`).
+    /// Its last notifications came within 8 ms of its shutdown (2026-12-31).
+    static let engineQuiet: TimeInterval = 0.3
+
+    /// Nothing heard from it for `engineQuiet`, counted from its shutdown at
+    /// the earliest.
+    static func engineIsQuiet(shut: Date, heard: Date, now: Date) -> Bool {
+        now.timeIntervalSince(max(shut, heard)) >= engineQuiet
+    }
+
     /// Whether a change is the engine stopping at its own start: nothing
     /// changed (`same`), and it had run (`ranFor`, nil: never started)
     /// less than `ownStart`.

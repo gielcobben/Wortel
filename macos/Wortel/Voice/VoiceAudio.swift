@@ -27,11 +27,11 @@ import os
 /// the connection formats need to change (e.g. in an input node chain,
 /// connections must follow the hardware sample rate". Nothing listened for
 /// it until 2026-12-12, and the call went on saying Listening over a dead
-/// microphone. Now the engine is built again (`changed`, `rebuild`).
+/// microphone. Now the engine is built again (`changed`, `tryRebuild`).
 @available(macOS 26.0, *)
 final class VoiceAudio {
     nonisolated static let log = Logger(subsystem: "com.gielcobben.Wortel", category: "voice-call")
-    /// A new one after each change of device (`rebuild`): the same steps
+    /// A new one after each change of device (`tryRebuild`): the same steps
     /// as the call's start, so the one path proven at every start is the
     /// one a switch takes.
     private(set) var engine = AVAudioEngine()
@@ -397,6 +397,9 @@ final class VoiceAudio {
             return true
         }
         do {
+            // An engine just let go is gone first (`VoiceEngineLeaving`).
+            await VoiceEngineLeaving.allGone()
+            if abandoned() { return false }
             try await Self.offMain { try Self.enableVoiceProcessing(on: engine) }
             if abandoned() { return false }
             let format = try connectGraph()
@@ -427,7 +430,9 @@ final class VoiceAudio {
     /// 0.4 s, measured 2026-12-16).
     @MainActor
     private func startPrepared(format: AVAudioFormat) async throws {
-        let engine = self.engine
+        // Which engine, not the engine: held here it would outlive the
+        // build below, and an old one going then stops the new one.
+        let engine = ObjectIdentifier(self.engine)
         buildingOffMain = true
         giveUpBuild = false
         changeDuringBuild = nil
@@ -441,7 +446,7 @@ final class VoiceAudio {
         buildingOffMain = false
         let gaveUp = giveUpBuild
         giveUpBuild = false
-        if closed || gaveUp || engine !== self.engine {
+        if closed || gaveUp || engine != ObjectIdentifier(self.engine) {
             letGo()
             if closed { return }
         } else if let failure {
@@ -537,6 +542,7 @@ final class VoiceAudio {
     private static func enableVoiceProcessing(on engine: AVAudioEngine) throws {
         let input = engine.inputNode
         try input.setVoiceProcessingEnabled(true)
+        VoiceEngineLeaving.listen(to: engine)
         // Voice processing turns other apps' sound down while it's on. As
         // little as it allows, so a call doesn't silence the music.
         input.voiceProcessingOtherAudioDuckingConfiguration =
@@ -787,15 +793,24 @@ final class VoiceAudio {
         liveBuild.withLock { $0 = 0 }
         removeTaps()
         engine.stop()
+        replaceEngine()
+        startedAt = nil
+        startTried = false
+        shape = nil
+        if ran { Self.soundPlayed("the last call") }
+    }
+
+    /// The stopped engine and its player on their way out, a fresh pair in
+    /// their place, nothing built on it yet. The old engine is destroyed a
+    /// moment later, never here (`VoiceEngineLeaving`), and nothing is
+    /// built until it is.
+    private func replaceEngine() {
+        VoiceEngineLeaving.leave(engine, player)
         engine = AVAudioEngine()
         player = AVAudioPlayerNode()
         built = false
         heldAtPause = nil
-        startedAt = nil
-        startTried = false
-        shape = nil
         if Self.voiceProcessing === self { Self.voiceProcessing = nil }
-        if ran { Self.soundPlayed("the last call") }
     }
 
     // MARK: A change of device. Main thread.
@@ -967,6 +982,9 @@ final class VoiceAudio {
             changeDuringBuild = why
             return
         }
+        // Between the old engine and the next (`buildOnceGone`): nothing is
+        // up to cut, and the next is built on the devices there are then.
+        guard built else { return }
         switchWork?.cancel()
         // Read before anything is cut: the devices and formats now against
         // those the engine was built on, and how long it had run.
@@ -1063,8 +1081,19 @@ final class VoiceAudio {
             }
             return waitForMicrophone(after: heard, since: Date())
         }
+        letOldEngineGo()
+        buildOnceGone(after: heard)
+    }
+
+    /// The next engine built once the old one is gone
+    /// (`VoiceEngineLeaving`), looked at every 20 ms without holding main.
+    private func buildOnceGone(after heard: Int) {
+        guard isStarted, switching != nil else { return }
+        guard VoiceEngineLeaving.isEmpty else {
+            return later(0.02) { [weak self] in self?.buildOnceGone(after: heard) }
+        }
         do {
-            try rebuild()
+            try build()
         } catch {
             return failed(error is VoiceCallError ? "no usable format" : "error \((error as NSError).code)")
         }
@@ -1105,13 +1134,16 @@ final class VoiceAudio {
         later(0.05) { [weak self] in self?.tryRebuild() }
     }
 
-    /// A new engine and player, built as at the call's start (`build`).
+    /// The first half of a rebuild: the old engine and player let go. The
+    /// new ones are built as at the call's start (`buildOnceGone`, `build`).
     /// Not the old engine restarted: voice processing is set up only on a
     /// stopped engine, and its formats are read fresh this way. The old
     /// one is stopped and let go here, on main, never in the notification's
     /// handler. Its taps are gone (`cut`), so nothing of it reaches the
     /// call. The clock and the duck carry over (`continueClock`, `volume`).
-    private func rebuild() throws {
+    private func letOldEngineGo() {
+        // A try before this one let it go already.
+        guard built else { return }
         stopObserving()
         removeTaps()
         // Stopped before it goes, so what it had scheduled calls back (a
@@ -1120,10 +1152,8 @@ final class VoiceAudio {
         toneAlone = false
         player.stop()
         engine.stop()
-        engine = AVAudioEngine()
-        player = AVAudioPlayerNode()
-        heldAtPause = nil
-        try build()
+        replaceEngine()
+        Self.soundPlayed("the last call")
     }
 
     /// The new engine's microphone hands over a buffer: listening carries

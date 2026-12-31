@@ -4286,4 +4286,18 @@ final class VoiceTextTests: XCTestCase {
             XCTAssertFalse(scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value), "\(scalar.value)")
         }
     }
+
+    /// An engine let go is destroyed only once its unit has said nothing for
+    /// a while since the later of its shutdown and its last notification.
+    func testAnEngineLetGoWaitsForItsUnitToGoQuiet() {
+        let shut = Date(timeIntervalSinceReferenceDate: 1000)
+        let quiet = VoiceText.engineQuiet
+        func isQuiet(heard: Date, after: TimeInterval) -> Bool {
+            VoiceText.engineIsQuiet(shut: shut, heard: heard, now: shut.addingTimeInterval(after))
+        }
+        XCTAssertFalse(isQuiet(heard: .distantPast, after: quiet - 0.01))
+        XCTAssertTrue(isQuiet(heard: .distantPast, after: quiet + 0.01))
+        XCTAssertFalse(isQuiet(heard: shut.addingTimeInterval(0.2), after: quiet + 0.01), "it spoke since")
+        XCTAssertTrue(isQuiet(heard: shut.addingTimeInterval(0.2), after: quiet + 0.21))
+    }
 }

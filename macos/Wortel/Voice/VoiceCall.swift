@@ -904,6 +904,22 @@ final class VoiceCall {
         VoiceAudio.log.notice("mind: the kept mind isn't the agent or model chosen now, ended")
     }
 
+    /// `session` closed (`VoiceCallback.forget`): a call with it, ringing or
+    /// going on, ends, and the mind kept for its next call with it. Until
+    /// the review of 2026-12-30 a ring went on for a session that was gone,
+    /// and a call kept the microphone.
+    static func sessionClosed(_ session: Session) {
+        if let call = current, call.sessionIs(session), call.state != .ended { call.end(by: .sessionClosed) }
+        guard let mind = kept.removeValue(forKey: session.id) else { return }
+        mind.timer.invalidate()
+        mind.brain.end()
+    }
+
+    /// A call with `session` rings or goes on.
+    static func isOn(_ session: Session) -> Bool {
+        current.map { $0.sessionIs(session) && $0.state != .ended } ?? false
+    }
+
     /// Every kept mind ended: the agent or model was changed in Settings,
     /// and the next call thinks with the new one.
     static func endKeptMinds() {

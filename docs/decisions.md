@@ -6289,3 +6289,10 @@ Deeper records for single areas: `macos/docs/worktrees.md`,
   call and a missed one keep the phone with its incoming arrow, which says
   "a call coming in" better than a wave would, and the call card's Accept,
   Call Back and End keep their phones: they are a call's own actions.
+
+- **2026-12-30. Closing a session hangs up its call.** A call with it that
+  rings or goes on ends, and so does the agent process kept for its next
+  call: a ring for a session that is gone has nothing to answer, and a call
+  without its session kept the microphone. `wortel close` from another
+  session leaves a session on a call open and says so, as it does one that
+  is working: hanging up on the person is theirs to do.

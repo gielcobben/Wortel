@@ -62,7 +62,7 @@ enum WortelCommand: Codable, Equatable {
     /// `close <session>…`: close other sessions, by id or name, as a
     /// tidy-up the person asked an agent for. Each is closed as `close`
     /// closes the caller's own, except that one doing something (working,
-    /// asking, being made), pinned or with a reminder is refused and said,
+    /// asking, being made), on a voice call, pinned or with a reminder is refused and said,
     /// so the agent asks the person instead of guessing. The caller's own
     /// session among them closes when its turn ends, last. A case of its
     /// own rather than a name in `close`'s field, so an older app refuses it
@@ -334,7 +334,8 @@ enum WortelCommandParser {
                                    its worktree goes to the Trash, after asking
                                    you if it has uncommitted files. Given
                                    sessions, closes those instead, unless one is
-                                   working, waiting for you, pinned or reminded
+                                   working, waiting for you, on a voice call,
+                                   pinned or reminded
           split [right|down|left|up] [--session <s>] [-- <command>]
                                    a new terminal in a split beside this session's
                                    main one (right unless given), in its folder;

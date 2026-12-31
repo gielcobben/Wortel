@@ -177,7 +177,7 @@ muted-for-reply (`muting`, on top of L, T or Sp), **E** ended. "-" = ignored.
 | titlebar / menu toggle | answers | - | sleep | sleep | sleep | wake | unmute | unmute | - |
 | session update | updates the ringing card | queued, **never delivered until a later event** (S3) | delivered unless a turn is in hand, a speculation runs, or words may still come (retry only for the last) | queued; told after the reply | break in at a sentence's end if more than `breakInLeast` is left | wakes the call and is told | held, told on unmute by card | held | - |
 | call waiting | ? (`callWaiting` only reached with a live call) | queued as update | told | after reply | may break in | wakes | held | held | - |
-| end (button, ⌃⌘T, tool, card replaced, End & Answer) | declined | ended | ended | ended | ended | ended | ended | ended, `muting` left true (in the five) | card closes |
+| end (button, ⌃⌘T, tool, card replaced, End & Answer, its session closed) | declined | ended | ended | ended | ended | ended | ended | ended, `muting` left true (in the five) | card closes |
 | ring ran out | missed call, card kept | - | - | - | - | - | - | - | - |
 | answer | → St, or → L if prepared | - | - | - | - | - | - | - | - |
 | held-turn click | - | - | listener sends the held turn | - | - | - | - | - | - |
@@ -446,6 +446,7 @@ menu bar's End and Decline were missed until 2026-12-13).
 | `init (panel.onReplaced)` | `card-replaced` | by `end` |
 | `end (keepingWaiting: false)` | `hang-up` | End & Answer (`VoiceCallback.switchTo`); by `end` |
 | `endKeepingCard` | `ring-ran-out` | a ring missed (`VoiceCallback.ringMissed`), a ring's call that couldn't start too; by `end` |
+| `VoiceCall.sessionClosed` | `hang-up` | the call's session closed or archived (`VoiceCallback.forget`), ringing or going on; by `end` |
 | `connect` | `connected` | |
 | `sayLineAfterTone` | `announcing` | a line of the call's own said unprompted, as it is said: which agent it thinks with, after the ready tone (2026-12-15) |
 | `audioSwitched` | `device` | began, microphone back, cut again, done, failed |

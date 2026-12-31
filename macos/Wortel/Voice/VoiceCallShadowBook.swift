@@ -141,6 +141,7 @@ extension VoiceCallCore {
         case cardReplaced = "init (panel.onReplaced)"
         case endAndAnswer = "end (keepingWaiting: false)"
         case ringMissed = "endKeepingCard"
+        case sessionClosed = "VoiceCall.sessionClosed"
         case startFailed = "start (begin threw)"
         case connect = "connect"
         case lineAfterTone = "sayLineAfterTone"
@@ -169,7 +170,7 @@ extension VoiceCallCore {
         /// stopped (`VoiceBrain.stoppedMessage`).
         var kinds: Set<EventKind> {
             switch self {
-            case .toggleCommand, .menuBar, .cardClosed, .endAndAnswer: [.hangUp]
+            case .toggleCommand, .menuBar, .cardClosed, .endAndAnswer, .sessionClosed: [.hangUp]
             case .answer: [.answer]
             case .answerFailed, .startFailed: [.startFailed]
             case .cardReplaced: [.cardReplaced]
@@ -211,6 +212,7 @@ extension VoiceCallCore {
         case cardReplaced = "another card opening"
         case endAndAnswer = "End & Answer"
         case ringRanOut = "the ring running out"
+        case sessionClosed = "its session closing"
         case startFailed = "a start that failed"
         case answerFailed = "an answer that failed"
         case tool = "a tool"
@@ -235,6 +237,7 @@ extension VoiceCallCore {
             case .cardReplaced: (.cardReplaced, .cardReplaced)
             case .endAndAnswer: (.hangUp, .endAndAnswer)
             case .ringRanOut: (.ringRanOut, .ringMissed)
+            case .sessionClosed: (.hangUp, .sessionClosed)
             case .startFailed: (.startFailed, .startFailed)
             case .answerFailed: (.startFailed, .answerFailed)
             case .tool, .pressForCallBack, .ringingError, .deviceFailed, .goodbyeOverGoodbye: nil

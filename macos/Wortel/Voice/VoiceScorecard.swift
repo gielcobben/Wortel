@@ -179,12 +179,12 @@ struct VoiceScorecard {
     /// How a call ended without the owner or the mind asking, as a fixed
     /// code, from the words `VoiceCall.end(by:)` and `fail(by:)` log; nil
     /// when the owner (a button, the menu, the command, End & Answer, a
-    /// press) or the mind (a tool) asked. `unknown` for words this doesn't
+    /// press, closing the session) or the mind (a tool) asked. `unknown` for words this doesn't
     /// know, so a new way is never counted as asked for.
     static func endedByItself(_ by: String) -> String? {
         switch by {
         case "the card's button", "the menu bar", "the Start Voice Call command", "End & Answer",
-             "a press during the call-back's goodbye", "a tool":
+             "a press during the call-back's goodbye", "a tool", "its session closing":
             nil
         case "another card opening": "cardReplaced"
         case "the ring running out": "ringRanOut"

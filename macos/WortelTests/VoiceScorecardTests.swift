@@ -174,7 +174,7 @@ final class VoiceScorecardTests: XCTestCase {
 
     func testEveryWayACallEndsByItselfHasACode() {
         for asked in ["the card's button", "the menu bar", "the Start Voice Call command", "End & Answer",
-                      "a press during the call-back's goodbye", "a tool"] {
+                      "a press during the call-back's goodbye", "a tool", "its session closing"] {
             XCTAssertNil(VoiceScorecard.endedByItself(asked), asked)
         }
         XCTAssertEqual(VoiceScorecard.endedByItself("the ring running out"), "ringRanOut")

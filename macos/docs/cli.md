@@ -310,7 +310,8 @@ No `--session`.
 (`closeSessions`): an older app sent a name in `close`'s field would close
 that session as though it were the caller. Before any of it, the service
 leaves open what the person may still want and the agent can't see
-(`reasonToKeep`): working, needs-you, preparing, pinned, or a reminder set.
+(`reasonToKeep`): working, needs-you, preparing, on a voice call, pinned, or
+a reminder set.
 Each is said back as a sentence the agent passes on. Idle, finished and
 failed close, and that is the line drawn on purpose: a finished agent's last
 answer may be unread, which is why the skill has the agent name the sessions

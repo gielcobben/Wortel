@@ -112,8 +112,8 @@ sessions the person didn't name themselves, tell them which ones you picked
 and how long since each was used, and ask. A finished one may hold an
 answer they haven't read, and one that isn't in a worktree doesn't come
 back once closed. Wortel leaves open a session that is working, waiting for
-the person, pinned or has a reminder, and says so: pass that on rather than
-working around it. A worktree with uncommitted files is asked about in the
+the person, on a voice call with them, pinned or has a reminder, and says so:
+pass that on rather than working around it. A worktree with uncommitted files is asked about in the
 app, as for `wortel close` on your own.
 
 ## Tell the person something

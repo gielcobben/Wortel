@@ -546,13 +546,17 @@ final class WortelCLIService {
     /// Why a session named for closing is left open, or nil to close it.
     /// Each is something the person may still want and an agent tidying up
     /// can't know about: work under way, a question for them, a row they
-    /// pinned, a reminder they set. Said back so the agent asks the person.
+    /// pinned, a reminder they set, a voice call with it. Said back so the agent asks the person.
     private func reasonToKeep(_ session: Session) -> String? {
         switch state(of: session) {
         case .working: return "it's working. Let it finish, or ask the person"
         case .needsYou: return "it's waiting for the person to answer it"
         case .preparing: return "its worktree is still being made"
         case .finished, .failed, .idle: break
+        }
+        // Closing it would hang up on them.
+        if #available(macOS 26.0, *), VoiceCall.isOn(session) {
+            return "the person is on a voice call with it. Let them hang up first, or ask them"
         }
         if manager.isPinned(session) { return "it's pinned. The person can unpin it, or close it themselves" }
         if let at = session.remindAt {

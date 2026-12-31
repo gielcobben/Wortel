@@ -296,7 +296,8 @@ final class VoiceCallback {
 
     /// A session closed or archived: nothing of it is kept, rings or shows,
     /// neither its call-back (armed, set aside, called off) nor its news
-    /// queued or held for a ring, nor its missed call. Its blue or red dot
+    /// queued or held for a ring, nor its missed call, nor a call with it
+    /// that rings or goes on (`VoiceCall.sessionClosed`). Its blue or red dot
     /// stayed, naming a session that was gone, and once it was freed a
     /// click called the session in front (review of 8120dcb5).
     func forget(_ session: Session) {
@@ -315,6 +316,8 @@ final class VoiceCallback {
             missed = nil
         }
         if had { VoiceAudio.log.notice("callback: its session was closed, forgotten") }
+        // Last: nothing of the session's is left for the end to ring with.
+        VoiceCall.sessionClosed(session)
         watchTranscripts()
     }
 

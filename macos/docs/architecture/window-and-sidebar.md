@@ -168,7 +168,9 @@ would draw the session you are in.
   (`hideLastWindow`, 2026-12-11): the app stays running, the window's
   sessions with it, and a click on the Dock icon shows it again as it was
   (`applicationShouldHandleReopen`). ⌘Q quits. Hidden, it isn't counted as
-  another window: closing the one shown then hides that too. With nothing
+  another window: closing the one shown then hides that too. A window opened
+  while it is hidden (⇧⌘N, Move to New Window) brings it back first
+  (`showHiddenWindows`), as the Dock wouldn't any more. With nothing
   shown, ⌘W and ⇧⌘W beep, before ⌘W looks at any tab. In native full screen
   it leaves full screen first and hides once out
   (`MainWindowController.onLeftFullScreen`), so no empty Space is left. Until

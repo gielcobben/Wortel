@@ -212,7 +212,7 @@ struct VoiceRows: View {
     /// The row under a picker for the model it chose, while it isn't here.
     private func chosenRow(_ model: VoiceModel) -> VoiceModelRowText? {
         VoiceModelText.chosenRow(model, state: model.state, downloadBytes: model.downloadBytes,
-                                 licenceLink: model.licenceLink)
+                                 licenceLink: model.licenceLink, runsHere: VoiceSetupRules.isOffered)
     }
 
     /// What the downloaded models take on this Mac, once measured and when
@@ -510,7 +510,8 @@ struct VoiceModelsRows: View {
             // download's size rather than as nothing.
             let bytes = storage.bytes[model] ?? (model.state == .ready ? model.downloadBytes : 0)
             return VoiceModelText.Listed(model: model, state: model.state, bytes: bytes,
-                                         downloadBytes: model.downloadBytes, isChosen: chosen)
+                                         downloadBytes: model.downloadBytes, isChosen: chosen,
+                                         runsHere: VoiceSetupRules.isOffered)
         }
     }
 

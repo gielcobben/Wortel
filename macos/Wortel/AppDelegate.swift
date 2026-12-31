@@ -1154,6 +1154,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let id = tab.browserID { owner.browserAddresses[id] = nil }
     }
 
+    /// A window hidden by closing it, the last one, back before another
+    /// opens beside it: with one shown, a Dock click no longer brings a
+    /// hidden one back (`HiddenWindow.reopen`), and its sessions ran on
+    /// where nobody could find them (review of 2026-12-30).
+    private func showHiddenWindows() {
+        guard !holdsMainWindow else { return }
+        for controller in controllers where HiddenWindow.state(of: controller.window) == .hidden {
+            controller.window.orderFront(nil)
+        }
+    }
+
     /// ⇧⌘N: a new window, with a new session at home in it, as ⌥⌘N makes.
     /// Home rather than the folder you were in: a second window is for
     /// something else. Not a fifth way to start a session
@@ -1165,6 +1176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             manager.newHomeSession(starting: .preferred)
             return
         }
+        showHiddenWindows()
         let home = manager.addWindow()
         let controller = addController(for: home)
         controller.window.makeKeyAndOrderFront(nil)
@@ -1179,6 +1191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// sidebar's selection of several.
     @objc func moveSessionToNewWindow(_ sender: Any?) {
         let ids = sessionsToMove().map(\.id)
+        showHiddenWindows()
         if manager.moveSessions(ids, toWindow: nil) != nil {
             Telemetry.capture(.sessionMovedWindow(via: .menu))
         }

@@ -51,6 +51,11 @@ enum AgentHooks {
 
     // MARK: The plugin
 
+    /// The hook is one command line, not `command` with `args`: a Claude
+    /// Code from before hooks took `args` would run a bare `/bin/sh`, whose
+    /// stdin is the hook's JSON, the agent's own words in it (review of
+    /// 2026-12-30; none that also loads plugin folders is known).
+    ///
     /// The plugin's files, by their path inside its folder. `records` is
     /// where the script leaves its files, written into the script quoted.
     static func pluginFiles(records: String) -> [String: String] {
@@ -72,8 +77,7 @@ enum AgentHooks {
                         "hooks": [
                           {
                             "type": "command",
-                            "command": "/bin/sh",
-                            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/stop.sh"]
+                            "command": "/bin/sh \\"${CLAUDE_PLUGIN_ROOT}/hooks/stop.sh\\""
                           }
                         ]
                       }

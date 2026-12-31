@@ -30,6 +30,22 @@ final class VoiceModelTextTests: XCTestCase {
         XCTAssertEqual(VoiceModel.supertonic.name, "Supertonic 3")
     }
 
+    /// An Intel Mac is not offered 621 MB that would then be too slow
+    /// (review of 2026-12-30); what is there can still go to the Trash.
+    func testAnIntelMacIsOfferedNoDownload() {
+        for state in [VoiceModelState.notDownloaded, .failed(.tooSlow), .waiting(0.5)] {
+            let row = VoiceModelText.chosenRow(.nemotron, state: state, downloadBytes: bytes, licenceLink: link, runsHere: false)
+            XCTAssertEqual(row?.note, "It needs a Mac with Apple silicon.")
+            XCTAssertEqual(row?.controls, [])
+            for (onDisk, controls) in [(Int64(0), []), (480, [VoiceModelControl.moveToTrash])] {
+                let inList = VoiceModelText.listRow(.init(model: .nemotron, state: state, bytes: onDisk, downloadBytes: bytes,
+                                                          isChosen: true, runsHere: false), licenceLink: link)
+                XCTAssertEqual(inList.note, "For hearing. It needs a Mac with Apple silicon.")
+                XCTAssertEqual(inList.controls, controls)
+            }
+        }
+    }
+
     func testNotDownloadedSaysItsSizeAndLicenceAndOffersDownload() {
         let row = chosen(.notDownloaded)
         XCTAssertEqual(row?.note, "621 MB to download. NVIDIA\u{2019}s [licence](\(link)) allows any use.")

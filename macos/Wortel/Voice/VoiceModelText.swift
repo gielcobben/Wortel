@@ -163,6 +163,9 @@ enum VoiceModelText {
     /// A download waiting for the network: what came down stays, and it
     /// goes on by itself.
     static let waiting = "The download paused: no connection. It continues when you\u{2019}re back online."
+    /// An Intel Mac (`VoiceSetupRules.isOffered`): not offered, as it would
+    /// come down only to be found too slow.
+    static let needsAppleSilicon = "It needs a Mac with Apple silicon."
     /// Not started, or stopped, for want of room (`VoiceSetupRules.neededFreeBytes`).
     static let noSpace = "There isn\u{2019}t enough free space. Free at least 5 GB, then try again."
     /// Online, and the files wouldn't come down (`VoiceModelFailure.unreachable`).
@@ -201,8 +204,9 @@ enum VoiceModelText {
     /// up, or why it stopped. Nil once it is ready: from then on it is under
     /// On this Mac, and the picker's line says nothing more about it.
     static func chosenRow(_ model: VoiceModel, state: VoiceModelState, downloadBytes: Int64,
-                          licenceLink: String) -> VoiceModelRowText? {
+                          licenceLink: String, runsHere: Bool = true) -> VoiceModelRowText? {
         let name = model.name
+        if !runsHere, state != .ready { return VoiceModelRowText(title: name, note: needsAppleSilicon, controls: []) }
         switch state {
         case .notDownloaded:
             return VoiceModelRowText(title: name,
@@ -238,6 +242,8 @@ enum VoiceModelText {
         let downloadBytes: Int64
         /// Chosen in Voice ▸ Hearing or Speaking.
         let isChosen: Bool
+        /// This Mac can run the models (`VoiceSetupRules.isOffered`).
+        var runsHere = true
     }
 
     /// A model's state at a glance, the word on its tag. In use is a model
@@ -291,6 +297,10 @@ enum VoiceModelText {
         let tag = standing(listed).label
         let purpose = purpose(model)
         let licence = model.licence(link: licenceLink)
+        if !listed.runsHere, listed.state != .ready {
+            return VoiceModelRowText(title: name, note: "\(purpose) \(needsAppleSilicon)",
+                                     controls: listed.bytes > 0 ? [.moveToTrash] : [], tag: Standing.notDownloaded.label)
+        }
         switch listed.state {
         case .ready:
             return VoiceModelRowText(title: name, note: "\(purpose) \(size(listed.bytes)) on this Mac. " + licence,

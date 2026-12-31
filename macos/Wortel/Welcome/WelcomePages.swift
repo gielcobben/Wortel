@@ -233,10 +233,12 @@ struct WelcomeVoicePage: View {
                           title: "Talk to your agents",
                           tone: "Hands off the keyboard",
                           lead: "",
-                          // The owner's draft (2026-12-16).
+                          // The owner's (2026-12-30): "Everything runs
+                          // locally" left out that the words go to the
+                          // agent's model, as Settings and the privacy page say.
                           leadText: Text("Talk instead of type. ")
-                            + Text("Everything runs locally,").foregroundColor(WelcomeStyle.ink).fontWeight(.medium)
-                            + Text(" so your voice turns into words on your Mac and is never saved or sent anywhere. Your agent answers out loud, and calls you back once\u{00A0}the\u{00A0}work\u{00A0}is\u{00A0}done.")) {
+                            + Text("Your speech is turned into words on your Mac,").foregroundColor(WelcomeStyle.ink).fontWeight(.medium)
+                            + Text(" and no recording is kept. The words go to your agent\u{2019}s model, just as if you typed them. Your agent answers out loud, and calls you back once\u{00A0}the\u{00A0}work\u{00A0}is\u{00A0}done.")) {
             WelcomeVoiceModels(model: model)
         } stage: {
             WelcomeVoicePicture()

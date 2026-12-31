@@ -5415,7 +5415,9 @@ card and Settings read the same. Its rules are `VoiceSetupRules`
 
 - **Offered only on macOS 26 with Apple silicon**
   (`VoiceSetupRules.isOffered`, read at run time): the models need the
-  Neural Engine, and on Intel the speed check would mark them slow.
+  Neural Engine, and on Intel the speed check would mark them slow. On
+  Intel, Settings lists them with no Download, saying what they need
+  (2026-12-30).
 - **5 GB free first.** The data folder's volume is read
   (`volumeAvailableCapacityForImportantUsage`, off main) before anything
   is fetched; less, and each model stops with "There isn't enough free

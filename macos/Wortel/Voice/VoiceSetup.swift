@@ -104,6 +104,7 @@ final class VoiceSetup {
     /// One of the two, from a Download button in Settings: read the space,
     /// then fetch it, through the same order and count as the voice's.
     func download(_ model: VoiceModel) {
+        guard VoiceSetupRules.isOffered else { return }
         guard VoiceSetupRules.models.contains(model) else { return VoiceModelDownload.of(model).download() }
         enqueue([model])
     }

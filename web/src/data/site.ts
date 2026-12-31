@@ -167,7 +167,7 @@ export type Section = Beta & {
 // It is not the list of features. What has a section of its own on the
 // homepage has no tile (any agent as a command, who needs you, the diff, a
 // rendered plan, the browser), and neither do the two facts the paragraph
-// over the poster states (eight settings, free). The Markdown pages print the
+// over the poster states (one short Settings window, free). The Markdown pages print the
 // tiles' sentences under the same heading (SECTIONS, below).
 export type Tile = {
   scene: 'hero' | 'worktree' | 'palette' | 'splits' | 'markup' | 'history' | 'files' | 'send' | 'looks' | 'quit';
@@ -250,7 +250,7 @@ export const HOME = {
   glance: {
     title: 'Everything around the terminal',
     tone: 'Native, made for a day of agents',
-    body: 'Worktrees, a command palette, previews and a browser, sessions that outlive the app, and eight settings. Free, and Wortel sends nothing about your work.',
+    body: 'Worktrees, a command palette, previews and a browser, sessions that outlive the app, and one short Settings window. Free, and Wortel sends nothing about your work.',
   },
   questions: {
     title: 'The short answers',
@@ -502,7 +502,7 @@ export const LAYOUTS_PAGE: FeaturePage = {
       facts: [
         ['From a session’s menu', 'Move to New Window and Move to Window do the same without a drag.'],
         ['Back to one', 'Window ▸ Merge All Windows puts every session back in one window.'],
-        ['Closing asks first', 'Closing a window closes its sessions, and asks first if something is still running in them.'],
+        ['Closing asks first', 'Closing one of several windows closes its sessions, and asks first if something is still running in them. The last window only hides, and its sessions keep running.'],
       ],
     },
   ],
@@ -849,7 +849,7 @@ export const VOICE_PAGE: FeaturePage = {
             ],
           },
         },
-        { p: 'A call also starts from the wave in the window’s titlebar, and from Wortel in the menu bar. Settings has a Voice tab of its own: how it hears, how it speaks, and which model thinks.' },
+        { p: 'A call also starts from the wave in the window’s titlebar, and from Wortel in the menu bar. Settings has a Voice page of its own: how it hears, how it speaks, and which model thinks.' },
       ],
     },
     {
@@ -857,7 +857,7 @@ export const VOICE_PAGE: FeaturePage = {
       title: 'In beta',
       blocks: [
         { p: 'Voice is new, and changes from one build to the next. It needs macOS 26 or later, and Claude Code, Pi, Codex, OpenCode or Gemini CLI installed and signed in, as the voice thinks through it. The agent in the session can be any: Claude Code, Codex and Pi tell the call when they finish or need you.' },
-        { p: 'Nothing of a call is written down. The conversation is kept in memory for half an hour, so the next call can carry on, and is gone when Wortel quits.' },
+        { p: 'Wortel keeps no recording and no transcript of a call. The conversation stays in memory for half an hour, so the next call can carry on, and is gone when Wortel quits. What you say goes to your agent’s model, as typing does, and the privacy page says exactly what is sent and kept.' },
       ],
     },
   ],
@@ -1230,6 +1230,9 @@ export const SHORTCUTS: Shortcut[] = [
     ['⌥⌘R', 'Rename session'],
     ['⇧⌘U', 'Mark session as unread'],
     ['⇧⌘W', 'Close session'],
+    ['⌃⌘T', 'Start a voice call with the session you are in, or end it', B],
+    ['⌃⌘M', 'Mute or unmute your microphone', { ...B, where: 'On a voice call' }],
+    ['⌃⌘P', 'Pause or resume the call', { ...B, where: 'On a voice call' }],
     ['⌘B', 'Show or hide the sidebar'],
   ]),
   ...S('Tabs and splits', [
@@ -1547,6 +1550,6 @@ export const SPECS: [string, string][] = [
   ['Price', 'Free'],
   ['Source', 'Open, under the GPL (version 3 or later): github.com/gielcobben/Wortel'],
   ['Updates', 'Sparkle, signed and notarized'],
-  ['Configuration', 'Eight settings. The terminal’s own is read-only, inside the app'],
+  ['Configuration', 'One short Settings window. The terminal’s own is read-only, inside the app'],
   ['Privacy', 'Nothing about your work leaves the Mac. Anonymous usage data, with one switch to turn it off'],
 ];

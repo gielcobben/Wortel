@@ -1,7 +1,7 @@
 ---
 title: Privacy
 description: What Wortel and wortel.sh record, what they never record, and how to turn the app's reporting off.
-updated: 2026-12-14
+updated: 2026-12-30
 nav: Privacy
 order: 10
 ---
@@ -50,8 +50,8 @@ from a fixed set, so there is no field a directory or a session name could be
 put into even by mistake. A terminal sees everything you do, which is exactly
 why the reporting was built this way.
 
-The one time some of it leaves your Mac is a voice call you start, and then it
-is your own agent (Claude Code, Pi, Codex, OpenCode or Gemini CLI) that sends it, not Wortel: see
+The one time some of it leaves your Mac is a voice call, one you start or a
+call-back you asked for, and then it is your own agent (Claude Code, Pi, Codex, OpenCode or Gemini CLI) that sends it, not Wortel: see
 [The voice call](#the-voice-call).
 
 ### What is sent
@@ -182,12 +182,16 @@ is one of them and can run here, otherwise the first of them on your Mac.
 When the session's agent is one of them and can't be used, the call says
 which one it took instead, and why. What you say, and what the call reads from your agent (its
 conversation, the session's name and folder), is sent by that agent to the
-provider of its model, under its login and that provider's terms. If your Claude Code goes through another
+provider of its model, under its login and that provider's terms. When you ask to be called
+back, the agent's answer is sent as the call starts ringing, before you pick
+up, so the first words are ready. If your Claude Code goes through another
 provider or gateway (Amazon Bedrock, Google Vertex AI, Microsoft Foundry or
 a base URL of its own), and that is set in your own Claude Code settings, in
 your organisation's managed settings or in Wortel's own environment, or
 named in the shell of the agent running in that session, the call goes that
-way too, with that route's own credentials, region and proxy. A key or proxy
+way too, with that route's own credentials, region and proxy. When that
+agent is Claude Code with a settings folder of its own (`CLAUDE_CONFIG_DIR`),
+the call uses that folder's login and settings. A key or proxy
 exported in that shell without naming a route, and a project's own Claude
 Code settings, are not used for the call. Codex and OpenCode take their own
 keys, provider and proxy from the shell of the agent running in that
